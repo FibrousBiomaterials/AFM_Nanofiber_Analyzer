@@ -1,50 +1,406 @@
 """
-Detect kink points from AFM skeletonized fiber images.
-AFM の骨格化繊維画像から kink 点を検出する。
+Detect kinks on the line of each fiber traced from an AFM skeleton image.
+AFM の骨格画像から追跡した各繊維の線の上でキンクを検出する。
 
-This module provides a detector class that decomposes tracked skeleton points
-into piecewise linear segments and identifies sharp bends by angle thresholding.
-このモジュールは、追跡された骨格点列を折れ線として分解し、
-角度しきい値により鋭い折れ曲がりを抽出する検出クラスを提供する。
+A kink is a bend concentrated within about one apparent fiber width W, where
+the fiber's heading turns by more than its own smooth curvature there accounts
+for. It is judged on the fiber's half-maximum centerline (`lib.centerline`),
+the same line the fiber is later drawn and measured along, so a bend the
+skeleton makes only because the mask is asymmetric about the fiber is not
+reported. Every length the rule uses is a multiple of W, so the rule means the
+same thing at any scan size.
+キンクとは、見かけの繊維幅 W 1 本分程度の範囲に集中した折れで、繊維の向きが、
+その場所での繊維自身の滑らかな曲率では説明できないほど回る点である。判定は繊維の
+半値中点線（`lib.centerline`）上で行う。これは後で繊維を描画・計測するのと同じ線で
+あり、マスクが繊維に対して非対称なためだけにスケルトンが作る折れは報告されない。
+規則が使う長さはすべて W の倍数であり、どの走査サイズでも同じ意味を持つ。
+
+The kinks stored in a bundle of format 1.0 were judged by a polyline rule,
+which decomposes the skeleton track into a polyline and tests the angle at each
+vertex. It is available as `KinkDetector.kinks_and_decomposed_from_track` only
+so that a fibril
+reconnected in such a bundle is judged by the rule that produced the rest of
+its image (see `bundle_schema.centerline_from_meta`).
+形式 1.0 のバンドルが保存するキンクは折れ線規則で判定されている。スケルトン
+トラックを折れ線に分解し、各頂点の角度を検定する規則である。これを
+`KinkDetector.kinks_and_decomposed_from_track` として残すのは、そのような
+バンドルで再結合したフィブリルを、画像の他の部分を生んだのと同じ規則で判定する
+ためだけである（`bundle_schema.centerline_from_meta` 参照）。
 """
 
 import logging
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
 from . import imp_tools
+from .centerline import (
+    CENTERLINE_METHODS,
+    DEFAULT_CENTERLINE_METHOD,
+    FALLBACK_WIDTH_PX,
+    _smooth_extrapolated,
+    place_centerline,
+)
 from .processed_image import ProcessedImage
 
 logger = logging.getLogger(__name__)
 
+# ----- The excess-turning rule ------------------------------------------------
+# Every length below is a multiple of the fiber's apparent width W
+# (`centerline.measure_apparent_width`, the full width at half maximum of its
+# height cross-section). W is also the resolution of the image: the probe
+# broadens every fiber to about W, so a bend occupies about W of the line
+# however sharply the fiber itself turned, and two bends much closer than W
+# cannot be told apart.
+# 以下の長さはすべて繊維の見かけ幅 W（`centerline.measure_apparent_width`、
+# 高さ断面の半値全幅）の倍数である。W は画像の分解能でもある。探針はどの繊維も
+# 約 W に広げるため、繊維自体がどれほど鋭く曲がっても折れは線の上で約 W を占め、
+# W よりずっと近い 2 つの折れは見分けられない。
+#
+# The values follow from W being the resolution; they were checked, not
+# fitted, against a visual reference marked by eye on the height images of the
+# bundled scans; the effect of changing any one of them to the alternative
+# named in its comment is in docs/validation.md §4.4.
+# 値は W が分解能であることから決まるもので、同梱スキャンの高さ画像に目視で印を
+# 付けた基準に対して確認はしたが、合わせ込んではいない。どれか 1 つをコメントに
+# 挙げた代替値に変えたときの影響は docs/validation.ja.md §4.4 にある。
+
+# Half-length c of the window a bend's turning is summed over. The probe
+# spreads a corner's turning over about one W of line, so +-0.75 W holds it
+# whole with a margin for where its centre is estimated. Alternatives 0.6 and
+# 0.9 W.
+# 折れの回転を合計する窓の片側長 c。探針はコーナーの回転を線の上で約 1 W に
+# 広げるため、±0.75 W なら中心推定の誤差を見込んでもそれを丸ごと含む。代替値は
+# 0.6 W と 0.9 W。
+_CORE_WIDTHS = 0.75
+
+# Length f of the flank beyond each side of that window, on which the fiber's
+# own turning rate is read. The rate of the less-curved flank, times the
+# window length, is subtracted from the window's turning: an arc turns at the
+# same rate inside the window and on both flanks and so leaves nothing, while
+# a corner between two straight arms keeps all of its turning. The smaller
+# flank is used because a corner where a curve ends has one curved flank and
+# one straight one. Alternatives 0.75 and 1.5 W.
+# 窓の両外側で、繊維自身の回転率を読む脇の長さ f。曲がりの小さい側の脇の回転率に
+# 窓の長さを掛けたものを窓の回転から差し引く。円弧は窓の中でも両脇でも同じ率で
+# 回るため何も残らず、2 本のまっすぐな腕に挟まれたコーナーは回転をすべて残す。
+# 小さい側を使うのは、曲線の終わりにあるコーナーでは脇の一方が曲がり、もう一方が
+# まっすぐだからである。代替値は 0.75 W と 1.5 W。
+_FLANK_WIDTHS = 1.0
+
+# Gaussian sigma the heading is smoothed with before it is differentiated.
+# Wiggles of the line shorter than a quarter width are not the fiber's shape
+# (see `centerline._FRAME_SIGMA_WIDTHS`). Alternatives 0.15 and 0.35 W.
+# 微分する前に向きを平滑化するガウスの sigma。1/4 幅より短い線の揺れは繊維の形
+# ではない（`centerline._FRAME_SIGMA_WIDTHS` 参照）。代替値は 0.15 W と 0.35 W。
+_HEADING_SIGMA_WIDTHS = 0.25
+
+# A bend whose centre lies closer than this to an end of the line is not
+# judged. One of its arms is then shorter than the visual reference required
+# before it called a bend clear, and many track ends are not fiber ends but
+# cuts at a crossing, where the line bends with the junction's skirt. Such
+# bends are returned separately so they can be shown as not judged, rather
+# than hidden. The alternatives 1.0 W and 2.0 W are compared in
+# docs/validation.md §4.9.
+# 線の端からこれより近くに中心がある折れは判定しない。そのとき片方の腕は、目視
+# 基準が折れを明瞭と呼ぶのに要した長さに満たない。またトラック端の多くは繊維の
+# 終端ではなく交差での切断であり、そこでは線が分岐部の裾とともに曲がる。こうした
+# 折れは隠さず、判定しなかったものとして示せるよう別に返す。代替値 1.0 W と 2.0 W
+# との比較は docs/validation.ja.md §4.9 にある。
+# Public because `measure.fiber_kink_density` divides by the length that was
+# actually judged, which is the line less this margin at each end.
+# `measure.fiber_kink_density` が実際に判定した長さ（線から両端のこの余白を
+# 引いたもの）で割るため、公開している。
+END_MARGIN_WIDTHS = 1.5
+
+# Two bends closer than this are one bend, and the stronger is kept.
+# Alternatives 0.5 and 1.0 W.
+# これより近い 2 つの折れは 1 つの折れとし、強い方を残す。代替値は 0.5 W と 1.0 W。
+_SUPPRESS_WIDTHS = 0.75
+
+# Arc-length step, in pixels, the heading is resampled at: a sampling step far
+# below every length above, not a scale of the rule.
+# 向きを再サンプリングする弧長の間隔（画素）。上のどの長さよりもずっと短い
+# サンプリング間隔であり、規則の尺度ではない。
+_HEADING_STEP_PX = 0.5
+
+# A curvature maximum is a candidate only where it reaches this fraction of the
+# mean curvature a bend exactly at the threshold has across the window.
+# 曲率の極大は、しきい値ちょうどの折れが窓全体で持つ平均曲率のこの割合に達した
+# ときだけ候補とする。
+_CURVATURE_FLOOR_FRAC = 0.5
+
+# The bundle stores interior angles strictly inside (0, pi). A fold of 180
+# degrees or more, where the line doubles back within the window, is stored
+# as this small angle rather than as zero or a negative one.
+# バンドルは内角を開区間 (0, pi) で保存する。窓の中で線が折り返す 180 度以上の
+# 折れは、0 や負の角度ではなくこの小さな角度で保存する。
+_MIN_INTERIOR_ANGLE = 1e-6
+
+# ----- Significance against the line's own noise --------------------------------
+# The excess turning is measured along the whole line, not only at candidates,
+# and its robust scale (1.4826 x the median absolute deviation, the standard
+# deviation of a Gaussian) is the noise floor of that fiber: what the heading
+# of a smooth stretch turns by, beyond its curvature, only because the line
+# jitters. A bend is a kink only when its excess also exceeds this floor by
+# `NOISE_SIGMAS` -- a faint, noisy fiber then needs a larger excess than a
+# clean one, which a fixed 30 degrees alone does not ask. The floor is
+# estimated on the fiber itself, so it needs enough windows to be a scale of
+# anything: below `_NOISE_MIN_WINDOWS` independent windows of 2c the floor is
+# not estimated and the angle threshold alone applies.
+# 超過回転は候補点だけでなく線全体で測り、そのロバストな尺度（中央絶対偏差の
+# 1.4826 倍。ガウス分布の標準偏差に相当）をその繊維のノイズ床とする。滑らかな
+# 区間の向きが、曲率を超えて、線の揺れだけで回る量である。折れは、超過回転がこの
+# 床の `NOISE_SIGMAS` 倍も超えて初めてキンクとなる。淡くノイズの多い繊維は、
+# きれいな繊維より大きな超過を要求される。固定の 30 度だけではそれを求めない。
+# 床は繊維自身の上で推定するため、何かの尺度と呼べるだけの窓数が要る。2c の
+# 独立な窓が `_NOISE_MIN_WINDOWS` 未満なら床は推定せず、角度しきい値だけを
+# 適用する。
+NOISE_SIGMAS = 0.0
+_NOISE_MIN_WINDOWS = 6.0
+
+
+@dataclass(frozen=True)
+class KinkJudgement:
+    """
+    What the kink rule found on one line.
+    1 本の線の上でキンク規則が見つけたもの。
+
+    Attributes
+    ----------
+    kink_indices
+        Indices into the line of the bends judged to be kinks, ascending.
+        キンクと判定した折れの、線上のインデックス（昇順）。
+    kink_angles
+        Interior angle of each kink in radians: the angle between the two
+        arms read beside the bend (`_arm_interior_angle`), beyond the half
+        width the probe rounds the apex over, so that rounding does not
+        enter it.
+        各キンクの内角（ラジアン）。折れの脇で読んだ 2 本の腕
+        （`_arm_interior_angle`）のなす角であり、探針が頂点を丸める半幅の外で
+        読むため、その丸めは入らない。
+    kink_excess
+        Excess turning of each kink in radians, the quantity the rule
+        tested: the turning within the window beyond what the fiber's own
+        curvature on the flanks accounts for.
+        各キンクの超過回転（ラジアン）。規則が検定した量であり、窓の中の回転の
+        うち、脇での繊維自身の曲率で説明できない分。
+    unjudged_indices
+        Bends measured within `END_MARGIN_WIDTHS` of an end and not judged.
+        端から `END_MARGIN_WIDTHS` 以内で測り、判定しなかった折れ。
+    noise_excess
+        Noise floor of the excess on this line in radians (see
+        `NOISE_SIGMAS`), or NaN where the line was too short to estimate it.
+        この線の超過回転のノイズ床（ラジアン。`NOISE_SIGMAS` 参照）。線が短すぎて
+        推定できなければ NaN。
+    """
+
+    kink_indices: NDArray
+    kink_angles: NDArray
+    kink_excess: NDArray
+    unjudged_indices: NDArray
+    noise_excess: float
+
+
+# The arms a kink's angle is read from: each is the mean heading over a
+# stretch of `_ARM_LENGTH_WIDTHS` starting `_ARM_GAP_WIDTHS` beyond the apex,
+# cut short at the next bend so a jog's second corner does not enter the
+# first corner's arm, and read only when at least `_ARM_MIN_WIDTHS` remains.
+# The gap is the half width the probe rounds the apex over; inside it the
+# heading is still turning, which is what made the window's heading
+# difference read low on sharp corners.
+# キンクの角度を読む腕。各腕は、頂点から `_ARM_GAP_WIDTHS` 先から
+# `_ARM_LENGTH_WIDTHS` の区間にわたる向きの平均で、段差の 2 つ目のコーナーが
+# 1 つ目の腕に入らないよう次の折れの手前で打ち切り、`_ARM_MIN_WIDTHS` 以上が
+# 残るときだけ読む。隙間は探針が頂点を丸める半幅であり、その内側では向きがまだ
+# 回っている。それが鋭いコーナーで窓の向きの差を低く読ませていた。
+_ARM_GAP_WIDTHS = 0.5
+_ARM_LENGTH_WIDTHS = 1.0
+_ARM_MIN_WIDTHS = 0.25
+
+
+def _arm_interior_angle(
+    sm: NDArray, heading: NDArray, p: float, width: float,
+    prev_bend: Optional[float], next_bend: Optional[float],
+) -> float:
+    """
+    Interior angle between the arms on either side of a bend.
+    折れの両側の腕のなす内角。
+
+    Each arm's direction is the mean of the smoothed heading over its stretch
+    (see `_ARM_GAP_WIDTHS`); the interior angle is ``pi`` minus the turning
+    between the two arms. NaN when either stretch, after being cut short at
+    the neighbouring bend or the end of the line, is shorter than
+    `_ARM_MIN_WIDTHS`.
+    各腕の向きはその区間にわたる平滑化済みの向きの平均（`_ARM_GAP_WIDTHS`
+    参照）で、内角は ``pi`` から両腕の間の回転を引いたもの。隣の折れや線の端で
+    打ち切られた区間が `_ARM_MIN_WIDTHS` より短ければ NaN。
+
+    Parameters
+    ----------
+    sm
+        Arc lengths the heading is sampled at (`_heading_profile`).
+        向きを標本化した弧長（`_heading_profile`）。
+    heading
+        Smoothed, unwrapped heading at `sm`, in radians.
+        `sm` での平滑化・アンラップ済みの向き（ラジアン）。
+    p
+        Arc length of the bend.
+        折れの位置の弧長。
+    width
+        Apparent width W, in pixels.
+        見かけ幅 W（画素）。
+    prev_bend, next_bend
+        Arc lengths of the neighbouring bends, or ``None`` where there is none.
+        隣の折れの弧長。無ければ ``None``。
+
+    Returns
+    -------
+    float
+        Interior angle in radians, or NaN as described above.
+        内角（ラジアン）。上に述べた場合は NaN。
+    """
+    gap = _ARM_GAP_WIDTHS * width
+    arm = _ARM_LENGTH_WIDTHS * width
+    left_lo = max(float(sm[0]), p - gap - arm)
+    if prev_bend is not None:
+        left_lo = max(left_lo, prev_bend + gap)
+    left_hi = p - gap
+    right_lo = p + gap
+    right_hi = min(float(sm[-1]), p + gap + arm)
+    if next_bend is not None:
+        right_hi = min(right_hi, next_bend - gap)
+    shortest = _ARM_MIN_WIDTHS * width
+    if left_hi - left_lo < shortest or right_hi - right_lo < shortest:
+        return float("nan")
+
+    def mean_heading(lo: float, hi: float) -> float:
+        return float(np.mean(np.interp(np.linspace(lo, hi, 16), sm, heading)))
+
+    turn = abs(mean_heading(right_lo, right_hi) - mean_heading(left_lo, left_hi))
+    return max(np.pi - turn, 0.0)
+
+
+def _heading_profile(
+    x: NDArray, y: NDArray, width: float,
+) -> Optional[Tuple[NDArray, NDArray, float, NDArray, NDArray]]:
+    """
+    Heading of a line, resampled at a fixed arc-length step and smoothed.
+    一定の弧長間隔で再サンプリングし、平滑化した線の向き。
+
+    Parameters
+    ----------
+    x, y
+        Line coordinates, in pixels.
+        線の座標（画素）。
+    width
+        Apparent width W, in pixels; the smoothing scales with it.
+        見かけ幅 W（画素）。平滑化はこれに比例する。
+
+    Returns
+    -------
+    tuple or None
+        ``(orig, s, length, sm, heading)``: the indices of the line points
+        kept after dropping repeated points, their arc lengths, the total
+        length, the arc lengths the heading is sampled at, and the smoothed,
+        unwrapped heading in radians. ``None`` when the line has no length to
+        sample.
+        ``(orig, s, length, sm, heading)``。重複点を除いた後に残る線の点の
+        インデックス、その弧長、全長、向きをサンプリングした弧長、平滑化して
+        アンラップした向き（ラジアン）である。サンプリングする長さが無ければ
+        ``None``。
+
+    Notes
+    -----
+    The heading is padded by linear extrapolation before smoothing
+    (`centerline._smooth_extrapolated`), so a straight end does not read as
+    turning toward its last sample.
+    向きは平滑化の前に線形外挿で延長する（`centerline._smooth_extrapolated`）。
+    これにより、まっすぐな端が最後のサンプルへ向かって回っていると読まれない。
+    """
+    seg = np.hypot(np.diff(x), np.diff(y))
+    keep = np.concatenate([[True], seg > 1e-9])
+    orig = np.nonzero(keep)[0]
+    x, y = x[keep], y[keep]
+    if x.size < 2:
+        return None
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    length = float(s[-1])
+    su = np.arange(0.0, length + 1e-9, _HEADING_STEP_PX)
+    if su.size < 2:
+        return None
+    xu = np.interp(su, s, x)
+    yu = np.interp(su, s, y)
+    theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
+    sm = su[:-1] + 0.5 * _HEADING_STEP_PX
+    heading = _smooth_extrapolated(
+        theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
+    )
+    return orig, s, length, sm, heading
+
 
 class KinkDetector:
     """
-    Detect kink points from skeletonized fiber lines.
-    骨格化された繊維線から kink 点を検出するクラス。
+    Detect kinks on the half-maximum centerline of each traced skeleton component.
+    追跡した各スケルトン成分の半値中点線上でキンクを検出するクラス。
 
     Attributes
     ----------
     threshold_distance
-        Distance threshold for inserting decomposition points.
-        分解点を追加するための距離しきい値。
+        Perpendicular tolerance (px) of the polyline decomposition the rule of
+        bundle format 1.0 measured angles on. Read only by
+        `kinks_and_decomposed_from_track`; the current rule does not use it.
+        バンドル形式 1.0 の規則が角度を測った折れ線分解の垂直許容量 (px)。
+        `kinks_and_decomposed_from_track` だけが読み、現行の規則は使わない。
     threshold_angle_from_decomposed_indices
-        Angle threshold (radian) used to classify kink points.
-        kink 点判定に使う角度しきい値（ラジアン）。
+        Interior-angle threshold (radian). A bend is a kink when the fiber's
+        heading turns, beyond its own curvature there, by at least ``pi``
+        minus this. The name is historical; both rules read it.
+        内角しきい値（ラジアン）。繊維の向きが、その場所での繊維自身の曲率を
+        超えて ``pi`` からこれを引いた角度以上回る折れをキンクとする。名前は歴史的
+        なもので、両方の規則が読む。
     threshold_angle_corner
         Angle threshold (radian) for corner detection utility.
         コーナー検出補助で使う角度しきい値（ラジアン）。
     k
         Point offset used when computing local corner angles.
         局所角度を計算する際の前後点オフセット。
+
+    Examples
+    --------
+    The stage reads the skeleton and the calibrated image, so the three
+    stages before it run first. Kink angles are stored in radians, one per
+    kink coordinate. The input path is relative to the repository root:
+
+    >>> import numpy as np
+    >>> from lib.afm_io import load_afm_text
+    >>> from lib.pipeline import ProcParams, build_stages
+    >>> from lib.processed_image import ProcessedImage
+    >>> heights = load_afm_text("testdata_artificial/sample_isotropic.txt")
+    >>> image = ProcessedImage(original_AFM=heights, name="sample_isotropic")
+    >>> stages = build_stages(ProcParams())
+    >>> for stage in (stages.bg_calibrator, stages.segmenter,
+    ...               stages.skeletonizer, stages.kink_detector):
+    ...     stage(image)
+    >>> stages.kink_detector.centerline_method
+    'half_max_025w'
+    >>> angles = image.all_kink_angles
+    >>> len(angles) == len(image.all_kink_coordinates[0])
+    True
+    >>> bool(((angles > 0) & (angles < np.pi)).all())
+    True
     """
     def __init__(self,
                  threshold_distance: float = 3,
                  threshold_angle_from_decomposed_indices: float = 5 * np.pi / 6,
                  threshold_angle_corner: float = 5 * np.pi / 6,
-                 k: int = 10) -> None:
+                 k: int = 10,
+                 noise_sigmas: Optional[float] = None,
+                 noise_min_windows: Optional[float] = None,
+                 centerline_method: str = DEFAULT_CENTERLINE_METHOD) -> None:
         """
         Initialize detector thresholds and angle settings.
         検出に使うしきい値と角度設定を初期化する。
@@ -52,26 +408,59 @@ class KinkDetector:
         Parameters
         ----------
         threshold_distance
-            Minimum farthest distance to split a segment.
-            区間分割を行う最遠距離の最小値。
+            Minimum farthest distance to split a segment in the polyline rule
+            of bundle format 1.0.
+            バンドル形式 1.0 の折れ線規則で区間分割を行う最遠距離の最小値。
         threshold_angle_from_decomposed_indices
-            Angle threshold (radian) for kink classification.
-            kink 判定に使う角度しきい値（ラジアン）。
+            Interior-angle threshold (radian) for kink classification; the
+            default, 150 degrees, makes a kink a turn of at least 30 degrees.
+            kink 判定に使う内角しきい値（ラジアン）。既定の 150 度では、30 度以上の
+            回転をキンクとする。
         threshold_angle_corner
             Angle threshold (radian) for corner detection.
             コーナー検出に使う角度しきい値（ラジアン）。
         k
             Index distance for local angle calculation.
             局所角度計算で使うインデックス間隔。
+        noise_sigmas
+            How many noise floors a bend's excess must exceed to be a kink;
+            ``None`` takes the module's `NOISE_SIGMAS`, ``0`` disables the
+            test.
+            折れの超過回転がキンクとなるために超えるべきノイズ床の倍数。``None``
+            はモジュールの `NOISE_SIGMAS`、``0`` は検定なし。
+        noise_min_windows
+            Fewest independent windows a line must hold before its own noise
+            floor is estimated; ``None`` takes the module default.
+            線自身のノイズ床を推定するのに要する独立な窓の最少数。``None`` は
+            モジュールの既定値。
+        centerline_method
+            Which line kinks are judged on, one of
+            `centerline.CENTERLINE_METHODS`; the default is the half-maximum
+            midpoint line at a quarter width.
+            キンクを判定する線。`centerline.CENTERLINE_METHODS` のいずれか。既定は
+            1/4 幅の半値中点線。
+
+        Raises
+        ------
+        ValueError
+            If `centerline_method` is not one of `centerline.CENTERLINE_METHODS`.
         """
+        if centerline_method not in CENTERLINE_METHODS:
+            raise ValueError(
+                f"centerline_method must be one of {CENTERLINE_METHODS}, "
+                f"got {centerline_method!r}")
+        self.centerline_method = centerline_method
         self.threshold_distance = threshold_distance
+        self.noise_sigmas = float(NOISE_SIGMAS if noise_sigmas is None else noise_sigmas)
+        self.noise_min_windows = float(
+            _NOISE_MIN_WINDOWS if noise_min_windows is None else noise_min_windows)
         self.threshold_angle_from_decomposed_indices = threshold_angle_from_decomposed_indices
         # Set angle threshold for corner detection helper.
         self.threshold_angle_corner = threshold_angle_corner
         # Set point offset used by corner-angle computation.
         self.k = k
 
-    def __call__(self, image: ProcessedImage) -> None:
+    def __call__(self, image: ProcessedImage, pixel_aspect: float = 1.0) -> None:
         """
         Run kink detection and store results into the ProcessedImage object.
         kink 検出を実行し、結果を ProcessedImage オブジェクトへ保存する。
@@ -81,6 +470,13 @@ class KinkDetector:
         image
             Input image object containing a skeleton image and result fields.
             骨格画像と結果保存先フィールドを持つ入力画像オブジェクト。
+        pixel_aspect
+            Y pixel size over X pixel size of `image`
+            (`bundle_schema.pixel_aspect`); 1 when the scan size is unknown.
+            The centerline is placed and the kinks are judged in the geometry
+            it gives.
+            `image` の Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。
+            走査範囲が不明なら 1。中心線の配置とキンクの判定はこれが与える幾何で行う。
 
         Returns
         -------
@@ -92,16 +488,20 @@ class KinkDetector:
         ------
         ValueError
             If `image.skeleton_image` is None, i.e. skeletonization has not
-            been run on this image yet.
+            been run on this image yet, or if `image.calibrated_image` is
+            None, which the centerline is placed on.
         Exception
             Re-raises any exception unchanged after logging its traceback.
 
         Notes
         -----
-        Reads `image.skeleton_image`; writes `image.kink_indices_by_label`,
-        `image.kink_angles_by_label`, `image.decomposed_indices_by_label`,
-        `image.all_kink_coordinates`, `image.all_kink_angles`, and
-        `image.decomposed_point_coordinates`.
+        Reads `image.skeleton_image`, `image.calibrated_image` and `image.bp`
+        (the latter recomputed from the skeleton when absent); writes
+        `image.kink_indices_by_label`, `image.kink_angles_by_label`,
+        `image.unjudged_indices_by_label`, `image.decomposed_indices_by_label`
+        (empty), `image.all_kink_coordinates`, `image.all_kink_angles`,
+        `image.unjudged_point_coordinates`, and
+        `image.decomposed_point_coordinates` (empty).
         """
         # Fail loudly at the stage boundary instead of deep inside imp_tools.
         if image.skeleton_image is None:
@@ -109,19 +509,39 @@ class KinkDetector:
                 "KinkDetector requires image.skeleton_image; "
                 "run Skeletonizer on the image first."
             )
+        if image.calibrated_image is None:
+            raise ValueError(
+                "KinkDetector requires image.calibrated_image to place each "
+                "fiber's centerline; run BGCalibrator on the image first."
+            )
         try:
             # Remove branch points and L-corners for cleaner line tracking.
             no_bp_skel = imp_tools.remove_bp(image.skeleton_image)
             no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
             # Split skeleton into connected components (labels).
             nLabels, label_image, data, center = cv2.connectedComponentsWithStats(no_Lcorner_skel)
+            # Branch points mark where the height belongs to more than one
+            # fiber, so the centerline is not measured next to them.
+            # 分岐点は高さが複数の繊維に属する場所を示すため、中心線はそのそばで
+            # 位置を測らない。
+            branch_points = getattr(image, "bp", None)
+            if branch_points is None:
+                branch_points = imp_tools.branchedPoints(image.skeleton_image)
 
-            # Prepare flat arrays for backward-compatible output fields.
-            all_kink_coordinate_x = []
-            all_kink_coordinate_y = []
-            all_kink_angles = []
-            decomposed_point_x = []
-            decomposed_point_y = []
+            # Flat arrays the pipeline writes into the bundle.
+            # パイプラインがバンドルへ書く平坦な配列。
+            all_kink_coordinate_x: List[int] = []
+            all_kink_coordinate_y: List[int] = []
+            all_kink_angles: List[float] = []
+            all_kink_excess: List[float] = []
+            unjudged_point_x: List[int] = []
+            unjudged_point_y: List[int] = []
+            # The apparent width of every traced component, so the bundle can
+            # record the scale its kinks were judged at.
+            # 追跡した各成分の見かけ幅。バンドルがキンクを判定した尺度を記録
+            # できるようにする。
+            widths: List[float] = []
+            fallback_count = 0
             for label in range(1, nLabels):
                 x, y, w, h, area = data[label]
                 sub_label = label_image[y:y+h, x:x+w]
@@ -140,27 +560,58 @@ class KinkDetector:
                 # tracking 結果は BBox ローカル座標なので元画像座標に戻す。
                 _xtrack = _xtrack_local + x
                 _ytrack = _ytrack_local + y
-                # Decompose the track into representative piecewise-linear points.
-                decomposed_indices = self._binary_decompose_simple(_xtrack, _ytrack, self.threshold_distance)
-                # Detect kink points by angle threshold on decomposed points.
-                kink_indices, kink_angles = self._detect_kink_from_decomposed_indices(_xtrack, _ytrack, decomposed_indices, self.threshold_angle_from_decomposed_indices)
+                # Judge bends on the fiber's centerline rather than on the
+                # skeleton pixels. The line has one point per skeleton pixel,
+                # so the indices found on it are stored at skeleton
+                # coordinates below, where a reader's feature lookup expects
+                # them.
+                # 折れはスケルトン画素ではなく繊維の中心線上で判定する。線は
+                # スケルトン画素ごとに 1 点なので、線上で得たインデックスは下で
+                # スケルトン座標として保存され、読み取り側の特徴点照合と一致する。
+                placed = place_centerline(
+                    image.calibrated_image, _xtrack, _ytrack, branch_points,
+                    method=self.centerline_method, aspect=pixel_aspect,
+                )
+                widths.append(placed.width_px)
+                if not placed.width_measured:
+                    fallback_count += 1
+                judged = self.judge_line(
+                    placed.x, placed.y, placed.width_px, pixel_aspect)
+                kink_indices = judged.kink_indices
+                kink_angles = judged.kink_angles
+                unjudged_indices = judged.unjudged_indices
 
                 # Store per-label arrays for fiber-instance generation.
                 image.kink_indices_by_label[label]       = kink_indices
                 image.kink_angles_by_label[label]        = kink_angles
-                image.decomposed_indices_by_label[label] = decomposed_indices
+                image.kink_excess_by_label[label]        = judged.kink_excess
+                image.unjudged_indices_by_label[label]   = unjudged_indices
+                image.decomposed_indices_by_label[label] = np.zeros(0, dtype=np.intp)
 
-                # Store flattened arrays for legacy GUI output compatibility.
-                # GUI01 saving code still expects these backward-compatible flat arrays.
                 all_kink_coordinate_x.extend(_xtrack[kink_indices])
                 all_kink_coordinate_y.extend(_ytrack[kink_indices])
                 all_kink_angles.extend(list(kink_angles))
-                decomposed_point_x.extend(_xtrack[decomposed_indices])
-                decomposed_point_y.extend(_ytrack[decomposed_indices])
+                all_kink_excess.extend(list(judged.kink_excess))
+                unjudged_point_x.extend(_xtrack[unjudged_indices])
+                unjudged_point_y.extend(_ytrack[unjudged_indices])
 
             image.all_kink_coordinates = (np.array(all_kink_coordinate_x), np.array(all_kink_coordinate_y))
             image.all_kink_angles = np.array(all_kink_angles)
-            image.decomposed_point_coordinates = (np.array(decomposed_point_x), np.array(decomposed_point_y))
+            image.all_kink_excess = np.array(all_kink_excess)
+            image.unjudged_point_coordinates = (np.array(unjudged_point_x), np.array(unjudged_point_y))
+            # Nothing is decomposed; the bundle's `dp` key is written empty so
+            # every bundle carries the same required keys.
+            # 分解は行わない。どのバンドルも同じ必須キーを持つよう、バンドルの
+            # `dp` キーは空で書く。
+            image.decomposed_point_coordinates = (
+                np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64),
+            )
+            image.apparent_width_summary = {
+                "median_px": float(np.median(widths)) if widths else None,
+                "component_count": len(widths),
+                "fallback_count": fallback_count,
+                "fallback_px": float(FALLBACK_WIDTH_PX),
+            }
 
         except Exception:
             # Log the full traceback before re-raising the original exception
@@ -168,35 +619,346 @@ class KinkDetector:
             logger.exception("Kink detection failed")
             raise
 
+    def kinks_on_line(
+        self,
+        xline: NDArray,
+        yline: NDArray,
+        width_px: float,
+        aspect: float = 1.0,
+    ) -> tuple[NDArray, NDArray, NDArray]:
+        """
+        Judge the bends of one line; the tuple form of `judge_line`.
+        1 本の線の折れを判定する。`judge_line` のタプル形。
+
+        Parameters
+        ----------
+        xline, yline, width_px, aspect
+            As for `judge_line`.
+            `judge_line` と同じ。
+
+        Returns
+        -------
+        tuple of ndarray
+            ``(kink_indices, kink_angles, unjudged_indices)`` of
+            `KinkJudgement`.
+            `KinkJudgement` の ``(kink_indices, kink_angles, unjudged_indices)``。
+        """
+        judged = self.judge_line(xline, yline, width_px, aspect)
+        return judged.kink_indices, judged.kink_angles, judged.unjudged_indices
+
+    def judge_line(
+        self,
+        xline: NDArray,
+        yline: NDArray,
+        width_px: float,
+        aspect: float = 1.0,
+    ) -> KinkJudgement:
+        """
+        Judge the kinks on one fiber's line by the excess-turning rule.
+        1 本の繊維の線上のキンクを超過回転規則で判定する。
+
+        Public so a caller can judge a line the bundle does not contain -- a
+        reconnected fibril, a height-band sub-fiber -- by the rule `__call__`
+        applied to every traced component.
+        公開しているのは、バンドルに含まれない線（再結合フィブリル、高さ帯の
+        サブファイバー）を、`__call__` が追跡した全成分に適用したのと同じ規則で
+        判定できるようにするためである。
+
+        Parameters
+        ----------
+        xline
+            X coordinates of the ordered line in pixels: a fiber's
+            half-maximum centerline (`centerline.half_max_centerline`).
+            画素単位の順序付きの線の x 座標。繊維の半値中点線
+            （`centerline.half_max_centerline`）。
+        yline
+            Y coordinates of the same line.
+            同じ線の y 座標。
+        width_px
+            The fiber's apparent width W in X pixels, which every length of
+            the rule is a multiple of.
+            繊維の見かけ幅 W（X 画素単位）。規則の長さはすべてその倍数である。
+        aspect
+            Y pixel size over X pixel size (`bundle_schema.pixel_aspect`). The
+            line's Y coordinates are scaled by it, so headings, turning and
+            arm angles are those on the specimen.
+            Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。線の Y 座標を
+            これで拡大するため、向き・回転・腕の角度は試料上のものになる。
+
+        Returns
+        -------
+        KinkJudgement
+            ``kink_indices`` are indices into the line in line order;
+            ``kink_angles`` are interior angles in radians, measured between
+            the arms fitted beside each bend's window (`_arm_interior_angle`),
+            and ``kink_excess`` the excess turning defined in the Notes that
+            each was judged by. ``unjudged_indices`` are the bends that
+            reached the threshold within 1.5 W of an end of the line, where
+            the rule does not judge, and ``noise_excess`` the noise floor of
+            the excess on this line (`NOISE_SIGMAS`).
+            ``kink_indices`` は線の点を指すインデックスで、線の順に並ぶ。
+            ``kink_angles`` はラジアンの内角で、各折れの窓の脇に当てはめた腕の
+            なす角（`_arm_interior_angle`）。``kink_excess`` は各キンクを判定した、
+            Notes で定義する超過回転。``unjudged_indices`` は線の端から 1.5 W
+            以内でしきい値に達した、規則が判定しない折れ。``noise_excess`` は
+            この線の超過回転のノイズ床（`NOISE_SIGMAS`）。
+
+        Notes
+        -----
+        The heading of the line is resampled every 0.5 px of arc length and
+        smoothed over W/4. At a position p, the turning within the window
+        ``[p - c, p + c]`` (c = 0.75 W) is compared with the fiber's own
+        turning rate on the flank of length W just outside it on each side.
+        The background rate is the smaller of the two flank rates in the
+        sense of the window's turning, or zero when either flank turns the
+        other way, and the **excess turning** is the window's turning minus
+        ``2c`` times that rate. A bend is a kink when its excess is at least
+        ``pi`` minus the interior-angle threshold: 30 degrees at the default
+        150.
+        線の向きを弧長 0.5 px ごとに再サンプリングし、W/4 で平滑化する。位置 p で、
+        窓 ``[p - c, p + c]``（c = 0.75 W）内の回転を、そのすぐ外側の両脇（長さ
+        W）での繊維自身の回転率と比べる。背景の回転率は、窓の回転と同じ向きで測った
+        両脇の率の小さい方とし、どちらかの脇が逆向きに回るなら 0 とする。
+        **超過回転**は窓の回転から ``2c`` × その率を引いたものである。超過回転が
+        ``pi`` から内角しきい値を引いた角度（既定の 150 度では 30 度）以上の折れを
+        キンクとする。
+
+        The window turning alone is not the test because it reports curvature
+        as well as kinks: an arc of radius 3 W already turns 29 degrees over
+        1.5 W. The flanks are what separate the two. An arc turns at the same
+        rate inside the window and beside it, so its excess is near zero,
+        while a corner between straight arms keeps all of its turning. On
+        synthetic arcs and meanders the rule reported far fewer bends than the
+        polyline rule of bundle format 1.0 (docs/validation.md §4.6).
+        窓の回転だけを検定にしないのは、それがキンクだけでなく曲率も報告するため
+        である。半径 3 W の円弧は 1.5 W で既に 29 度回る。両者を分けるのが脇である。
+        円弧は窓の中でも脇でも同じ率で回るため超過はほぼ 0 になり、まっすぐな腕に
+        挟まれたコーナーは回転をすべて残す。合成の円弧と蛇行では、この規則が報告した
+        折れは、形式 1.0 の折れ線規則よりずっと少なかった（docs/validation.ja.md
+        §4.6）。
+
+        Candidate positions are the maxima of the curvature, and, where no
+        such maximum passes within 0.75 W, the maxima of the window turning
+        itself: a corner whose curvature peak noise splits in two, or whose
+        turning runs straight into a curve, has no single curvature maximum
+        at its centre. The effect of this second kind of candidate on the
+        visual reference is in docs/validation.md §4.4. Candidates closer than
+        0.75 W are one bend, and the one with the larger excess is kept.
+        候補位置は曲率の極大とし、0.75 W 以内にそうした極大が通過していない場所
+        では、窓の回転そのものの極大も加える。ノイズで曲率のピークが 2 つに割れた
+        コーナーや、回転がそのまま曲線へ続くコーナーは、中心に曲率の極大を 1 つも
+        持たないためである。この 2 種目の候補が目視基準に与える効果は
+        docs/validation.ja.md §4.4 にある。0.75 W より近い候補は 1 つの折れとし、
+        超過回転の大きい方を残す。
+
+        A bend whose centre lies within 1.5 W of an end is returned in
+        ``unjudged_indices`` instead of being judged (see `END_MARGIN_WIDTHS`),
+        and nothing is measured where the window does not fit on the line.
+        端から 1.5 W 以内に中心がある折れは、判定せずに ``unjudged_indices`` で
+        返す（`END_MARGIN_WIDTHS` 参照）。窓が線に収まらない位置では何も測らない。
+
+        The value reported is the excess, not the whole turning, because it is
+        the part of the bend the fiber's curvature does not account for; on a
+        corner set in a curve it is smaller than the total turning there.
+        報告する値は回転全体ではなく超過回転である。それが、繊維の曲率では説明
+        できない部分だからである。曲線の中にあるコーナーでは、その場所の回転全体
+        より小さくなる。
+
+        Examples
+        --------
+        A line with one right-angle corner, sampled every 0.5 px, on a fiber
+        4 px wide:
+
+        >>> from lib.kink_detector import KinkDetector
+        >>> x = np.r_[np.arange(0, 40, 0.5), np.full(80, 40.0)]
+        >>> y = np.r_[np.zeros(80), np.arange(0, 40, 0.5)]
+        >>> judgement = KinkDetector().judge_line(x, y, width_px=4.0)
+        >>> judgement.kink_indices
+        array([80])
+        >>> np.degrees(judgement.kink_angles).round(1)
+        array([90.6])
+        """
+        empty = np.zeros(0, dtype=np.intp)
+        nothing = KinkJudgement(
+            empty, np.zeros(0, dtype=np.float64), np.zeros(0, dtype=np.float64),
+            empty, float("nan"),
+        )
+        x = np.asarray(xline, dtype=np.float64)
+        y = np.asarray(yline, dtype=np.float64) * float(aspect)
+        if x.size < 3:
+            return nothing
+        width = float(width_px)
+        c = _CORE_WIDTHS * width
+        f = _FLANK_WIDTHS * width
+        profile = _heading_profile(x, y, width)
+        if profile is None:
+            return nothing
+        orig, s, length, sm, heading = profile
+        if length < 2.0 * c + _HEADING_STEP_PX or sm.size < 3:
+            return nothing
+
+        turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
+        curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
+        curvature_floor = _CURVATURE_FLOOR_FRAC * turn_threshold / (2.0 * c)
+        radius = _SUPPRESS_WIDTHS * width
+
+        def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
+            # Turning of the window at each p, and the excess over the rate
+            # of the less-curved flank. A flank cut short by the end of the
+            # line is still divided by the full flank length, so its rate
+            # reads low there. Only a bend within 0.25 W of the not-judged
+            # zone is affected, by at most a quarter of its background.
+            # 各 p での窓の回転と、曲がりの小さい側の脇の率に対する超過。線の端で
+            # 短くなった脇も脇の全長で割るため、そこでは率が低く読まれる。影響を
+            # 受けるのは判定しない範囲から 0.25 W 以内の折れだけで、その背景が
+            # 最大 1/4 小さくなる。
+            core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
+            sense = np.sign(core)
+            left = (np.interp(p - c, sm, heading)
+                    - np.interp(np.maximum(sm[0], p - c - f), sm, heading)) / f
+            right = (np.interp(np.minimum(sm[-1], p + c + f), sm, heading)
+                     - np.interp(p + c, sm, heading)) / f
+            background = np.maximum(0.0, np.minimum(sense * left, sense * right))
+            return core, np.abs(core) - 2.0 * c * background
+
+        # Noise floor: the robust scale of the excess along the whole line.
+        # ノイズ床。線全体にわたる超過回転のロバストな尺度。
+        grid = sm[(sm >= c) & (sm <= length - c)]
+        noise_excess = float("nan")
+        if (self.noise_sigmas > 0.0 and grid.size >= 3
+                and (length - 2.0 * c) / (2.0 * c) >= self.noise_min_windows):
+            _core_all, excess_all = excess_profile(grid)
+            noise_excess = float(
+                1.4826 * np.median(np.abs(excess_all - np.median(excess_all))))
+        floor = (self.noise_sigmas * noise_excess
+                 if np.isfinite(noise_excess) else 0.0)
+
+        def excess_at(p: float) -> Optional[float]:
+            # Excess turning at p, or None where the window does not fit or
+            # the bend stays below the threshold or the noise floor.
+            # p での超過回転。窓が収まらないか、折れがしきい値かノイズ床に
+            # 届かなければ None。
+            if p < c or p > length - c:
+                return None
+            core, excess = excess_profile(np.array([p]))
+            if abs(float(core[0])) < turn_threshold:
+                return None
+            excess = float(excess[0])
+            return excess if excess >= max(turn_threshold, floor) else None
+
+        # Fine candidates: curvature maxima.
+        # 細かい候補：曲率の極大。
+        fine: List[Tuple[float, float]] = []
+        for i in range(1, curvature.size - 1):
+            if (curvature[i] >= curvature[i - 1] and curvature[i] > curvature[i + 1]
+                    and curvature[i] >= curvature_floor):
+                excess = excess_at(float(sm[i]))
+                if excess is not None:
+                    fine.append((excess, float(sm[i])))
+
+        # Coarse candidates: maxima of the window turning, only where no fine
+        # candidate passed nearby.
+        # 粗い候補：窓の回転の極大。近くに通過した細かい候補が無い場所だけ。
+        coarse: List[Tuple[float, float]] = []
+        if grid.size >= 3:
+            window_turn = np.abs(np.interp(grid + c, sm, heading)
+                                 - np.interp(grid - c, sm, heading))
+            for i in range(1, grid.size - 1):
+                if (window_turn[i] >= window_turn[i - 1]
+                        and window_turn[i] > window_turn[i + 1]
+                        and window_turn[i] >= turn_threshold):
+                    p = float(grid[i])
+                    excess = excess_at(p)
+                    if excess is not None and all(abs(p - q) > radius for _, q in fine):
+                        coarse.append((excess, p))
+
+        # Strongest first; a candidate within `radius` of a kept one is the
+        # same bend. The sort is stable, so equal strengths keep fine before
+        # coarse.
+        # 強い順に処理し、残した候補から `radius` 以内の候補は同じ折れとする。
+        # 安定ソートなので、強さが同じなら細かい候補が粗い候補より先に来る。
+        kept: List[Tuple[float, float]] = []
+        for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
+            if all(abs(p - q) > radius for _, q in kept):
+                kept.append((excess, p))
+
+        margin = END_MARGIN_WIDTHS * width
+        # Every kept bend, judged or not, bounds its neighbours' arms.
+        # 残したすべての折れが、判定の有無によらず、隣の折れの腕を区切る。
+        positions = sorted(q for _, q in kept)
+        kinks: List[Tuple[int, float, float]] = []
+        unjudged: List[int] = []
+        taken = set()
+        for excess, p in kept:
+            index = int(orig[int(np.argmin(np.abs(s - p)))])
+            # Two bends can only share a line point where the points are
+            # spaced wider than the suppression radius; the stronger, seen
+            # first, keeps it.
+            # 2 つの折れが同じ線の点を共有するのは、点の間隔が抑制半径より広い
+            # 場所だけである。先に来る強い方がその点を取る。
+            if index in taken:
+                continue
+            taken.add(index)
+            if margin <= p <= length - margin:
+                # The angle stored for the kink is the one between the arms
+                # beside the window, not pi minus the excess: the excess is what
+                # was tested, the arm angle is what the fiber's geometry is.
+                # キンクとして保存する角度は窓の脇の腕のなす角であり、pi から
+                # 超過を引いたものではない。超過は検定した量、腕の角は繊維の幾何である。
+                before = [q for q in positions if q < p]
+                after = [q for q in positions if q > p]
+                angle = _arm_interior_angle(
+                    sm, heading, p, width,
+                    max(before) if before else None,
+                    min(after) if after else None,
+                )
+                if not np.isfinite(angle):
+                    angle = np.pi - excess
+                kinks.append((index, angle, excess))
+            else:
+                unjudged.append(index)
+        kinks.sort()
+        kink_indices = np.array([k for k, _, _ in kinks], dtype=np.intp)
+        kink_angles = np.clip(
+            np.array([a for _, a, _ in kinks], dtype=np.float64),
+            _MIN_INTERIOR_ANGLE, np.pi - _MIN_INTERIOR_ANGLE,
+        )
+        kink_excess = np.array([e for _, _, e in kinks], dtype=np.float64)
+        return KinkJudgement(
+            kink_indices, kink_angles, kink_excess,
+            np.array(sorted(unjudged), dtype=np.intp), noise_excess,
+        )
+
     def kinks_and_decomposed_from_track(
         self,
         xtrack: NDArray,
         ytrack: NDArray,
     ) -> tuple[NDArray, NDArray, NDArray]:
         """
-        Detect kink and decomposition indices for a single ordered track.
-        順序付き 1 本のトラックから kink・分解点インデックスを検出する。
+        Judge a skeleton track by the polyline rule of bundle format 1.0.
+        バンドル形式 1.0 の折れ線規則でスケルトントラックを判定する。
 
-        Public wrapper over the piecewise-linear decomposition and angle-based
-        kink detection so callers can recompute features on a reconstructed
-        track (for example a fiber assembled from several fragments) without
-        reaching into the private helpers. The detector's own thresholds
-        (`threshold_distance`, `threshold_angle_from_decomposed_indices`) are
-        used, so the result matches the per-label detection in `__call__`.
-        折れ線分解と角度ベースの kink 検出の公開ラッパー。再構築したトラック
-        （複数断片から連結したファイバーなど）に対して、private ヘルパーへ直接
-        触れずに特徴点を再計算できるようにする。検出器自身のしきい値
-        （`threshold_distance`、`threshold_angle_from_decomposed_indices`）を
-        使うため、`__call__` のラベル単位検出と結果が一致する。
+        Kept only for bundles written before format 1.1, which were judged by
+        this rule on the skeleton track. A fibril reconnected or cut by the
+        height filter in such a bundle is judged here, so one image never
+        carries kinks from two rules; `kinks_on_line` judges everything else.
+        The detector's own thresholds (`threshold_distance`,
+        `threshold_angle_from_decomposed_indices`) are used.
+        形式 1.1 より前に書かれ、スケルトントラック上でこの規則により判定された
+        バンドルのためだけに残す。そのようなバンドルで再結合したフィブリルや高さ
+        フィルターで切り出したものはここで判定し、1 枚の画像に 2 つの規則のキンクが
+        混在しないようにする。それ以外はすべて `kinks_on_line` が判定する。検出器
+        自身のしきい値（`threshold_distance`、
+        `threshold_angle_from_decomposed_indices`）を使う。
 
         Parameters
         ----------
         xtrack
             X coordinates of the ordered skeleton track.
-            順序付き骨格トラックの x 座標列。
+            順序付きのスケルトントラックの x 座標列。
         ytrack
-            Y coordinates of the ordered skeleton track.
-            順序付き骨格トラックの y 座標列。
+            Y coordinates of the same track.
+            同じトラックの y 座標列。
 
         Returns
         -------
@@ -335,6 +1097,57 @@ class KinkDetector:
         kink_result
             `(kink_indices, kink_angles)` filtered by threshold.
             しきい値で抽出した `(kink_indices, kink_angles)`。
+
+        Notes
+        -----
+        A candidate is also required to be larger than its own uncertainty.
+        The decomposition localizes a vertex only to within
+        `threshold_distance` of the true path, so a vertex displaced by that
+        much across an arm of length ``A`` tilts the arm by about
+        ``threshold_distance / A`` radians, and the two arms together move the
+        interior angle by about ``2 * threshold_distance / A``. What the
+        threshold tests is not the angle but its distance below a straight
+        line, ``pi - angle``, so a candidate is kept only where
+
+            ``pi - angle > 2 * threshold_distance / min(arm_prev, arm_next)``
+
+        that is, where the bend being reported is at least as large as the
+        error bar on measuring it.
+        候補には、その値が自身の不確かさを上回ることも要求する。分解は頂点を
+        真の経路から `threshold_distance` の精度でしか局在化しないため、その量
+        だけずれた頂点は長さ ``A`` の腕を約 ``threshold_distance / A`` ラジアン
+        傾け、両腕あわせて内角を約 ``2 * threshold_distance / A`` 動かす。
+        しきい値が検定しているのは角度そのものではなく、直線からの不足
+        ``pi - angle`` であるから、候補は
+
+            ``pi - angle > 2 * threshold_distance / min(arm_prev, arm_next)``
+
+        を満たすものだけを残す。つまり、報告しようとしている折れが、それを測る
+        誤差棒と同じかそれ以上の大きさを持つ場合に限る。
+
+        No fixed minimum arm length is used, because how much support an angle
+        needs is not a constant: it depends on how sharp the angle is. A 120 degree bend is
+        60 degrees clear of straight and survives on a short arm; a 149 degree
+        bend is 31 degrees clear and needs three times as much before it can be
+        told from the vertex jitter. The rule is also free of any length scale
+        — `threshold_distance` and the arm are both in pixels and cancel — so
+        it means the same thing at any scan size, which a pixel count does not.
+        固定の最小腕長は使わない。角度が必要とする支持量は定数ではなく、角度の
+        鋭さに依存するためである。120 度の折れは直線から 60 度離れているので短い腕でも
+        残るが、149 度の折れは 31 度しか離れておらず、頂点の揺らぎと区別する
+        には 3 倍の腕を要する。また `threshold_distance` と腕はどちらも画素
+        単位で相殺するため長さスケールを含まず、画素数指定と違ってどの走査
+        サイズでも同じ意味を持つ。
+
+        The terminal arms are what this mainly removes. A track endpoint is a
+        decomposition vertex by construction, so a terminal arm can be as
+        short as one pixel, and after `imp_tools.remove_bp` many endpoints are
+        not fiber ends at all but cuts at a crossing, where the mask is at its
+        least symmetric about the ridge (docs/validation.md §4.9).
+        主に除かれるのは末端の腕である。トラックの端点は構成上必ず分解頂点に
+        なるため末端の腕は 1 画素まで短くなり得るうえ、`imp_tools.remove_bp`
+        の後では端点の多くが繊維の終端ではなく交差での切断であり、そこはマスク
+        が稜線に対して最も非対称になる場所である（docs/validation.ja.md §4.9）。
         """
         # Compute angles at decomposition midpoints and keep sharp bends.
         kink_indices = []
@@ -359,4 +1172,18 @@ class KinkDetector:
         norm2 = np.sqrt(v2x ** 2 + v2y ** 2)
         angles = np.arccos(dot / (norm1 * norm2))
         mask = angles <= threshold_angle
+
+        # Significance rule: see Notes. The bend must exceed the angular error
+        # the decomposition's vertex tolerance puts on measuring it. norm1 and
+        # norm2 are already the arm lengths in pixels, so no length scale
+        # enters and none has to be supplied.
+        # 有意性ルール（Notes 参照）。折れは、分解の頂点許容がその測定に与える
+        # 角度誤差を上回らなければならない。norm1 と norm2 は既に画素単位の腕長
+        # なので、長さスケールは入らず、与える必要もない。
+        arm = np.minimum(norm1, norm2)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            angular_error = np.where(arm > 0.0,
+                                     2.0 * self.threshold_distance / arm,
+                                     np.inf)
+        mask &= (np.pi - angles) > angular_error
         return mid_idx[mask], angles[mask]

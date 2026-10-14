@@ -34,8 +34,19 @@ class ProcessedImage:
         scale is unknown.
         1 ピクセルが表す実空間サイズ (nm/px)。スキャンスケール未知の場合は None。
     calibrated_image
-        Background-corrected AFM height image set by the calibrator.
-        キャリブレーション処理で設定される背景補正済み AFM 高さ画像。
+        Background-corrected AFM height image set by the calibrator. It is
+        never median filtered: the centerline and every height are read from
+        it, and it is the image the bundle stores.
+        キャリブレーション処理で設定される背景補正済み AFM 高さ画像。メディアン
+        フィルタは決してかけない。中心線とすべての高さはこれから読み、バンドルが
+        保存するのもこの画像である。
+    detection_image
+        The image segmentation and skeletonization read: `calibrated_image`
+        median filtered when `BGCalibrator.apply_median` is set, otherwise
+        `calibrated_image` itself. ``None`` until the calibrator has run.
+        セグメンテーションと細線化が読む画像。`BGCalibrator.apply_median` が
+        有効なら `calibrated_image` にメディアンフィルタをかけたもの、そうでなければ
+        `calibrated_image` そのもの。キャリブレーション処理が走るまで ``None``。
     binarized_image
         Binary fiber mask set by the segmenter.
         セグメンテーション処理で設定される繊維の二値マスク。
@@ -64,8 +75,38 @@ class ProcessedImage:
         Kink angles keyed by connected-component label.
         連結成分ラベルごとのキンク角度。
     decomposed_indices_by_label
-        Decomposition-point indices keyed by connected-component label.
-        連結成分ラベルごとの分解点インデックス。
+        Decomposition-point indices keyed by connected-component label. Empty
+        since bundle format 1.1, whose kink rule does not decompose the line;
+        kept because the bundle's ``dp`` key is written from it.
+        連結成分ラベルごとの分解点インデックス。バンドル形式 1.1 以降のキンク規則は
+        線を分解しないため空である。バンドルの ``dp`` キーをこれから書くために残す。
+    unjudged_indices_by_label
+        Indices of the bends the kink rule measured within 1.5 apparent widths
+        of a track end, where it does not judge them, keyed by label.
+        連結成分ラベルごとの、トラック端から見かけ幅 1.5 本分以内にあるため
+        キンク規則が判定しない折れのインデックス。
+    apparent_width_summary
+        Image-level record of the apparent widths the kink rule scaled its
+        lengths by: the median over traced components in pixels, how many
+        components there were, and how many fell back to the default width
+        (see `bundle_schema.APPARENT_WIDTH_KEY`). ``None`` until kink
+        detection has run.
+        キンク規則が長さを尺度付けした見かけ幅の画像単位の記録。追跡した成分に
+        わたる中央値（画素）、成分数、既定幅へ退避した成分数
+        （`bundle_schema.APPARENT_WIDTH_KEY` 参照）。キンク検出が走るまで ``None``。
+
+    Examples
+    --------
+    A container starts with only the raw heights; each pipeline stage fills
+    in its own field:
+
+    >>> import numpy as np
+    >>> from lib.processed_image import ProcessedImage
+    >>> image = ProcessedImage(original_AFM=np.zeros((64, 64)), name="scan")
+    >>> image.original_image.shape
+    (64, 64)
+    >>> image.calibrated_image is None
+    True
     """
 
     def __init__(
@@ -103,6 +144,7 @@ class ProcessedImage:
         # Store images produced by later pipeline stages.
         # 後続のパイプライン段階で生成される画像を保持する。
         self.calibrated_image: Optional[np.ndarray] = None
+        self.detection_image: Optional[np.ndarray] = None
         self.binarized_image: Optional[np.ndarray] = None
         self.skeleton_image: Optional[np.ndarray] = None
 
@@ -123,4 +165,12 @@ class ProcessedImage:
         # { label(int): ndarray of indices into that label's xtrack/ytrack }
         self.kink_indices_by_label: dict[int, np.ndarray] = {}
         self.kink_angles_by_label:  dict[int, np.ndarray] = {}
+        # The excess turning each kink was judged by (radians), index-aligned
+        # with `kink_angles_by_label`; written to the bundle as `ke`.
+        # 各キンクを判定した超過回転（ラジアン）。`kink_angles_by_label` と添字が
+        # 揃い、バンドルには `ke` として書く。
+        self.kink_excess_by_label: dict[int, np.ndarray] = {}
         self.decomposed_indices_by_label: dict[int, np.ndarray] = {}
+        self.unjudged_indices_by_label: dict[int, np.ndarray] = {}
+        self.all_kink_excess: Optional[np.ndarray] = None
+        self.apparent_width_summary: Optional[dict] = None

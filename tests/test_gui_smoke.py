@@ -17,13 +17,22 @@ is missing, a callback is misspelled, or a `lib.ui_tools` helper changed shape.
 ウィンドウがそもそも構築できない——を確実に捕捉する。
 """
 
+import os
+
+import numpy as np
 import pytest
 
 from conftest import requires_tk
 
+from lib.connect_selection import (
+    ChainMember, ConnectionPlan, connect_path_for, load_connect_plan,
+    save_connect_plan,
+)
+from lib.fiber_selection import exclusion_path_for, load_exclusions
+
 import guis.GUI01_Image_Preprocessor as gui01
 import guis.GUI02_PlotProfiler as gui02
-import guis.GUI03_Fiber_Height_Histogram as gui03
+import guis.GUI03_Fiber_Morphology_Statistics as gui03
 import guis.GUI04_Tracking_fiber as gui04
 
 pytestmark = requires_tk
@@ -68,3 +77,1143 @@ def test_gui03_window_builds(tk_app):
 
 def test_gui04_window_builds(tk_app):
     _assert_window_built(tk_app(gui04.App))
+
+
+def test_gui04_exclusion_controls_start_disabled(tk_app):
+    """
+    Undo, the settings window, and save are disabled on a clean start.
+    起動直後は取消・設定ウインドウ・保存のいずれも無効になっている。
+
+    Undo and the settings window act on the exclusion set, and save follows
+    the unsaved flag; with nothing excluded and nothing pending, all three can
+    only report that there is nothing to do.
+    取消と設定ウインドウは除外集合に対する操作、保存は未保存フラグに従う。除外
+    も保留中の変更も無い状態では、3 つとも「対象が無い」としか返せない。
+    """
+    app = tk_app(gui04.App)
+    assert app._excluded_records == []
+    assert app._exclusions_dirty is False
+    assert str(app._btn_undo_exclusion.cget("state")) == "disabled"
+    assert str(app._btn_manage_exclusions.cget("state")) == "disabled"
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+
+class _StubFiber:
+    """Minimal stand-in carrying only what exclusion and drawing code reads."""
+
+    def __init__(self, x0, y0, length=100.0):
+        self.data = (x0, y0, 2, 2, None)
+        self.xtrack = np.array([0, 1], dtype=int)
+        self.ytrack = np.array([0, 0], dtype=int)
+        # Reported in the exclusion log line.
+        # 除外時のログ行に出力される。
+        self.length = length
+
+
+class _StubImage:
+    """Minimal stand-in exposing the calibrated image the overview needs."""
+
+    def __init__(self):
+        self.calibrated_image = np.zeros((8, 8), dtype=float)
+
+
+def _stub_plan(*anchors):
+    """
+    Build a plan whose one chain joins the given anchor pixels.
+    与えられたアンカー画素を 1 本の連鎖で繋ぐプランを作る。
+
+    The anchors need not resolve to any fragment: these tests are about the
+    pending state and the button wiring, which read the plan itself.
+    アンカーがどの断片に対応している必要もない。これらのテストが対象とするのは
+    保留状態とボタンの結線であり、いずれもプラン自体を読むためである。
+    """
+    return ConnectionPlan(
+        chains=(tuple(ChainMember(anchor=a, flip=False) for a in anchors),),
+    )
+
+
+def test_gui04_overview_is_numbered_from_the_displayed_fibers(tk_app, monkeypatch):
+    """
+    Excluding a fiber renumbers the overview labels with the fiber table.
+    ファイバーを除外すると、全体像のラベルも一覧テーブルと同じ採番になる。
+
+    The overview shortcut draws every fiber with its position in
+    `current_fibers`. Exclusions are applied before reconnection, so by the
+    time the overview runs they are already out of `current_fibers`; what this
+    checks is that the labels still come from `_display_fibers`, the one list
+    the table is built from, and that the excluded count reaches the title.
+    全体像のショートカットは全ファイバーを `current_fibers` 内の位置で描画する。
+    除外は再結合より前に適用されるため、全体像が動く時点で既に `current_fibers`
+    から取り除かれている。ここで確認するのは、ラベルが一覧テーブルの構築元と同じ
+    `_display_fibers` から採番されること、および除外件数がタイトルへ届くことである。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    app.current_fibers = [_StubFiber(0, 0), _StubFiber(4, 0), _StubFiber(0, 4)]
+
+    calls = []
+    monkeypatch.setattr(
+        app, "_draw_overview_background",
+        lambda **kwargs: calls.append(kwargs),
+    )
+
+    app._rebuild_overview_artists()
+    assert calls[-1].get("labeled_fibers") is None, (
+        "with nothing excluded the overview draws every fiber as-is"
+    )
+
+    # The middle fiber was excluded, so the curated population holds the other
+    # two and the sidecar keeps its anchor.
+    # 中央のファイバーが除外された状態。キュレーション済み母集団には残り 2 本が
+    # あり、サイドカーはそのアンカーを保持している。
+    app.current_fibers = [_StubFiber(0, 0), _StubFiber(0, 4)]
+    app._excluded_records = [{"x": 4, "y": 0, "note": ""}]
+    app._rebuild_overview_artists()
+
+    displayed = app._display_fibers()
+    assert len(displayed) == 2
+    assert calls[-1]["labeled_fibers"] == list(enumerate(displayed))
+    assert "1 excluded" in calls[-1]["title_suffix"]
+
+
+def test_gui04_batch_exclusion_undoes_in_one_press(tk_app, monkeypatch):
+    """
+    Excluding several selected fibers is taken back by one undo press.
+    複数選択したファイバーの除外は、取り消し 1 回でまとめて戻る。
+
+    Debris is judged in groups while looking at the overview, so a mis-click
+    must give back the act the user performed, not the last anchor that act
+    happened to write.
+    ゴミは全体像を見ながらまとめて判断するため、誤クリックの取り消しは、その操作
+    がたまたま最後に書いたアンカー 1 件ではなく、ユーザーが行った操作を戻さなけれ
+    ばならない。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    fibers = [_StubFiber(0, 0), _StubFiber(4, 0), _StubFiber(0, 4)]
+    app.current_fibers = fibers
+    app.current_fragments = fibers
+    # The rebuild after an exclusion needs a real measurement; this test is
+    # about the record bookkeeping, so stub it out.
+    # 除外後の再構築は実際の計測を必要とするが、本テストの対象は記録の管理なので
+    # その部分は差し替える。
+    monkeypatch.setattr(app, "_recurate_population", lambda: None)
+
+    app._sel_indices = [0, 2]
+    app._sel_idx = 0
+    app._on_exclude_selected()
+
+    assert len(app._excluded_records) == 2
+    assert app._exclusion_groups == [2]
+
+    app._on_undo_last_exclusion()
+
+    assert app._excluded_records == []
+    assert app._exclusion_groups == []
+
+
+def test_gui04_non_isolated_exclusion_is_an_ordinary_exclusion(tk_app, monkeypatch):
+    """
+    "非孤立を除外" records anchors and undoes exactly like "選択を除外".
+    「非孤立を除外」は「選択を除外」と同じようにアンカーを記録し、同じように戻る。
+
+    Making it an exclusion rather than a view filter is the whole point of the
+    feature: the judgement then survives the session in the sidecar, is listed
+    with its reason in 「除外設定」, and comes back in one undo press. The
+    note is what separates these from fibers rejected by eye.
+    表示フィルターではなく除外にしたことが本機能の要点である。これにより判断は
+    サイドカーとしてセッションを越えて残り、「除外設定」に理由付きで一覧され、
+    取り消し 1 回で戻る。メモは目視で棄却したファイバーとの区別を与える。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    fibers = [_StubFiber(0, 0), _StubFiber(4, 0), _StubFiber(0, 4)]
+    app.current_fibers = fibers
+    app.current_fragments = fibers
+    monkeypatch.setattr(app, "_recurate_population", lambda: None)
+    monkeypatch.setattr(gui04.messagebox, "askyesno", lambda *a, **k: True)
+    # Only the first fiber was measured over its whole length; the other two
+    # are what the button has to exclude.
+    # 全長を計測できたのは先頭のみで、残る 2 本が除外対象となる。
+    monkeypatch.setattr(
+        gui04, "isolated_fiber_flags", lambda *a, **k: [True, False, False],
+    )
+
+    app._on_exclude_non_isolated()
+
+    assert len(app._excluded_records) == 2
+    assert all(r["note"] == "not isolated" for r in app._excluded_records)
+    assert app._exclusion_groups == [2], "one press is one undo step"
+
+    app._on_undo_last_exclusion()
+
+    assert app._excluded_records == []
+    assert app._exclusion_groups == []
+
+
+def test_gui04_non_isolated_exclusion_judges_the_measured_population(
+    tk_app, monkeypatch
+):
+    """
+    The isolation verdict is taken on `current_fibers`, not on the display list.
+    孤立判定は表示リストではなく `current_fibers` に対して行う。
+
+    With the height filter active the display list holds sub-segments cut out
+    of a fibril, whose ends are the filter's cuts rather than the fiber's own,
+    so "was this measured over its whole length?" has no meaning for them. The
+    verdict has to be taken on the fibers as they were traced — which is also
+    what lets the height filter be applied to the isolated population
+    afterwards, instead of the two narrowings having to exclude each other.
+    高さフィルターが有効なとき、表示リストはフィブリルから切り出された部分区間を
+    保持する。その端はファイバー本来の端ではなくフィルターの切断面であるため、
+    「全長を計測できたか」という問い自体が成立しない。判定は追跡された状態の
+    ファイバーに対して行わなければならない。これにより、2 つの絞り込みを排他に
+    することなく、孤立ファイバーの母集団へ高さフィルターを後からかけられる。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    traced = [_StubFiber(0, 0), _StubFiber(4, 0)]
+    app.current_fibers = traced
+    app.current_fragments = traced
+    # A height filter is on, so the display list is a different, longer list of
+    # sub-segments; the verdict must not be taken on it.
+    # 高さフィルターが有効で、表示リストは別物（部分区間の、より長いリスト）で
+    # ある。判定をこちらに対して行ってはならない。
+    app._filter_active = True
+    app._filtered_fibers = [_StubFiber(0, 0), _StubFiber(1, 0), _StubFiber(4, 0)]
+    monkeypatch.setattr(app, "_recurate_population", lambda: None)
+    monkeypatch.setattr(gui04.messagebox, "askyesno", lambda *a, **k: True)
+
+    judged = []
+
+    def _flags(image, fibers, params=None):
+        judged.append(list(fibers))
+        return [True] * len(fibers)
+
+    monkeypatch.setattr(gui04, "isolated_fiber_flags", _flags)
+    monkeypatch.setattr(gui04.messagebox, "showinfo", lambda *a, **k: None)
+
+    app._on_exclude_non_isolated()
+
+    assert judged, "the button has to reach the isolation test"
+    assert judged[-1] == traced
+
+
+def test_gui04_non_isolated_exclusion_requires_no_connection(tk_app, monkeypatch):
+    """
+    The button refuses while anything is connected, and changes nothing.
+    何かが連結されている間、本ボタンは実行を拒否し、何も変更しない。
+
+    Isolation is defined on the fragments as traced, and connection joins a
+    fiber across a crossing into the network so that it stops being isolated.
+    The two are alternative answers to fragmentation — measure only what is
+    whole, or make it whole — so the precondition is reported rather than
+    fixed silently: taking the connection apart here would discard decisions
+    as a side effect of pressing an exclusion button.
+    孤立は追跡された状態の断片に対して定義され、連結は交差を越えてファイバーを
+    ネットワークへつなぐため、そのファイバーは孤立でなくなる。両者は断片化に対する
+    代替の答え（完全なものだけを測るか、完全にするか）であるため、前提条件は黙って
+    修正せず報告する。ここで連結を解体すると、除外ボタンを押した副作用として判断が
+    捨てられてしまう。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    app.current_fibers = [_StubFiber(0, 0)]
+    app.current_fragments = app.current_fibers
+    app.connect_plan = _stub_plan((0, 0), (5, 5))
+
+    informed = []
+    monkeypatch.setattr(
+        gui04.messagebox, "showinfo", lambda *a, **k: informed.append(a),
+    )
+    monkeypatch.setattr(gui04, "isolated_fiber_flags", _unreachable_flags)
+
+    app._on_exclude_non_isolated()
+
+    assert informed, "the precondition has to be reported"
+    assert app._excluded_records == []
+    assert app.connect_plan.chains, "the connection must be left alone"
+
+
+def _unreachable_flags(*args, **kwargs):
+    """Fail if the isolation test runs when the precondition rejects the press."""
+    raise AssertionError("isolation must not be evaluated with connection on")
+
+
+def test_gui04_curation_save_starts_disabled(tk_app):
+    """
+    The curation-save button is disabled until a dataset is loaded.
+    データセットを読み込むまで、キュレーションの保存ボタンは無効である。
+
+    There is no bundle to write the sidecars beside, so the button can only
+    report that there is nothing to do.
+    サイドカーを書き出す対象のバンドルが無いため、ボタンは「対象が無い」としか
+    返せない。
+    """
+    app = tk_app(gui04.App)
+    assert app._connect_saved_key is None
+    assert app._curation_dirty() is False
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+
+def test_gui04_curation_pending_covers_connection_as_well_as_exclusions(tk_app):
+    """
+    One pending state spans both sidecars, and follows content not clicks.
+    保留状態は 1 つで両サイドカーにまたがり、クリックの有無ではなく内容に従う。
+
+    They are saved by one press, so they must be tracked as one state:
+    tracking them separately is what let the pair on disk record a combination
+    that was never on screen. Turning a switch and turning it back leaves
+    nothing to write, exactly as an exclusion followed by its undo does.
+    両者は 1 回の押下で保存されるため、1 つの状態として追跡しなければならない。
+    別々に追跡していたことが、ディスク上の 2 ファイルが画面に一度も存在しなかった
+    組み合わせを記録する原因だった。スイッチを切り替えて戻せば書き出すものは残ら
+    ない。除外してから取り消した場合と同じである。
+    """
+    app = tk_app(gui04.App)
+    # Stand in for a loaded dataset whose sidecars match the current state.
+    # サイドカーが現在の状態と一致している、読み込み済みデータセットを模す。
+    app.current_image = _StubImage()
+    app._connect_saved_key = app._current_connect_key()
+    app._refresh_curation_button()
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+    app.connect_plan = _stub_plan((1, 1), (2, 2))
+    app._refresh_curation_button()
+    assert app._curation_dirty() is True
+    assert str(app._btn_save_curation.cget("state")) == "normal"
+
+    app.connect_plan = gui04.ConnectionPlan()
+    app._refresh_curation_button()
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+    # An exclusion change alone also lights the one button.
+    # 除外側の変更だけでも、この 1 つのボタンが点灯する。
+    app._exclusions_dirty = True
+    app._refresh_curation_button()
+    assert str(app._btn_save_curation.cget("state")) == "normal"
+
+
+def test_gui04_thresholds_alone_are_never_pending(tk_app):
+    """
+    Editing a threshold changes no fiber, so it is never something to save.
+    しきい値の編集はどのファイバーも変えないため、保存対象になることはない。
+
+    Thresholds are inputs to the automatic search, and the search is an action
+    the user takes; once the chains are recorded they no longer take part in
+    building a fiber. Announcing an edit as pending would prompt on every
+    dataset switch for a difference that changes no number.
+    しきい値は自動探索への入力であり、探索はユーザーが起こす操作である。連鎖が
+    記録された後、しきい値はファイバーの構築に関与しない。編集を保留として知らせ
+    ると、どの数値も変えない差分のためにデータセット切替のたびに確認が出ることに
+    なる。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    app._connect_saved_key = app._current_connect_key()
+    app.connect_params = gui04.ConnectParams(clusters_range=44.0)
+    assert app._curation_dirty() is False
+
+    # Still nothing to save once a connection exists and is recorded.
+    # 連結が存在し記録済みであっても、しきい値の変更だけでは保存対象にならない。
+    app.connect_plan = _stub_plan((1, 1), (2, 2))
+    app._connect_saved_key = app._current_connect_key()
+    app.connect_params = gui04.ConnectParams(clusters_range=7.0)
+    assert app._curation_dirty() is False
+
+
+def test_gui04_a_bundle_without_a_sidecar_keeps_the_thresholds(
+    tk_app, tmp_path
+):
+    """
+    An unrecorded bundle starts unconnected but keeps the tuned thresholds.
+    未記録のバンドルは未連結で始まるが、調整済みのしきい値は保たれる。
+
+    A connection result cannot carry over to another image, because its chains
+    name fragments of the image it was made on; the thresholds can, and
+    resetting them at every step of a folder would undo the user's tuning.
+    連結結果は別の画像へ持ち越せない。その連鎖は、作られた画像の断片を指している
+    ためである。しきい値は持ち越せるものであり、フォルダを 1 枚進むたびにリセット
+    してはユーザーの調整を無に帰す。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    tuned = gui04.ConnectParams(clusters_range=33.0)
+    app.connect_params = tuned
+    app.connect_plan = _stub_plan((1, 1), (2, 2))
+
+    app._restore_connect_plan(os.path.join(tmp_path, "unrecorded"))
+
+    assert app.connect_params == tuned
+    assert app.connect_plan.chains == ()
+    app._refresh_curation_button()
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+
+def test_gui04_an_unrecorded_bundle_with_connection_off_is_not_pending(
+    tk_app, tmp_path
+):
+    """
+    A missing sidecar compares equal to "not connected".
+    サイドカーが無い状態は「連結なし」と等価に比較される。
+
+    Absence and a stored result with no chains measure identically, so the
+    common case of opening an uncurated bundle must not raise a save prompt.
+    ファイルの不在と、連鎖を持たない保存済み結果は計測上等価であるため、未
+    キュレーションのバンドルを開くという通常の操作で保存確認が出てはならない。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+
+    app._restore_connect_plan(os.path.join(tmp_path, "unrecorded"))
+
+    assert app._curation_dirty() is False
+
+
+def test_gui04_one_save_keeps_both_sidecars_describing_one_screen(
+    tk_app, tmp_path
+):
+    """
+    A save-toggle-curate-save sequence leaves the two sidecars in agreement.
+    保存・切替・キュレーション・保存の操作手順の後も、2 つのサイドカーが一致すること。
+
+    Save with connection on, turn it off, curate as fragments, save again.
+    With a save button of its own for each, only the exclusion file would
+    advance and the connection file would still say "connected", so GUI03
+    would aggregate whole fibrils where the window shows fragments, with
+    nothing to say so. One press writes both, so whatever is on disk after any
+    save is a state that was on screen.
+    連結 ON で保存し、OFF にして断片としてキュレーションし、再び保存する。両者に
+    別々の保存ボタンがあると除外ファイルだけが進み、連結ファイルは「連結する」と
+    言ったままになる。その結果、ウインドウが断片を表示しているのに GUI03 は
+    フィブリルを集計し、それを知らせるものが無い。1 回の押下で両方を書くため、
+    任意の保存の後にディスク上にあるのは画面に存在した状態である。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    app.current_stem = os.path.join(tmp_path, "scan")
+    bundle = app.current_stem + ".b2z"
+
+    # Step 1: connected, saved.
+    # 手順 1: 連結した状態で保存。
+    app.connect_plan = _stub_plan((1, 1), (2, 2))
+    assert app._on_save_curation() is True
+    assert load_connect_plan(connect_path_for(bundle)).chains
+
+    # Step 2: connection taken apart, fibers excluded as fragments, saved.
+    # 手順 2: 連結を解除し、断片としてファイバーを除外して保存。
+    app.connect_plan = gui04.ConnectionPlan()
+    app._excluded_records = [{"x": 1, "y": 2, "note": "debris"}]
+    app._exclusions_dirty = True
+    assert app._on_save_curation() is True
+
+    # Both files describe the same screen: not connected, one exclusion.
+    # 両ファイルが同じ画面を記述している。連結なし、除外 1 件。
+    assert load_connect_plan(connect_path_for(bundle)).chains == ()
+    assert len(load_exclusions(exclusion_path_for(bundle))) == 1
+    assert app._curation_dirty() is False
+
+
+def test_gui04_a_saved_sidecar_is_restored_on_load(tk_app, tmp_path):
+    """
+    A bundle that records how it should be connected is shown that way.
+    連結方法を記録したバンドルは、その通りに表示される。
+
+    Otherwise GUI04's view and GUI03's aggregation of the same file could
+    disagree, which is the whole point of storing the decision.
+    そうでなければ、同じファイルについて GUI04 の表示と GUI03 の集計が食い違い
+    うる。決定を保存する意義はまさにそこにある。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    stem = os.path.join(tmp_path, "scan")
+    saved = gui04.ConnectionPlan(
+        chains=_stub_plan((3, 4), (7, 8)).chains,
+        params=gui04.ConnectParams(clusters_range=12.5),
+    )
+    save_connect_plan(connect_path_for(stem + ".b2z"), "scan.b2z", saved)
+
+    app._restore_connect_plan(stem)
+
+    assert len(app.connect_plan.chains) == 1
+    assert app.connect_params.clusters_range == 12.5
+    app._refresh_curation_button()
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+
+def test_gui03_offers_connection_only_for_bundle_input(tk_app):
+    """
+    The connect switch is disabled for fiber CSV input, like the exclusion one.
+    ファイバー CSV 入力では、除外と同様に連結スイッチも無効になる。
+
+    A CSV was exported from the population GUI04 was displaying, so its
+    connection state is already baked into the rows.
+    CSV は GUI04 が表示していた母集団から出力されているため、連結状態は既に行へ
+    反映されている。
+    """
+    app = tk_app(gui03.App)
+    assert str(app.chk_connection.cget("state")) == "normal"
+
+    app.input_var.set(gui03.INPUT_FIBER_CSV)
+    app._on_input_change()
+    assert str(app.chk_connection.cget("state")) == "disabled"
+    assert str(app.chk_exclusions.cget("state")) == "disabled"
+
+
+def test_gui04_reanalysis_keeps_unsaved_exclusions(tk_app, monkeypatch):
+    """
+    Re-analyzing the loaded dataset carries its exclusions through untouched.
+    読み込み済みデータセットの再解析は、その除外に手を触れず引き継ぐ。
+
+    Turning fiber connection on, changing the scale, or editing the connection
+    parameters all re-analyze the dataset that is staying loaded. Routing that
+    through the dataset-switch path asked whether to save the exclusions first
+    and discarded them on "no", so a user who had curated a scan and then
+    pressed "ファイバー連結" lost the curation. Saving is a deliberate act, so
+    the set lives in memory until the user saves it and a re-analysis must not
+    consult the sidecar.
+    ファイバー連結の ON、スケール変更、連結パラメータの編集は、いずれも読み込まれた
+    ままのデータセットを再解析する。これをデータセット切替の経路に通すと、先に除外を
+    保存するか尋ね、「いいえ」で破棄していた。そのため、走査像をキュレーションした
+    後に「ファイバー連結」を押したユーザーはその作業を失っていた。保存は意図的な
+    操作であり、集合はユーザーが保存するまでメモリ上に存在するので、再解析が
+    サイドカーを参照してはならない。
+    """
+    app = tk_app(gui04.App)
+    app.current_stem = "dataset"
+    app.current_image = _StubImage()
+
+    def _unexpected(*_args, **_kwargs):
+        raise AssertionError("a re-analysis must not prompt about exclusions")
+
+    monkeypatch.setattr(app, "_confirm_unsaved_curation", _unexpected)
+    started = []
+    monkeypatch.setattr(
+        app, "_start_analysis",
+        lambda stem, reuse_exclusions=False: started.append((stem, reuse_exclusions)),
+    )
+
+    app._reload_current_file()
+
+    assert started == [("dataset", True)]
+
+
+def test_gui04_fiber_table_allows_multiple_selection(tk_app):
+    """
+    The fiber table selects like Explorer, and re-enables that way after load.
+    ファイバー一覧は Explorer と同じ選択方式で、読み込み後もその方式に戻る。
+    """
+    app = tk_app(gui04.App)
+    assert str(app.fiber_tree.cget("selectmode")) == "extended"
+
+    app._set_ui_enabled(False)
+    assert str(app.fiber_tree.cget("selectmode")) == "none"
+
+    app._set_ui_enabled(True)
+    assert str(app.fiber_tree.cget("selectmode")) == "extended"
+
+
+def test_gui04_clean_exclusions_leave_without_prompting(tk_app, monkeypatch):
+    """With nothing unsaved, leaving a dataset asks nothing."""
+    app = tk_app(gui04.App)
+
+    def _unexpected(*_args, **_kwargs):
+        raise AssertionError("a clean exclusion set must not prompt")
+
+    monkeypatch.setattr(gui04.messagebox, "askyesnocancel", _unexpected)
+    assert app._confirm_unsaved_curation() is True
+
+
+def test_gui04_unsaved_exclusions_block_leaving_on_cancel(tk_app, monkeypatch):
+    """
+    Cancelling the unsaved-exclusion prompt stops the caller from proceeding.
+    未保存の除外の確認をキャンセルすると、呼び出し側は処理を続行しない。
+
+    Manual saving is only safe if leaving a dataset cannot silently drop the
+    work, so this guard is what every exit path relies on.
+    手動保存が成立するのは、データセットからの離脱が作業を黙って捨てない場合に
+    限る。全ての離脱経路がこのガードに依存している。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    app._excluded_records = [{"x": 1, "y": 2, "note": ""}]
+    app._exclusions_dirty = True
+
+    monkeypatch.setattr(gui04.messagebox, "askyesnocancel", lambda *a, **k: None)
+    assert app._confirm_unsaved_curation() is False
+    # Cancelling keeps the work pending rather than resolving it either way.
+    # キャンセルは、どちらにも決着させず作業を保留のまま残す。
+    assert app._exclusions_dirty is True
+
+    # Declining discards the change and lets the caller proceed.
+    # 「いいえ」は変更を破棄し、呼び出し側の処理を続行させる。
+    monkeypatch.setattr(gui04.messagebox, "askyesnocancel", lambda *a, **k: False)
+    assert app._confirm_unsaved_curation() is True
+    assert app._exclusions_dirty is False
+
+
+def test_gui04_undoing_every_exclusion_leaves_nothing_unsaved(tk_app, monkeypatch):
+    """
+    A set walked back to what is on disk stops counting as unsaved.
+    ディスク上の内容まで戻した集合は、未保存として扱われなくなる。
+
+    The unsaved flag decides both the save button and the prompt raised on the
+    way out of a dataset, so marking any touch of the set as pending asked the
+    user to save or discard a difference that did not exist. A confirmation
+    with nothing at stake trains the reflex that loses the work when the
+    prompt is real.
+    未保存フラグは保存ボタンと、データセットからの離脱時に出る確認ダイアログの
+    両方を決める。そのため集合に触れただけで保留扱いにすると、存在しない差分の
+    保存・破棄をユーザーに尋ねることになる。失うものが無い確認は、本当に必要な
+    確認のときに作業を失う反射を育てる。
+    """
+    app = tk_app(gui04.App)
+    app.current_image = _StubImage()
+    fibers = [_StubFiber(0, 0), _StubFiber(4, 0), _StubFiber(0, 4)]
+    app.current_fibers = fibers
+    app.current_fragments = fibers
+    monkeypatch.setattr(app, "_recurate_population", lambda: None)
+
+    app._sel_indices = [0, 2]
+    app._sel_idx = 0
+    app._on_exclude_selected()
+
+    assert app._exclusions_dirty is True
+    assert str(app._btn_save_curation.cget("state")) == "normal"
+
+    app._on_undo_last_exclusion()
+
+    assert app._excluded_records == []
+    assert app._exclusions_dirty is False
+    assert str(app._btn_save_curation.cget("state")) == "disabled"
+
+    def _unexpected(*_args, **_kwargs):
+        raise AssertionError("an unchanged exclusion set must not prompt")
+
+    monkeypatch.setattr(gui04.messagebox, "askyesnocancel", _unexpected)
+    assert app._confirm_unsaved_curation() is True
+
+    # The order the records sit in is not content: an anchor excludes whatever
+    # fiber passes through it, so re-excluding the same fibers in another order
+    # leaves nothing to write.
+    # レコードの並び順は内容ではない。アンカーはそこを通るファイバーを除外する
+    # ものであり、同じファイバーを別の順序で除外し直しても書き出すものは無い。
+    records = [{"x": 1, "y": 2, "note": ""}, {"x": 3, "y": 4, "note": "not isolated"}]
+    assert (gui04.exclusion_state_key(records)
+            == gui04.exclusion_state_key(list(reversed(records))))
+    assert (gui04.exclusion_state_key(records)
+            != gui04.exclusion_state_key(records[:1]))
+
+
+def test_gui03_worker_stops_when_bin_edges_fail(tk_app, tmp_path, monkeypatch):
+    """
+    A failure building the bin edges reports once and ends the worker.
+    ビン境界の生成に失敗したとき、1 回だけ報告してワーカーを終了する。
+
+    This one worker path is worth pinning because its failure is invisible:
+    the fatal message reaches the user either way, so an unhandled exception
+    raised afterwards would only surface on stderr, which a windowed or frozen
+    build does not show.
+    このワーカー経路だけを固定するのは、失敗が目に見えないため。fatal 通知は
+    どちらにせよユーザーへ届くので、その後に送出される未処理例外は stderr に
+    しか現れず、ウィンドウアプリや凍結ビルドでは表示されない。
+    """
+    app = tk_app(gui03.App)
+
+    folder = tmp_path / "bundles"
+    folder.mkdir()
+    # _find_pairs only filters on the extension; the contents never get read
+    # because _collect_bundle_values is replaced below.
+    (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+
+    monkeypatch.setattr(
+        app, "_collect_bundle_values",
+        lambda paths, param, unit, **kwargs: ([1.0, 2.0, 3.0], None, 3, 1, []),
+    )
+
+    def _raise(*_args, **_kwargs):
+        raise MemoryError("simulated allocation failure")
+
+    monkeypatch.setattr(gui03.np, "arange", _raise)
+
+    app._worker_run({
+        "groups": [{
+            "id": "g", "name": "G", "color": "#1f77b4",
+            "folders": [str(folder)],
+        }],
+        "param": gui03.PARAM_HEIGHT,
+        "unit": gui03.UNIT_PIXEL,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 10.0, "step": 0.2,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    kinds = []
+    while not app.ui_queue.empty():
+        kinds.append(app.ui_queue.get_nowait()[0])
+
+    assert kinds.count("fatal") == 1
+    assert "done" not in kinds
+
+
+def test_gui03_non_fatal_notices_stay_in_the_log(tk_app, silence_dialogs):
+    """
+    A completed run reports its notices in the log and opens no dialog.
+    完了した実行は通知をログに出し、ダイアログを開かない。
+
+    Most notices are routine — samples outside the plotted range, a group too
+    small for a histogram shape — so a modal dialog would interrupt every run
+    and stop being read. The log panel is always on screen and carries the
+    same text.
+    通知の大半は日常的なもの（描画範囲外の標本、ヒストグラムの形が読めない小さな
+    グループ）であり、モーダルダイアログは毎回の実行を中断させ、やがて読まれなく
+    なる。ログ欄は常に画面上にあり、同じ本文を表示する。
+    """
+    app = tk_app(gui03.App)
+    dialogs = silence_dialogs(gui03)
+
+    counts = np.array([2, 1], dtype=float)
+    app._handle_done({
+        "results": [{
+            "id": "g", "name": "G", "color": "#1f77b4",
+            "values": np.array([1.0, 2.0, 3.0]), "weights": None,
+            "mean": 2.0, "std": 0.8, "median": 2.0, "q1": 1.5, "q3": 2.5,
+            "n_samples": 3.0, "n_raw": 3, "n_fibers": 3, "n_images": 1,
+            "counts": counts, "total": float(counts.sum()), "mode": 1.5,
+        }],
+        "edges": np.array([0.0, 1.0, 2.0]),
+        "param": gui03.PARAM_HEIGHT,
+        "unit": gui03.UNIT_FIBER,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "comparisons": [],
+        "comparison_note": "",
+        "yaxis_mode": "density",
+        "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+        "errors": ["notice one", "notice two"],
+    })
+
+    assert dialogs == []
+    log = app.log_text.get("1.0", "end")
+    assert "notice one" in log
+    assert "notice two" in log
+
+
+def test_gui04_fiber_table_shows_straightness_and_curvature(tk_app, tmp_path):
+    """
+    The fiber table reports the per-fiber shape values GUI03 aggregates.
+    ファイバー一覧は、GUI03 が集約するファイバーごとの形状値を表示する。
+
+    GUI03 only ever shows these pooled into a distribution, where a wrong
+    value is invisible. Putting them beside the fiber they describe is the
+    only way a user can check them against the rendered fiber, so the columns
+    existing and being filled is the property worth pinning.
+    GUI03 はこれらを分布としてしか示さないため、値が誤っていても気付けない。
+    対象のファイバーの隣に並べることだけが、描画されたファイバーと照合する手段
+    である。よって列が存在し値が入ることが、固定すべき性質である。
+    """
+    from lib.measure import measure_bundle
+    from lib.pipeline import ProcParams, process_file
+    from conftest import write_synthetic_fiber_txt
+
+    txt = write_synthetic_fiber_txt(tmp_path)
+    out_dir = os.path.join(tmp_path, "out")
+    os.makedirs(out_dir)
+    bundle = process_file(txt, ProcParams(bg_method="tophat"),
+                          output_dir=out_dir).bundle_path
+    result = measure_bundle(bundle, scale_um=1.92)
+
+    app = tk_app(gui04.App)
+    assert "straightness" in app.fiber_tree.cget("columns")
+    curvature_col = [c for c in app.fiber_tree.cget("columns")
+                     if str(c).startswith("curvature")]
+    assert curvature_col, "the table must carry a curvature column"
+
+    app.current_image = result.image
+    app.current_fibers = result.fibers
+    # Empty the cache so the table recomputes, which is the path the height
+    # filter takes; it must fill the same columns.
+    # キャッシュを空にしてテーブル側で再計算させる。高さフィルターが通る経路で
+    # あり、同じ列が埋まらなければならない。
+    app._fiber_stats = []
+    app._populate_fiber_table(result.fibers)
+
+    rows = app.fiber_tree.get_children("")
+    assert len(rows) == len(result.fibers)
+    values = app.fiber_tree.item(rows[0])["values"]
+    cols = list(app.fiber_tree.cget("columns"))
+    straight = float(values[cols.index("straightness")])
+    # The synthetic fiber is drawn with one bend, so it is neither a straight
+    # line nor a doubled-back tangle.
+    # 合成ファイバーは折れ目 1 つで描かれるため、直線でも折り返した塊でもない。
+    assert 0.5 < straight <= 1.0
+    assert straight == pytest.approx(result.stats[0].straightness, abs=5e-4)
+
+    # The recomputed row marks a lower-bound length exactly as the stats do.
+    # 再計算した行は、統計値と同じ基準で下限値の長さに印を付ける。
+    prefix = "≥ " if gui04.length_is_lower_bound(result.stats[0]) else ""
+    assert str(values[cols.index("length (nm)")]) == (
+        prefix + f"{result.fibers[0].length:.0f}")
+
+    curvature = values[cols.index(curvature_col[0])]
+    assert str(curvature).strip(), "a fiber longer than the window is measurable"
+    assert float(curvature) > 0.0
+
+
+def test_gui04_blank_curvature_cell_for_a_fiber_short_of_the_window(tk_app):
+    """
+    A fiber the curvature window cannot span leaves the cell blank, not zero.
+    曲率窓を張れないファイバーのセルは 0 ではなく空欄になる。
+
+    A zero would read as "perfectly straight", which is the opposite of "not
+    measured" and would silently enter any comparison the user makes by eye.
+    0 は「完全な直線」と読まれ、「未計測」とは正反対の意味になる。目視での比較に
+    そのまま紛れ込んでしまう。
+    """
+    assert gui04.blank_if_nan(float("nan"), "{0:.2f}") == ""
+    assert gui04.blank_if_nan(3.14159, "{0:.2f}") == "3.14"
+
+
+def test_gui03_and_gui04_agree_on_the_kink_quantities(tk_app):
+    """
+    GUI03's per-fiber kink values come from the same `lib.measure` functions
+    GUI04 shows, so a value checked beside a fiber is the value histogrammed.
+    GUI03 のファイバー単位のキンク値は、GUI04 が表示するのと同じ `lib.measure` の
+    関数から得る。ファイバーの横で確認した値が、そのままヒストグラム化される。
+
+    Two separate implementations of "the kink angle of a fiber" would let the
+    two windows disagree, which is exactly what the GUI04 columns exist to
+    rule out.
+    「ファイバーのキンク角」の実装が 2 つあると 2 つのウインドウが食い違いうる。
+    それを排除することこそが GUI04 の列の存在理由である。
+    """
+    from lib.measure import FiberStats, fiber_kink_angle, fiber_kink_density
+
+    stat = FiberStats(
+        index=0, length_nm=2000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=3, kink_angles_deg=(100.0, 120.0, 170.0),
+        straightness=0.8,
+    )
+    assert gui03._fiber_value(stat, gui03.PARAM_KINK_ANGLE) == pytest.approx(
+        fiber_kink_angle(stat)
+    )
+    assert gui03._fiber_value(stat, gui03.PARAM_KINK_DENSITY) == pytest.approx(
+        fiber_kink_density(stat)
+    )
+
+    # A kinkless fiber has no angle to contribute, but its density is a real
+    # zero, so GUI03 must drop the first and keep the second.
+    # キンクの無いファイバーは寄与する角度を持たないが、密度は実在の 0 である。
+    # GUI03 は前者を落とし、後者は残さなければならない。
+    kinkless = FiberStats(
+        index=1, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=0, kink_angles_deg=(), straightness=1.0,
+    )
+    assert gui03._fiber_value(kinkless, gui03.PARAM_KINK_ANGLE) is None
+    assert gui03._fiber_value(kinkless, gui03.PARAM_KINK_DENSITY) == 0.0
+
+
+def test_gui04_fiber_table_covers_every_gui03_quantity(tk_app):
+    """
+    Every GUI03 quantity is readable per fiber in GUI04, except kink angle.
+    GUI03 の計測量は、キンク角を除きすべて GUI04 でファイバーごとに読める。
+
+    GUI03 shows these only pooled into a distribution, where a wrong value is
+    invisible. This test is what keeps a newly added GUI03 quantity from
+    shipping without a way for the user to check it against a real fiber.
+    GUI03 はこれらを分布としてしか示さないため、値が誤っていても気付けない。この
+    テストは、GUI03 に計測量を追加したとき、実際のファイバーと照合する手段が無い
+    まま出荷されることを防ぐ。
+
+    Kink angle is deliberately absent, and the reason is scientific rather
+    than a matter of table width: a cell holds one number, but the kinks along
+    a fiber are distinct defect events, not repeated measurements of one fiber
+    property the way height pixels are. A per-fiber median of them is not a
+    property of the fiber, and for most fibers it degenerates anyway -- in the
+    tunicate test image 27 of 37 fibers carry zero or one kink, so the median
+    is either undefined or just that single angle. The individual angles reach
+    the user through the CSV, which stores all of them.
+    キンク角を意図的に外しているのは、表の幅の問題ではなく科学的な理由による。
+    セルが持てる数値は 1 つだが、1 本のファイバー上の複数のキンクは、高さ画素の
+    ように 1 つのファイバー特性を繰り返し測ったものではなく、それぞれ独立した
+    欠陥事象である。その中央値はファイバーの性質ではなく、しかも大半の
+    ファイバーでは統計として成立しない。テスト画像では 37 本中 27 本がキンク
+    0 本または 1 本であり、中央値は未定義か単一の角度そのものになる。個々の角度は
+    全て CSV に保存され、そちらから参照できる。
+    """
+    app = tk_app(gui04.App)
+    columns = " | ".join(str(c) for c in app.fiber_tree.cget("columns"))
+
+    # Column headings carry units, so match on the quantity name alone.
+    # 列見出しには単位が付くため、計測量の名前だけで照合する。
+    expected = {
+        gui03.PARAM_HEIGHT: "median",
+        gui03.PARAM_LENGTH: "length",
+        gui03.PARAM_STRAIGHTNESS: "straightness",
+        gui03.PARAM_CURVATURE: "curvature",
+        gui03.PARAM_KINK_DENSITY: "kink density",
+    }
+    # Recorded here so removing the column stays a decision, not a regression.
+    # 列を持たないことを決定として記録し、退行と区別できるようにする。
+    deliberately_absent = {gui03.PARAM_KINK_ANGLE}
+
+    assert set(expected) | deliberately_absent == set(gui03.PARAM_ORDER), (
+        "a GUI03 quantity was added or removed; give it a GUI04 column and "
+        "update this mapping, or record it as deliberately absent with the "
+        "reason it cannot be shown per fiber"
+    )
+    for param, heading in expected.items():
+        assert heading in columns, f"{param} has no GUI04 column"
+    for param in deliberately_absent:
+        assert param not in columns, (
+            f"{param} is recorded as deliberately absent but has a column"
+        )
+
+
+def test_gui04_every_fiber_table_column_is_explained(tk_app):
+    """
+    Every fiber-table column has an in-GUI explanation, and nothing else does.
+    ファイバー一覧のすべての列に GUI 内の説明があり、存在しない列の説明は無い。
+
+    A column added without an explanation would leave the user guessing what
+    the number is; a stale entry would explain a column that no longer exists.
+    説明の無い列を追加すると利用者は値の意味を推測するしかなくなり、古い項目は
+    もう存在しない列を説明してしまう。
+    """
+    app = tk_app(gui04.App)
+    columns = tuple(app.fiber_tree.cget("columns"))
+    help_entries = gui04.fiber_column_help()
+
+    assert set(help_entries) == set(columns)
+    for column, entry in help_entries.items():
+        assert entry.meaning.strip(), f"{column} has no explanation"
+        assert entry.section.startswith("3."), (
+            f"{column} must point at its docs/gui04_measurements.md §3 subsection"
+        )
+        # A computation is given exactly for the values a formula produces;
+        # a count or a statistic is explained by its meaning alone.
+        # 計算方法は計算式で求める値にだけ付け、数や統計量は意味の説明だけにする。
+        assert bool(entry.method.strip()) == bool(entry.formula.strip()), column
+    for column in ("#", "EP count", "Kink count", "unjudged"):
+        assert not help_entries[column].method, f"{column} is a count, not a formula"
+    for column in ("length (nm)", "straightness", "reliable"):
+        assert help_entries[column].method, f"{column} lost its computation"
+
+    window = gui04.ColumnHelpWindow(app, columns)
+    try:
+        body = window._text.get("1.0", "end")
+        for column in columns:
+            assert column in body, f"{column} is missing from the help window"
+    finally:
+        window.destroy()
+
+
+def test_gui04_fiber_table_headings_fit_their_columns(tk_app):
+    """
+    No fiber-table heading is wider than its column.
+    ファイバー一覧のどの見出しも、その列の幅に収まる。
+
+    A clipped "median (n" reads as a broken widget, and fixed pixel widths
+    clip as soon as display scaling enlarges the heading font.
+    "median (n" のように切れた見出しはウィジェットの不具合に見え、固定の画素幅は
+    表示倍率で見出しのフォントが大きくなるとすぐに切れる。
+    """
+    from tkinter import font as tkfont
+
+    app = tk_app(gui04.App)
+    tree = app.fiber_tree
+    font_name = gui04.ttk.Style(tree).lookup("Treeview.Heading", "font")
+    heading_font = tkfont.nametofont(font_name or "TkHeadingFont")
+    # On Windows at 133 % scaling a heading was visibly clipped with 8 px to
+    # spare and drawn whole with 12 px (the 3 px padding on each side plus
+    # the border and separator).
+    # Windows の 133 % 表示では、余り 8 px の見出しは目に見えて切れ、12 px（左右
+    # 3 px のパディングと枠・区切り線）なら全体が描かれた。
+    for column in tree.cget("columns"):
+        text_width = heading_font.measure(str(tree.heading(column, "text")))
+        assert tree.column(column, "width") >= text_width + 12, column
+
+
+def test_gui04_fiber_table_reports_width_reliability_and_unjudged(tk_app, tmp_path):
+    """
+    The table says at what scale each fiber was judged and how much of it was
+    located, so a number can be doubted for the right reason.
+    一覧は各ファイバーをどの尺度で判定し、どれだけを位置決めできたかを示し、
+    数値を正しい理由で疑えるようにする。
+    """
+    from lib.measure import measure_bundle
+    from lib.pipeline import ProcParams, process_file
+    from conftest import write_synthetic_fiber_txt
+
+    txt = write_synthetic_fiber_txt(tmp_path)
+    out_dir = os.path.join(tmp_path, "out")
+    os.makedirs(out_dir)
+    bundle = process_file(txt, ProcParams(bg_method="tophat"),
+                          output_dir=out_dir).bundle_path
+    result = measure_bundle(bundle, scale_um=1.92)
+
+    app = tk_app(gui04.App)
+    cols = list(app.fiber_tree.cget("columns"))
+    for heading in ("p90 (nm)", "unjudged", "W (nm)", "reliable"):
+        assert heading in cols, f"the table must carry a {heading!r} column"
+
+    app.current_image = result.image
+    app.current_fibers = result.fibers
+    app._fiber_stats = []
+    app._populate_fiber_table(result.fibers)
+    values = app.fiber_tree.item(app.fiber_tree.get_children("")[0])["values"]
+    stat = result.stats[0]
+    assert stat.width_measured
+    assert float(values[cols.index("W (nm)")]) == pytest.approx(stat.width_nm, abs=0.06)
+    assert float(values[cols.index("reliable")]) == pytest.approx(
+        stat.line_reliable_fraction, abs=0.006)
+    assert float(values[cols.index("p90 (nm)")]) == pytest.approx(
+        stat.height_p90_nm, abs=0.006)
+    assert int(values[cols.index("unjudged")]) == stat.unjudged_count
+
+
+def _frame_stat(length_nm, touches_frame, cut_end_count, frame_weight):
+    """
+    Build a per-fiber row carrying only what the frame mode reads.
+    枠の扱いが読む項目だけを持つファイバー単位の行を作る。
+    """
+    from lib.measure import FiberStats
+
+    return FiberStats(
+        index=0, length_nm=length_nm, height_median_nm=1.0,
+        height_max_nm=2.0, ep_count=2, kink_count=0, kink_angles_deg=(),
+        touches_frame=touches_frame, cut_end_count=cut_end_count,
+        frame_weight=frame_weight,
+    )
+
+
+def test_gui03_frame_mode_filters_and_weights_contour_length():
+    """
+    The frame mode drops frame-touching fibers and weights the rest.
+    枠の扱いは枠に達したファイバーを外し、残りを重み付けする。
+
+    A source that does not record the frame test is left out whole, because
+    mixing judged and unjudged fibers biases the distribution in a direction
+    nobody can state; a fiber with a cut end is kept and counted.
+    枠の判定を記録していないソースは丸ごと外す。判定済みと未判定のファイバーを
+    混ぜると、向きを誰も言えない偏りが分布に入るためである。切断端を持つ
+    ファイバーは残して本数を数える。
+    """
+    judged = [
+        _frame_stat(100.0, False, 0, 1.0),
+        _frame_stat(500.0, True, 0, float("nan")),
+        _frame_stat(300.0, False, 1, 2.0),
+    ]
+    unrecorded = [_frame_stat(200.0, None, None, float("nan"))]
+    per_source = [("a.b2z", judged), ("old_fibers.csv", unrecorded)]
+
+    kept, report = gui03._apply_frame_mode(per_source, gui03.FRAME_INCLUDE)
+    assert kept is per_source and report is None
+
+    kept, report = gui03._apply_frame_mode(per_source, gui03.FRAME_EXCLUDE)
+    assert [[s.length_nm for s in stats] for _p, stats in kept] == [[100.0, 300.0]]
+    assert report == {"total": 3, "frame": 1, "lower_bound": 1,
+                      "unrecorded": ["old_fibers.csv"]}
+
+    values, weights, n_fibers, n_images = gui03.App._values_from_fiber_stats(
+        kept, gui03.PARAM_LENGTH, gui03.UNIT_FIBER, frame_weighted=True,
+    )
+    assert values == [100.0, 300.0]
+    assert weights == [1.0, 2.0]
+    assert (n_fibers, n_images) == (2, 1)
+
+    # The image unit takes each image's weighted median and stays unweighted.
+    # image 単位は画像ごとの重み付き中央値を取り、重みなしのままにする。
+    values, weights, _n, _m = gui03.App._values_from_fiber_stats(
+        kept, gui03.PARAM_LENGTH, gui03.UNIT_IMAGE, frame_weighted=True,
+    )
+    assert weights is None
+    assert values == [pytest.approx(gui03._summary_stats(
+        np.array([100.0, 300.0]), np.array([1.0, 2.0]))["median"])]
+
+
+def test_gui03_frame_weighted_run_reports_fibers_and_skips_tests(
+        tk_app, tmp_path, monkeypatch):
+    """
+    A Miles-Lantuejoul run counts fibers, not weights, and runs no test.
+    Miles-Lantuejoul の実行は重みではなく本数を数え、検定を行わない。
+
+    The total weight is an estimated fiber count rather than what was
+    observed, and Mann-Whitney U and KS take no weights.
+    重みの合計は観測した本数ではなく推定本数であり、Mann-Whitney U と KS は
+    重みを受け付けない。
+    """
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+
+    seen = {}
+
+    def _collect(paths, param, unit, **kwargs):
+        seen["frame_mode"] = kwargs.get("frame_mode")
+        return [100.0, 200.0, 300.0], [1.0, 1.5, 2.0], 3, 1, []
+
+    monkeypatch.setattr(app, "_collect_bundle_values", _collect)
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": gui03.PARAM_LENGTH,
+        "unit": gui03.UNIT_FIBER,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "frame_mode": gui03.FRAME_MILES_LANTUEJOUL,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 3000.0, "step": 100.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert seen["frame_mode"] == gui03.FRAME_MILES_LANTUEJOUL
+    assert done["comparisons"] == []
+    assert gui03.FRAME_MILES_LANTUEJOUL in done["comparison_note"]
+    r = done["results"][0]
+    assert r["n_samples"] == 3.0
+    assert r["weight_total"] == pytest.approx(4.5)
+    assert r["n_in_range"] == 3.0
+
+
+def test_gui04_marks_a_length_that_is_a_lower_bound():
+    """
+    A length cut by the frame or at a cut end is shown as a lower bound.
+    枠または切断端で切れた長さは下限値として表示される。
+    """
+    assert gui04.length_is_lower_bound(_frame_stat(1.0, True, 0, float("nan")))
+    assert gui04.length_is_lower_bound(_frame_stat(1.0, False, 1, 1.0))
+    assert not gui04.length_is_lower_bound(_frame_stat(1.0, False, 0, 1.0))
+    # Nothing recorded is not evidence of a cut.
+    # 何も記録されていないことは切断の証拠ではない。
+    assert not gui04.length_is_lower_bound(
+        _frame_stat(1.0, None, None, float("nan")))

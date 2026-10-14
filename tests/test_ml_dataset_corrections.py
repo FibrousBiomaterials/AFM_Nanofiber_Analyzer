@@ -226,3 +226,33 @@ def test_distilled_labels_are_unaffected_by_a_present_sidecar(bundle, clean_side
     _img2, after = md.load_image_and_label(
         bundle, task="binarize", label_source=md.LABEL_SEGMENTER_INTERMEDIATE)
     assert np.array_equal(before, after)
+
+
+def test_segmenter_component_filters_reproduce_the_segmenter():
+    """
+    Re-filtering the Segmenter's own thresholding output reproduces its mask.
+    Segmenter 自身のしきい値出力を再びフィルタすると、その出力マスクが再現される。
+
+    `md.segmenter_component_filters` copies the steps `Segmenter.__call__` runs
+    after thresholding, so an external mask (an ML prediction) can be carried
+    through them. Feeding the Segmenter's own thresholded mask back in must
+    therefore reproduce the pipeline's final binarized mask exactly.
+    """
+    import cv2
+    from lib.processed_image import ProcessedImage
+    from lib.segmenter import Segmenter
+
+    rng = np.random.default_rng(0)
+    calib = np.zeros((80, 80), np.float32)
+    cv2.line(calib, (10, 15), (70, 60), 1.0, 3)
+    cv2.line(calib, (6, 68), (74, 68), 1.0, 3)
+    calib = cv2.GaussianBlur(calib, (5, 5), 0) * 4.0
+    calib += rng.normal(0.0, 0.02, calib.shape).astype(np.float32)
+
+    seg = Segmenter()
+    image = ProcessedImage(original_AFM=calib, name="t")
+    image.calibrated_image = calib
+    seg(image)
+
+    refiltered = md.segmenter_component_filters(seg, seg.binary_image, calib)
+    np.testing.assert_array_equal(refiltered, image.binarized_image)

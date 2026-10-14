@@ -10,6 +10,989 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The centerline each fiber is placed on is now an analysis parameter,
+  `centerline_method` (GUI01's Kinkdetector group, `cli.py process
+  --centerline`). The default, `half_max_025w`, is the half-maximum midpoint line
+  of 2.0.0, so **results with the default settings do not change**. The seven
+  lines compared while choosing it can be selected to check that choice on
+  one's own images: `half_max_05w`, `skeleton_pixels`,
+  `smoothed_skeleton_05w`, `smoothed_skeleton_1w`, `quarter_max`, `centroid` and
+  `crest`. Kinks are judged on the chosen line and every length, height,
+  curvature and kink is measured along it, so results from different lines
+  are not comparable. GUI04 names a non-default line when it opens a bundle,
+  and GUI03 names the lines of each folder whenever one is not the default.
+- GUI03 can leave fibers that reach the edge of the scan out of its
+  `contour length` statistics ("枠のファイバー": `include`, `exclude`,
+  `Miles-Lantuejoul`). Such a fiber continues outside the scan, so its length is
+  only a lower bound; its height, curvature and kinks are unaffected by the
+  setting. Because a long fiber is more likely to reach the edge, `exclude`
+  alone favours short fibers, and `Miles-Lantuejoul` weights each remaining
+  fiber by the inverse of its chance of fitting inside the frame; weighted
+  samples are not tested between groups. The default, `include`, gives the same
+  results as before.
+- GUI04's fiber table marks a length that is only a lower bound with `≥`: the
+  fiber reaches the frame, or has an end cut at a crossing or by the height
+  filter.
+- The per-fiber CSV (`cli.py measure`, GUI04's export) gains the columns
+  `touches_frame`, `cut_end_count` and `frame_weight`, appended after the
+  existing ones; CSVs without them still read.
+- Background-estimation quality metrics (`lib/bg_quality.py`), so a
+  `bg_method` or parameter choice can be justified by numbers rather than by
+  eye. Halo detection samples a signed cross-section perpendicular to the
+  local fiber direction along the skeleton and uses no binarized mask, which
+  keeps it sensitive to the *antisymmetric* halo — a trough on one flank and a
+  ridge on the other — that any both-flanks-pooled statistic averages to zero.
+  The halo is read at the extremum located from the cross-section's
+  derivative, and its distance from the fiber is reported with it; averaging a
+  band placed by a rule of thumb only partly overlaps the real feature and
+  understates exactly the large halos that matter most. How far each
+  cross-section reaches follows the fiber width measured from the
+  cross-section itself, rather than a fixed pixel count, so the features of a
+  wide fiber cannot fall outside the range that was actually sampled; when the
+  image is too small to reach that far, the result reports the truncation
+  instead of unsampled features. Reported alongside it: `halo_wide_nm` for a
+  halo broader than the cross-section, which drags the cross-section's own
+  reference level with it and would otherwise read as no halo;
+  `halo_position_px` for how far the defect reaches; per-row and per-column
+  stripe residual, the defect `bg_method="spline1d"` exists to remove; and
+  `mask_footprint_nm`, which detects an over-dilated fiber mask imprinting its
+  dilation radius on the result (excluding real substrate structure from the
+  background pool makes the model unable to reproduce it, and the fiber floats
+  above the background). Seven numbers in total, covering three defects that
+  were each observed to occur while the other two read clean. No composite
+  score is produced, because collapsing these into one number needs weights
+  with no physical basis. They exist to screen which scans are worth training
+  on: the ML tasks are trained against the classical pipeline's output, so a
+  scan whose background correction went wrong supplies bad labels. Nothing in
+  the classical pipeline calls them, so its processing speed and its outputs
+  are unchanged.
+- `python cli.py bgquality` reports those metrics for existing `.b2z` bundles,
+  with `--csv` for a comparison table across a parameter sweep and
+  `--union-mask` to score every input over one identical pixel set so runs
+  that differ only in `bg_method` stay comparable.
+- `python cli.py bgcompare DIR_A DIR_B` compares two processing conditions run
+  on the same inputs, pairing bundles by filename. It always reports the fiber
+  population split into real fibers and shorter fragments (`--min-fiber-um`),
+  and always renders the calibrated, binarized and skeletonized images of both
+  conditions side by side at a fixed display range. Neither is optional:
+  a median pooled over a population whose composition changed measures the
+  composition rather than the measurement, and a fiber count read without the
+  images can suggest fibers were lost when they are intact.
+- The metrics are computed on demand and deliberately not stored in the
+  `.b2z` bundle. They are exactly reproducible from the arrays and parameters
+  it already holds, so a stored copy would save about a second per file while
+  making it possible to read back values from an older definition of the
+  metrics and compare them, unmarked, against current ones. The bundle format
+  and its contract are unchanged by this feature.
+
+### Changed
+
+- Bundle format **1.2**: the vlmeta entry `centerline` records the line a
+  bundle was analyzed on, and every reader builds the fibers on exactly that
+  line. No array changes, but 2.0.x reads every bundle as judged on the
+  half-maximum line, so it refuses a 1.2 bundle rather than drawing kinks on
+  a line they were not judged on. Bundles of format 1.1 and 1.0 read as
+  before.
+- Bundle format **1.3**: the centerline, the apparent width and the kink rule
+  work in the scan's physical geometry, with Y scaled by the pixel aspect
+  (`lib.bundle_schema.pixel_aspect`) taken from the recorded scan size. On a
+  scan whose X and Y pixel sizes differ they worked in pixel geometry, so kink
+  angles and widths were those of the pixel grid rather than of the specimen:
+  a 120° corner on pixels half as tall as they are wide read as 109°. **Kink
+  angles, kink counts, widths and the centerline change from this version for
+  scans with non-square pixels**; scans with square pixels, or with no
+  recorded scan size, are unchanged. A 1.2 or older bundle was computed in
+  pixel geometry and is still read in it, so its line and its stored kinks
+  agree; re-analyze it to obtain the physical geometry.
+- GUI03 is renamed from Fiber Height Histogram to **Fiber Morphology
+  Statistics**, and its file from `guis/GUI03_Fiber_Height_Histogram.py` to
+  `guis/GUI03_Fiber_Morphology_Statistics.py`; a shortcut or script that runs
+  `Main.py --run-plugin guis.GUI03_Fiber_Height_Histogram` must use the new
+  module name. It has measured six quantities with three plot types, for one
+  group as well as between groups, so the old name described only part of it.
+  The quantity, aggregation-unit and plot-type selectors move to the input row
+  and the "apply exclusions/connection" switches to the row below it, so both
+  rows fit the default window in every UI language; the "1 sample = …" hint,
+  which that row could not display at the default width, is removed (the
+  aggregation-unit tooltip and the result caption say the same). The
+  figure-size fields, which were labelled as orientations
+  ("Landscape"/"Portrait" in the English UI), are now the figure's width and
+  height in inches. Results do not change.
+- `BGCalibrator` built directly in a script now defaults to
+  `spline1d_axis='x'`, the same as `ProcParams`; it defaulted to `'y'`.
+  **A script that constructs `BGCalibrator` with `bg_method='spline1d'` and no
+  `spline1d_axis` gets different backgrounds from this version.** GUI01 and
+  `cli.py process` analyse through `ProcParams`, which already used `'x'`, so
+  their results do not change. On every test input, `'y'` left the per-row spread of
+  the background larger than `trendfill` did, and on the higher-plant scan
+  only `'x'` removed its scan-line glitch (`docs/validation.md` §1.6). The
+  docstrings, and GUI01's descriptions of `spline1d` and `spline1d_axis` in
+  the settings dialog, that said `'y'` removes horizontal stripes and `'x'`
+  vertical ones (or that the axis selects the stripe direction) are corrected,
+  and GUI01 lists
+  `'x'` first in that drop-down. The
+  internal helper `BGCalibrator._spline1d_fill` defaults to `'x'` as well; its
+  only caller always passes the axis, so this changes no result.
+- GUI01 no longer logs, after each file, what the pixel-unit settings amounted
+  to in nanometres ("画素単位の設定の実効値 …"), and new bundles no longer carry
+  the optional vlmeta entry `pixel_lengths_nm`. The bundle already records
+  `params` and `spatial_calibration`, from which those values follow, and
+  nothing read the entry. `PipelineResult.pixel_lengths_nm` is now always
+  `None`. Bundles written by 2.0.x that carry the entry still load; the entry
+  is ignored. The bundle format version is unchanged, and analysis results do
+  not change.
+- `Skeletonizer.prune_branches` and `Skeletonizer.calc_branches_image` no
+  longer take a `calibrated_image` argument, which neither read: the
+  branch-point heights are classified beforehand by `set_low_bp_coor`. A
+  script calling either method must drop that first argument. Analysis
+  results do not change.
+- The published API reference is English only: the Japanese lines of the
+  bilingual docstrings are left out when Sphinx builds it (`docs/conf.py`).
+  The docstrings in the source, and so IDE hovers and `help()`, keep both
+  languages.
+- GUI02 warns when an opened file records no scan size (a `.npy` file, a text
+  export without a size header, or a bundle written before the scan size was
+  recorded) and names the scale it keeps. That scale, set by the previous file
+  or the default, otherwise carried over silently into the profile distances.
+
+### Fixed
+
+- The difference histograms the `trendfill` and `spline1d` background methods
+  fit their noise Gaussian to now span the median plus and minus 8 robust
+  standard deviations of the differences (`BGCalibrator._noise_range`)
+  instead of their full range. Over the full range the bin width was set by
+  the largest step in the image rather than by the noise: on the five bundled
+  scans the fitted noise width was 0.8 to 2.0 bin widths, so the thresholds
+  taken from it depended on the most extreme pixel pair; it is now 7.5 to 10.7
+  bin widths, and the fitted width moved by -13 % to +8 %. **Background-corrected
+  heights, masks, skeletons and measurements change from this version** for
+  those two methods. On the bundled higher-plant scan a fiber the binarization
+  had missed is now detected (total contour length 3791 to 4064 nm); on the
+  other scans the changes are local and small.
+- With `apply_median` set, the 3x3 median filter now reaches only the image
+  segmentation and skeletonization read (`ProcessedImage.detection_image`);
+  the stored calibrated heights, and every height measured from them, are
+  unfiltered. On a ridge running along a row or column the filter replaced the
+  crest with the height one pixel to the side, which on synthetic ridges
+  lowered the crest by 26.5 % at a 3 px full width at half maximum, 10.5 % at
+  5 px and 1.9 % at 12 px, and by about half that on diagonal ridges.
+  **Heights change from this version for analyses with `apply_median` on**;
+  the default (off) is unchanged.
+- Ridge recovery (`ridge_recovery`) now works on scans whose X and Y pixel
+  sizes differ: the heights are resampled along Y onto square pixels before
+  its isotropic Frangi filter runs, so one scale is one physical width in
+  every direction and a skeleton's pixel count is a length. Taken as square,
+  a 150 nm synthetic ridge running along Y on pixels twice as tall as they are
+  wide was measured as 75 nm and dropped by the 100 nm length test.
+  **Masks with ridge recovery switched on change from this version for scans
+  with non-square pixels**; square pixels are unchanged.
+- A fiber whose apparent width measures below 2 px is now scaled by 2 px
+  (`centerline._MIN_WIDTH_PX`) instead of the 8 px fallback, which scaled its
+  kink rule by several times its own width; the fallback is used only when no
+  width could be measured. **Kinks of such narrow fibers change from this
+  version**; no traced component of the bundled scans is that narrow, so
+  their results are unchanged.
+- Analyzing part of a scan's rows (GUI01's scan-line range, `cli.py process
+  --rows`) no longer records a Y scan size that makes the pixels shorter in Y
+  than in X. The scan size was scaled for a measurement that divides by the
+  stored row count, while `lib.measure` divides by that count plus one, so a
+  crop's Y pixel size came out low by the factor N(k-1)/((N-1)k) for k kept rows
+  out of N: on a 256-line scan, 0.7% for a 90-line crop and 2.7% for a 32-line
+  one. The pixel size is now computed in one place,
+  `lib.bundle_schema.pixel_size_nm`, which the pipeline and `lib.measure` both
+  use. **Lengths, curvatures and kink densities of fibers in a cropped analysis
+  change from this version**, and a cropped analysis now measures with the same
+  pixel size as the whole image; bundles written by a cropped analysis must be
+  re-analyzed to receive the corrected scan size. Ridge recovery
+  (`ridge_recovery`) converted its nanometre settings with a pixel size divided
+  by the stored column count, 1/(W-1) too large for a W-pixel-wide scan (0.4%
+  at 256 px, 0.1% at 1024 px); **masks with ridge recovery switched on can change
+  from this version**. Whole-image analyses with the default settings are
+  unchanged.
+- GUI02 measures a bundle's height profiles with the pixel size `lib.measure`
+  uses (`lib.bundle_schema.pixel_size_nm`). It divided the recorded scan size by
+  the stored pixel count, not that count plus one, so every distance along a
+  bundle's profile was (N+1)/N times too long for N stored pixels on that axis,
+  and the heatmap was drawn that much too wide. On the bundled tunicate and
+  higher-plant scans, analyzed at 2 µm, a whole-image bundle's distances were
+  0.1% long and a 40-line crop's Y distances 2.6% long. **Profile distances
+  measured in GUI02 from a `.b2z` bundle change from this version**; text,
+  CSV, `.npy` and `.gwy` inputs, which are not trimmed, are unchanged.
+- The fiber mask of `trendfill` and `spline1d` now scans the last row of the X
+  difference map and the last column of the Y difference map, which
+  `BGCalibrator._extract_fiber` left unscanned. A fiber crossing the last row or
+  column of the analysis image went unmarked there, so the background under it
+  was raised and its calibrated height near that edge came out low (by up to
+  0.8 nm on the Bruker test scan, where the skeleton also gained a small loop at
+  the edge). **Background-corrected heights, and the masks, skeletons and
+  measurements built on them, change near the last row and column from this
+  version**; elsewhere results are unchanged.
+- A fiber's centerline no longer extends past the edge of the scan. At a fiber
+  that runs off the scan, the last points could be placed up to 1.6 px beyond
+  the outermost pixel centre, where no height was measured: they added contour
+  length and widened GUI04's individual view past the image. Every point is
+  now kept on the image. **Kink results change from this version** for fibers
+  that reach the scan edge: moving an end shifts the arc-length sampling the
+  kink rule reads along the whole fiber, so bends at the threshold can be
+  judged differently. On the bundled scans one clear kink of the visual
+  reference that was previously merged with its neighbour is now found (60 of
+  64 against 58), false detections are unchanged, and lengths change only at
+  such fibers' ends.
+- GUI04's manual-connection dialog lists each partner fiber once. It listed
+  every pair of ends, so a short partner appeared up to four times with
+  different distances and angles; the row kept is the pair that sorts first
+  (automatic gates, then distance), which is the pair that is joined.
+  `connection_candidates` and `connection_candidates_by_index` return one
+  entry per partner accordingly. No measured quantity changes.
+- GUI04's "連結を解除…" opens a list of every junction in the image, so one
+  wrong join inside a fibril can be cut without taking the whole fibril apart,
+  and every connection can be removed at once (`plan_without_junctions` in
+  `lib.connect_selection`). The undo button is renamed from "連結を取消" to
+  "元に戻す" and the log names the operation it took back: beside "連結を解除"
+  the old name read as a second way to disconnect, so undoing a disconnection,
+  which joins the fibril again, looked like the opposite of what was asked.
+- Measuring a bundle no longer cleans its skeleton a second time.
+  `FiberTrackingImage` ran loop collapsing and spur pruning again, at their
+  default sizes, on every stored skeleton before tracing it, so GUI03, GUI04
+  and `cli.py measure` / `heights` measured a skeleton other than the stored
+  one: a `max_loop_area` or `spur_length` set below its default (0 disables
+  each) was in effect raised back to the default, and fibers could run along
+  pixels the stored skeleton does not contain. With `max_loop_area` = 0, the
+  two fibers enclosing the narrow gap on the tunicate scan
+  (`docs/validation.md` §3.3) were still joined down the gap when measured.
+  The skeleton is now traced as stored, as it already was for terminal-hook
+  trimming. **Measured fibers change from this version** for:
+  - bundles analysed with `max_loop_area` or `spur_length` below its default.
+    With `max_loop_area` = 0, the higher-plant, tunicate and Bruker test scans
+    now trace 14, 63 and 148 fibers instead of 12, 60 and 138;
+  - bundles analysed before the next entry whose stored skeleton keeps a spur
+    that terminal-hook trimming shortened to `spur_length` or less after spur
+    pruning had run. The fiber it branches from is now cut at the branch
+    point the bundle records: of the five bundled scans analysed with the
+    default settings before that change, only the Bruker test scan changes
+    (140 fibers instead of 138). Re-analysing removes the spur;
+  - bundles of format 1.0. Those written by 1.0.0 were skeletonized without
+    loop collapsing and spur pruning, so their fibers are now split wherever a
+    loop or a spur leaves a branch point, as in 1.0.0. GUI03, GUI04 and
+    `cli.py measure` / `heights` ask for such a bundle to be re-analyzed.
+- Skeletonization prunes short spurs again after trimming terminal hooks.
+  Spur pruning ran before hook trimming, so an arm longer than `spur_length`
+  whose hooked tip was then trimmed could be stored as a spur no longer than
+  `spur_length`, with a branch point that splits the fiber it grows from.
+  **Analysis results change from this version** wherever that happened. Of the
+  five bundled scans analysed with the default settings, only the Bruker test
+  scan changes: one 11-pixel spur is no longer stored, the fiber it grew from
+  is traced as one piece (138 fibers instead of 140), and one more kink is
+  stored on it (63 instead of 62), at a bend the visual kink reference does
+  not mark.
+- GUI01's separate preview window of one analyzed file labels the colorbar of the original and calibrated
+  height images "(nm)"; it read "(µm)", although the heights are in
+  nanometres. Results do not change.
+- GUI07 overlays are centered on their pixels too. The annotator was built on
+  GUI04 and inherited the same upper-left placement, so the fiber track, the
+  kink markers on both the overview and the single-fiber view, the filtered and
+  color-coded fiber scatters, and the connection lines were all drawn half a
+  pixel up and to the left. The connection lines are only shifted where they
+  are drawn: the endpoint coordinates recorded in a connection label file stay
+  integer pixel indices, so existing label files still match. Fiber bounding
+  boxes are unchanged — a box edge belongs at the pixel boundary, not its
+  center.
+
+### Deprecated
+
+- `lib.centerline.HALF_MAX_CENTERLINE` is now `HALF_MAX_025W_CENTERLINE`, so
+  that every line's name states its smoothing. The old name still works and
+  issues a `DeprecationWarning`; it will be removed in 3.0.0.
+- `lib.bundle_schema.PIXEL_LENGTHS_KEY`, `lib.pipeline.pixel_lengths_nm` and
+  the `PipelineResult.pixel_lengths_nm` field are deprecated, because the
+  pipeline no longer writes or reports those values (see Changed). The two
+  names still work and issue a `DeprecationWarning`, and the field stays as
+  `None`; all three will be removed in 3.0.0.
+
+## [2.0.1] - 2026-09-17
+
+### Fixed
+
+- 2.0.0 could save a bundle that cannot be opened. With blosc2 4.3.3 or
+  earlier, a bundle in which `kp`, `dp`, `ka`, `up` and `ke` are all empty
+  (an image with no kink and no bend left unjudged next to a fiber end) was
+  written without error, but its `up` array could not be read back by any
+  blosc2 version, so everything that reads the kink arrays — GUI03, GUI04,
+  and `cli.py measure`, `heights` and `validate` — stopped with
+  `RuntimeError: Could not get the schunk from the cframe`. The fault is in blosc2's writer; 4.4.1 is the oldest release verified
+  to write such a bundle correctly, and **blosc2 4.4.1 or later is now
+  required**. A bundle written this way is not recoverable: analyze the
+  input again with this version. Bundles that could be opened are
+  unaffected, and **analysis results do not change**.
+
+- `save_bundle` now reads every array back before it replaces the
+  destination, and raises `OSError` if one cannot be read or differs from
+  what was written. A blosc2 fault of this kind now stops the analysis when
+  the bundle is saved, instead of leaving a broken file to be found later.
+
+### Removed
+
+- Support for Python 3.10. The last blosc2 release for Python 3.10 is 4.3.3,
+  which has the fault above, so 2.0.0 never worked reliably on it. Python
+  3.11 or later is now required (`requires-python`, the `run_venv` launchers,
+  and the README), and the CI tests run on 3.11 and 3.13.
+
+## [2.0.0] - 2026-09-17
+
+### Changed
+
+- Between releases, the version string now carries a `.devN` suffix
+  (PEP 440), for example `2.0.1.dev0` after this release, and bundles written
+  by that code record it as `software_version`. Until now, code changed after
+  the 1.0.0 release still reported `1.0.0`, so **a bundle that records
+  `software_version = "1.0.0"` may come from the 1.0.0 release or from any
+  later unreleased code**, whose results can differ from 1.0.0. A bundle
+  recording `2.0.0` comes from this release.
+
+- Kinks are judged by a new rule on a new line. **Kink counts, kink angles,
+  contour lengths, heights, straightness and curvature change from this
+  version**, so results are not bit-identical to earlier releases.
+
+  Fibers are drawn and measured along a **half-maximum centerline** placed on
+  the height image (`lib/centerline.py`) instead of along the skeleton pixel
+  chain. Each skeleton point is moved, along the normal of the track smoothed
+  over a quarter of the fiber's apparent width W, to the midpoint of the two
+  positions where the height cross-section falls to half its maximum. GUI04's
+  display, contour length, curvature, straightness, the height profile and kink
+  detection all use this one line. The skeleton still decides which pixels form
+  one fiber and where fibers are cut, and its pixels remain the key that the
+  exclusion and connection sidecars refer to, so existing sidecars keep
+  working. The skeleton is the medial axis of the binarized mask and swings
+  with the mask boundaries instead of following the fiber: below a Y junction
+  on the bundled higher-plant TOC scan it put a 118° kink on a straight fiber,
+  which is gone. The half-maximum midpoint was chosen over the crest because a
+  twisted fibril with an anisotropic cross-section swings its crest from side
+  to side.
+
+  A kink is now a bend whose **excess turning** — the turning within ±0.75 W
+  less what the fiber's own curvature on the flanks beside it accounts for —
+  reaches 180° minus `kinkangle_deg` (30° at the default 150°). Every length in
+  the rule is a multiple of W. A bend within 1.5 W of a fiber end is not
+  judged: it is stored separately, and GUI04 draws it as a grey hollow circle
+  but never counts it. The polyline decomposition is gone, so
+  `kink_decompose_px` is no longer read; the field stays so parameter files
+  still load. How a kink's angle is read is described in the entry
+  "A kink's angle is read from the arms beside the bend" below.
+
+  Against a reference marked by eye on the height images of the bundled scans
+  (64 clear kinks over five scans), the previous rule found 52, displaced 4,
+  missed 8 and reported 76 bends matching no mark; the new one finds 58,
+  merges 1 with a neighbour, displaces 2, misses 3 and reports 64 (the entry
+  on keeping a fiber's centerline on the image raises the found kinks to 60).
+  On synthetic scans with known geometry
+  (2 nm pixels), zigzags are found 34 of 40 (previously 33), same-sense corner
+  pairs 16 of 16 (15), false bends on arcs and meanders fall from 31 to 12, and
+  on twisted ribbons from 2 to 0. On the bundled scans the total contour length
+  falls by 0.7–2.2 % per scan, because the line no longer carries the
+  skeleton's staircase and is measured as a Euclidean polyline; the median
+  change in per-fiber median height is −0.2 to +0.8 % per scan; the tunicate
+  scan reports 72 kinks where it reported 69. Straightness is now the Euclidean
+  chord over that length (0.9994 on a synthetic straight fiber).
+
+  The bundle format version is now **1.1**: `kp` and `ka` keep their shape but
+  are judged by the new rule on the new line, `dp` is written empty, and the
+  optional key `up` holds the bends not judged next to an end. A bundle written
+  by an earlier version is still read, and is drawn and measured along its
+  skeleton track as before; a fibril reconnected in it is judged by the earlier
+  rule, so one image never carries two rules. GUI04, GUI03 and `cli.py` say
+  so, and re-analyzing the bundle in GUI01 moves it to the new line and rule.
+  An earlier release refuses a 1.1 bundle instead of misreading it.
+
+- GUI04's overview draws the kinks of the fibers on screen at their points on
+  each fiber's line, reconnected fibrils included, instead of the bundle's
+  copy at skeleton-pixel corners.
+
+- A kink's angle is read from the arms beside the bend, and the excess
+  turning it was judged by is stored with it. **Kink angles change from this
+  version**; kink positions and counts do not.
+
+  `ka` holds the interior angle between the two arms beside each bend
+  (`KinkDetector.judge_line`), read from the heading one width long starting
+  half a width beyond the apex and cut short at the next bend, rather than
+  180° minus the excess turning, which reads low on sharp corners because the
+  probe rounds the apex: on synthetic corners with a 10 nm probe the median
+  angle error fell from 7.5° to 1.9° at an apparent width of 5.5 px. The
+  excess is written to the new optional key `ke`, one value per kink, so the
+  quantity the rule tested still travels with the arrays; `Fiber.kink_excess`
+  carries it and `KinkJudgement` returns it. Both belong to bundle format
+  1.1, which this release introduces.
+
+  A per-line noise floor for the excess (`kink_detector.NOISE_SIGMAS`) was
+  implemented and evaluated against the visual reference and a synthetic
+  width-by-noise sweep (`scripts/kink_reference_score.py`,
+  `scripts/kink_rule_sweep.py`), and ships off: it removed clear kinks at
+  about half the rate it removed false detections, which on the bundled scans
+  are rounded bends and tangles rather than noise. The sweep also records
+  where the rule applies: from an apparent width of about 3 px upward; a
+  fiber 2 px wide cannot have its width measured and yields no kink.
+
+- A fiber's height is the crest of its cross-section, and height statistics
+  and kink density are taken over what was actually measured and judged.
+  **Median and maximum heights, kink densities and endpoint counts change
+  from this version**; contour lengths, kinks and their angles do not.
+
+  `Fiber.height` is now the maximum of each height cross-section
+  (`centerline.CenterlineResult.crest`) instead of the image interpolated at
+  the line: the line sits at the half-maximum midpoint, which on an asymmetric
+  section lies beside the top, and bilinear interpolation cannot reach a peak
+  between pixel centres, so heights read low. The median, maximum and new 90th
+  percentile (`height_p90_nm`) leave out the last width at an end that is a
+  cut at a crossing rather than a fiber end — `remove_bp` clears only a 3×3
+  neighbourhood, while the other fiber's skirt extends about a width — and
+  the bridges the fiber connector interpolates (`measure.height_sample_mask`);
+  GUI04's height profile draws the excluded samples dashed and reads its
+  median and maximum guide lines from the same samples as the table. Kink
+  density divides by the judged length, the contour less 1.5 W at each end,
+  because the rule judges nothing closer to an end; a fiber shorter than 3 W
+  now shows a blank density instead of 0. A reconnected fibril's endpoint
+  count reports its real fiber ends: an outer fragment that ended at a
+  crossing is still a cut there, where it was always counted as an end.
+
+  Each fiber now carries the apparent width W its kink rule was scaled by
+  and whether that width was measured or the 8 px fallback was substituted
+  (`Fiber.width_px`, `Fiber.width_measured`), the per-point reliability of
+  its line (`Fiber.line_reliable`), and which height samples are measured
+  rather than interpolated (`Fiber.height_measured`). The fiber table gains
+  `p90 (nm)`, `unjudged`, `W (nm)` (blank when the fallback was used) and
+  `reliable` columns; the fiber CSV appends `height_p90_nm`,
+  `apparent_width_nm`, `width_measured`, `line_reliable_fraction` and
+  `unjudged_count`, and still reads the two earlier column sets. GUI04 logs the
+  image's median W and how many fibers used the fallback, and the bundle
+  records the same summary under the optional vlmeta key `apparent_width`
+  (`bundle_schema.APPARENT_WIDTH_KEY`; the format version is unchanged).
+
+  When the scan size is known, the bundle also records what every pixel-unit
+  setting amounted to in nanometres on that scan, under the optional vlmeta
+  key `pixel_lengths_nm` (`pipeline.pixel_lengths_nm`), and GUI01 logs the
+  main ones after each file. The stages are pixel-based on purpose, so the
+  same parameter file prunes a 12 px spur of about 23 nm on a 2 µm scan and
+  about 117 nm on a 10 µm one; the record makes that visible when bundles of
+  different scan sizes are compared. No analysis result changes.
+
+### Fixed
+
+- `Segmenter._remove_nonlinear_objects` now judges each component on its own
+  pixels, and `Segmenter._remove_connecting_fragments` now iterates the real
+  component labels. **No analysis output changes**: the final binarized mask is
+  bit-identical on all 22 real scans tested, and
+  `tests/strict_regression_golden.json` is untouched.
+
+  The linearity filter asks, per component, "is this line-like enough to
+  keep?", and answered it from `out_binary_image[top:top + height, left:left +
+  width]` — the whole mask inside the component's bounding box, not the
+  component. A bounding box is axis-aligned, so a diagonal fiber's box is large
+  and mostly empty and neighbours land in it often. Their outlines entered the
+  Canny edge map and so both the numerator (Hough votes) and the denominator
+  (edge pixels) of `s_ratio`, and `np.sum(target)` counted them too. A
+  component's verdict could therefore depend on what happened to lie near it.
+  The crop is now `label_image[bbox] == i`.
+
+  The weak-connection cleanup looped `range(n_labels - 1)`, i.e. labels
+  `0 .. n-2`. `connectedComponentsWithStats` numbers 0 as the background and
+  the components 1..n-1, so the loop entered the background and never reached
+  the highest label. Entering the background is harmless — its area never meets
+  `area_min_connecting`, and clearing background pixels is a no-op — but the
+  skipped label is a real component, and since OpenCV numbers in raster order
+  it is the bottom-most one, so exactly one component per image escaped the
+  cleanup for a reason unrelated to its size. The loop now reads
+  `range(1, n_labels)`.
+
+  Measured before changing anything, over 22 real scans (the three bundled test
+  scans plus 19 further unpublished scans), each run with the parameters
+  recorded in its own `_param.json`: 3318 components, 1726 of them
+  linearity-tested. 341 tested components (20%) had a neighbour inside their
+  bounding box; the shift it put on `s_ratio` had a median of 0.027 and a
+  maximum of 0.97, so only components already sitting near `h_sratio` could
+  change side. Exactly one did, on the bundled NDTOC scan: a 410 px object at
+  the bottom edge whose `s_ratio` moved from 0.516 to 0.458 across the 0.5
+  threshold. Rendering it over the calibrated height image showed it peaks at
+  1.33 nm, below the 1.8 nm `low_threshold`, so `remove_low_component` deletes
+  it at the next stage either way. Running both variants through to the final
+  binarized mask confirmed this directly: 0 differing pixels on every one of
+  the 22 scans.
+
+  The cleanup path is off by default (`apply_no_connecting` is false in every
+  recorded `_param.json`), so it did not run in any of those analyses. Forced
+  on, the skipped label qualified for removal on 3 of the 22 scans; the objects
+  were 1 to 3 pixels — two at background level (0.58 and 0.59 nm) and one a
+  sliver erosion had carved off a real fiber's edge, which the following
+  dilation restores.
+
+  **To restore the previous behavior**, revert exactly two expressions in
+  `lib/segmenter.py`: in `_remove_nonlinear_objects`, `target =
+  label_image[top:top + height, left:left + width] == i` back to
+  `target = out_binary_image[top:top + height, left:left + width]`; and in
+  `_remove_connecting_fragments`, `for i in range(1, n_labels)` back to
+  `for i in range(n_labels - 1)`. Nothing else depends on either change.
+
+- A fiber GUI04 builds itself — a fibril reconnected from fragments, or a
+  sub-fiber cut out by the height filter — now has its kinks judged by the
+  thresholds the scan was analyzed with, instead of the `KinkDetector`
+  defaults. **Kink counts, positions and angles on those fibers change for any
+  scan analyzed at a `kinkangle_deg` other than 150 or a `kink_decompose_px`
+  other than 3**; at the default settings nothing changes, and a fiber the
+  connector passes through untouched was never affected either way because its
+  features come from the bundle.
+
+  The connector has to recompute, because joining two fragments creates a
+  corner that exists in neither of them and retires the fragment ends that
+  were never fiber ends. But it built its detector with a bare
+  `KinkDetector()`, so the recomputed fibers were judged at 150 degrees while
+  the fragments beside them in the same image carried the user's own
+  threshold. Re-analyzing the bundled tunicate CNF scan at 130 degrees and
+  reconnecting, the 15 fibrils carried 52 kinks against the 22 that threshold
+  gives, while the 30 fragments no chain claimed carried 9. Inspected against
+  the calibrated height image, the extra ones are bends of 136 to 149 degrees
+  on fibrils that curve smoothly — exactly what setting 130 degrees asks the
+  analysis not to report.
+
+  The thresholds now travel with the arrays they explain: `process_file`
+  already recorded the whole parameter set in the bundle's `params` metadata,
+  and `lib.measure` reads `kinkangle_deg` and `kink_decompose_px` back out of
+  it onto the tracking image. They are deliberately not read from the
+  `<input_stem>_param.json` sidecar, which is the analysis input and stays
+  editable afterwards, so an edit there would change a fibril's kinks with no
+  re-analysis. A bundle written before a threshold was recorded lacks it and
+  falls back to the default that run used, so existing bundles measure exactly
+  as before.
+
+- A kink is now reported only where the bend is larger than the error bar on
+  measuring it. The decomposition localizes a vertex only to within
+  `threshold_distance` of the true path, so a vertex displaced by that much
+  across an arm of length `A` moves the interior angle by about
+  `2 * threshold_distance / A`; a candidate is kept only where
+  `pi - angle` exceeds that. **Kink counts, kink positions and kink angles
+  change from this version**, so results are not bit-identical to 1.0.0. On
+  the bundled scans the count falls from 10 to 5 (higher-plant TOC), 81 to 69
+  (tunicate CNF) and 96 to 74 (Bruker NDTOC); nothing else in the pipeline
+  moves, so lengths, heights, straightness and curvature are unchanged.
+
+  This replaces a fixed minimum arm length of `threshold_distance` index
+  steps, which was three pixels against a fiber whose own mask is 7.5 to 9
+  pixels wide — an angle measured over less than half a fiber width, with no
+  tangent support at the scale the decomposition resolves. The fixed rule was
+  wrong in kind, not only in value: how much support an angle needs depends on
+  how sharp it is. A 120 degree bend is 60 degrees clear of straight and
+  survives on a short arm, while a 149 degree bend is 31 degrees clear and
+  needs three times as much before it can be told from vertex jitter. Both
+  sides of the new rule are in radians with the pixel units cancelling, so it
+  also means the same thing at any scan size, which a pixel count does not:
+  three pixels is 5.9 nm on a 2 um scan and 14.7 nm on a 5 um one.
+
+  What it removes is dominated by the terminal arms. A track endpoint is a
+  decomposition vertex by construction, so a terminal arm can be one pixel
+  long, and after branch-point removal most endpoints are not fiber ends but
+  cuts at a crossing, where the mask is least symmetric about the ridge: 46 to
+  68 % of track ends on the bundled scans lie within 3 px of a branch point.
+  Checked against the calibrated height image on the higher-plant TOC scan,
+  all five removed kinks are ones the height ridge has no bend at — a rounded
+  tip the skeleton turns into, a low mask skirt the skeleton falls into, a
+  junction the track ends in, a smooth hook that had been reported twice, and
+  a gradual arc — while all four kinks that do correspond to a bend of the
+  ridge are kept. On the Bruker NDTOC scan, 18 of the 22 removed kinks are
+  likewise absent from the ridge.
+
+  This does not make every reported kink a real one. 43 % of what survives on
+  the NDTOC scan still sits where the ridge has no bend, because those bends
+  are sharp — 115 to 136 degrees — and a sharp angle clears its error bar even
+  on a short arm. What is wrong there is the centerline, not the angle: the
+  skeleton is the medial axis of a thresholded mask, so wherever the mask is
+  not symmetric about the ridge the centerline is displaced and genuinely does
+  bend. That is a separate fix and this one does not attempt it.
+
+### Added
+
+- `docs/algorithms.md` and `docs/algorithms.ja.md` explain what the four
+  preprocessing stages compute — background calibration, binarization,
+  skeletonization, kink detection — what each parameter changes, and why the
+  non-obvious decisions were made, referencing the source by symbol name. The
+  English version is published on the documentation site beside the API
+  reference. No analysis behavior changes.
+
+  The reasoning behind each stage was recorded only in the code comments,
+  where it is reachable by someone reading that function and by nobody else. A
+  user citing a fiber length had no document tying the number to the rules that
+  produced it, which is what "black box" means in practice for research
+  software.
+
+  Documentation that has silently gone stale is worse than none, because it is
+  read as authoritative, so the pair is held to the code mechanically rather
+  than by intention. `tests/test_algorithm_docs.py` checks that every project
+  symbol the documents name still exists, that every `ProcParams` field and
+  every `bg_method` value is documented, that the two language versions share
+  one heading skeleton, and it fingerprints the four algorithm modules with
+  comments and docstrings removed — so editing a comment does not fire, while
+  changing what the code computes fails the suite until the explanation has
+  been reviewed. `scripts/check_algorithm_docs.py`, added to
+  `.githooks/pre-commit`, gives the same warning at commit time. The rule the
+  two mechanisms serve is `AGENTS.md` section 8.13.
+
+- `ProcParams.kink_decompose_px` records the perpendicular tolerance of the
+  piecewise-linear decomposition a kink angle is measured on. It was a constant
+  inside `KinkDetector` that nothing passed and nothing wrote down, so the
+  scale a kink was judged at did not appear in `<input_stem>_param.json` and a
+  result could not be reproduced from its own sidecar. The default is the value
+  it always had, so no analysis output changes; a parameter file written before
+  this version loads with that default, as any missing key does.
+
+  It is left in pixels, like `spur_length` and `branch_length`. Pixels are the
+  wrong unit in principle — three pixels is 5.9 nm on a 2 um scan and 14.7 nm
+  on a 5 um one — but on the three bundled scans the fiber mask measures 7.5 to
+  10 px across, so the same three pixels land at 0.3 to 0.4 of a fiber width on
+  every one of them, and there is no measurement here showing that a
+  width-derived value would read any differently. Recording the number is what
+  was missing; changing it is a separate question that needs its own evidence.
+
+- A negative control for kink detection, built on synthetic scans whose fiber
+  centerline is an analytic curve (`tests/synthetic_fibers.py`). Every other
+  check compares the pipeline against a real scan, where nobody knows how many
+  kinks a fiber truly has, so a change in the kink count reads as neither
+  better nor worse. Here the answer is known by construction: a straight,
+  circular or tapering fiber has no kink, and a two-armed fiber has exactly one
+  at a known place, which makes a false positive and a miss separately visible.
+  `tests/test_synthetic_negative_control.py` pins that a smooth fiber yields no
+  kink, that a 145 degree bend is found where it is, that a 165 degree bend is
+  not reported, and that the tracked centerline stays on the fiber.
+
+  `scripts/kink_false_positive_sweep.py` sweeps noise, tip radius, curvature,
+  taper, background roughness, crossings and clutter, and reports false
+  positives per micrometre together with the recall of the known kink. The two
+  are never reported apart: recall on its own improves monotonically as a
+  threshold loosens. Height formation follows the AFM forward model — the ideal
+  fiber surface dilated by the probe apex, not blurred — and the background
+  roughness is matched to what the bundled scans carry after calibration,
+  because a symmetric or noiseless background cannot produce the mask asymmetry
+  that displaces a thinning-based centerline. The generated scans reproduce the
+  trade-off, not the real failure rate; the script's docstring says what the
+  numbers may and may not be used for.
+
+- GUI04 can connect skeleton fragments into whole fibrils by hand, and saves
+  the connection result beside the bundle for GUI03 to apply. "自動連結"
+  searches for continuations and adopts what it finds; "手動で連結…" offers,
+  for one selected fiber, the candidates near its ends — with the distance,
+  the angle, and whether the automatic search's gates accept each one — so a
+  continuation the automatic gates declined can still be joined by eye.
+  "連結を解除" takes a fibril back apart, and "連結を取消" walks back one
+  connection decision, including a whole automatic run.
+
+  These are buttons rather than a checkbox because what they produce is a
+  result that is kept. Pressing "自動連結" again discards the current
+  connection (it asks first), and editing a threshold now changes nothing
+  until the next press instead of re-analyzing the dataset behind the user.
+
+  "除外・連結を保存" writes `<stem>_excluded.json` and `<stem>_connect.json` in
+  one press, and GUI03's new "連結を適用" checkbox measures the whole fibrils
+  the Fiber Tracker was showing instead of the skeleton fragments. The two
+  sidecars are never written separately: they are read together, so a pair
+  recorded at different moments would describe a population that was never on
+  screen: saving the connection, turning it off, curating as fragments and
+  saving the exclusions made GUI03 aggregate 29 whole fibrils where the window
+  showed 56 fragments, unsignalled. The unsaved-work guard on leaving a dataset
+  now covers the connection as well, which it did not before.
+
+  A population curated in GUI04 therefore reaches GUI03's `bundle` input
+  intact. Previously only the `fiber csv` export carried it, which gave up the
+  `pixel` and `length` aggregation units.
+
+  What is stored is which fragments are joined, in what order and orientation —
+  not the settings that produced them, and not whether a join was automatic or
+  manual. Storing the result is what stops an exclusion from *creating* a
+  connection: with `A-B-C` connected and `B` excluded, `A` and `C` stay
+  separate, where re-running the search joined them because `C` had become the
+  only remaining candidate — a fibril nobody chose, appearing as a side effect
+  of discarding a speck of debris. A recorded chain can be cut by an exclusion
+  and never extended.
+
+  The record is the join structure, not the geometry: fragments are named by an
+  anchor pixel on their track, and the fibril is docked again at measurement
+  time. Storing the pixels would be a cache that can disagree with the bundle
+  beside it — re-analyzing the bundle changes the skeleton, and a stored track
+  keeps "working" while describing a skeleton that no longer exists, whereas an
+  anchor matches no fragment and fails loudly. The file also carries a
+  fingerprint of the skeleton it was built on, so that check is immediate
+  rather than waiting for the anchors to miss.
+
+  Connection is per bundle, so a folder can be curated one bundle at a time.
+  GUI03 logs how many bundles in each folder carried a connection, because a
+  partially curated folder is otherwise invisible in the result. Uniformity
+  across compared groups is not enforced: `clusters_range` is in pixels, so the
+  same value is a different physical gap at a different scan size.
+
+  `lib/fiber_connector.py` is split into a search (`plan_from_auto_connect`)
+  and a construction (`build_connected_fibers`) for this, which is what lets
+  the decision the search reaches be stored and rebuilt without searching
+  again. The split is bit-identical to the previous connector on two real
+  scans. One behavior does change: a fragment no chain claims is now passed
+  through untouched instead of being rebuilt, so adding one join no longer
+  perturbs unrelated fibers. Length, height, and kink count are unaffected;
+  `EP count` is corrected, having previously been forced to 2 even for a
+  fragment whose second end is a cut at a crossing rather than a real endpoint.
+
+- GUI04's fiber table selects like Explorer: shift-click or drag for a range,
+  ctrl-click to add or remove single rows. "選択を除外" acts on the whole
+  selection, and "直前を取消" takes the whole batch back in one press, because
+  the unit of undo is one exclusion click rather than one stored record. Every
+  selected fiber is framed in the overview — the focused row solid, the rest
+  dashed — so a batch can be checked against the image before it is applied.
+
+  Debris and scan-line artifacts are judged in groups while looking at the
+  overview, and excluding them one row at a time was the slowest part of
+  curating a scan.
+
+  "個別表示", "選択へズーム", and the export filenames follow the focused row,
+  the one the user last clicked, so they stay unambiguous with several rows
+  selected and no longer need a single-selection rule.
+
+- GUI04 reports what fiber connection did: `ファイバー連結: 断片 61 本 →
+  フィブリル 31 本（30 件連結）`. The feature used to be silent about its
+  result — the log said it was enabled and nothing more — so a run that joined
+  nothing looked exactly like a run that joined everything. `MeasureResult`
+  gained `curated_count` (fibers left after exclusions, i.e. the number that
+  entered reconnection) for it; the difference from the fiber count is the
+  number of joins.
+
+  When a run joins nothing and the user has just pressed the checkbox, a dialog
+  says so. Joining nothing is a legitimate result, not an error — a well
+  dispersed specimen has no fragments to rejoin — so the checkbox is left as
+  the user set it, and the dialog never appears on a dataset switch, where it
+  would interrupt every load.
+
+- `tests/test_translations.py` now fails when a translation names a
+  `str.format` placeholder its source string does not have. `pybabel update`
+  carries a similar older translation over as a fuzzy match together with its
+  placeholders, which raises `KeyError` in that language only, at the moment
+  the message is shown — a path a Japanese-locale test run never reaches. Two
+  such entries were caught and fixed while adding the batch-exclusion message.
+
+- `straightness`, `curvature`, and `kink density` columns in the GUI04 fiber
+  table, with `lib.measure.fiber_mean_curvature`, `fiber_kink_angle`, and
+  `fiber_kink_density`.
+
+  GUI03 shows its quantities only pooled into a distribution, which gives no
+  way to judge whether an individual value is right; the fiber table puts each
+  one beside the fiber it describes, and selecting a row highlights that fiber
+  in the overview, so a number can be read against the shape it came from. The
+  new `lib.measure` functions are the single definition of each quantity,
+  called by both GUI04's table and GUI03's collection path, so the two windows
+  cannot drift apart. A test now fails if a GUI03 quantity has neither a GUI04
+  column nor a recorded reason for having none.
+
+  `kink angle` is that recorded exception. A cell holds one number, but the
+  kinks along a fiber are distinct defect events rather than repeated
+  measurements of a single fiber property the way height pixels are, so a
+  per-fiber summary of them describes no property of the fiber; for most fibers
+  it degenerates as well, since a fiber usually carries zero or one kink. The
+  individual angles are exported in full by the CSV.
+
+  A curvature cell can be blank, for a fiber shorter than the curvature window,
+  where 0 would read as perfectly straight. A kink density of 0 is shown,
+  because zero kinks over a measured contour length is a real measurement. The
+  log reports how many fibers the curvature window excluded.
+
+  `lib.ui_tools.create_scrolled_treeview` gained an `hscroll` option, used
+  here. A Treeview requests the sum of its column widths, so ten columns
+  pushed the paned divider far enough to force the AFM overview and its
+  buttons out of the window.
+
+- GUI03 `curvature`, with `lib.measure.fiber_curvature_profile` and
+  `collect_fiber_curvature`.
+
+  Curvature is the mean turning rate along a fiber over an arc window, exposed
+  as the "曲率窓" entry. A window is unavoidable: a skeleton step is
+  orthogonal or diagonal only, so at the pixel scale the turning angle is
+  quantised to multiples of 45 degrees. Measured against digitised arcs of
+  known radius, a 20 nm window returned 19.4 rad/µm whatever the true
+  curvature — a noise floor, not a measurement — and 50 nm was erratic
+  (-30%, -19%, +46% across three radii), while 100 nm and above settled to a
+  consistent 13-19% low. The residual is the contour-length metric
+  over-measuring strongly curved digitised paths (+15-21% at 1.5 rad of total
+  turn, +0.8% at 0.15 rad); the turning angle itself is exact. The default is
+  100 nm because a larger window drops every fiber shorter than it, and with
+  median fiber lengths near 200 nm a 200 nm default would silently halve the
+  population. The log reports how many fibers each window excluded.
+
+  Two quantities were implemented alongside curvature and then dropped before
+  release, both because they describe the preparation rather than the fibers.
+  The specimen this software analyses is a dispersion drop-cast onto the
+  substrate and dried. `orientation order S` (the 2D nematic order parameter
+  over one image's fibers) would have measured the number of traced fibers,
+  since drop-cast fibers have no preferred direction. `network density` (total
+  traced contour length per scanned area) would have measured the dilution,
+  the drop volume, and where in the dried droplet the scan was taken — and
+  because it aggregated per image, GUI03 would have run rank tests on it and
+  produced publication-shaped p-values for a difference in sample preparation.
+
+- A GUI03 `straightness` quantity, which divides the length of a digitised
+  straight line between a fiber's endpoints by its contour length, both
+  measured with the same corrected chain-code metric. That matters because the
+  metric reports a straight digitised path as roughly 5% shorter than its
+  Euclidean chord — measured directly, chord over contour is 1.0549 for a
+  horizontal or vertical line and 1.0554 for a 45-degree one — so a raw ratio
+  would put a straight fiber at 1.055 instead of 1.
+
+  Straightness is exported as a `FiberStats` field and a new CSV column, so it
+  reaches GUI03 through a curated GUI04 export as well as through a bundle. A
+  CSV written by 1.0.0 still reads, with straightness left undefined:
+  rejecting an older export would strand curation work that is still valid for
+  every other column. It needs the pixel size to compare a chord against a
+  contour length, and is undefined without one rather than silently zero.
+
+- A CSV export for the GUI03 comparison table, carrying both the raw and the
+  Holm-adjusted p-values. The adjusted value is what a conclusion rests on, but
+  only the raw one lets a different correction be recomputed later.
+
+- A between-group comparison table in GUI03, and `lib/group_compare.py` behind
+  it. The per-group statistics describe each group on its own, which left the
+  reader to judge from two medians whether a difference exceeds the spread.
+  Every pair is now tested with a two-sided Mann-Whitney U and a two-sample
+  Kolmogorov-Smirnov test — both rank-based, because these distributions are
+  right-skewed and a t-test's normality assumption does not hold — with Holm
+  correction across all pairs, since testing every pair of four groups at 0.05
+  finds a "difference" about a quarter of the time with none present.
+
+  Cliff's delta accompanies them as an effect size, because a rank test's
+  significance grows with sample size while the separation it measures does
+  not: with a few hundred fibers per group a negligible difference still
+  reaches a small p-value. It is derived from the U statistic rather than by
+  counting pairs, which would be quadratic in the sample sizes.
+
+  The tests are offered only for the `fiber` and `image` aggregation units.
+  Skeleton pixels, length-weighted points, and several kinks from one fiber are
+  not independent observations, so a p-value over them measures how finely the
+  images were sampled rather than whether the specimens differ; the other units
+  say so instead of producing a number.
+
+- GUI03 plot types `ECDF` and `box` beside the histogram. The ECDF puts every
+  group on one axes with no bin width to choose, so a difference cannot be made
+  to appear or disappear by rebinning, and the separation between two groups
+  reads directly as the horizontal gap. The box is drawn from the quartiles the
+  statistics table reports rather than from the raw samples, so the two can
+  never disagree — and so the `length` unit's boxes use its weighted quartiles,
+  which Matplotlib's own boxplot has no way to compute. The stacked/overlaid
+  choice is disabled for both, which place every group on one axes by
+  construction.
+
+- Manual fiber exclusion in GUI04, and a GUI03 input path that consumes the
+  result. Automatic filters cannot curate a dense network: on a typical
+  entangled scan 58 of 60 traced fibers touch a crossing, so the isolated-fiber
+  filter leaves nothing to analyze and no rule separates debris and scan-line
+  artifacts from real fibrils. Visual judgement is the only option, so GUI04
+  gains "選択を除外" to drop the selected fiber from the table, the overview,
+  and the CSV export, "直前を取消" to undo the last exclusion (repeatably), and
+  a "除外設定..." window that lists them and restores any one or all of them.
+  Exclusions are stored in `<stem>_excluded.json` beside the bundle, so they
+  survive the session, travel with the data, and can be audited outside the app.
+  Changes take effect in the views at once but reach the sidecar only on
+  "除外を保存", because that file is an analysis input and a mis-click should
+  not rewrite it on its own. Every path out of a dataset — selecting another,
+  changing folders, closing the window — offers to save, discard, or cancel,
+  so unsaved curation is never dropped silently.
+
+  Each exclusion records an anchor pixel on the excluded fiber's track rather
+  than its row number, because turning fiber connection on or off renumbers the
+  fiber list while the pixel keeps its meaning — an anchor taken in fragment
+  mode still selects the same object once the fragments are connected.
+
+  GUI03 gains an input selector: `bundle` reads `.b2z` as before and applies
+  each bundle's exclusion sidecar (a checkbox turns that off, and the log
+  reports what was dropped), while `fiber csv` reads a folder of GUI04's
+  `_fibers.csv` exports, which are already exactly the fibers a person reviewed
+  and kept. Both paths aggregate through the same code, so a curated CSV and
+  its bundle give the same distribution. The CSV carries only per-fiber rows,
+  so the `pixel` and `length` aggregation units are offered for bundles only.
+
+- `lib/fiber_selection.py`, the exclusion contract (`exclusion_path_for`,
+  `fiber_anchor`, `excluded_flags`, `load_exclusions`, `save_exclusions`), and
+  `lib.measure.read_fiber_csv` / `collect_fiber_stats_from_csv`, which read
+  `write_fiber_csv` output back into `FiberStats`. `collect_fiber_stats` and
+  `collect_skeleton_height_profiles` take `apply_exclusions`, defaulting to
+  `False` so an existing sidecar never silently changes what `cli.py measure`
+  reports for a bundle nobody asked to curate.
+
+- GUI03 compares three morphological quantities besides height: `contour
+  length`, `kink angle`, and `kink density` (kinks per micrometer of contour).
+  These are the quantities dedicated fiber-tracking software reports for this
+  class of sample, and kink geometry in particular is what nanocellulose
+  studies use to characterize processing damage — the pipeline already
+  detected it, but only GUI04 could show it, one fiber at a time, with no way
+  to compare groups. Height still comes from the calibrated image at
+  skeletonized pixels; the other three come from the same per-fiber
+  measurement `cli.py measure` and GUI04 use, so they require a bundle with a
+  recorded scan size and take noticeably longer to compute.
+
+- A GUI03 `length` aggregation unit that weights each skeleton pixel by the
+  contour length it represents instead of counting points equally. Counting
+  carries two biases: within one image the skeleton alternates orthogonal and
+  diagonal steps whose corrected chain-code lengths differ by about 1.41x, and
+  across images the pixel size follows the scan size, so a finely sampled scan
+  dominates a pooled distribution. Weighting removes both and makes the
+  distribution scale-invariant — the fraction of observed contour length at
+  each height rather than the fraction of sampled points. Its sample size is
+  reported as a contour length in micrometers, and its raw-value CSV gains a
+  `weight_nm` column, without which the exported file would recompute an
+  unweighted distribution and silently disagree with the figure.
+
+- GUI03 reports non-fatal notices in the log only, instead of also opening a
+  modal dialog after every run. Most notices are routine — samples outside the
+  plotted range, a group too small for a histogram shape — so the dialog fired
+  on essentially every run, adding a dismissal that told the user nothing the
+  always-visible log panel did not already show. A run that produces no data
+  at all still raises its dialog.
+
+- GUI03 flags a group whose histogram has too few samples to show a shape
+  (fewer than eight) and points at the table's median and IQR instead. This is
+  the normal situation for the `image` unit, where a group holds as many
+  samples as it holds scans.
+
+- A GUI03 aggregation-unit selector deciding what counts as one sample:
+  `pixel`, `kink`, `fiber` (the median within that fiber for height and kink
+  angle), or `image` (the median of that image's fiber values). Pooled
+  skeleton pixels are not independent observations — a long fiber contributes
+  more pixels than a short one, and neighboring pixels of one fiber repeat the
+  same object — so a group difference measured that way cannot carry the
+  weight a per-fiber or per-image one does. The statistics table and the figure
+  annotation therefore report the sample count broken down into samples,
+  fibers, and images rather than a single N. The default remains height per
+  skeleton pixel, so existing histograms are unchanged.
+
+- GUI03 reports median and interquartile range beside mean, standard
+  deviation, and mode, in the table, the figure annotation, and the statistics
+  CSV. Fiber morphology distributions are right-skewed (contour length
+  especially), and the mode moves with the histogram bin width, so neither
+  mean ± SD nor mode alone describes them. The statistics CSV gains
+  `quantity`, `sample unit`, `N samples`, `N in range`, `N fibers`, and
+  `N images` columns, and the raw-value CSV file names now carry the quantity
+  and unit (`<group>_contour_length_fiber.csv`) instead of always `_heights`.
+  Kink density is written `µm⁻¹` in figures and `1/µm` in Tk labels and CSV
+  headers: `1/µm` straight after a number reads as part of the number
+  ("3.40 1/µm"), while the plain Unicode superscript minus is missing from
+  Arial — which this project's Matplotlib style asks for first — and draws as
+  a blank box, so figures get the exponent through Matplotlib mathtext.
+
+- GUI03 logs what share of the samples falls outside the plotted histogram
+  range. The summary statistics describe the whole sample while the bars show
+  only the selected range; the share makes that difference visible instead of
+  leaving excluded data silently missing from the figure.
+
+- `lib.measure.contour_length_weights` and
+  `lib.measure.collect_skeleton_height_profiles`, which return each tracked
+  point's height together with the contour length it represents (the weights
+  sum exactly to the fiber length). They sample the traced fibers rather than
+  the skeleton mask, so their population excludes the branch-point
+  neighborhoods removed before tracing.
+
+- `lib.measure.collect_fiber_stats`, the multi-bundle wrapper of
+  `measure_bundle` and the per-fiber counterpart of `skeleton_height_values`.
+  It shares that failure contract — an unreadable bundle, or one without a
+  recorded scan size, becomes an error entry instead of aborting the
+  collection — and returns results per bundle so the caller decides whether
+  one sample is one fiber or one image.
+
 - Pan and zoom on GUI04's AFM overview, matching GUI02: the matplotlib
   Pan/Zoom toolbar plus a "リセット" button, a "選択へズーム" button, and a
   "番号・枠" toggle for the per-fiber numbers and dashed boxes. On a dense scan
@@ -101,54 +1084,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the screening is read-only, no pipeline stage reads it, and nothing it
   computes is written to the `.b2z` bundle.
 
-- Background-estimation quality metrics (`lib/bg_quality.py`), so a
-  `bg_method` or parameter choice can be justified by numbers rather than by
-  eye. Halo detection samples a signed cross-section perpendicular to the
-  local fiber direction along the skeleton and uses no binarized mask, which
-  keeps it sensitive to the *antisymmetric* halo — a trough on one flank and a
-  ridge on the other — that any both-flanks-pooled statistic averages to zero.
-  The halo is read at the extremum located from the cross-section's
-  derivative, and its distance from the fiber is reported with it; averaging a
-  band placed by a rule of thumb only partly overlaps the real feature and
-  understates exactly the large halos that matter most. How far each
-  cross-section reaches follows the fiber width measured from the
-  cross-section itself, rather than a fixed pixel count, so the features of a
-  wide fiber cannot fall outside the range that was actually sampled; when the
-  image is too small to reach that far, the result reports the truncation
-  instead of unsampled features. Reported alongside it: `halo_wide_nm` for a
-  halo broader than the cross-section, which drags the cross-section's own
-  reference level with it and would otherwise read as no halo;
-  `halo_position_px` for how far the defect reaches; per-row and per-column
-  stripe residual, the defect `bg_method="spline1d"` exists to remove; and
-  `mask_footprint_nm`, which detects an over-dilated fiber mask imprinting its
-  dilation radius on the result (excluding real substrate structure from the
-  background pool makes the model unable to reproduce it, and the fiber floats
-  above the background). Seven numbers in total, covering three defects that
-  were each observed to occur while the other two read clean. No composite
-  score is produced, because collapsing these into one number needs weights
-  with no physical basis. They exist to screen which scans are worth training
-  on: the ML tasks are trained against the classical pipeline's output, so a
-  scan whose background correction went wrong supplies bad labels. Nothing in
-  the classical pipeline calls them, so its processing speed and its outputs
-  are unchanged.
-- `python cli.py bgquality` reports those metrics for existing `.b2z` bundles,
-  with `--csv` for a comparison table across a parameter sweep and
-  `--union-mask` to score every input over one identical pixel set so runs
-  that differ only in `bg_method` stay comparable.
-- `python cli.py bgcompare DIR_A DIR_B` compares two processing conditions run
-  on the same inputs, pairing bundles by filename. It always reports the fiber
-  population split into real fibers and shorter fragments (`--min-fiber-um`),
-  and always renders the calibrated, binarized and skeletonized images of both
-  conditions side by side at a fixed display range. Neither is optional:
-  a median pooled over a population whose composition changed measures the
-  composition rather than the measurement, and a fiber count read without the
-  images can suggest fibers were lost when they are intact.
-- The metrics are computed on demand and deliberately not stored in the
-  `.b2z` bundle. They are exactly reproducible from the arrays and parameters
-  it already holds, so a stored copy would save about a second per file while
-  making it possible to read back values from an older definition of the
-  metrics and compare them, unmarked, against current ones. The bundle format
-  and its contract are unchanged by this feature.
 - An optional ridge-recovery step in binarization (`ProcParams.ridge_recovery`,
   off by default) that adds fibers the height thresholding missed entirely.
   A multi-scale ridge filter runs on the calibrated image, and the material it
@@ -175,6 +1110,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `measure.skeleton_height_values` now walks the traced fibers instead of
+  reading the calibrated image at every nonzero skeleton pixel, so GUI03's
+  `height`/`pixel` combination and `cli.py heights` honor manual exclusions and
+  saved connection settings. Neither can be expressed on the skeleton mask: an
+  exclusion names an object, and reconnection adds interpolated bridge pixels
+  that exist in no mask. **The pooled height distribution changes from this
+  version even with no curation applied**, because tracing drops the
+  branch-point neighborhoods the mask still contained — on two real scans the
+  point count fell by 2.0% and 4.4%, and those pixels sit at the crossings,
+  where the height is not one fiber's. The `pixel` unit is now the unweighted
+  counterpart of the `length` unit over the same population.
+
+  Bundles with no recorded scan size are still measurable for this quantity:
+  heights do not depend on the pixel size, and neither do the connector's gates
+  or kink detection, so such a bundle is traced with a placeholder scale.
+
+- GUI04's "孤立ファイバーのみ" checkbox is now a "非孤立を除外" button, and the
+  fibers it rejects are recorded as ordinary manual exclusions (with the note
+  `not isolated`) instead of being hidden by a view filter. One press of
+  "直前を取消" takes the whole batch back, "除外設定..." lists them with the
+  reason, and "除外を保存" writes them to the sidecar like any other exclusion,
+  so the population is now narrowed in one place instead of two.
+
+  As a filter, the verdict was re-derived every time a view was drawn, which
+  applied it to whatever list the views held. With the height filter also on,
+  that list is the sub-segments `filter_fibers_by_height` cuts out of a fibril,
+  whose ends are the filter's own cuts rather than the fiber's — so "was this
+  measured over its whole length?" was being asked of objects for which it has
+  no meaning. On the tunicate test scan the two filters together reported 26
+  "isolated" objects out of 137 segments, 22 of them pieces of a fiber the
+  height filter had cut apart and 2-15 track pixels long, against 1 of 61 for
+  the fibers themselves. Taking the verdict once, on the fibers as traced,
+  removes that case entirely, and it also makes "isolate first, then filter by
+  height" possible — an order that mutually exclusive filters would have
+  forbidden.
+
+  Fiber connection and the isolated-fiber test are still incompatible, but the
+  button now reports the precondition and leaves the checkbox alone instead of
+  switching it off and re-analyzing on the user's behalf.
+
 - The automatic heatmap display range (`lib.ui_tools.compute_auto_vrange`,
   used by GUI02 and GUI04) is now computed from robust statistics instead of
   the image minimum and maximum, so a single contamination spike no longer
@@ -198,6 +1173,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   offered in the GUI01 dropdown.
 
 ### Removed
+
+- `lib.measure.all_pixel_height`. It was the body of `skeleton_height_values`
+  before that collector switched to walking the traced fibers, and it has had
+  no caller since. **It is not interchangeable with `skeleton_height_values`**:
+  it samples every nonzero pixel of the skeleton mask, which includes the
+  crossings that `imp_tools.remove_bp` clears before tracing. Measured on the
+  two bundled scans it counted 161 of 7,975 and 25 of 1,789 pixels the traced
+  population does not, and rendering those pixels over the calibrated height
+  image put every one of them on a visible fiber crossing, where the height is
+  two fibers stacked rather than one fiber's — their median height was 1.43x
+  and 1.78x that of the pixels tracing keeps. Taking raw arrays, it also could
+  not express a manual exclusion (which names an object) or a reconnection
+  (whose bridge pixels exist in no mask), so calling it silently bypassed both
+  sidecars. Use `skeleton_height_values`, and expect different numbers.
+
+- `lib.gwy_io.is_gwy_path`, which had no caller and could not gain one where it
+  mattered. `gwy_io` imports from `afm_io`, so `afm_io` cannot import `gwy_io`
+  at module level, and `afm_io` / `pipeline` deliberately test the extension
+  *before* their lazy `from . import gwy_io` so a text-only workflow never
+  loads the module. A predicate living in `gwy_io` is therefore unreachable
+  from the three places that test for a `.gwy` path; leaving it invited an
+  edit that would have introduced a circular import. Test inline with
+  `os.path.splitext(path)[1].lower() == ".gwy"`.
 
 - The `spline2d` background-estimation method. On every test image it left the
   largest background residual of the four methods — 1.3 to 6.1 nm peak-to-peak
@@ -227,6 +1225,159 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An exclusion sidecar whose `version` is newer than this release now raises
+  instead of being read by this version's rules. `lib.connect_selection`
+  already refused a newer connection file; `lib.fiber_selection` wrote the
+  version key and never read it back, and the asymmetry was undocumented, so a
+  maintainer could not tell whether it was deliberate. A later version could
+  give an entry a meaning beyond "exclude the fiber through this pixel", and
+  applying it as a plain point exclusion would measure a population the user
+  never chose. No file in existence triggers this: the key has been written
+  since the sidecar was introduced. A file with no `version` key still reads as
+  the current version, so a hand-written sidecar keeps loading.
+
+- A fiber crossing another one on the first analyzed scan line or in the first
+  analyzed column is no longer dropped. `imp_tools.remove_bp` cuts the skeleton
+  at each branch point by clearing a 3x3 neighborhood around it, but at row 0
+  or column 0 the neighborhood's lower bound went negative, which NumPy reads
+  as a position counted from the far edge, so the slice covered nothing and the
+  junction survived. `tracking` then saw a connected component with more than
+  two endpoints and `FiberTrackingImage` skipped it, losing every fiber in that
+  component rather than the crossing alone. **Results change from this version
+  for any image with a crossing on its first row or column**; neither bundled
+  test scan has one, so the recorded regression values are unchanged.
+
+- GUI04 builds its manual-connection candidate cache in one pass over the
+  fiber population instead of one pass per fiber. The end geometry and the
+  per-fiber median heights describe the whole population, so the old form
+  rebuilt both once per fiber: 0.55 s for 60 fibers on the Tk main thread,
+  growing as the square of the population. `lib.fiber_connector` gained
+  `connection_candidates_by_index` for it, which reports exactly what
+  `connection_candidates` reports per fiber. No measured quantity changes.
+
+- GUI04's "孤立ファイバーのみ" filter now also rejects a fiber the reconnection
+  logic can find a partner for, using the thresholds set under "連結設定...".
+  The branch-point test misses exactly the case this catches: an end whose
+  nearest crossing sits just outside the 2 px touch radius while the connector
+  plainly sees the fiber continue past the gap. `lib.fiber_connector` gained
+  `connection_candidate_flags` for it, and `isolated_fiber_flags` gained a
+  `connect_params` argument. On two test scans the filter's output drops from
+  2 to 1 and from 9 to 7 fibers.
+
+  It is used **only in conjunction with the other two tests**. Alone it is far
+  looser — 51 of 61 and 110 of 136 fibers on those scans — because "no partner
+  found" conflates "this fiber is complete" with "the connector could not tell
+  what the continuation was", and the second case is common in a dense tangle.
+
+  The test is a standalone predicate over the original fragments, not a record
+  of what `connect_fiber_fragments` did: that function consumes fragments as it
+  grows, so which joins happen depends on the order fragments are visited, and
+  a predicate used to judge a fiber has to be independent of it. Against what
+  the connector actually joined, the predicate agreed on 145 of the 146
+  fragments it extended.
+
+- GUI04's "孤立ファイバーのみ" filter now also rejects a fiber whose track
+  reaches the outermost row or column of the image. Such a fiber continues
+  outside the scan, so what was measured is the part that happened to fall
+  inside the frame, not the fiber — exactly what the filter exists to keep out
+  of the length statistics. The branch-point test could not catch it on its
+  own, because there are no branch points beyond the frame, which made a fiber
+  running off the edge look *more* isolated rather than less. On two test
+  scans the filter's output drops from 3 to 2 and from 13 to 9 fibers.
+
+  The frame is the outermost row and column with no margin: measured on those
+  scans, the count of fibers reaching it was identical for margins of 0 through
+  5 pixels, so a fiber that leaves the scan reaches the very edge and a wider
+  margin would only start rejecting fibers that merely come close.
+
+  `isolated_fiber_flags` keeps its name and signature. Only GUI04 calls it, so
+  `cli.py` and GUI03 are unaffected except through a GUI04 CSV.
+
+- Re-analyzing the loaded dataset no longer discards its unsaved exclusions.
+  Turning fiber connection on, changing the scale, or editing the connection
+  parameters all re-analyze the dataset that is staying loaded, but they went
+  through the dataset-switch path, which asks whether to save the exclusions
+  before replacing them and discards them on "no". A user who had curated a
+  scan and then pressed "ファイバー連結" was asked to save or lose the work,
+  and lost it on "no" — the connection then ran over every fragment, including
+  the ones just rejected.
+
+  A re-analysis is not a dataset switch: the dataset stays loaded and its
+  exclusions stay with it, so `_reload_current_file` no longer routes through
+  `_on_file_select`, carries the in-memory set into the analysis, and leaves
+  its grouping and unsaved flag alone. The sidecar is read only when actually
+  switching datasets.
+
+- Manual fiber exclusions are applied to the traced fragments **before** fiber
+  connection instead of to the connected fibrils afterwards. **Results change
+  from this version whenever exclusions and fiber connection are used
+  together**, so a curated population measured with connection on is not
+  identical to 1.0.0. Nothing changes when either feature is used alone, and
+  `cli.py measure` and GUI03 never connect, so their numbers are unaffected
+  except through a GUI04 CSV.
+
+  Excluding one object used to delete others. An exclusion is stored as an
+  anchor pixel and was applied after connection, so once the connector had
+  joined a discarded speck of debris onto a real fiber, the anchor matched the
+  merged fibril and the real fiber went with it. On a test scan, excluding five
+  debris fragments discarded close to four times their combined contour length.
+  Curation is exactly the judgement that an object is not a fiber, so the
+  connector must not see it at all: `lib.measure.curate_fibers` now owns that
+  order, and `measure_bundle` takes an `exclude_anchors` argument. The height
+  filter deliberately keeps the opposite order — connect, then filter — because
+  it selects a height band inside a fibril, which only means something once the
+  fibril is whole.
+
+  Excluding a connected fibril in GUI04 now records one anchor per constituent
+  fragment (`lib.fiber_selection.constituent_anchors`). A fibril's own midpoint
+  lies on only one of the fragments it was built from, so a single anchor
+  removed that fragment and let the others reconnect into a shorter fibril:
+  the rejected object partly returned, and no longer matched its own anchor.
+  "直前を取消" now takes back one exclusion click rather than one record, so a
+  fibril excluded in one press is restored in one press. That grouping is a
+  within-session convenience — the sidecar stores no grouping, so a set
+  restored from disk steps back one record at a time.
+
+  `MeasureResult` gained a `fragments` field holding the traced fragments
+  before curation, so GUI04 rebuilds the population after an exclusion change
+  without tracing the bundle again; only the connector re-runs, in a worker
+  thread with the existing progress bar.
+
+- GUI03's worker thread now stops when it cannot build the histogram bin
+  edges, instead of reporting the failure and then continuing into the loop
+  that needs them. It reported the error to the user either way, so the
+  `UnboundLocalError` that followed only reached stderr — where a windowed or
+  frozen build shows it to nobody. The range entries enforce only min < max
+  and step > 0, so a wide range with a fine step (min=0, max=1e12, step=1e-6)
+  reaches the handler through `np.arange`'s `MemoryError`.
+
+- The traced centerline no longer makes a U-turn at a fiber tip where
+  segmentation admitted a low, widened "skirt" of near-background pixels.
+  Thinning follows the mask's medial axis into such a skirt and curls back
+  along its periphery, leaving a junction-free hook at the end of an otherwise
+  straight fiber — on the bundled higher-plant scan, fiber #0 carried an
+  8-pixel hook running at 19–42% of the fiber's body height, which faked two
+  kinks (119°, 104°) and inflated the length by 14 nm. No existing cleanup
+  could see it: branch pruning needs a branch point, spur pruning needs a
+  junction, and loop collapsing needs an enclosed hole. A new
+  `lib.skeletonizer.prune_terminal_hooks` pass recognizes a direction reversal
+  within 12 px of an endpoint and trims only pixels whose calibrated height is
+  below half the adjacent body's median — a genuinely bent fiber end keeps its
+  fiber-level height and is never cut (verified on every flagged end in the
+  bundled scans: real bends and junction wiggles sit at 55–113% of body
+  height). The pass runs only in the preprocessing pipeline, so the stored
+  bundle remains the single source of truth: a `.b2z` analyzed before this
+  version still contains the hook and must be reprocessed (GUI01 or
+  `cli.py process`) to receive the fix — GUI04 deliberately does not repair
+  it at load time, because a viewer silently changing stored results would
+  break the correspondence between a bundle and the numbers it reproduces.
+  Kink detection additionally requires both arms of a candidate bend to span
+  at least the decomposition scale (`threshold_distance`): the track endpoints
+  are decomposition vertices by construction, so a terminal arm could shrink
+  to 1–2 px and report an angle with no tangent support — across the bundled
+  scans this drops exactly one kink, the artifact above. **Measured lengths,
+  kink counts, and kink angles change from this version** for scans whose
+  skeletons carried such hooks; results are not bit-identical to 1.0.0.
 - `.b2z` bundles can now be written and read under paths containing non-ASCII
   characters, such as a Japanese folder or file name on Japanese Windows.
   blosc2 encodes the path to UTF-8 and hands the bytes to the C-Blosc2
@@ -367,15 +1518,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   band drawn on the heatmap is unchanged on screen — it always followed the
   marked points — but it now agrees with the pixels actually sampled, which it
   previously missed by that same half pixel.
-- GUI07 overlays are centered on their pixels too. The annotator was built on
-  GUI04 and inherited the same upper-left placement, so the fiber track, the
-  kink markers on both the overview and the single-fiber view, the filtered and
-  color-coded fiber scatters, and the connection lines were all drawn half a
-  pixel up and to the left. The connection lines are only shifted where they
-  are drawn: the endpoint coordinates recorded in a connection label file stay
-  integer pixel indices, so existing label files still match. Fiber bounding
-  boxes are unchanged — a box edge belongs at the pixel boundary, not its
-  center.
 - `run_venv.bat` now checks the Python version before building the `.venv`, and
   both launchers point at the download page when no supported Python is found.
   The Windows launcher only tested that the `py` launcher answered at all, so a
@@ -393,6 +1535,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   found, instead of only naming Anaconda/Miniconda. They need no Python check:
   `conda create` installs its own Python into the prefix, so conda itself is
   the only prerequisite these launchers can be missing.
+
+### Known issues
+
+- Every coordinate the software reports is one pixel from where it is in the
+  input file. Background calibration computes its gradients as
+  `image[:, 1:] - image[:, :-1]`, which loses one column and one row, and
+  crops its output to `original[1:, 1:]` so the shapes match
+  (`lib/bg_calibrator.py`). The calibrated image is therefore one pixel
+  smaller than the input on each axis, and pixel `(i, j)` of it is pixel
+  `(i + 1, j + 1)` of the raw scan: phase correlation puts the displacement at
+  exactly `(1.00, 1.00)` px on both bundled 1024 px scans.
+
+  Everything downstream is derived from the calibrated image, so the offset is
+  internally consistent and lengths, heights, angles and every comparison
+  between fibers are unaffected. What it does reach is any position read
+  against the original scan — a fiber's coordinates in a GUI or an exported
+  CSV, a kink's position, and the anchor pixels the exclusion and connection
+  sidecars store. One pixel is 2.0 nm on the bundled 2 um scans and 4.9 nm on
+  the 5 um one.
+
+  It also reaches the pixel size, which `lib/pipeline.py` obtains by dividing
+  the recorded scan size by the width of the *cropped* image. Whichever
+  convention an instrument uses for what its recorded scan size spans, the
+  crop changes that divisor by one, so the pixel size differs by one part in
+  the image width — about 0.1 % on a 1024 px scan — from what the same
+  formula would give on the uncropped image, and every length scales with it.
+
+  Fixing this changes every recorded coordinate and every length, so it is
+  recorded here rather than changed quietly.
+
+- A bend spread along a fiber can still be reported as a kink. The
+  excess-turning rule subtracts the curvature the fiber carries on the flanks
+  of a bend, which reduced such reports but did not remove them: on the
+  synthetic arcs and meanders built by `tests/synthetic_fibers.py` (2 nm
+  pixels), which have no tangent discontinuity anywhere, it reports 12 kinks
+  where the earlier polyline rule reported 31.
 
 ## [1.0.0] - 2026-07-08
 
@@ -428,5 +1606,7 @@ submission to the Journal of Open Source Software (JOSS).
   `SUPPORT.md`, maintainer notes, docstring templates, and a JOSS paper
   (`paper.md`).
 
-[Unreleased]: https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/releases/tag/v1.0.0

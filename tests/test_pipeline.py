@@ -23,7 +23,7 @@ import pytest
 
 import lib
 from lib.blosc2_io import load_bundle, load_bundle_meta
-from lib.bundle_schema import SPATIAL_CALIBRATION_KEY
+from lib.bundle_schema import BUNDLE_FORMAT_VERSION, SPATIAL_CALIBRATION_KEY
 from lib.measure import measure_bundle
 from lib.pipeline import (
     ProcParams, STAGE_KEYS, REQUIRED_BUNDLE_KEYS,
@@ -112,8 +112,8 @@ def test_process_file_under_non_ascii_path(pipeline_result, synthetic_fiber_txt,
     assert os.path.isfile(result.param_path)
 
     # The analyzed-state check must recognize the bundle; it swallows read
-    # failures as "all keys missing", which is how the GUIs used to show an
-    # analyzed input as unanalyzed.
+    # failures as "all keys missing", so an unreadable bundle would make the
+    # GUIs show an analyzed input as unanalyzed.
     ok, missing = existing_min_set(os.path.splitext(result.bundle_path)[0])
     assert ok, f"missing bundle keys: {missing}"
 
@@ -171,6 +171,12 @@ def test_bundle_contract(pipeline_result):
     assert data["dp"].ndim == 2 and data["dp"].shape[0] == 2
     assert data["ka"].shape == (data["kp"].shape[1],)
     assert np.all(data["ka"] > 0) and np.all(data["ka"] < np.pi)
+    # From format 1.1 nothing is decomposed, so `dp` is empty, and the bends
+    # not judged next to a track end are written to the optional `up`.
+    # 形式 1.1 以降は何も分解しないため `dp` は空で、トラック端のそばで判定
+    # しなかった折れは任意キー `up` に書かれる。
+    assert data["dp"].shape == (2, 0)
+    assert data["up"].ndim == 2 and data["up"].shape[0] == 2
 
 
 def test_non_square_input_processes_with_rectangular_bundle_shapes(tmp_path):
@@ -191,17 +197,44 @@ def test_non_square_input_processes_with_rectangular_bundle_shapes(tmp_path):
     assert data["ep"].shape == image_shape
 
 
-def test_detects_the_drawn_kink(pipeline_result):
-    """The synthetic bend (~147 deg interior angle) is found as one kink."""
-    result, _events = pipeline_result
-    image = result.image
+def test_detects_the_drawn_kink(pipeline_result, synthetic_fiber_txt, tmp_path):
+    """
+    The drawn bend is one kink at its vertex once the threshold clears the turn the rule reads there.
+    描いた折れは、規則がそこで読む回転をしきい値が下回れば、頂点でキンク 1 つとして検出される。
 
-    assert (image.skeleton_image > 0).sum() > 0
+    The fiber is drawn as two segments meeting at an interior angle of 146.5
+    degrees, a 33.5 degree turn. The rule reports the turn a bend adds to the
+    fiber's own curvature within about one width, and the probe and the
+    centerline round a sharp corner, so it reads this bend as a 26.5 degree
+    turn: 153.5 degrees interior, outside the default 150, where it is not
+    reported (scripts/measure_docs.py, test_suite_bend). Synthetic corners of 40-120 degrees read low in the same way
+    (docs/algorithms.md, section 4.3). With the threshold at 155 degrees the
+    bend is one kink at the drawn vertex, and its angle lies within the
+    8 degree tolerance this test allows.
+    繊維は内角 146.5 度（回転 33.5 度）で交わる 2 線分として描く。規則は、幅 1 本分
+    程度の範囲で折れが繊維自身の曲率に加える回転を報告し、探針と中心線は鋭い
+    コーナーを丸めるため、この折れを 26.5 度の回転、すなわち内角 153.5 度と読む。
+    既定の 150 度の外側であり、報告されない（scripts/measure_docs.py の
+    test_suite_bend）。40〜120 度の合成コーナーも同じく
+    低めに読まれる（docs/algorithms.ja.md の 4.3 節）。しきい値を 155 度にすると、
+    折れは描いた頂点でキンク 1 つとなり、その角度はこのテストが許す 8 度の
+    許容幅に収まる。
+    """
+    result, _events = pipeline_result
+    assert (result.image.skeleton_image > 0).sum() > 0
+
+    out_dir = os.path.join(tmp_path, "loose")
+    os.makedirs(out_dir)
+    image = process_file(
+        synthetic_fiber_txt,
+        ProcParams(bg_method="tophat", kinkangle_deg=155.0),
+        output_dir=out_dir,
+    ).image
     ka = image.all_kink_angles
     assert len(ka) == 1
-    # 147 deg = 2.57 rad; allow tolerance for rasterization effects.
-    # 147 度 = 2.57 rad。ラスタライズの影響を考慮した許容幅を設ける。
-    assert np.degrees(ka[0]) == pytest.approx(147.0, abs=8.0)
+    # 146.5 deg = 2.56 rad; allow tolerance for rasterization effects.
+    # 146.5 度 = 2.56 rad。ラスタライズの影響を考慮した許容幅を設ける。
+    assert np.degrees(ka[0]) == pytest.approx(146.5, abs=8.0)
 
     kp_x, kp_y = image.all_kink_coordinates
     assert kp_x[0] == pytest.approx(100, abs=6)
@@ -222,7 +255,7 @@ def test_vlmeta_records_params(pipeline_result):
     """Bundle metadata embeds the analysis parameters for provenance."""
     result, _events = pipeline_result
     meta = load_bundle_meta(result.bundle_path)
-    assert meta["version"] == "1.0"
+    assert meta["version"] == BUNDLE_FORMAT_VERSION
     assert meta["params"]["bg_method"] == "tophat"
 
 
@@ -368,29 +401,110 @@ def test_prebuilt_stages_match_fresh_stages(synthetic_fiber_txt, tmp_path):
     )
 
 
-def test_apply_component_filters_reproduces_call():
-    """Re-filtering the intermediate mask reproduces the full __call__ output.
-
-    Segmenter.apply_component_filters is the same post-thresholding stage
-    __call__ runs, extracted so an external mask (e.g. an ML prediction) can be
-    carried through it. Feeding the Segmenter's own intermediate mask back in
-    must therefore reproduce the pipeline's final binarized mask exactly.
+def test_vlmeta_records_the_apparent_width(pipeline_result):
     """
-    import cv2
-    from lib.segmenter import Segmenter
+    Bundle metadata records the scale the kinks were judged at.
+    バンドルのメタデータは、キンクを判定した尺度を記録する。
+
+    Every length of the kink rule is a multiple of the apparent width, so a
+    bundle that did not record it could not say at which physical scale its
+    kinks mean anything.
+    キンク規則の長さはすべて見かけ幅の倍数なので、それを記録しないバンドルは、
+    自身のキンクがどの物理尺度で意味を持つのかを言えない。
+    """
+    from lib.bundle_schema import APPARENT_WIDTH_KEY
+
+    result, _events = pipeline_result
+    summary = load_bundle_meta(result.bundle_path)[APPARENT_WIDTH_KEY]
+    assert summary["component_count"] >= 1
+    assert summary["median_px"] > 0.0
+    assert 0 <= summary["fallback_count"] <= summary["component_count"]
+    assert summary["fallback_px"] > 0.0
+
+
+def test_vlmeta_does_not_record_pixel_lengths(tmp_path):
+    """
+    A bundle does not record what the pixel settings amount to in nm.
+    バンドルは、画素設定が何 nm にあたるかを記録しない。
+
+    Those values follow from the recorded ``params`` and
+    ``spatial_calibration``, so even with a known scan size no separate entry
+    is written and the result carries none.
+    それらの値は記録された ``params`` と ``spatial_calibration`` から求まるので、
+    走査範囲が既知でも別の項目は書かれず、結果にも入らない。
+    """
+    out_dir = os.path.join(tmp_path, "px")
+    os.makedirs(out_dir)
+    txt = _write_shimadzu_fiber_txt(out_dir, size_x="2.0000um", size_y="2.0000um")
+    result = process_file(txt, FAST_PARAMS, output_dir=out_dir)
+    meta = load_bundle_meta(result.bundle_path)
+    assert "spatial_calibration" in meta
+    assert "pixel_lengths_nm" not in meta
+    assert result.pixel_lengths_nm is None
+
+
+def test_pixel_length_names_are_deprecated():
+    """
+    The public pixel-length names still resolve, with a DeprecationWarning.
+    画素長の公開名は、DeprecationWarning 付きで引き続き解決する。
+    """
+    import lib.bundle_schema as bundle_schema
+    import lib.pipeline as pipeline
+
+    with pytest.warns(DeprecationWarning, match="3.0.0"):
+        key = bundle_schema.PIXEL_LENGTHS_KEY
+    assert key == "pixel_lengths_nm"
+    with pytest.warns(DeprecationWarning, match="3.0.0"):
+        convert = pipeline.pixel_lengths_nm
+    lengths = convert(FAST_PARAMS, 2.0, 3.0)
+    assert lengths["spur_length_nm"] == pytest.approx(FAST_PARAMS.spur_length * 2.0)
+    assert lengths["area_min_nm2"] == pytest.approx(FAST_PARAMS.area_min * 6.0)
+
+
+def test_the_bundle_records_the_excess_each_kink_was_judged_by(pipeline_result):
+    """
+    `ke` holds one excess turning per stored kink, so the tested quantity
+    travels with the angle that describes the geometry.
+    `ke` は保存したキンクごとに 1 つの超過回転を持ち、検定した量が幾何を表す角度と
+    一緒に運ばれる。
+    """
+    result, _events = pipeline_result
+    arrays = load_bundle(result.bundle_path)
+    assert "ke" in arrays
+    assert arrays["ke"].shape == (arrays["kp"].shape[1],)
+    assert arrays["ke"].shape == arrays["ka"].shape
+    # Every stored kink was judged by an excess of at least the default
+    # 30 degrees, and its interior angle is stored separately. (The tophat
+    # run of this fixture may hold no kink at all; the shapes still agree.)
+    # 保存された各キンクは既定の 30 度以上の超過回転で判定され、その内角は別に
+    # 保存される（このフィクスチャの tophat 実行はキンクを 1 つも持たないことが
+    # あるが、形状は一致する）。
+    assert np.all(arrays["ke"] >= np.radians(30.0) - 1e-9)
+    assert np.all((arrays["ka"] > 0) & (arrays["ka"] < np.pi))
+
+
+def test_the_median_filter_reaches_detection_but_never_the_heights(tmp_path):
+    """
+    `apply_median` filters the image detection reads, not the stored heights.
+    `apply_median` は検出が読む画像にかかり、保存される高さにはかからないこと。
+
+    A 3x3 median flattens a ridge's crest to the height of its neighbours one
+    pixel to the side, so heights read from a filtered image come out low.
+    3x3 メディアンは尾根の頂点を 1 画素脇の隣接画素の高さまで平らにするため、
+    フィルタ後の画像から読んだ高さは低く出る。
+    """
+    from lib.afm_io import load_afm_image
     from lib.processed_image import ProcessedImage
 
-    rng = np.random.default_rng(0)
-    calib = np.zeros((80, 80), np.float32)
-    cv2.line(calib, (10, 15), (70, 60), 1.0, 3)
-    cv2.line(calib, (6, 68), (74, 68), 1.0, 3)
-    calib = cv2.GaussianBlur(calib, (5, 5), 0) * 4.0
-    calib += rng.normal(0.0, 0.02, calib.shape).astype(np.float32)
+    raw = np.asarray(load_afm_image(write_synthetic_fiber_txt(tmp_path)), dtype=float)
+    images = {}
+    for apply_median in (False, True):
+        stages = build_stages(ProcParams(bg_method="tophat", apply_median=apply_median))
+        image = ProcessedImage(original_AFM=raw.copy(), name="median")
+        stages.bg_calibrator(image)
+        images[apply_median] = image
 
-    seg = Segmenter()
-    image = ProcessedImage(original_AFM=calib, name="t")
-    image.calibrated_image = calib
-    seg(image)
-
-    refiltered = seg.apply_component_filters(seg.binary_image, calib)
-    np.testing.assert_array_equal(refiltered, image.binarized_image)
+    plain, filtered = images[False], images[True]
+    assert np.array_equal(filtered.calibrated_image, plain.calibrated_image)
+    assert plain.detection_image is plain.calibrated_image
+    assert not np.array_equal(filtered.detection_image, filtered.calibrated_image)

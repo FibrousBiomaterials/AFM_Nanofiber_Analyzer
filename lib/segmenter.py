@@ -32,6 +32,77 @@ if TYPE_CHECKING:
 _DENOM_EPS = 1e-21
 
 
+def _to_square_pixels(image: np.ndarray, aspect: float, order: int) -> np.ndarray:
+    """
+    Resample an image along Y onto a grid of square pixels, X pixels wide.
+    画像を Y 方向に描き直し、X 画素の大きさの正方画素の格子に載せる。
+
+    Parameters
+    ----------
+    image
+        2D array on the scan's grid.
+        走査の格子上の 2 次元配列。
+    aspect
+        Y pixel size over X pixel size (`bundle_schema.pixel_aspect`).
+        Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。
+    order
+        1 interpolates heights linearly between rows; 0 takes the nearest row,
+        for a mask.
+        1 なら行の間で高さを線形補間し、0 なら最も近い行を取る（マスク用）。
+
+    Returns
+    -------
+    np.ndarray
+        The resampled array; row ``j`` lies at original row ``j / aspect``.
+        描き直した配列。行 ``j`` は元の行 ``j / aspect`` の位置にある。
+    """
+    rows = image.shape[0]
+    n = int(round((rows - 1) * aspect)) + 1
+    y = np.clip(np.arange(n) / aspect, 0.0, rows - 1.0)
+    if order == 0:
+        return image[np.rint(y).astype(np.intp)]
+    y0 = np.minimum(np.floor(y).astype(np.intp), rows - 2) if rows > 1 else np.zeros(n, np.intp)
+    frac = (y - y0)[:, None]
+    upper = image[np.minimum(y0 + 1, rows - 1)]
+    return image[y0] * (1.0 - frac) + upper * frac
+
+
+def _from_square_pixels(mask: np.ndarray, rows: int, aspect: float) -> np.ndarray:
+    """
+    Map a mask on the square-pixel grid back onto the scan's rows.
+    正方画素の格子上のマスクを、走査の行へ戻す。
+
+    Parameters
+    ----------
+    mask
+        Boolean mask from `_to_square_pixels`'s grid.
+        `_to_square_pixels` の格子上の真偽値マスク。
+    rows
+        Number of rows of the scan's grid.
+        走査の格子の行数。
+    aspect
+        Y pixel size over X pixel size.
+        Y 画素サイズ ÷ X 画素サイズ。
+
+    Returns
+    -------
+    np.ndarray
+        A scan row is set wherever any square-pixel row it covers is set, so a
+        thin line is not broken where the square grid holds more rows.
+        走査の行は、それが覆う正方画素の行のどれかが立っていれば立てる。正方画素の
+        格子の行が多い場合にも、細い線が途切れないようにするためである。
+    """
+    n = mask.shape[0]
+    r = np.arange(rows)
+    centre = np.clip(np.rint(r * aspect).astype(np.intp), 0, n - 1)
+    lo = np.minimum(np.clip(np.ceil((r - 0.5) * aspect).astype(np.intp), 0, n - 1), centre)
+    hi = np.maximum(np.clip(np.floor((r + 0.5) * aspect).astype(np.intp), 0, n - 1), centre)
+    out = np.zeros((rows, mask.shape[1]), dtype=bool)
+    for i in range(rows):
+        out[i] = mask[lo[i]:hi[i] + 1].any(axis=0)
+    return out
+
+
 class Segmenter:
     """
     Create binary nanofiber masks from calibrated AFM height images.
@@ -63,6 +134,23 @@ class Segmenter:
     h_sratio
         Minimum linearity score required to retain small components.
         小さい成分を保持するために必要な最小線形性スコア。
+
+    Examples
+    --------
+    The stage reads the calibrated image, so background calibration runs
+    first. Without `nm_per_px` the ridge-recovery step is skipped. The input
+    path is relative to the repository root:
+
+    >>> from lib.afm_io import load_afm_text
+    >>> from lib.pipeline import ProcParams, build_stages
+    >>> from lib.processed_image import ProcessedImage
+    >>> heights = load_afm_text("testdata_artificial/sample_isotropic.txt")
+    >>> image = ProcessedImage(original_AFM=heights, name="sample_isotropic")
+    >>> stages = build_stages(ProcParams())
+    >>> stages.bg_calibrator(image)
+    >>> stages.segmenter(image)
+    >>> image.binarized_image.dtype, image.binarized_image.shape
+    (dtype('bool'), (255, 255))
     """
 
     def __init__(
@@ -163,6 +251,7 @@ class Segmenter:
 
     def __call__(
         self, image: "ProcessedImage", nm_per_px: Optional[float] = None,
+        pixel_aspect: float = 1.0,
     ) -> None:
         """
         Segment a calibrated AFM image and store the binary mask on it.
@@ -174,11 +263,16 @@ class Segmenter:
             Processed image object with a `calibrated_image` height map.
             `calibrated_image` 高さマップを持つ処理済み画像オブジェクト。
         nm_per_px
-            Pixel size in nanometres, required only by ridge recovery. When
+            X pixel size in nanometres, required only by ridge recovery. When
             omitted the recovery step is skipped, because its length and width
             settings are physical and cannot be converted without it.
-            画素サイズ (nm)。リッジ回収でのみ必要。省略時は回収段を行わない。
+            X 画素サイズ (nm)。リッジ回収でのみ必要。省略時は回収段を行わない。
             回収段の長さ・幅設定は物理量であり、これなしでは換算できないため。
+        pixel_aspect
+            Y pixel size over X pixel size (`bundle_schema.pixel_aspect`),
+            read only by ridge recovery.
+            Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。リッジ
+            回収だけが読む。
 
         Raises
         ------
@@ -188,7 +282,9 @@ class Segmenter:
 
         Notes
         -----
-        Reads `image.calibrated_image`; writes `image.binarized_image`.
+        Reads `image.detection_image` (the calibrated heights, median filtered
+        when `BGCalibrator.apply_median` is set), or `image.calibrated_image`
+        when no detection image was stored; writes `image.binarized_image`.
 
         The pipeline combines global and local threshold masks, removes small
         components, filters nonlinear components with a Hough-line score,
@@ -205,69 +301,15 @@ class Segmenter:
                 "Segmenter requires image.calibrated_image; "
                 "run BGCalibrator on the image first."
             )
+        heights = getattr(image, "detection_image", None)
+        if heights is None:
+            heights = image.calibrated_image
 
         self.binary_image = self._binaryzation(
-            image.calibrated_image, self.global_threshold, self.wsize_localbin
+            heights, self.global_threshold, self.wsize_localbin
         )
 
-        # Run the post-thresholding component filters and final closing. Shared
-        # with `apply_component_filters` so an externally produced mask (e.g. an
-        # ML binarization prediction) is carried through the identical stage.
-        image.binarized_image = self.apply_component_filters(
-            self.binary_image, image.calibrated_image, nm_per_px
-        )
-
-    def apply_component_filters(
-        self,
-        mask: np.ndarray,
-        height_image: np.ndarray,
-        nm_per_px: Optional[float] = None,
-    ) -> np.ndarray:
-        """
-        Apply the post-thresholding component filters to an external mask.
-        外部から与えた二値マスクに、しきい値後の成分フィルタ群を適用する。
-
-        Runs the same small-area, linearity, weak-connection, and maximum-height
-        filters -- plus ridge recovery and the final morphological closing --
-        that `__call__` applies after `_binaryzation`, but starting from ``mask``
-        instead of this Segmenter's own thresholding output. This lets a mask
-        produced elsewhere -- such as a machine-learning binarization model's
-        prediction -- be carried through the exact same pipeline stage, so it can
-        be compared against the stored ``binarized`` result at the same stage
-        rather than as a raw prediction.
-        `__call__` が `_binaryzation` の後に適用するのと同じ成分フィルタ（微小面積・
-        線形性・弱接続・最大高さ）、リッジ回収、最終のモルフォロジー closing を、
-        この Segmenter 自身のしきい値出力ではなく ``mask`` を起点に適用する。これに
-        より、別途生成したマスク（例：機械学習の二値化モデルの予測）を全く同じ
-        パイプライン段まで通し、保存済み ``binarized`` 結果と同じ段で比較できる。
-
-        Parameters
-        ----------
-        mask
-            Binary fiber mask to filter; nonzero marks fiber.
-            フィルタ対象の二値繊維マスク。非ゼロが繊維。
-        height_image
-            Calibrated height map used by the low-height filter to measure each
-            component's maximum height; must match ``mask`` in shape.
-            低高さフィルタが各成分の最大高さを測るための補正済み高さマップ。
-            ``mask`` と同形状であること。
-        nm_per_px
-            Pixel size in nanometres, required only by ridge recovery. Omitting
-            it skips that step, so a caller comparing against a stored
-            ``binarized`` mask must pass the same value `__call__` was given.
-            画素サイズ (nm)。リッジ回収でのみ必要。省略すると回収段を行わないため、
-            保存済み ``binarized`` マスクと比較する呼び出し側は `__call__` に渡した
-            値と同じものを渡すこと。
-
-        Returns
-        -------
-        ndarray
-            Boolean mask after all component filters and the final closing.
-            全成分フィルタと最終 closing を適用した後の真偽マスク。
-        """
-        binary = np.asarray(mask).astype(bool)
-
-        self.no_small_binary_image = self._remove_small_fragments(binary, self.area_min)
+        self.no_small_binary_image = self._remove_small_fragments(self.binary_image, self.area_min)
 
         self.no_linear_binary_image = self._remove_nonlinear_objects(
             self.no_small_binary_image, self.h_length, self.h_sratio
@@ -280,7 +322,7 @@ class Segmenter:
             self.no_connecting_binary_image = self.no_linear_binary_image
 
         self.no_low_binary_image = self.remove_low_component(
-            height_image, self.no_connecting_binary_image
+            heights, self.no_connecting_binary_image
         )
 
         # Ridge recovery runs before the closing so a recovered segment that
@@ -289,17 +331,19 @@ class Segmenter:
         # リッジ回収は closing の前に行う。既存成分の隣で終わる回収セグメントが
         # 独立した短繊維として残らず、closing で橋渡しされるようにするため。
         self.ridge_recovered_image = self._recover_missed_ridges(
-            height_image, self.no_low_binary_image, nm_per_px,
+            heights, self.no_low_binary_image, nm_per_px, pixel_aspect,
         )
         recovered_union = self.no_low_binary_image | self.ridge_recovered_image
 
-        return closing(recovered_union).astype(bool)
+        no_small_binary_image4 = closing(recovered_union).astype(bool)
+        image.binarized_image = no_small_binary_image4
 
     def _recover_missed_ridges(
         self,
         calibrated_image: np.ndarray,
         binary_image: np.ndarray,
         nm_per_px: Optional[float],
+        pixel_aspect: float = 1.0,
     ) -> np.ndarray:
         """
         Find fibers the thresholding pipeline missed entirely.
@@ -314,8 +358,18 @@ class Segmenter:
             Mask accepted so far; only material outside it can be recovered.
             ここまでに採用されたマスク。この外側の実体だけが回収対象となる。
         nm_per_px
-            Pixel size in nanometres, or None to skip recovery.
-            画素サイズ (nm)。None なら回収を行わない。
+            X pixel size in nanometres, or None to skip recovery.
+            X 画素サイズ (nm)。None なら回収を行わない。
+        pixel_aspect
+            Y pixel size over X pixel size. When it is not 1, the heights and
+            the mask are resampled along Y onto square pixels X pixels wide
+            (`_to_square_pixels`), the filter, the thresholds and the length
+            test run there, and the recovered mask is mapped back
+            (`_from_square_pixels`).
+            Y 画素サイズ ÷ X 画素サイズ。1 でなければ、高さとマスクを Y 方向に
+            描き直して X 画素の大きさの正方画素に載せ（`_to_square_pixels`）、
+            フィルタ・しきい値・長さの判定をそこで行い、回収したマスクを元の格子へ
+            戻す（`_from_square_pixels`）。
 
         Returns
         -------
@@ -329,14 +383,11 @@ class Segmenter:
         connected-component pass, not after. Taking whole candidate components
         that merely fail to touch the existing mask discards a long fiber the
         moment it brushes the detected network anywhere, and long fibers touch
-        it most often — measured on one 10 um scan, 56 candidate components
-        held at least 100 nm of fiber outside the mask, one of them 1476 nm,
-        and all were dropped by that rule.
+        it most often.
         候補マスクは連結成分処理の *前* に `binary_image` を差し引く。既存
         マスクに一切触れない成分だけを採る方式では、長い繊維が検出済みの網目
         にどこか一点でも接した瞬間に丸ごと捨てられ、しかも長い繊維ほど接触
-        しやすい。ある 10 um 走査での実測では、マスク外に 100 nm 以上の実体を
-        持つ候補成分が 56 個あり（最大 1476 nm）、その全てが捨てられていた。
+        しやすい。
 
         Hysteresis on the ridge response works where the same scheme on raw
         amplitude does not: the response falls to near zero between fibers, so
@@ -344,10 +395,27 @@ class Segmenter:
         リッジ応答に対するヒステリシスは、生の振幅に対する同じ方式と違って
         機能する。応答は繊維間でほぼ 0 まで落ちるため、領域は画像全体へ
         浸透せず境界で止まる。
+
+        The Frangi filter's scales are isotropic, so on a scan whose X and Y
+        pixel sizes differ it would look for a different width across a
+        fiber running along X than along Y; resampling onto square pixels
+        makes one scale one physical width in every direction, and makes the
+        skeleton's pixel count a length in X pixels.
+        Frangi フィルタのスケールは等方的なので、X と Y の画素サイズが違う走査では、
+        X に沿う繊維と Y に沿う繊維とで探す幅が変わってしまう。正方画素に描き直すと、
+        1 つのスケールがどの向きでも同じ実寸の幅になり、スケルトンの画素数も X 画素
+        単位の長さになる。
         """
         empty = np.zeros_like(binary_image, dtype=bool)
         if not self.ridge_recovery or not nm_per_px or nm_per_px <= 0:
             return empty
+        rows = np.asarray(binary_image).shape[0]
+        original_binary = np.asarray(binary_image, dtype=bool)
+        resampled = float(pixel_aspect) != 1.0
+        if resampled:
+            calibrated_image = _to_square_pixels(
+                np.asarray(calibrated_image, dtype=np.float64), pixel_aspect, 1)
+            binary_image = _to_square_pixels(original_binary, pixel_aspect, 0)
 
         # Physical half-widths become pixel scales here, so one setting means
         # the same structure whatever the scan resolution.
@@ -379,7 +447,14 @@ class Segmenter:
         ]
         if not keep:
             return empty
-        return np.isin(labels, keep)
+        recovered = np.isin(labels, keep)
+        if resampled:
+            # Mapping back can widen a segment by a row into the accepted
+            # mask; recovery only ever adds outside it.
+            # 元の格子へ戻すと、セグメントが 1 行ぶん採用済みのマスクに食い込みうる。
+            # 回収はその外側にだけ追加する。
+            recovered = _from_square_pixels(recovered, rows, pixel_aspect) & ~original_binary
+        return recovered
 
     @staticmethod
     def _binaryzation(
@@ -390,6 +465,25 @@ class Segmenter:
         """
         Combine global and local threshold masks.
         大域しきい値マスクと局所しきい値マスクを組み合わせる。
+
+        Parameters
+        ----------
+        image
+            Calibrated height image.
+            補正後の高さ画像。
+        global_threshold
+            Height a pixel must exceed everywhere.
+            画素がどこでも超えなければならない高さ。
+        wsize_localbin
+            Block size of the local threshold
+            (`skimage.filters.threshold_local`).
+            局所しきい値のブロックサイズ（`skimage.filters.threshold_local`）。
+
+        Returns
+        -------
+        ndarray
+            Boolean mask of the pixels above both thresholds.
+            両方のしきい値を超える画素の真偽値マスク。
         """
         binary_global = image > global_threshold
         local_threshold = threshold_local(image, wsize_localbin)
@@ -402,6 +496,21 @@ class Segmenter:
         """
         Remove connected components whose area is below the first threshold.
         最初の面積しきい値を下回る連結成分を除去する。
+
+        Parameters
+        ----------
+        binary_image
+            Mask to clean.
+            整理するマスク。
+        area_min
+            Components of this many pixels or fewer (8-connected) are removed.
+            これ以下の画素数の成分（8 連結）を除去する。
+
+        Returns
+        -------
+        ndarray
+            Boolean mask after the removal and a 3x3 median filter.
+            除去と 3x3 メディアンフィルタの後の真偽値マスク。
         """
         out_binary_image = binary_image.copy()
         n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
@@ -424,6 +533,33 @@ class Segmenter:
         """
         Remove small components whose Hough-line score is below the threshold.
         Hough 直線スコアがしきい値を下回る小さい成分を除去する。
+
+        Parameters
+        ----------
+        binary_image
+            Mask to filter.
+            ふるいにかけるマスク。
+        h_length
+            Shortest line kept, in pixels: a component whose bounding box is
+            shorter is removed without the test, and it is the vote threshold
+            of the Hough line peaks.
+            残す線の最短の長さ（画素）。外接矩形がこれより短い成分は検査せずに
+            除去し、Hough 直線のピークの得票しきい値にも使う。
+        h_sratio
+            Smallest score (line votes over edge pixels) a component under
+            1000 px needs to be kept.
+            1000 px 未満の成分が残るのに必要な最小スコア（直線の得票 / エッジ画素数）。
+        linegap
+            Minimum distance between Hough peaks.
+            Hough のピーク同士の最小距離。
+
+        Returns
+        -------
+        ndarray
+            Mask with the non-linear small components removed; each score is
+            appended to ``self.h_sratio_list``.
+            線状でない小さい成分を除いたマスク。各スコアは ``self.h_sratio_list``
+            に追加する。
         """
         out_binary_image = binary_image.copy()
         n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
@@ -435,12 +571,21 @@ class Segmenter:
             if area >= 1000:
                 continue
             # Components shorter than the Hough threshold cannot form a retained line.
-            if max(width, height) < self.h_length:
+            if max(width, height) < h_length:
                 out_binary_image[label_image == i] = 0
                 continue
-            target = out_binary_image[
+            # Judge this component on its own pixels, not on the whole mask
+            # inside its bounding box: a diagonal fiber's axis-aligned box is
+            # large and mostly empty, so other components often lie inside it,
+            # and their outlines would enter both sides of the `s_ratio`
+            # fraction below.
+            # 外接矩形内のマスク全体ではなく、対象成分自身の画素だけで判定する。
+            # 斜めに走る繊維の軸平行な外接矩形は大きくスカスカで、別成分が入り
+            # 込みやすく、その輪郭が下の `s_ratio` の分子・分母の双方に入ってしまう
+            # ためである。
+            target = label_image[
                 top : top + height, left : left + width
-            ]
+            ] == i
             target_edge = canny(target, sigma=0, low_threshold=0, high_threshold=1)
             # Use Hough accumulator votes as a proxy for detected line length.
             # Hough アキュムレータの投票数を、検出された直線長の代理指標として使う。
@@ -464,6 +609,12 @@ class Segmenter:
             s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
             self.h_sratio_list.append(s_ratio)
 
+            # `np.sum(target)` is the component's own area, which the
+            # `area >= 1000` guard above has already bounded, so this second
+            # term decides nothing. It is kept because it states the rule the
+            # filter is applying — only small components are dropped for being
+            # nonlinear — and removing it would silently widen the filter if
+            # that guard is ever changed.
             if s_ratio < h_sratio and np.sum(target) < 1000:
                 out_binary_image[label_image == i] = 0
 
@@ -473,13 +624,31 @@ class Segmenter:
         """
         Remove small fragments after erosion separates weak connections.
         収縮で弱い接続を分離した後、小さい断片を除去する。
+
+        Parameters
+        ----------
+        binary_image
+            Mask to clean.
+            整理するマスク。
+
+        Returns
+        -------
+        ndarray
+            Boolean mask after erosion, removal of components of
+            ``self.area_min_connecting`` pixels or fewer, dilation and closing.
+            収縮、``self.area_min_connecting`` 画素以下の成分の除去、膨張、
+            クロージングの後の真偽値マスク。
         """
         out_binary_image = binary_image.copy()
         out_binary_image = binary_erosion(out_binary_image)
         n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
             np.uint8(out_binary_image), 8
         )
-        for i in range(n_labels - 1):
+        # `connectedComponentsWithStats` numbers labels 0..n_labels-1 with 0 as
+        # the background, so the real components are 1..n_labels-1.
+        # ラベルは 0..n_labels-1 で 0 が背景のため、実成分は 1..n_labels-1 で
+        # ある。
+        for i in range(1, n_labels):
             *_, area = stats[i]
             if area <= self.area_min_connecting:
                 out_binary_image[label_image == i] = 0

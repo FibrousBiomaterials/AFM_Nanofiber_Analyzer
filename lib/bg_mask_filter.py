@@ -10,15 +10,16 @@ the background pool. A machine-learning ``bg_mask`` model reproduces the raw
 mask, so comparing its prediction against the classical result at the stage the
 pipeline actually uses requires running the prediction through the same cleanup.
 This module provides that step for callers outside the calibrator (today
-GUI06's model comparison), mirroring how `Segmenter.apply_component_filters`
-exposes the binarization stage's post-thresholding filters.
+GUI06's model comparison), mirroring how
+`lib.ml_dataset.segmenter_component_filters` exposes the binarization stage's
+post-thresholding filters.
 `BGCalibrator` は勾配リッジ由来の生の繊維マスクをそのまま背景埋めへ渡さない。
 まず微小な 8 連結成分を落とし、残りを膨張させ、その整形後のマスクだけが
 背景プールから除外する画素を決める。機械学習の ``bg_mask`` モデルが再現するのは
 生のマスクなので、その予測をパイプラインが実際に使う段で古典的な結果と比較する
 には、同じ整形処理を通す必要がある。本モジュールは補正器の外側の呼び出し側
 （現在は GUI06 のモデル比較）向けにその工程を提供する。二値化段のしきい値後
-フィルタを `Segmenter.apply_component_filters` が公開しているのと同じ関係である。
+フィルタを `lib.ml_dataset.segmenter_component_filters` が公開しているのと同じ関係である。
 
 Relationship to `lib.bg_calibrator` / `lib.bg_calibrator` との関係
 ------------------------------------------------------------------

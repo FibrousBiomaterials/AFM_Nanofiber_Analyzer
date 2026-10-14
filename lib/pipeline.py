@@ -3,11 +3,11 @@
 GUI-independent driver for the AFM nanofiber preprocessing pipeline.
 GUI に依存しない AFM ナノファイバー前処理パイプラインの駆動モジュール。
 
-This module owns the analysis-side responsibilities that were previously
-embedded in GUI01: the `ProcParams` parameter schema, stage construction, and
+This module owns the analysis-side responsibilities shared by GUI01 and the
+CLI: the `ProcParams` parameter schema, stage construction, and
 single-file processing with output saving. The executable `.b2z` contract is
 owned by `lib.bundle_schema` and enforced here before saving.
-GUI01 に埋め込まれていた解析側の責務（`ProcParams` スキーマ、ステージ構築、
+GUI01 と CLI が共有する解析側の責務（`ProcParams` スキーマ、ステージ構築、
 1 ファイル処理と出力保存）をこのモジュールが持つ。実行可能な `.b2z` 契約は
 `lib.bundle_schema` が管理し、本モジュールは保存前にそれを適用する。
 
@@ -50,14 +50,19 @@ from .blosc2_io import save_bundle, bundle_has_keys, BUNDLE_EXT
 # バンドルのキー契約と形式バージョンは bundle_schema が管理する。既存の
 # `pipeline.REQUIRED_BUNDLE_KEYS` 利用側が動き続けるよう、ここで再インポートする。
 from .bundle_schema import (
+    APPARENT_WIDTH_KEY, CENTERLINE_KEY,
     BUNDLE_FORMAT_VERSION, OPTIONAL_BUNDLE_KEYS, REQUIRED_BUNDLE_KEYS,  # noqa: F401
     SOURCE_REGION_KEY, SPATIAL_CALIBRATION_KEY, make_spatial_calibration,
-    validate_bundle,
+    pixel_aspect, pixel_size_nm, validate_bundle,
 )
+from .centerline import CENTERLINE_METHODS, DEFAULT_CENTERLINE_METHOD
 from .kink_detector import KinkDetector
 from .processed_image import ProcessedImage
 from .segmenter import Segmenter
-from .skeletonizer import DEFAULT_MAX_LOOP_AREA, DEFAULT_SPUR_LENGTH, Skeletonizer
+from .skeletonizer import (
+    DEFAULT_BORDER_PAD, DEFAULT_HOOK_LENGTH, DEFAULT_MAX_LOOP_AREA,
+    DEFAULT_SPUR_LENGTH, Skeletonizer,
+)
 
 
 @dataclass
@@ -69,8 +74,15 @@ class ProcParams:
     Attributes
     ----------
     bg_method
-        Background-estimation method.
-        背景推定方式。
+        Background-estimation method, one of `BG_METHOD_NAMES`
+        (``"trendfill"``, ``"tophat"``, ``"spline1d"``). The retired spelling
+        ``"inpaint"`` is read as ``"trendfill"`` (`canonical_bg_method`); a
+        removed method such as ``"spline2d"`` is refused with the message in
+        `BG_METHOD_REMOVED`.
+        背景推定方式。`BG_METHOD_NAMES` のいずれか（``"trendfill"``・
+        ``"tophat"``・``"spline1d"``）。廃止済みの綴り ``"inpaint"`` は
+        ``"trendfill"`` として読まれ（`canonical_bg_method`）、``"spline2d"`` の
+        ような削除済み方式は `BG_METHOD_REMOVED` のメッセージで拒否される。
     tophat_se_size
         Diameter of the structuring element in pixels for `tophat`.
         `tophat` 用の構造要素直径 (px)。
@@ -78,8 +90,8 @@ class ProcParams:
         Direction used by the one-dimensional spline background model.
         1D スプライン背景モデルで補間する方向。
     spline1d_degree
-        Spline degree used by `spline1d`.
-        `spline1d` で用いるスプライン次数。
+        Spline degree used by `spline1d`; the practical range is 1 to 3.
+        `spline1d` で用いるスプライン次数。実用範囲は 1〜3。
     threshold_factor
         Sigma multiplier used to define the background range.
         背景範囲を定める sigma 係数。
@@ -90,20 +102,23 @@ class ProcParams:
         Threshold for distinguishing structural changes from noise.
         構造変化とノイズを区別するしきい値。
     savgol_window
-        Window length for the Savitzky-Golay smoothing filter.
-        Savitzky-Golay 平滑化フィルタの窓幅。
+        Window length for the Savitzky-Golay filter that smooths the
+        background estimate of every `bg_method`.
+        すべての `bg_method` で背景推定値を平滑化する Savitzky-Golay フィルタの
+        窓幅。
     savgol_polyorder
-        Polynomial order for the Savitzky-Golay filter.
-        Savitzky-Golay フィルタの多項式次数。
+        Polynomial order for the same Savitzky-Golay filter.
+        同じ Savitzky-Golay フィルタの多項式次数。
     apply_median
         Whether to apply a final median filter.
         最後に中央値フィルタを適用するか。
     mask_dilation
-        Pixel radius used to dilate the fiber mask.
-        繊維マスクを膨張させる画素数。
+        Pixel radius used to dilate the fiber mask; 0 disables dilation.
+        繊維マスクを膨張させる画素数。0 で膨張しない。
     min_mask_component_area
-        Minimum connected-component area retained in the mask.
-        マスク内に保持する連結成分の最小面積。
+        Minimum connected-component area, in pixels, retained in the fiber
+        mask before dilation; 1 disables the filter.
+        膨張前の繊維マスクに保持する連結成分の最小面積 (px)。1 でフィルタなし。
     wsize_localbin
         Window size for local thresholding.
         局所しきい値計算のウィンドウサイズ。
@@ -111,8 +126,8 @@ class ProcParams:
         Global binarization threshold.
         全体一律の二値化しきい値。
     area_min
-        Minimum component area retained after binarization.
-        二値化後に保持する連結成分の最小面積。
+        Minimum component area, in pixels, retained after binarization.
+        二値化後に保持する連結成分の最小面積 (px)。
     area_min_connecting
         Area threshold used by the disconnected-component cleanup.
         つながり除去で用いる面積しきい値。
@@ -150,8 +165,8 @@ class ProcParams:
         Height threshold for branch-point filtering.
         分岐点を判定する高さしきい値。
     branch_length
-        Maximum branch length traced during skeleton cleanup.
-        スケルトン整理時に枝として追跡する最大長。
+        Maximum branch length, in pixels, traced during skeleton cleanup.
+        スケルトン整理時に枝として追跡する最大長 (px)。
     min_area
         Minimum area retained after skeletonization.
         細線化後に保持する最小面積。
@@ -167,8 +182,44 @@ class ProcParams:
         高さに関係なく除去する行き止まりスパーの最大長 (px)。0 で無効化。
         画素単位のため、1 画素の実寸が大きい粗いスキャンでは調整すること。
     kinkangle_deg
-        Bend-angle threshold in degrees for kink detection.
-        キンク検出に用いる折れ角しきい値 (度)。
+        Interior-angle threshold in degrees for kink detection: a bend is a
+        kink when the fiber's heading turns, beyond its own curvature there,
+        by at least 180 minus this (30 degrees at the default 150).
+        キンク検出に用いる内角しきい値 (度)。繊維の向きが、その場所での繊維
+        自身の曲率を超えて 180 からこれを引いた角度（既定の 150 では 30 度）以上
+        回る折れをキンクとする。
+    kink_decompose_px
+        Not read by the current kink rule; the field stays because field names
+        are frozen and parameter files carrying it must keep loading. It is
+        the perpendicular tolerance, in pixels, of the polyline decomposition
+        on which the kink rule of bundle format 1.0 measures angles. A 1.0
+        bundle applies the value it recorded when GUI04 rebuilds a reconnected
+        or height-filtered fiber in it, so that image keeps one rule until it
+        is re-analyzed.
+        現行のキンク規則は読まない。フィールド名は凍結されており、これを含む
+        パラメータファイルを読み込み続けられるよう残している。バンドル形式 1.0 の
+        キンク規則が角度を測る折れ線分解の垂直許容量（画素）である。1.0 の
+        バンドルでは、GUI04 が再結合・高さ絞り込みしたファイバーを組み立て直す
+        ときに記録された値を適用し、その画像は再解析されるまで 1 つの規則を
+        保つ。
+    centerline_method
+        Which line each fiber is placed on, one of
+        `centerline.CENTERLINE_METHODS`: kinks are judged on it and every
+        measurement reads it, so it is the only line of the analysis. The
+        default, ``"half_max_025w"``, is the half-maximum midpoint line at a quarter
+        width; the others are the half-maximum line at half a width
+        (``"half_max_05w"``), the skeleton chain raw (``"skeleton_pixels"``)
+        or smoothed over 0.5 W / 1 W (``"smoothed_skeleton_05w"``,
+        ``"smoothed_skeleton_1w"``), the quarter-maximum midpoint (``"quarter_max"``),
+        the height-weighted centroid (``"centroid"``) and the section crest
+        (``"crest"``).
+        各繊維を置く線。`centerline.CENTERLINE_METHODS` のいずれか。キンクはその
+        上で判定され、すべての計測がそれを読むため、解析の唯一の線となる。既定の
+        ``"half_max_025w"`` は 1/4 幅の半値中点線。他は、半幅の半値中点線
+        （``"half_max_05w"``）、スケルトンの鎖そのもの（``"skeleton_pixels"``）、
+        それを 0.5 W / 1 W で平滑化したもの（``"smoothed_skeleton_05w"``・
+        ``"smoothed_skeleton_1w"``）、1/4 高さの中点（``"quarter_max"``）、高さで
+        重み付けした重心（``"centroid"``）、断面の頂点（``"crest"``）。
 
     Notes
     -----
@@ -183,45 +234,54 @@ class ProcParams:
     画像の実寸は意図的に除外している。実寸は解析結果に影響しない表示用
     メタ情報であり、同一フォルダ内に異なるスキャンサイズの画像が混在する
     可能性があるため。
+
+    Examples
+    --------
+    >>> from lib.pipeline import ProcParams
+    >>> params = ProcParams(bg_method="tophat")
+    >>> params.bg_method, params.kinkangle_deg
+    ('tophat', 150.0)
     """
 
     # BGCalibrator parameters.
-    bg_method: str = "trendfill"           # Background method: trendfill, tophat, or spline1d ("inpaint" is the retired name for trendfill; "spline2d" was removed after 1.0.0).
-    tophat_se_size: int = 25               # Structuring-element diameter for tophat, in pixels.
-    spline1d_axis: str = "x"               # Axis used for the one-dimensional spline interpolation.
-    spline1d_degree: int = 2               # Spline degree for spline1d; practical range is 1 to 3.
-    threshold_factor: float = 2.0          # Sigma multiplier for the background range.
-    fiber_detect_factor: float = 10.0      # Threshold for treating abrupt height changes as fibers.
-    noise_detect_factor: float = 10.0      # Threshold for separating structural change from noise.
-    savgol_window: int = 31                # Savitzky-Golay smoothing window for trendfill, tophat, and spline1d.
-    savgol_polyorder: int = 1              # Savitzky-Golay polynomial order for trendfill, tophat, and spline1d.
-    apply_median: bool = False             # Whether to apply the final median filter.
-    mask_dilation: int = 3                 # Fiber-mask dilation radius in pixels; 0 disables dilation.
-    min_mask_component_area: int = 10      # Minimum mask component area retained before dilation; 1 disables filtering.
+    bg_method: str = "trendfill"
+    tophat_se_size: int = 25
+    spline1d_axis: str = "x"
+    spline1d_degree: int = 2
+    threshold_factor: float = 2.0
+    fiber_detect_factor: float = 10.0
+    noise_detect_factor: float = 10.0
+    savgol_window: int = 31
+    savgol_polyorder: int = 1
+    apply_median: bool = False
+    mask_dilation: int = 3
+    min_mask_component_area: int = 10
 
     # Segmenter parameters.
-    wsize_localbin: int = 17               # Window size for local thresholding.
-    global_threshold: float = 0.3         # Global binarization threshold.
-    area_min: int = 100                    # Minimum component area retained, in px^2.
-    area_min_connecting: int = 3           # Area threshold for disconnected-component cleanup.
-    apply_no_connecting: bool = False      # Whether to run disconnected-component cleanup.
-    h_length: int = 20                     # Minimum Hough line length.
-    h_sratio: float = 0.5                  # Line-likeness threshold.
-    low_threshold: float = 1.8             # Low-height removal threshold, in nanometers.
-    ridge_recovery: bool = False           # Recover thresholding misses with a ridge filter; off keeps 1.0.0 results.
-    ridge_min_length_nm: float = 100.0     # Shortest recovered segment kept, in nm.
-    ridge_min_width_nm: float = 3.0        # Ridge-filter fiber half-width lower bound, in nm.
-    ridge_max_width_nm: float = 20.0       # Ridge-filter fiber half-width upper bound, in nm.
+    wsize_localbin: int = 17
+    global_threshold: float = 0.3
+    area_min: int = 100
+    area_min_connecting: int = 3
+    apply_no_connecting: bool = False
+    h_length: int = 20
+    h_sratio: float = 0.5
+    low_threshold: float = 1.8
+    ridge_recovery: bool = False
+    ridge_min_length_nm: float = 100.0
+    ridge_min_width_nm: float = 3.0
+    ridge_max_width_nm: float = 20.0
 
     # Skeletonizer parameters.
-    bp_height: float = 10.0               # Height threshold for branch-point filtering.
-    branch_length: int = 12               # Maximum branch length traced during skeleton cleanup, in pixels.
-    min_area: int = 10                    # Minimum area retained after skeletonization.
-    max_loop_area: int = DEFAULT_MAX_LOOP_AREA  # Maximum enclosed area of loop artifacts to collapse, in px; 0 disables.
-    spur_length: int = DEFAULT_SPUR_LENGTH      # Maximum dead-end spur length pruned regardless of height, in pixels; 0 disables.
+    bp_height: float = 10.0
+    branch_length: int = 12
+    min_area: int = 10
+    max_loop_area: int = DEFAULT_MAX_LOOP_AREA
+    spur_length: int = DEFAULT_SPUR_LENGTH
 
     # Kink-detection parameters.
-    kinkangle_deg: float = 150.0          # Bends at or below this angle are detected as kinks.
+    kinkangle_deg: float = 150.0
+    kink_decompose_px: float = 3.0
+    centerline_method: str = DEFAULT_CENTERLINE_METHOD
 
 
 # Fixed English stage keys reported through the `on_stage` callback, in order.
@@ -239,6 +299,18 @@ def _sha256_of_file(path: str) -> str:
     Recorded in bundle provenance metadata so the exact input of an analysis
     can be verified afterwards.
     解析の入力を事後検証できるよう、バンドルの来歴メタデータに記録される。
+
+    Parameters
+    ----------
+    path
+        File to hash.
+        ハッシュを取るファイル。
+
+    Returns
+    -------
+    str
+        Hexadecimal SHA-256 digest.
+        16 進表記の SHA-256 ダイジェスト。
     """
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -251,6 +323,23 @@ def _temp_sibling_path(path: str, suffix: str = ".tmp") -> str:
     """
     Create and return a temporary sibling path for atomic output replacement.
     原子的な出力置換に使う同一ディレクトリ内の一時パスを作成して返す。
+
+    Parameters
+    ----------
+    path
+        Output that the temporary file will replace.
+        一時ファイルで置き換える出力。
+    suffix
+        Suffix of the temporary file name.
+        一時ファイル名の接尾辞。
+
+    Returns
+    -------
+    str
+        Path of a new, empty file in the same directory as `path`, named
+        ``.<basename>.<random><suffix>``.
+        `path` と同じディレクトリに作った空のファイルのパス。名前は
+        ``.<basename>.<random><suffix>``。
     """
     directory = os.path.dirname(os.path.abspath(path))
     basename = os.path.basename(path)
@@ -289,6 +378,14 @@ def row_range_suffix(row_range: Optional[Tuple[int, int]]) -> str:
     あるため、出力名を区別する必要がある。接尾辞には連番ではなく範囲そのものを
     含める。こうすれば兄弟バンドルを削除・再切り出ししてもバンドル単体で識別でき、
     バンドル内に記録される ``source_region`` とも一致する。
+
+    Examples
+    --------
+    >>> from lib.pipeline import row_range_suffix
+    >>> row_range_suffix((0, 256))
+    '_r0-256'
+    >>> row_range_suffix(None)
+    ''
     """
     if row_range is None:
         return ""
@@ -299,6 +396,24 @@ def bundle_path_for(stem: str) -> str:
     """
     Return the bundle path for an extensionless input path.
     拡張子を除いた入力パスに対応するバンドルパスを返す。
+
+    Parameters
+    ----------
+    stem
+        Input path without its extension.
+        拡張子を除いた入力パス。
+
+    Returns
+    -------
+    str
+        `stem` followed by ``BUNDLE_EXT``.
+        `stem` の後に ``BUNDLE_EXT`` を付けたパス。
+
+    Examples
+    --------
+    >>> from lib.pipeline import bundle_path_for
+    >>> bundle_path_for("scans/sample01")
+    'scans/sample01.b2z'
     """
     return stem + BUNDLE_EXT
 
@@ -307,6 +422,18 @@ def param_path_for(stem: str) -> str:
     """
     Return the sidecar parameter JSON path for an extensionless input path.
     拡張子を除いた入力パスに対応するパラメータ JSON のパスを返す。
+
+    Parameters
+    ----------
+    stem
+        Input path without its extension.
+        拡張子を除いた入力パス。
+
+    Returns
+    -------
+    str
+        `stem` followed by ``_param.json``.
+        `stem` の後に ``_param.json`` を付けたパス。
     """
     return stem + "_param.json"
 
@@ -315,6 +442,40 @@ def existing_min_set(stem: str) -> Tuple[bool, List[str]]:
     """
     Check whether all required bundle keys exist for an input stem.
     入力 stem に対応するバンドルへ必須キーが揃っているか確認する。
+
+    Parameters
+    ----------
+    stem
+        Input path without its extension; the bundle checked is
+        `bundle_path_for` of it.
+        拡張子を除いた入力パス。検査するのはその `bundle_path_for` のバンドル。
+
+    Returns
+    -------
+    tuple
+        ``(complete, missing)``: whether every key in
+        ``REQUIRED_BUNDLE_KEYS`` is present, and the missing keys with a
+        leading slash. A missing or unreadable bundle reports every key as
+        missing.
+        ``(complete, missing)``。``REQUIRED_BUNDLE_KEYS`` の全キーが揃って
+        いるかと、欠けているキー（先頭にスラッシュ付き）。バンドルが無いか
+        読めなければ全キーを欠落として返す。
+
+    Examples
+    --------
+    The stem is the input path without its extension. The input path is
+    relative to the repository root:
+
+    >>> import os, tempfile
+    >>> from lib.pipeline import ProcParams, existing_min_set, process_file
+    >>> existing_min_set("no/such/scan")[0]
+    False
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     _ = process_file("testdata_artificial/sample_isotropic.txt",
+    ...                      ProcParams(), output_dir=folder)
+    ...     found = existing_min_set(os.path.join(folder, "sample_isotropic"))
+    >>> found
+    (True, [])
     """
     return bundle_has_keys(bundle_path_for(stem), REQUIRED_BUNDLE_KEYS)
 
@@ -349,6 +510,21 @@ def merge_params_dict(d: Dict) -> Tuple[ProcParams, List[str], List[str]]:
     ------
     TypeError
         If a known key holds a value `ProcParams` cannot accept.
+
+    Examples
+    --------
+    A retired `bg_method` spelling is translated, a key the schema does not
+    know is reported, and every absent field takes its default:
+
+    >>> from lib.pipeline import merge_params_dict
+    >>> params, missing, unknown = merge_params_dict(
+    ...     {"bg_method": "inpaint", "old_key": 1})
+    >>> params.bg_method
+    'trendfill'
+    >>> unknown
+    ['old_key']
+    >>> "area_min" in missing
+    True
     """
     defaults_dict = asdict(ProcParams())
     missing = [k for k in defaults_dict if k not in d]
@@ -389,6 +565,19 @@ def validate_params(p: ProcParams) -> List[str]:
     負の `low_threshold`（低成分除去の実質無効化）のような使い方は意図的に
     許容したままにする。
 
+    Parameters
+    ----------
+    p
+        Analysis parameters to check.
+        検査する解析パラメータ。
+
+    Returns
+    -------
+    list of str
+        One fixed-English message per violation, in the order the checks
+        run; empty when the parameters are valid.
+        違反ごとに 1 件の固定英語メッセージ（検査の実行順）。問題がなければ空。
+
     Notes
     -----
     Range sources verified against the libraries in use:
@@ -399,6 +588,15 @@ def validate_params(p: ProcParams) -> List[str]:
     - `wsize_localbin` odd: required by `skimage.filters.threshold_local`.
     - `spline1d_degree` 1-5: pandas spline interpolation delegates to
       `scipy.interpolate.UnivariateSpline` (k must be 1-5).
+
+    Examples
+    --------
+    >>> from lib.pipeline import ProcParams, validate_params
+    >>> validate_params(ProcParams())
+    []
+    >>> problems = validate_params(ProcParams(wsize_localbin=50))
+    >>> print(problems[0])
+    wsize_localbin must be a positive odd int (local-threshold block size), got 50
     """
     problems: List[str] = []
 
@@ -519,6 +717,12 @@ def validate_params(p: ProcParams) -> List[str]:
     require(_num(p.kinkangle_deg) and 0 <= p.kinkangle_deg <= 180,
             f"kinkangle_deg must be a number in [0, 180] degrees, "
             f"got {p.kinkangle_deg!r}")
+    require(_num(p.kink_decompose_px) and p.kink_decompose_px > 0,
+            f"kink_decompose_px must be a positive number (px), "
+            f"got {p.kink_decompose_px!r}")
+    require(p.centerline_method in CENTERLINE_METHODS,
+            f"centerline_method must be one of {CENTERLINE_METHODS}, "
+            f"got {p.centerline_method!r}")
 
     return problems
 
@@ -578,6 +782,13 @@ def build_stages(p: ProcParams) -> PipelineStages:
     PipelineStages
         Ready-to-call stage objects.
         呼び出し可能な状態のステージオブジェクト群。
+
+    Examples
+    --------
+    >>> from lib.pipeline import ProcParams, build_stages
+    >>> stages = build_stages(ProcParams(bg_method="tophat"))
+    >>> type(stages.bg_calibrator).__name__, stages.bg_calibrator.bg_method
+    ('BGCalibrator', 'tophat')
     """
     bg_calibrator = BGCalibrator(
         bg_method=p.bg_method,
@@ -615,9 +826,11 @@ def build_stages(p: ProcParams) -> PipelineStages:
         spur_length=p.spur_length,
     )
     kink_detector = KinkDetector(
+        threshold_distance=p.kink_decompose_px,
         # KinkDetector expects radians, while ProcParams stores degrees.
         # KinkDetector はラジアンを受け取るが、ProcParams は度で保持する。
-        threshold_angle_from_decomposed_indices=p.kinkangle_deg * np.pi / 180.0
+        threshold_angle_from_decomposed_indices=p.kinkangle_deg * np.pi / 180.0,
+        centerline_method=p.centerline_method,
     )
     return PipelineStages(
         bg_calibrator=bg_calibrator,
@@ -647,12 +860,19 @@ class PipelineResult:
     elapsed_s
         Wall-clock processing time in seconds.
         処理に要した実時間 (秒)。
+    pixel_lengths_nm
+        Deprecated and always ``None``; removed in 3.0.0. What a pixel-unit
+        setting amounts to in nanometres follows from the bundle's ``params``
+        and ``spatial_calibration``.
+        非推奨で、常に ``None``。3.0.0 で削除する。画素単位の設定が何 nm に
+        あたるかは、バンドルの ``params`` と ``spatial_calibration`` から求まる。
     """
 
     image: ProcessedImage
     bundle_path: str
     param_path: str
     elapsed_s: float
+    pixel_lengths_nm: Optional[Dict[str, float]] = None  # remove-in: 3.0.0
 
 
 def process_file(
@@ -780,6 +1000,20 @@ def process_file(
         whether to continue with remaining files.
         ステージ・入出力の失敗はそのまま送出する。バッチ続行の判断は
         呼び出し側が行う。
+
+    Examples
+    --------
+    The input path is relative to the repository root, where the test scans
+    are stored:
+
+    >>> import os, tempfile
+    >>> from lib.pipeline import ProcParams, process_file
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     result = process_file("testdata_artificial/sample_isotropic.txt",
+    ...                           ProcParams(), output_dir=folder)
+    ...     written = sorted(os.listdir(folder))
+    >>> written
+    ['sample_isotropic.b2z', 'sample_isotropic_param.json']
     """
     t0 = time.time()
 
@@ -877,54 +1111,31 @@ def process_file(
     report("bg")
     stages.bg_calibrator(image)
 
-    report("binarize")
-    # Ridge recovery states its length and width settings physically, so it
-    # needs the pixel size. X is used because the ridge filter is isotropic;
-    # a scan with very different X and Y pixel sizes would need a per-axis
-    # filter rather than a per-axis scale here. Without a resolved scan size
-    # the segmenter skips recovery rather than guessing.
-    # リッジ回収は長さ・幅設定を物理量で持つため画素サイズを必要とする。リッジ
-    # フィルタは等方的なので X を使う。X と Y の画素サイズが大きく異なる走査は、
-    # ここで軸別スケールを渡すのではなく軸別フィルタが必要になる。走査範囲が
-    # 未解決なら、推測せずに回収段を飛ばす。
-    nm_per_px = None
-    if resolved_scan_size is not None:
-        width_px = np.asarray(image.calibrated_image).shape[1]
-        if width_px > 0:
-            nm_per_px = resolved_scan_size[0] * 1000.0 / width_px
-    stages.segmenter(image, nm_per_px=nm_per_px)
-
-    report("skeletonize")
-    stages.skeletonizer(image)
-
-    report("kink")
-    stages.kink_detector(image)
-
-    report("save")
     # Scale the recorded Y extent to the cropped image. Both sources above
     # describe the *whole* scan, while the stored arrays cover the kept lines,
-    # and `lib.measure` derives the pixel size by dividing the recorded scan
-    # size by the stored shape.
+    # and `lib.measure` derives the pixel size from the recorded scan size and
+    # the stored shape through `bundle_schema.pixel_size_nm`. It is done as
+    # soon as the stored shape is known, so the kink stage's pixel aspect is
+    # taken from the value the bundle records.
     #
-    # The factor is stored-rows over what the stored rows would have been for
-    # the whole image, not kept-input-rows over total-input-rows. The stages
-    # drop a row (the difference-based background stage crops by [1:, 1:]), so
-    # the ratio of *input* rows would leave the Y pixel size larger than X by
-    # 1/(kept - 1) — 0.4% on a 256-line crop but 3% on a 32-line one — and a
-    # fiber would then measure differently depending on whether the scan was
-    # cropped. Deriving the trim from this run keeps the whole-image path
-    # bit-identical (the factor is exactly 1) without assuming its size.
+    # The Y extent recorded for the crop is the one for which that function
+    # gives the crop's stored rows the pixel size the whole image's stored
+    # rows would have had. Deriving it through the function, rather than
+    # writing out a ratio of row counts here, keeps the crop in step with the
+    # convention `lib.measure` applies; the whole-image path is untouched.
+    # Rows dropped by the stages are taken from this run, not assumed.
     # 記録する Y 方向の実寸を切り出し後の画像へ合わせる。上記のどちらの取得元も
     # 走査 *全体* を表す一方、保存される配列は残した走査線分しかなく、
-    # `lib.measure` は記録された走査範囲を保存形状で割って画素サイズを求める。
+    # `lib.measure` は記録された走査範囲と保存形状から
+    # `bundle_schema.pixel_size_nm` を通して画素サイズを求める。保存形状が分かった
+    # 時点で行い、キンク段の画素の縦横比がバンドルに記録される値から取られるように
+    # する。
     #
-    # 係数には「入力の残存行数 / 入力の全行数」ではなく「保存行数 / 画像全体
-    # だった場合の保存行数」を使う。各段は 1 行を落とすため（差分ベースの背景段が
-    # [1:, 1:] で切り出す）、入力行数の比では Y の画素サイズが X より
-    # 1/(残存行数 - 1) だけ大きくなる。256 行の切り出しで 0.4%、32 行なら 3% で
-    # あり、切り出しの有無で同じ繊維の計測長が変わってしまう。落ちた行数をこの
-    # 実行から求めることで、全体解析の経路は係数がちょうど 1 となりビット単位で
-    # 不変に保たれ、しかも落ちる行数を決め打ちせずに済む。
+    # 切り出しに記録する Y 方向の実寸は、その関数が切り出しの保存行数に対して、
+    # 画像全体の保存行数が持つはずだった画素サイズを返すような値とする。ここで
+    # 行数の比を書き下さず関数を通して求めることで、切り出しは `lib.measure` が
+    # 適用する約束事と常にそろう。全体解析の経路には手を加えない。各段が落とす
+    # 行数は決め打ちせず、この実行から求める。
     if row_range is not None and resolved_scan_size is not None:
         kept_rows = int(row_range[1]) - int(row_range[0])
         stored_rows = int(np.asarray(image.calibrated_image).shape[0])
@@ -932,8 +1143,43 @@ def process_file(
         if full_stored_rows > 0:
             resolved_scan_size = (
                 resolved_scan_size[0],
-                resolved_scan_size[1] * stored_rows / full_stored_rows,
+                resolved_scan_size[1]
+                * pixel_size_nm(1.0, full_stored_rows)
+                / pixel_size_nm(1.0, stored_rows),
             )
+
+    report("binarize")
+    # Ridge recovery states its length and width settings physically, so it
+    # needs the pixel size. It takes the X pixel size together with the pixel
+    # aspect, and resamples a scan whose X and Y pixel sizes differ onto square
+    # pixels before its isotropic filter runs. Without a resolved scan size the
+    # segmenter skips recovery rather than guessing.
+    # リッジ回収は長さ・幅設定を物理量で持つため画素サイズを必要とする。X 画素
+    # サイズと画素の縦横比を受け取り、X と Y の画素サイズが違う走査は、等方的な
+    # フィルタをかける前に正方画素へ描き直す。走査範囲が未解決なら、推測せずに
+    # 回収段を飛ばす。
+    nm_per_px = None
+    if resolved_scan_size is not None:
+        width_px = np.asarray(image.calibrated_image).shape[1]
+        if width_px > 0:
+            nm_per_px = pixel_size_nm(resolved_scan_size[0], width_px)
+    aspect = pixel_aspect(resolved_scan_size, np.asarray(image.calibrated_image).shape)
+    stages.segmenter(image, nm_per_px=nm_per_px, pixel_aspect=aspect)
+
+    report("skeletonize")
+    stages.skeletonizer(image)
+
+    report("kink")
+    # The centerline is placed and kinks are judged in physical geometry, with
+    # Y scaled by the pixel aspect of the stored arrays; the recorded scan size
+    # gives it, so a reader rebuilding the line from the bundle uses the same
+    # value (`bundle_schema.pixel_aspect_from_meta`).
+    # 中心線の配置とキンクの判定は、保存配列の画素の縦横比で Y を拡大した実空間の
+    # 幾何で行う。縦横比は記録する走査範囲から求めるため、バンドルから線を組み立て
+    # 直す読み取り側も同じ値を使う（`bundle_schema.pixel_aspect_from_meta`）。
+    stages.kink_detector(image, pixel_aspect=aspect)
+
+    report("save")
 
     # `name` already carries the scan-line-range suffix; add it to the
     # alongside-the-input path too, so several ranges of one input file do not
@@ -949,6 +1195,7 @@ def process_file(
     # GUI04 用に座標ペアを shape (2, N) 配列として保存する。
     kp_x, kp_y = image.all_kink_coordinates
     dp_x, dp_y = image.decomposed_point_coordinates
+    up_x, up_y = image.unjudged_point_coordinates
 
     arrays = {
         "calibrated":   image.calibrated_image,
@@ -957,8 +1204,10 @@ def process_file(
         "bp":           image.bp,                        # Branch-point mask.
         "ep":           image.ep,                        # End-point mask.
         "kp":           np.stack([kp_x, kp_y]).astype(np.int64),  # Kink coordinates, shape (2, N).
-        "dp":           np.stack([dp_x, dp_y]).astype(np.int64),  # Decomposed-point coordinates, shape (2, N).
+        "dp":           np.stack([dp_x, dp_y]).astype(np.int64),  # Empty since format 1.1; shape (2, 0).
         "ka":           image.all_kink_angles,           # Kink angles in radians.
+        "up":           np.stack([up_x, up_y]).astype(np.int64),  # Bends not judged next to a track end, shape (2, N).
+        "ke":           np.asarray(image.all_kink_excess, dtype=np.float64),  # Excess turning each kink was judged by, radians, shape (N,).
     }
 
     # Optionally bundle the raw original AFM height image. When included,
@@ -1006,6 +1255,12 @@ def process_file(
         # 種別・スキップ行数・列数・エンコーディング、.gwy では kind="gwy" と
         # 使用したチャンネルの id/タイトル/z 単位を記録する。
         "input_format":     input_format_meta,
+        # Which line the kinks were judged on and the fibers are measured
+        # along; a reader builds fibers on exactly this line
+        # (`bundle_schema.centerline_from_meta`).
+        # キンクを判定し、繊維を計測する線。読み取り側は必ずこの線で繊維を組み
+        # 立てる（`bundle_schema.centerline_from_meta`）。
+        CENTERLINE_KEY:     stages.kink_detector.centerline_method,
     }
 
     # Which part of the input was analyzed. Without this the bundle cannot be
@@ -1033,6 +1288,16 @@ def process_file(
         vlmeta[SPATIAL_CALIBRATION_KEY] = make_spatial_calibration(
             resolved_scan_size[0], resolved_scan_size[1], resolved_scan_source
         )
+
+    # The apparent widths the kink rule scaled its lengths by, so the scale
+    # the stored kinks were judged at is auditable from the bundle (optional
+    # provenance — see APPARENT_WIDTH_KEY in bundle_schema).
+    # キンク規則が長さを尺度付けした見かけ幅。保存されたキンクをどの尺度で判定
+    # したかをバンドルから監査できるようにする（任意の来歴情報。bundle_schema の
+    # APPARENT_WIDTH_KEY を参照）。
+    width_summary = getattr(image, "apparent_width_summary", None)
+    if width_summary is not None:
+        vlmeta[APPARENT_WIDTH_KEY] = dict(width_summary)
 
     param_path = param_path_for(stem)
     bundle_path = bundle_path_for(stem)
@@ -1062,3 +1327,107 @@ def process_file(
         param_path=param_path,
         elapsed_s=time.time() - t0,
     )
+
+
+def _pixel_lengths_nm(
+    params: ProcParams,
+    x_nm_per_px: float,
+    y_nm_per_px: Optional[float] = None,
+) -> Dict[str, float]:
+    """
+    Convert the pixel-unit stage settings to nanometres for one scan.
+    画素単位の各段の設定を、1 つの走査についてナノメートルへ換算する。
+
+    Parameters
+    ----------
+    params
+        Parameters the analysis ran with.
+        解析に使ったパラメータ。
+    x_nm_per_px
+        Pixel size along X (columns) in nanometres.
+        X（列）方向のピクセルサイズ (nm)。
+    y_nm_per_px
+        Pixel size along Y (rows) in nanometres; ``None`` reuses X.
+        Y（行）方向のピクセルサイズ (nm)。``None`` なら X を流用する。
+
+    Returns
+    -------
+    dict
+        The pixel size per axis, every `ProcParams` length given in pixels
+        as ``<field>_nm`` (measured along X), every area given in pixels as
+        ``<field>_nm2``, and the skeleton cleanup's fixed pixel constants
+        (`skeletonizer.DEFAULT_BORDER_PAD`, `skeletonizer.DEFAULT_HOOK_LENGTH`)
+        the same way.
+        軸ごとのピクセルサイズ、画素で与える `ProcParams` の長さのすべてを
+        ``<field>_nm``（X 方向で換算）として、面積のすべてを ``<field>_nm2``
+        として、および骨格クリーニングの固定画素定数
+        （`skeletonizer.DEFAULT_BORDER_PAD`、`skeletonizer.DEFAULT_HOOK_LENGTH`）
+        を同様に換算したもの。
+
+    Notes
+    -----
+    Kept only behind the deprecated public name `pixel_lengths_nm`, which is
+    removed in 3.0.0. Nothing in the analysis calls it: the bundle records
+    ``params`` and ``spatial_calibration``, from which these values follow.
+    非推奨の公開名 `pixel_lengths_nm`（3.0.0 で削除）の実体としてだけ残す。
+    解析からは呼ばない。バンドルには ``params`` と ``spatial_calibration`` が
+    記録され、これらの値はそこから求まる。
+    """
+    x = float(x_nm_per_px)
+    y = x if y_nm_per_px is None else float(y_nm_per_px)
+    area = x * y
+    return {
+        "pixel_size_x_nm": x,
+        "pixel_size_y_nm": y,
+        "savgol_window_nm": float(params.savgol_window) * x,
+        "mask_dilation_nm": float(params.mask_dilation) * x,
+        "tophat_se_size_nm": float(params.tophat_se_size) * x,
+        "wsize_localbin_nm": float(params.wsize_localbin) * x,
+        "area_min_nm2": float(params.area_min) * area,
+        "h_length_nm": float(params.h_length) * x,
+        "branch_length_nm": float(params.branch_length) * x,
+        "min_area_nm2": float(params.min_area) * area,
+        "max_loop_area_nm2": float(params.max_loop_area) * area,
+        "spur_length_nm": float(params.spur_length) * x,
+        "border_pad_nm": float(DEFAULT_BORDER_PAD) * x,
+        "hook_length_nm": float(DEFAULT_HOOK_LENGTH) * x,
+    }
+
+
+# Deprecated public names that stay importable, mapped to (the object they
+# resolve to, the release that removes them). `pixel_lengths_nm` converts the
+# pixel-unit settings to nanometres; nothing in the analysis calls it, because a
+# bundle's ``params`` and ``spatial_calibration`` determine those values.
+# `scripts/release.py prepare` refuses a release at or above each `remove-in`
+# version until the entry is deleted.
+# import できるように残す非推奨の公開名と、(解決先, 削除するリリース) の対応。
+# `pixel_lengths_nm` は画素単位の設定を nm に換算する。解析からは呼ばない。
+# バンドルの ``params`` と ``spatial_calibration`` から値が決まるためである。
+# `scripts/release.py prepare` は、各 `remove-in` 印の版以上のリリースを、
+# 項目が消されるまで拒む。
+_DEPRECATED_ALIASES = {
+    "pixel_lengths_nm": ("_pixel_lengths_nm", "3.0.0"),  # remove-in: 3.0.0
+}
+
+
+def __getattr__(name: str):
+    """
+    Resolve a deprecated name with a `DeprecationWarning` (PEP 562).
+    非推奨の名前を `DeprecationWarning` 付きで解決する（PEP 562）。
+
+    Raises
+    ------
+    AttributeError
+        If `name` is neither defined nor a deprecated name.
+    """
+    if name in _DEPRECATED_ALIASES:
+        import warnings
+        current, removed_in = _DEPRECATED_ALIASES[name]
+        warnings.warn(
+            f"lib.pipeline.{name} is deprecated and will be removed in "
+            f"{removed_in}; the values follow from a bundle's params and "
+            f"spatial_calibration",
+            DeprecationWarning, stacklevel=2,
+        )
+        return globals()[current]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

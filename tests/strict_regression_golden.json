@@ -2,7 +2,7 @@
   "testdata_higherplantTOC/_20250318-164122_T.ssp .txt": {
     "spline1d::binarized": {
       "dtype": "bool",
-      "sha256": "3e224db3c5efa9e6e5cb54c67757e86b790f8d95402852c47b42901cd86acf2a",
+      "sha256": "1797902ff38aad319bbba8dc9937e27a3cbdd5a8f5cf067aa8c00cb68dd4bc1f",
       "shape": [
         1023,
         1023
@@ -18,7 +18,7 @@
     },
     "spline1d::calibrated": {
       "dtype": "float64",
-      "sha256": "e08f7dba87e0d1f314094b57671b6d1bab981c7f17dac83e3ac55cf2eb04d999",
+      "sha256": "94bb8bf5e26b9d42b2ea5c545c094601099e5f9b2e52e7f2a28098226548fa3d",
       "shape": [
         1023,
         1023
@@ -26,15 +26,15 @@
     },
     "spline1d::dp": {
       "dtype": "int64",
-      "sha256": "34b6bb386538695970c1f2048c66ddb48f294d3e7cd719a2d887079f81135588",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        49
+        0
       ]
     },
     "spline1d::ep": {
       "dtype": "uint8",
-      "sha256": "5e7d431d390bcaa02693006c6a0dfb8d03c6038efdbe0686975a09556e7139dc",
+      "sha256": "2be26565c2c74e94cde730111953fdfe78fbc3fd969dc189471de9046f295d15",
       "shape": [
         1023,
         1023
@@ -42,25 +42,40 @@
     },
     "spline1d::ka": {
       "dtype": "float64",
-      "sha256": "ff7ba1699a6f1f27a384c4231e308ff504c3c6d9820ea191999f1f51902f827c",
+      "sha256": "75ca970238d7121d0f14e875484ecde70d8ea1ad5ad24b77cc9ad2ef8daa88c6",
       "shape": [
-        12
+        5
+      ]
+    },
+    "spline1d::ke": {
+      "dtype": "float64",
+      "sha256": "217ba5d719634600b885776dedd2bb94cba5e081418027dbf3aa008d5cc9fc35",
+      "shape": [
+        5
       ]
     },
     "spline1d::kp": {
       "dtype": "int64",
-      "sha256": "9afcc634cc1e3761f80ac58ddfc8cfccbfd11f08d18688ddfa85ee4f01593eda",
+      "sha256": "31cc2314d715feb3af4c7b34b1f575647d18011c3517666d83fb20b75bd453af",
       "shape": [
         2,
-        12
+        5
       ]
     },
     "spline1d::skeletonized": {
       "dtype": "uint8",
-      "sha256": "b0fef52bb631a1a09950daefade48fbcef22bc64496f5fc23e54c79289fa3fd2",
+      "sha256": "5758e41827f5d19015a3b2c1cbee59166015b548807eda3dda94f93c4f0df593",
       "shape": [
         1023,
         1023
+      ]
+    },
+    "spline1d::up": {
+      "dtype": "int64",
+      "sha256": "99732ea054bc189072094f59982894d10ee6d1604f149bbf06d8b286b0bcf72b",
+      "shape": [
+        2,
+        5
       ]
     },
     "tophat::binarized": {
@@ -89,15 +104,15 @@
     },
     "tophat::dp": {
       "dtype": "int64",
-      "sha256": "dff8daa2f61784224c09c6bf8cc96228ba72d6dd5c640ee7719ca6f65af526f1",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        61
+        0
       ]
     },
     "tophat::ep": {
       "dtype": "uint8",
-      "sha256": "cde1f0a9bbe08d2f65c9d0c72ba70122f67eaafdcb7b45c3548820965ce49236",
+      "sha256": "c688de2f7d7bcd2d06b17c80ed85ad4ca9a6f6bca8614c9108d7674dce2f6b9c",
       "shape": [
         1023,
         1023
@@ -105,30 +120,45 @@
     },
     "tophat::ka": {
       "dtype": "float64",
-      "sha256": "bf290f18024eea79dccbd88d7502c69319eb6f9efbb7e7a5f8de5b44fb9856d0",
+      "sha256": "eb462d92f369e4792c39a251b637530b1b5a8849bfea540a42a1866d569e9b7d",
       "shape": [
-        12
+        7
+      ]
+    },
+    "tophat::ke": {
+      "dtype": "float64",
+      "sha256": "79fe75f775aeddbd88e8198007785858dca767b9f76025feddf05c296cbad597",
+      "shape": [
+        7
       ]
     },
     "tophat::kp": {
       "dtype": "int64",
-      "sha256": "2dd12cd8659feed0ca8d6910559c07d86919e188c63ec26e6a5043466fc1b728",
+      "sha256": "4e43281160b164ea5b59c098e7f600178830b14d21e3b2ae9156d1f275fd5213",
       "shape": [
         2,
-        12
+        7
       ]
     },
     "tophat::skeletonized": {
       "dtype": "uint8",
-      "sha256": "f377632eefaa0b2ae7e30f75d6d2eb941d6628e700f2928114d2f1d4d6701699",
+      "sha256": "e29ccdc323a6a9de4ec72645c3120569b894ee396b64f2ef25fb4da752e8de04",
       "shape": [
         1023,
         1023
       ]
     },
+    "tophat::up": {
+      "dtype": "int64",
+      "sha256": "81337e50bf1da256c73dd09642403aadbcb714dfb17245aecc1e219db4df11dd",
+      "shape": [
+        2,
+        5
+      ]
+    },
     "trendfill::binarized": {
       "dtype": "bool",
-      "sha256": "b532b295134078e297f1e33c5e216988620d47179581fc8b2f4064bacfaa9ab6",
+      "sha256": "280903bafd216450b51ccc8914ae7a2150c7cf471b29a51bc08255ee9f223237",
       "shape": [
         1023,
         1023
@@ -144,7 +174,7 @@
     },
     "trendfill::calibrated": {
       "dtype": "float64",
-      "sha256": "f19d452bb7f2bc9ad92f79b1839335084624d2d29777a306ce6bc99878ad2a5a",
+      "sha256": "f63805bc58eee34406668f3530a0d935cfa50726d1e2f3e413e2b21393b22f91",
       "shape": [
         1023,
         1023
@@ -152,15 +182,15 @@
     },
     "trendfill::dp": {
       "dtype": "int64",
-      "sha256": "2075f9f6b2a6b4f023dab232f50efb551a849107cd030fdce4249e467bd3379a",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        55
+        0
       ]
     },
     "trendfill::ep": {
       "dtype": "uint8",
-      "sha256": "9c2e60e68d15768c96b8da13670471544819a2a37cc64471da62d8a82ffd653a",
+      "sha256": "2fb9490614692d731844feb1137c5bd7c2ed0b3744fb5325c92ac17f1d2ab8b7",
       "shape": [
         1023,
         1023
@@ -168,32 +198,47 @@
     },
     "trendfill::ka": {
       "dtype": "float64",
-      "sha256": "5e6cefbcdbf58baca151202bc67e68c4819a7ecf58ef416588ba0e5807638e9c",
+      "sha256": "1728186336b530c31135c798cdb8b5346ad0ba4e63ddbb7ed5301e5f93bf4917",
       "shape": [
-        12
+        6
+      ]
+    },
+    "trendfill::ke": {
+      "dtype": "float64",
+      "sha256": "157fbb35a74b7fad665b3f45999d5a8c79ec722f9f9a938377d200f3c82a9466",
+      "shape": [
+        6
       ]
     },
     "trendfill::kp": {
       "dtype": "int64",
-      "sha256": "b858d7962c1957104d989e433f1f19ac4aa5fb713ce62b3daa908b7de08a3773",
+      "sha256": "4510e676b769419c09aaf95dc1f98b22f250acccfd71e55279c0b4adcc9fdf98",
       "shape": [
         2,
-        12
+        6
       ]
     },
     "trendfill::skeletonized": {
       "dtype": "uint8",
-      "sha256": "622afb5946233063a99056c72cbbcec399c0e5324b18255cb7e6d9a9a115ec5c",
+      "sha256": "64aca4b456671ce56949b143800d2f19f07f55b3cd8de3e8234744d075625caa",
       "shape": [
         1023,
         1023
+      ]
+    },
+    "trendfill::up": {
+      "dtype": "int64",
+      "sha256": "295f1b1fee3465207b60525ee060b8af67c56f4fdc0e07bbc2bc33faa986f5b3",
+      "shape": [
+        2,
+        5
       ]
     }
   },
   "testdata_tunicateCNF/TunicateACTOCCNF.txt": {
     "spline1d::binarized": {
       "dtype": "bool",
-      "sha256": "6e718f8ac3c46e9a69f4004a914b9a308fe8f2ae340c249f409ea2d020843a8d",
+      "sha256": "098606eac4586106660c5b316110ed6595ba0c7eb6faf77ceb19692d3ad9e7cd",
       "shape": [
         1023,
         1023
@@ -209,7 +254,7 @@
     },
     "spline1d::calibrated": {
       "dtype": "float64",
-      "sha256": "dcbf04d872260aa71c008066c1eee85b84db1132cbf50733de83b4f3ca0f5704",
+      "sha256": "d79071c9215c95ec3363239013fd91b940476fdf7c82f955164337e0d7e63b0a",
       "shape": [
         1023,
         1023
@@ -217,15 +262,15 @@
     },
     "spline1d::dp": {
       "dtype": "int64",
-      "sha256": "957fe8adae9338b0d9678082a76edbdb961ee65830ed5efe14c665d075061523",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        236
+        0
       ]
     },
     "spline1d::ep": {
       "dtype": "uint8",
-      "sha256": "2e7ebf5555c253a70b40a1ab1224dda9337094fb629c6bce36878a5e9f7ea3fe",
+      "sha256": "367784ca65c7274014b59bc9d8c0c84dd4095ed8857f43706f5caa417043f6dd",
       "shape": [
         1023,
         1023
@@ -233,25 +278,40 @@
     },
     "spline1d::ka": {
       "dtype": "float64",
-      "sha256": "8136a644a9aff04bd8191fe87235d335921a233c80f8f060df582f93eb591405",
+      "sha256": "b5af8c5bcbee073d7c6d456f0faaf18767cf9e82e72ed4ed8dd1da3caaa7d652",
       "shape": [
-        79
+        74
+      ]
+    },
+    "spline1d::ke": {
+      "dtype": "float64",
+      "sha256": "23377f7933b0bf48d216df07d50c8d87ac01eee6cfe81cc8036ba89f8439d784",
+      "shape": [
+        74
       ]
     },
     "spline1d::kp": {
       "dtype": "int64",
-      "sha256": "aa29e16f97292e05436440c209326cf40ab5761082b079bde18a05090974bd0f",
+      "sha256": "db1bc4a37fa8054137511112cdfe8ee3e1447514303f852f9733815a99e2d148",
       "shape": [
         2,
-        79
+        74
       ]
     },
     "spline1d::skeletonized": {
       "dtype": "uint8",
-      "sha256": "cfa07b38b05b099e9c01027d917046a9c2bd117c9a02eeface3a2bd58c776926",
+      "sha256": "2c69874f44517976faff15f2a832472f15867764f5f7bdaca9e03b149f31ef59",
       "shape": [
         1023,
         1023
+      ]
+    },
+    "spline1d::up": {
+      "dtype": "int64",
+      "sha256": "8287acfe8974361227e2c3c6d427503cc218aa9a1cdd048225f19fbdf857bdeb",
+      "shape": [
+        2,
+        9
       ]
     },
     "tophat::binarized": {
@@ -280,10 +340,10 @@
     },
     "tophat::dp": {
       "dtype": "int64",
-      "sha256": "e4321296bed4e51e6148aa3ec4e8e5cb855bdce3a5fb4d47e590382937e00855",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        239
+        0
       ]
     },
     "tophat::ep": {
@@ -296,17 +356,24 @@
     },
     "tophat::ka": {
       "dtype": "float64",
-      "sha256": "d6b1dc7361997062f234ab4e692c55a98f119aa754735364410c188c8ae23049",
+      "sha256": "894e8c88510d66805618f768f4b06dc1fb197fd0db849bcc40bdb4f55680c7a5",
       "shape": [
-        80
+        73
+      ]
+    },
+    "tophat::ke": {
+      "dtype": "float64",
+      "sha256": "6e310f95b13726f6619eb46245fe317524ac9e13022d24bbec470c6bd2779414",
+      "shape": [
+        73
       ]
     },
     "tophat::kp": {
       "dtype": "int64",
-      "sha256": "204574cfef660f5d26c2a53eee1b87e0ec3f178c122cd91a3b088f76d363eff7",
+      "sha256": "e606ed2accfad213d8c5dad605431fb3c430c58cd701348fd5b82a517381f7d5",
       "shape": [
         2,
-        80
+        73
       ]
     },
     "tophat::skeletonized": {
@@ -317,9 +384,17 @@
         1023
       ]
     },
+    "tophat::up": {
+      "dtype": "int64",
+      "sha256": "3847002deeb9f3906d0d9550371eb47f950281f3c92f089971931de9fee49fce",
+      "shape": [
+        2,
+        10
+      ]
+    },
     "trendfill::binarized": {
       "dtype": "bool",
-      "sha256": "76cddc2dc0e03f7fc3b0a35f20b38b478fc92d3289a12f04966b8fb7af85893a",
+      "sha256": "8cec46b3d72e42b0b4eefa6ebb861e8ece5706456f379f1bda93e1ffb800cfdb",
       "shape": [
         1023,
         1023
@@ -327,7 +402,7 @@
     },
     "trendfill::bp": {
       "dtype": "uint8",
-      "sha256": "e02599fb3a7fd4a196c862c45330d386a32fa331058b8b1014dd778bea52ef06",
+      "sha256": "e992758710e8daf2453c7f1943f4a6ddb4d4961ba968298946ca5bf9b18c8153",
       "shape": [
         1023,
         1023
@@ -335,7 +410,7 @@
     },
     "trendfill::calibrated": {
       "dtype": "float64",
-      "sha256": "59c1fdd6129cd2d972ce7249d796088bdc924572e98d6fb98c3baec6430a5f78",
+      "sha256": "8e85b84c4f05fac4addddee35370bdae0581c29f18c47245c08bf3d8eec83cf1",
       "shape": [
         1023,
         1023
@@ -343,15 +418,15 @@
     },
     "trendfill::dp": {
       "dtype": "int64",
-      "sha256": "55b60abc5eec1c9ec8b3b70042a990bd87fad2e81b120e6f3a492f83725ede59",
+      "sha256": "a0e41e557fa90e628027ef1ee42078d179789c1209d9e23cac0332cbddffb71f",
       "shape": [
         2,
-        249
+        0
       ]
     },
     "trendfill::ep": {
       "dtype": "uint8",
-      "sha256": "a37907fe49a318147159862a2cf0ce46a0a9a072975857cdb8801f52a3e1b695",
+      "sha256": "05eaf760ef4d883af5c4d3676cc3992fa260d2767c8b8b1a66b0d242412dc7df",
       "shape": [
         1023,
         1023
@@ -359,25 +434,40 @@
     },
     "trendfill::ka": {
       "dtype": "float64",
-      "sha256": "09be52e4f35bc6cd11eff49af72a36fc7f827cff5390213701f8673239bb997e",
+      "sha256": "cfb002f83fc80b3e0afa66a17e1f8ccc44068cf9019436f66e6f1e646ddcd73c",
       "shape": [
-        81
+        71
+      ]
+    },
+    "trendfill::ke": {
+      "dtype": "float64",
+      "sha256": "139f91b1265ad5354d58474a19e36fa4888c478cf6fad3ff650953ef5856bf02",
+      "shape": [
+        71
       ]
     },
     "trendfill::kp": {
       "dtype": "int64",
-      "sha256": "12468ef6fda9e41402fb9500ede0acb610959bab21ce413fca94a31753fbe126",
+      "sha256": "88d2a5aa11869a7fa3ce06c6029aea95aa744ab90fb3a0bb3a1f4903b64603a8",
       "shape": [
         2,
-        81
+        71
       ]
     },
     "trendfill::skeletonized": {
       "dtype": "uint8",
-      "sha256": "1ad58fe6f859d615b9b05ea23a8f59aeb8025cfde993dbccaedf08feb8e5ee59",
+      "sha256": "3b972c0ba877ba73a01e1504787870628bfad5f27d409724ba1202a644d25b26",
       "shape": [
         1023,
         1023
+      ]
+    },
+    "trendfill::up": {
+      "dtype": "int64",
+      "sha256": "0cc3313f9e04bddcecf1a4f7e545a84f31f8676596455788a55aa72040436e5b",
+      "shape": [
+        2,
+        12
       ]
     }
   }

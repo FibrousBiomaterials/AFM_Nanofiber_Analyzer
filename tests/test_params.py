@@ -36,7 +36,8 @@ EXPECTED_FIELDS = {
     # Skeletonization.
     "bp_height", "branch_length", "min_area", "max_loop_area", "spur_length",
     # Kink detection.
-    "kinkangle_deg",
+    "kinkangle_deg", "kink_decompose_px",
+    "centerline_method",
 }
 
 
@@ -93,6 +94,23 @@ def test_default_params_are_valid():
         assert validate_params(ProcParams(bg_method=method)) == []
 
 
+def test_every_centerline_method_is_valid_and_reaches_the_detector():
+    """Each selectable line validates and is the line the kink stage places."""
+    from lib.centerline import CENTERLINE_METHODS, DEFAULT_CENTERLINE_METHOD
+    from lib.pipeline import build_stages
+    assert ProcParams().centerline_method == DEFAULT_CENTERLINE_METHOD
+    for method in CENTERLINE_METHODS:
+        p = ProcParams(centerline_method=method)
+        assert validate_params(p) == []
+        assert build_stages(p).kink_detector.centerline_method == method
+
+
+def test_unknown_centerline_method_is_reported():
+    """A misspelled line is rejected instead of silently analyzing another one."""
+    problems = validate_params(ProcParams(centerline_method="halfmax"))
+    assert any("centerline_method" in p for p in problems)
+
+
 def test_unknown_bg_method_is_reported():
     """A typo such as 'spline2dd' is rejected instead of selecting a method silently."""
     problems = validate_params(ProcParams(bg_method="spline2dd"))
@@ -101,15 +119,15 @@ def test_unknown_bg_method_is_reported():
 
 def test_retired_bg_method_alias_still_loads():
     """
-    A `_param.json` written before the rename keeps working.
-    改名前に書かれた `_param.json` が引き続き動作する。
+    A `_param.json` carrying the retired spelling keeps working.
+    廃止済みの綴りを持つ `_param.json` が引き続き動作する。
 
-    `"inpaint"` was the name of `"trendfill"` up to 1.0.0. Re-running an old
-    analysis must not fail on the stored value, so `merge_params_dict`
+    `"inpaint"` is the retired spelling of `"trendfill"`. Re-running an
+    analysis must not fail on that stored value, so `merge_params_dict`
     translates it, `validate_params` accepts it, and `BGCalibrator` normalizes
     it to the current name.
-    `"inpaint"` は 1.0.0 までの `"trendfill"` の名称である。過去の解析を再実行
-    したときに保存値で失敗してはならないため、`merge_params_dict` が変換し、
+    `"inpaint"` は `"trendfill"` の廃止済みの綴りである。解析を再実行したときに
+    その保存値で失敗してはならないため、`merge_params_dict` が変換し、
     `validate_params` が受理し、`BGCalibrator` が現行名へ正規化する。
     """
     assert canonical_bg_method("inpaint") == "trendfill"
@@ -132,11 +150,11 @@ def test_removed_bg_method_is_rejected_not_substituted():
     A `_param.json` selecting the removed `spline2d` stops with an explanation.
     削除済みの `spline2d` を指す `_param.json` は、説明付きで停止する。
 
-    `"spline2d"` was removed after 1.0.0. Unlike the retired `"inpaint"`
+    `"spline2d"` is a removed method. Unlike the retired `"inpaint"`
     spelling it is *not* aliased to a surviving method: silently substituting
     one would change the numbers the stored parameter file reproduces, so the
     run must stop and let the user choose a method explicitly.
-    `"spline2d"` は 1.0.0 以降に削除された。廃止綴り `"inpaint"` と違い、
+    `"spline2d"` は削除済みの方式である。廃止綴り `"inpaint"` と違い、
     生き残った方式へのエイリアスにはしない。黙って置換すると保存済み
     パラメータファイルが再現する数値が変わるため、実行を止めて利用者に
     方式を選ばせる必要がある。

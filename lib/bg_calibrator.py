@@ -8,19 +8,17 @@ subtracts it from the original image.
 このモジュールは、ライン間の高さ差を推定し、繊維候補領域を背景から分離し、
 平滑な背景面を再構成して元画像から減算する処理を提供する。
 
-The methods were developed on Shimadzu SPM-9600 scans, and the module was
-historically named ``bg_calibrator_shimadzu``. The algorithms are general
-line-scan AFM background corrections and are also used on data from other
-instruments (e.g. Bruker NanoScope text exports), so the module and class
-were renamed to instrument-neutral names. The historical import path and
-class name remain available through the ``bg_calibrator_shimadzu`` shim.
-本手法は島津 SPM-9600 のスキャンを対象に開発され、モジュール名も歴史的に
-``bg_calibrator_shimadzu`` だった。アルゴリズム自体はラインスキャン AFM
-一般の背景補正であり、他装置（例: Bruker NanoScope のテキストエクスポート）
-のデータにも使用されるため、モジュール名・クラス名を装置非依存の名称へ
-改めた。従来の import パスとクラス名は ``bg_calibrator_shimadzu`` シム
+The algorithms are general line-scan AFM background corrections, used on
+data from several instruments (e.g. Shimadzu SPM-9600 and Bruker NanoScope
+text exports). The import path ``bg_calibrator_shimadzu`` and the class name
+``BG_Calibrator_shimadzu`` remain available through a compatibility shim.
+アルゴリズムはラインスキャン AFM 一般の背景補正であり、複数の装置（例: 島津
+SPM-9600、Bruker NanoScope のテキストエクスポート）のデータに使う。import パス
+``bg_calibrator_shimadzu`` とクラス名 ``BG_Calibrator_shimadzu`` は、互換シム
 経由で引き続き利用できる。
 """
+
+from typing import TYPE_CHECKING, Optional, Tuple
 
 import numpy as np
 import cv2
@@ -29,31 +27,42 @@ from scipy.ndimage import distance_transform_edt
 
 from .processed_image import ProcessedImage
 
+if TYPE_CHECKING:
+    # Annotation only: lmfit is imported inside `BGCalibrator._bg_fit`, the one
+    # place that needs it at run time, because importing it is slow.
+    from lmfit.model import ModelResult
+
 # Background-estimation methods, in the spelling written to `_param.json`.
 # 背景推定方式の一覧。`_param.json` へ書き出される綴りで保持する。
 BG_METHOD_NAMES = ("trendfill", "tophat", "spline1d")
 
-# Retired spellings mapped to their current name. Parameter files written
-# before the rename record ``"inpaint"``, and re-running an old analysis must
-# keep working, so the value is translated on load rather than rejected. The
-# method was renamed because it no longer inpaints: the mask is filled by a
-# second-order trend subtraction plus nearest-background propagation.
-# 廃止された綴りから現行名への対応表。改名前に書かれたパラメータファイルは
-# ``"inpaint"`` を記録しており、過去の解析を再実行できる必要があるため、値は
-# 拒否せず読み込み時に変換する。改名の理由は、この方式がもはや inpaint を
-# 行わないためである（実体は 2 次トレンド減算＋最近傍背景の伝播）。
+# Retired spellings mapped to their current name. A parameter file can record
+# the retired spelling ``"inpaint"``, and re-running an old analysis must keep
+# working, so the value is translated on load rather than rejected.
+# 廃止された綴りから現行名への対応表。パラメータファイルは廃止された綴り
+# ``"inpaint"`` を記録していることがあり、過去の解析を再実行できる必要があるため、
+# 値は拒否せず読み込み時に変換する。
 BG_METHOD_ALIASES = {"inpaint": "trendfill"}
 
-# Methods removed after 1.0.0, mapped to the guidance shown when a stored
-# parameter file still selects one. Unlike `BG_METHOD_ALIASES` these are *not*
+# Methods that are no longer available, mapped to the guidance shown when a
+# stored parameter file still selects one. Unlike `BG_METHOD_ALIASES` these are *not*
 # translated to a surviving method: substituting one silently would change the
 # numbers a saved `_param.json` reproduces, which is a reproducibility break in
 # research software. The run stops instead and the user re-selects a method.
-# 1.0.0 以降に削除された方式と、保存済みパラメータファイルがそれを指していた
+# 利用できなくなった方式と、保存済みパラメータファイルがそれを指していた
 # ときに示す案内の対応表。`BG_METHOD_ALIASES` と違い、生き残った方式へ読み
 # 替えることはしない。黙って置換すると保存済み `_param.json` が再現する数値が
 # 変わり、研究ソフトウェアとしての再現性を損なうためである。実行を止めて
 # 利用者に方式を選び直させる。
+# Half-width, in robust standard deviations, of the range the difference
+# histograms are built over (`BGCalibrator._noise_range`). It holds the noise
+# peak several times over, so the Gaussian and its linear baseline are both
+# fitted inside it, while the bins stay narrow enough to resolve the peak.
+# 差分ヒストグラムを作る範囲の片側幅（頑健な標準偏差の単位）
+# （`BGCalibrator._noise_range`）。ノイズのピークを何倍も含むため、ガウスと線形の
+# ベースラインはどちらもその中で当てはめられ、ビンはピークを分解できる細かさを保つ。
+_NOISE_RANGE_SIGMAS = 8.0
+
 BG_METHOD_REMOVED = {
     "spline2d": (
         "bg_method 'spline2d' was removed after 1.0.0. Its tensor-product "
@@ -117,13 +126,31 @@ class BGCalibrator:
     オブ・トゥルースとなる。以下のコンストラクタ既定値は直接単体構築した
     ときにのみ効き、一部は `ProcParams` の既定値と意図的に異なる。両者の
     既定値が一致する前提で扱わないこと。
+
+    Examples
+    --------
+    In the pipeline the stage is built from `ProcParams` by
+    `pipeline.build_stages`. The input path is relative to the repository
+    root:
+
+    >>> from lib.afm_io import load_afm_text
+    >>> from lib.pipeline import ProcParams, build_stages
+    >>> from lib.processed_image import ProcessedImage
+    >>> heights = load_afm_text("testdata_artificial/sample_isotropic.txt")
+    >>> image = ProcessedImage(original_AFM=heights, name="sample_isotropic")
+    >>> calibrator = build_stages(ProcParams()).bg_calibrator
+    >>> calibrator.bg_method
+    'trendfill'
+    >>> calibrator(image)
+    >>> heights.shape, image.calibrated_image.shape
+    ((256, 256), (255, 255))
     """
 
     def __init__(self, threshold_factor=3, fiber_detect_factor=10, noise_detect_factor=2,
                  savgol_window=51, savgol_polyorder=2, apply_median=True,
                  mask_dilation=3,
                  min_mask_component_area=10, bg_method='trendfill', tophat_se_size=25,
-                 spline1d_axis='y', spline1d_degree=2) -> None:
+                 spline1d_axis='x', spline1d_degree=2) -> None:
         """
         Initialize background calibration parameters.
         背景補正の各種パラメータを初期化する。
@@ -157,23 +184,27 @@ class BGCalibrator:
             Polynomial order used by the Savitzky-Golay filter.
             Savitzky-Golay フィルタで使う多項式次数。
         apply_median : bool
-            If True, apply a 3x3 median blur after background subtraction.
-            True の場合、背景減算後に 3x3 のメディアンぼかしを適用する。
+            If True, apply a 3x3 median blur after background subtraction to
+            the image segmentation and skeletonization read
+            (`ProcessedImage.detection_image`); the calibrated heights are
+            never filtered (see `_store`).
+            True の場合、背景減算後に、セグメンテーションと細線化が読む画像
+            （`ProcessedImage.detection_image`）へ 3x3 のメディアンぼかしを適用する。
+            補正済みの高さには決してかけない（`_store` 参照）。
         mask_dilation : int, optional
             Number of pixels used to dilate the detected fiber mask before
             background estimation. Fiber-edge pixels that escape detection in
             `_extract_fiber` would otherwise leak into the background pool
             and bias interpolation/smoothing, causing over-subtraction around
             fibers. Larger values exclude more neighboring pixels from the
-            background pool. Default is 3. Set to 0 to disable dilation
-            (reproduces the original behavior). Used when ``bg_method``
-            is ``'trendfill'`` or ``'spline1d'``.
+            background pool. Set to 0 to disable dilation. Used when
+            ``bg_method`` is ``'trendfill'`` or ``'spline1d'``.
             ファイバーマスクを膨張させるピクセル数。
             `_extract_fiber` で検出しきれないファイバー端ピクセルが背景推定に
             混入すると、補間・平滑化でファイバー周辺の背景推定値が過大になり、
             減算後に過剰減算（ファイバー両脇のえぐれ）が生じる。
             値を大きくするほど周辺の背景点も除外される。
-            デフォルトは 3。0 を指定するとdilationなし（元の動作）。
+            0 を指定するとdilationなし。
             ``bg_method`` が ``'trendfill'`` または ``'spline1d'`` のときに
             使用される。
         min_mask_component_area : int, optional
@@ -186,10 +217,9 @@ class BGCalibrator:
             background interpolation (visible as a tiled / cellular pattern
             in the calibrated image at `mask_dilation >= 3`). Real fibers
             form much larger connected components and are kept. Set to 1
-            to disable filtering (reproduces the previous behavior).
+            to disable filtering.
             Applied when `mask_dilation > 0` and ``bg_method`` is
             ``'trendfill'`` or ``'spline1d'``.
-            Default is 10.
             dilation 前の生ファイバーマスクから残す 8 連結成分の最小面積
             （ピクセル単位）。`_extract_fiber` の `[1, -1]` リッジパターンが
             拾う 2〜10 px 程度の偽検出が、ノイズの多い画像や広視野画像で
@@ -197,120 +227,53 @@ class BGCalibrator:
             `(2 * mask_dilation + 1)^2` ピクセルに膨張し、bg_only にゴマ塩状の
             穴を作って背景補間を不安定化させる（`mask_dilation >= 3` で補正
             画像にタイル状・細胞状パターンとして現れる）。本物のファイバーは
-            十分大きな連結成分を形成するため残る。1 を指定するとフィルタなし
-            （従来動作と一致）。`mask_dilation > 0` かつ ``bg_method`` が
+            十分大きな連結成分を形成するため残る。1 を指定するとフィルタなし。
+            `mask_dilation > 0` かつ ``bg_method`` が
             ``'trendfill'`` または ``'spline1d'`` のときに適用される。
-            デフォルトは 10。
         bg_method : {'trendfill', 'tophat', 'spline1d'}, optional
-            Background estimation strategy.
+            Background estimation strategy. Each is explained in
+            docs/algorithms.md section 1.3-1.5 and in the docstrings of
+            `_call_trendfill`, `_call_tophat` and `_call_spline1d`.
 
-            ``'trendfill'`` (default): the two-stage approach. Detect
-            fiber-like ridges via gradient histogram thresholds and pattern
-            matching, mask them out, then fit and subtract a second-order
-            trend surface, fill the mask from the nearest background pixel,
-            smooth, and restore the trend. Configurable via
-            ``threshold_factor``, ``fiber_detect_factor``,
-            ``noise_detect_factor``, ``mask_dilation``,
-            ``min_mask_component_area``. Sensitive to ridge-detection
-            failures (fiber shoulders leaking through the mask bias the
-            background upward). The name is historical: the mask used to be
-            filled by OpenCV Navier-Stokes inpainting, which could not
-            reproduce the background slope across a hole (see
-            ``_bg_generate``). It is kept because ``bg_method`` values are
-            serialized verbatim into ``<input_stem>_param.json``.
+            ``'trendfill'`` (default): mask fiber-like ridges found from the
+            gradient histogram, fit and subtract a second-order trend surface,
+            fill the mask from the nearest background pixel, smooth, and
+            restore the trend. Configurable via ``threshold_factor``,
+            ``fiber_detect_factor``, ``noise_detect_factor``,
+            ``mask_dilation``, ``min_mask_component_area``. Sensitive to
+            ridge-detection failures (fiber shoulders leaking through the mask
+            bias the background upward).
 
             ``'tophat'``: morphological opening with a circular structuring
-            element of diameter ``tophat_se_size``. Background equals the
-            opened image, i.e. the result of erosion followed by dilation.
-            Bright structures narrower than ``tophat_se_size`` are removed
-            and treated as foreground; broader features remain in the
-            background model. Because the opening is a lower-envelope
-            estimator, the subtracted image is re-centered by its median so
-            the substrate level sits at 0 nm and calibrated heights stay
-            comparable with the interpolating methods. No fiber mask is
-            computed, so ridge-detection parameters (``threshold_factor``
-            etc.) are ignored. Empirically faster and produces more uniform
-            background subtraction than ``'trendfill'`` for fiber-on-substrate
-            AFM images.
+            element of diameter ``tophat_se_size``. No fiber mask is computed,
+            so the ridge-detection parameters are ignored.
 
             ``'spline1d'``: per-line 1D spline interpolation of the
-            background-candidate pixels along a single axis, the direct
-            revival of the legacy ``pandas`` row/column spline. The
-            ``spline1d_axis`` option selects which way the stripe noise
-            runs. With ``spline1d_axis='y'`` (default) each column is
-            interpolated independently down the image; combined with the
-            Savitzky-Golay step this evens out *horizontal* stripes, i.e.
-            line-to-line offsets where each scan line is shifted up or down
-            (the common AFM geometry when the fast-scan axis lies along the
-            image rows). ``spline1d_axis='x'`` interpolates each row across
-            the image instead and targets *vertical* stripes. For such
-            stripe/line noise this per-line approach is effective because
-            each scan line keeps its own degree of freedom. Uses the same
-            trendfill-style fiber mask (with ``mask_dilation`` and
-            ``min_mask_component_area``) to choose background-candidate
-            pixels, and the same ``pandas`` spline of order
-            ``spline1d_degree``, applied to a detrended copy. Beyond the
-            first/last background pixel of a line there is nothing to
-            interpolate between, so those runs are filled from the nearest
-            background pixel in 2D rather than extrapolated line by line;
-            a single-line extrapolation there stripes the image edge,
-            whether it degenerates to the constant padding that originally
-            motivated replacing this method with ``'trendfill'`` or follows
-            the fitted spline.
-            The background is then Savitzky-Golay smoothed and subtracted in
-            full (no exact restore of background-candidate pixels),
-            reproducing the legacy behavior that performs well on
-            line-noise-dominated scans. Configurable via ``spline1d_axis``
-            and ``spline1d_degree``.
+            background-candidate pixels left by the trendfill fiber mask,
+            along the axis ``spline1d_axis`` chooses and with spline order
+            ``spline1d_degree``. Its effect on scan-line offsets is in
+            docs/validation.md section 1.5.
 
-            背景推定方式の選択。
+            背景推定方式の選択。各方式の説明は docs/algorithms.ja.md の 1.3〜1.5 節と、
+            `_call_trendfill`・`_call_tophat`・`_call_spline1d` の docstring にある。
 
-            ``'trendfill'`` (デフォルト): 2段構えの方式。勾配ヒストグラムの
-            閾値とパターンマッチでファイバー状リッジを検出してマスクし、
-            2 次のトレンド曲面をフィットして減算し、マスク領域を最近傍の
-            背景画素の値で埋め、平滑化してからトレンドを復元する。
+            ``'trendfill'`` (デフォルト): 勾配ヒストグラムから見つけたファイバー状
+            リッジをマスクし、2 次のトレンド曲面をフィットして減算し、マスク領域を
+            最近傍の背景画素の値で埋め、平滑化してからトレンドを復元する。
             ``threshold_factor``, ``fiber_detect_factor``,
             ``noise_detect_factor``, ``mask_dilation``,
             ``min_mask_component_area`` で挙動を制御する。リッジ検出の
             取りこぼし（ファイバーの肩がマスクを抜けて境界画素として残る現象）
-            に弱く、背景推定値が上方にバイアスする傾向がある。名称は歴史的な
-            もので、以前はマスク領域を OpenCV の Navier-Stokes 法 inpaint で
-            埋めていたが、この方式は穴を跨ぐ背景の傾斜を再現できなかった
-            (``_bg_generate`` 参照)。``bg_method`` の値は
-            ``<input_stem>_param.json`` へそのまま保存されるため名称は維持する。
+            に弱く、背景推定値が上方にバイアスする傾向がある。
 
             ``'tophat'``: 直径 ``tophat_se_size`` の円形構造要素を用いる
-            形態学的 opening。背景は opening 後の画像（収縮→膨張）そのもの。
-            ``tophat_se_size`` より細い明るい構造は除去されて前景扱いに、
-            それより太い構造は背景モデルに残る。opening は下側包絡線の
-            推定量であるため、減算後の画像は中央値で再センタリングして
-            基板レベルを 0 nm に揃え、補正後の高さが補間系方式と比較可能に
-            なるようにする。ファイバーマスクを一切
-            使わないため、リッジ検出系パラメータ (``threshold_factor`` 等)
-            は無視される。ファイバー/基板型の AFM 画像では ``'trendfill'``
-            より高速かつ背景補正の一様性が高い、というのが本リポジトリの
-            実証ベンチマーク結果である。
+            形態学的 opening。ファイバーマスクを使わないため、リッジ検出系
+            パラメータは無視される。
 
-            ``'spline1d'``: 背景候補画素を1軸に沿って行/列ごとに 1D スプライン
-            補間する方式で、従来 ``pandas`` の行/列スプラインの正統な復活版。
-            ``spline1d_axis`` で除去対象の縞の向きを選ぶ。``'y'`` (デフォルト)
-            は各列を画像の縦方向に独立補間し、後段の Savitzky-Golay と併せて
-            *横縞* (各走査ラインが上下にずれるライン間オフセット。画像の行方向
-            が高速走査軸のときに生じる一般的な AFM 形状) を均す。``'x'`` は
-            代わりに各行を横方向に補間し *縦縞* を対象とする。こうした縞/ライン
-            ノイズに対しては、走査ラインごとに独立した自由度を残せる本方式が
-            有効である。背景候補画素の選択には trendfill と同じファイバーマスク
-            (``mask_dilation``, ``min_mask_component_area`` 込み) を使い、
-            補間にはデトレンドした写しへ order ``spline1d_degree`` の
-            ``pandas`` スプラインを適用する。各ラインの最初/最後の背景画素
-            より外側は補間する材料が無いため、ライン単位で外挿するのではなく
-            2 次元の最近傍背景画素から埋める。ここでライン単独の外挿を行うと
-            画像端に縞が出る。本方式が当初 ``'trendfill'`` へ置き換えられた
-            理由である定数埋めに縮退した場合でも、フィットしたスプラインに
-            従った場合でも同様である。その後 Savitzky-Golay で
-            平滑化し、背景候補画素を厳密復元せずそのまま全面減算する (従来
-            挙動の再現)。ラインノイズ主体のスキャンで良好な結果を出す。
-            ``spline1d_axis`` と ``spline1d_degree`` で挙動を制御する。
+            ``'spline1d'``: trendfill のファイバーマスクが残した背景候補画素を、
+            ``spline1d_axis`` が選ぶ向きに沿って行/列ごとに次数
+            ``spline1d_degree`` の 1D スプラインで補間する。走査ラインの
+            オフセットへの効果は docs/validation.ja.md の 1.5 節にある。
 
         tophat_se_size : int, optional
             Diameter (in pixels) of the circular structuring element used
@@ -319,39 +282,40 @@ class BGCalibrator:
             width). Too small leaves fibers in the background; too large
             also flattens the broader substrate features the background
             should preserve. Must be odd; even values are silently
-            incremented by 1. Default is 25.
+            incremented by 1.
             ``bg_method='tophat'`` のときに使う円形構造要素の直径 (px)。
             画像中の最も太いファイバーより大きく取る (目安: 典型ファイバー幅の
             2〜3 倍)。小さすぎるとファイバーが背景に残り、大きすぎると本来
             背景として残すべき基板の局所構造も削られる。奇数のみ有効で、
-            偶数を渡した場合は黙って +1 される。デフォルトは 25。
-        spline1d_axis : {'y', 'x'}, optional
-            Stripe orientation to remove when ``bg_method='spline1d'``,
-            expressed as the interpolation axis. ``'y'`` (default)
-            interpolates each column down the image and, with the
-            subsequent Savitzky-Golay step, evens out *horizontal* stripes
-            -- line-to-line offsets where each scan line is shifted up or
-            down (the usual AFM geometry when the image rows are the
-            fast-scan axis). ``'x'`` interpolates each row across the image
-            instead and targets *vertical* stripes. Default ``'y'``.
-            ``bg_method='spline1d'`` のとき除去する縞の向き (補間軸で表現)。
-            ``'y'`` (デフォルト) は各列を画像の縦方向に補間し、後段の
-            Savitzky-Golay と併せて *横縞* (各走査ラインが上下にずれる
-            ライン間オフセット。画像の行方向が高速走査軸のときの一般的な AFM
-            形状) を均す。``'x'`` は代わりに各行を横方向に補間し *縦縞* を
-            対象とする。デフォルトは ``'y'``。
+            偶数を渡した場合は黙って +1 される。
+        spline1d_axis : {'x', 'y'}, optional
+            Interpolation axis when ``bg_method='spline1d'``. ``'x'``
+            (default) fills each row from its own values; when the image rows
+            are the fast-scan axis (the usual AFM geometry) each row is one
+            scan line, so its own level stays in the background and
+            subtracting the background removes *horizontal* stripes --
+            line-to-line offsets where each scan line is shifted up or down.
+            ``'y'`` fills each column from its own values instead, so a hole
+            is filled from the rows above and below and horizontal stripes
+            are not removed there. Default ``'x'``, as in
+            ``pipeline.ProcParams``.
+            ``bg_method='spline1d'`` のときの補間の向き。``'x'`` (デフォルト) は
+            各行をその行自身の値から埋める。画像の行方向が高速走査軸である
+            一般的な AFM の撮り方では各行が走査ライン 1 本にあたり、その水準が
+            背景に残るので、背景を引くと *横縞* (各走査ラインが上下にずれる
+            ライン間オフセット) も消える。``'y'`` は代わりに各列をその列自身の
+            値から埋めるので、穴は上下の行の値から埋まり、横縞はそこでは
+            消えない。デフォルトは ``pipeline.ProcParams`` と同じ ``'x'``。
         spline1d_degree : int, optional
             Polynomial order of the per-line ``pandas`` spline used when
-            ``bg_method='spline1d'``. Matches the legacy implementation's
-            ``order=2`` by default. Practical range is 1-3; must be a
+            ``bg_method='spline1d'``. Practical range is 1-3; must be a
             positive integer. Lines with fewer valid points than the spline
             order fall back to linear (or nearest) interpolation
-            automatically. Default is 2.
+            automatically.
             ``bg_method='spline1d'`` のときの行/列ごと ``pandas`` スプライン
-            の多項式 order。デフォルトは従来実装の ``order=2`` に一致。実用
+            の多項式 order。実用
             範囲は 1〜3 で正の整数のみ。スプライン order に満たない有効点数
             のラインは自動的に線形 (または最近傍) 補間にフォールバックする。
-            デフォルトは 2。
 
         Raises
         ------
@@ -373,8 +337,8 @@ class BGCalibrator:
         Only parameters are stored here. Actual calibration runs in __call__.
         ここではパラメータのみ保持し、実際の補正処理は __call__ で実行する。
         """
-        # Accept the retired spelling so a pre-rename `_param.json` still runs.
-        # 改名前の `_param.json` がそのまま動くよう、旧綴りも受け付ける。
+        # Accept the retired spelling so a `_param.json` recording it still runs.
+        # 旧綴りを記録した `_param.json` がそのまま動くよう、旧綴りも受け付ける。
         bg_method = canonical_bg_method(bg_method)
         # Report a removed method by name, before the generic "unknown value"
         # error, so a stored parameter file explains itself instead of looking
@@ -506,14 +470,20 @@ class BGCalibrator:
 
         Shared prelude of `_call_trendfill` and `_call_spline1d`: both need
         the same gradient-histogram fiber mask before they diverge on how
-        they fill the background. The
-        intermediates ``dif_x`` ... ``tri_difx_fill``/``tri_dify_fill`` are
-        stored on ``self`` exactly as before, so the three paths cannot drift
-        apart and every consumed ``bg_only`` is identical to the legacy code.
+        they fill the background. The intermediates ``dif_x`` ...
+        ``tri_difx_fill``/``tri_dify_fill`` are stored on ``self``, so the
+        paths that use the mask cannot drift apart.
         `_call_trendfill` / `_call_spline1d` で共通の前段。
         両方式とも背景の埋め方が分かれる前に同じ勾配ヒストグラム由来の
         ファイバーマスクを必要とする。中間配列 ``dif_x`` 〜
-        ``tri_difx_fill``/``tri_dify_fill`` は従来どおり ``self`` に保持する。
+        ``tri_difx_fill``/``tri_dify_fill`` は ``self`` に保持するため、マスクを使う
+        経路どうしが食い違うことはない。
+
+        Parameters
+        ----------
+        original
+            Raw height image.
+            生の高さ画像。
         """
         self.dif_x, self.dif_y = self._difXY(original)
         # Fit histogram models to estimate background-difference distribution.
@@ -526,6 +496,13 @@ class BGCalibrator:
         """
         Run the ridge-mask, trend-subtraction and nearest-fill pipeline.
         リッジマスク・トレンド減算・最近傍充填によるパイプラインを実行する。
+
+        Parameters
+        ----------
+        image
+            Container whose `original_image` is read and whose
+            `calibrated_image` is set.
+            `original_image` を読み、`calibrated_image` を設定するコンテナ。
         """
         self._detect_fiber_mask(image.original_image)
         self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
@@ -535,26 +512,64 @@ class BGCalibrator:
         self.bg_open = None
         self.bg_spline1d = None
         calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+        self._store(image, calibrated_image)
 
-        if self.apply_median:
-            # Optionally suppress impulse-like residual noise.
-            calibrated_image = cv2.medianBlur(calibrated_image.astype(np.float32), ksize=3)
+    def _store(self, image: ProcessedImage, calibrated_image: np.ndarray) -> None:
+        """
+        Store the corrected heights, and the image detection reads, on `image`.
+        補正済みの高さと、検出が読む画像を `image` に格納する。
 
+        Parameters
+        ----------
+        image
+            Container whose `calibrated_image` and `detection_image` are set.
+            `calibrated_image` と `detection_image` を設定するコンテナ。
+        calibrated_image
+            Background-subtracted heights.
+            背景を差し引いた高さ。
+
+        Notes
+        -----
+        The optional 3x3 median filter (`apply_median`) suppresses
+        impulse-like residual noise, but it also flattens the crest of a
+        ridge to the height of its neighbours one pixel to the side, by a
+        fraction that grows as the fiber narrows and that depends on the
+        fiber's direction. It is therefore applied only to `detection_image`,
+        which segmentation and skeletonization read; `calibrated_image`, from
+        which the centerline and every height are read and which the bundle
+        stores, is left unfiltered.
+        任意の 3x3 メディアンフィルタ（`apply_median`）はインパルス状の残留ノイズを
+        抑えるが、尾根の頂点も 1 画素脇の隣接画素の高さまで平らにしてしまう。その
+        割合は繊維が細いほど大きく、繊維の向きにも依存する。そのため、フィルタは
+        セグメンテーションと細線化が読む `detection_image` にだけかけ、中心線と
+        すべての高さを読み、バンドルが保存する `calibrated_image` にはかけない。
+        """
         image.calibrated_image = calibrated_image
+        image.detection_image = (
+            cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
+            if self.apply_median else calibrated_image
+        )
 
     def _call_tophat(self, image: ProcessedImage) -> None:
         """
         Run the morphological top-hat pipeline.
         形態学的トップハット方式のパイプラインを実行する。
 
+        Parameters
+        ----------
+        image
+            Container whose `original_image` is read and whose
+            `calibrated_image` is set.
+            `original_image` を読み、`calibrated_image` を設定するコンテナ。
+
         Notes
         -----
-        Output shape matches the legacy `_bg_calibrate` convention
+        Output shape matches the `_bg_calibrate` convention
         (`original.shape - (1, 1)`) so that downstream stages (Segmenter
         etc.) see the same array shape regardless of `bg_method`.
         Ridge-detection intermediates (``dif_x`` etc.) are set to ``None``
         because they are not computed by this method.
-        出力形状はレガシー `_bg_calibrate` と同じく ``original.shape - (1, 1)``
+        出力形状は `_bg_calibrate` と同じく ``original.shape - (1, 1)``
         になるよう揃え、下流ステージ (Segmenter 等) が ``bg_method`` の
         違いを意識せず同じ配列形状を受け取れるようにする。リッジ検出系
         中間配列 (``dif_x`` 等) は計算しないため ``None`` を設定する。
@@ -600,19 +615,17 @@ class BGCalibrator:
         # the trendfill path detrends: a raw scan carries a large sample tilt.
         # Opening reproduces a plane in the image interior, but not within one
         # structuring-element radius of the border, because erosion there takes
-        # its minimum from a clipped neighborhood that dilation cannot restore.
-        # On a 0.34 nm/px ramp with a 25-px element that leaves a band about
-        # 4 nm high down the uphill edge - far above the 0.3 nm binarization
-        # threshold, so the scan border was segmented as a fiber. Detrending
-        # first removes the slope the border effect feeds on.
+        # its minimum from a clipped neighborhood that dilation cannot restore,
+        # so on a tilted scan a band is left along the uphill edge
+        # (docs/validation.md §1.4). Detrending first removes the slope the
+        # border effect feeds on.
         # トレンドを除いた写しに opening をかけ、後でトレンドを戻す。理由は
         # trendfill 経路と同じで、生の走査は大きな試料傾斜を伴うためである。
         # opening は画像内部では平面を再現するが、構造要素の半径以内の境界域
         # では再現しない。そこでは収縮が切り詰められた近傍から最小値を取り、
-        # 膨張が復元できないからである。0.34 nm/px の傾斜と直径 25 px の要素
-        # では、上り側の端に高さ約 4 nm の帯が残る。二値化しきい値 0.3 nm を
-        # 大きく超えるため、走査端が繊維として抽出されていた。先にデトレンド
-        # することで、この境界効果が餌にする傾斜そのものを取り除く。
+        # 膨張が復元できないからである。そのため傾いた走査では上り側の縁に帯が
+        # 残る（docs/validation.ja.md §1.4）。先にデトレンドすることで、この
+        # 境界効果が餌にする傾斜そのものを取り除く。
         # The trend is fitted over every pixel because this method computes no
         # fiber mask. Fibers bias the surface upward, but only their spatial
         # variation survives: a uniform offset passes unchanged through both
@@ -637,7 +650,7 @@ class BGCalibrator:
         # `savgol_polyorder <= 1`, which does not reproduce a quadratic, so
         # smoothing the trend-restored surface would fold the trend's curvature
         # into the background estimate. Then crop by [1:, 1:] to match the
-        # legacy output shape produced by `_bg_calibrate`.
+        # output shape produced by `_bg_calibrate`.
         # trendfill パスと同じ Savitzky-Golay 平滑化をかけ、両方式の下流の
         # ノイズ特性をそろえる。平滑化はデトレンド後の opening に対して行い、
         # トレンドは後から戻す。`savgol_polyorder <= 1` のときこのフィルタは
@@ -664,84 +677,78 @@ class BGCalibrator:
         # (global_threshold, low_threshold, bp_height) が、ノイズの中央を通る
         # 補間系の背景方式と同じ意味を持つようにする。
         calibrated_image -= np.median(calibrated_image)
-
-        if self.apply_median:
-            calibrated_image = cv2.medianBlur(calibrated_image.astype(np.float32), ksize=3)
-
-        image.calibrated_image = calibrated_image
+        self._store(image, calibrated_image)
 
     def _call_spline1d(self, image: ProcessedImage) -> None:
         """
         Run the per-line 1D spline background interpolation.
         行/列ごとの 1D スプライン背景補間を実行する。
 
+        Parameters
+        ----------
+        image
+            Container whose `original_image` is read and whose
+            `calibrated_image` is set.
+            `original_image` を読み、`calibrated_image` を設定するコンテナ。
+
         Notes
         -----
-        This is the direct revival of the legacy ``pandas`` row/column
-        spline background (see ``BG_Calibrator_shimadzuOld``), modernised
-        in two ways:
+        The fiber mask is the one `_call_trendfill` uses, including
+        ``mask_dilation`` and ``min_mask_component_area``, so fiber-edge
+        shoulders are excluded from the background pool exactly as in
+        ``'trendfill'``. The image is detrended before the fill and the trend
+        restored afterwards, as in ``'trendfill'``, so no filler has to
+        reproduce the sample tilt.
 
-        * The fiber mask reuses the trendfill pipeline's ridge detection
-          *together with* ``mask_dilation`` and ``min_mask_component_area``
-          (the legacy version had neither), so fiber-edge shoulders are
-          excluded from the background pool exactly as in ``'trendfill'``.
-        * The image is detrended before the fill and the trend restored
-          afterwards, as in ``'trendfill'``, so no filler has to reproduce
-          the sample tilt.
-        * The line ends are not extrapolated at all. Beyond the first/last
-          valid sample of a line - a fiber touching the image edge along the
-          interpolation axis - there is background data on one side only, so
-          any 1D model of that run is fitted to that single line and its
-          error is uncorrelated with the neighboring lines. The legacy
-          ``pandas`` behavior there (constant padding, the documented reason
-          the method was dropped in favour of ``'trendfill'``) is only one
-          instance of the problem: the fitted spline's own extrapolation
-          fails the same way, in smooth bands instead of thin streaks.
-          These runs are therefore filled from the nearest background pixel
-          in 2D, which draws on the neighboring lines.
+        No shape is extrapolated past the line ends. Beyond the first/last
+        valid sample of a line - a fiber touching the image edge along the
+        interpolation axis - there is background data on one side only, so
+        any shape a 1D method puts there is fitted to that single line, its
+        error grows with the run length, and it is uncorrelated with the
+        neighboring lines: holding the last sample constant streaks the image
+        edge, and the fitted spline's own extrapolation paints smooth bands.
+        These runs instead hold the mean of the line's nearest
+        ``savgol_window`` background samples (`_spline1d_fill`): on a
+        detrended image the per-line residual is essentially the scan-line
+        offset, which is constant along the line, and averaging keeps pixel
+        noise out of that level. Only a line with fewer than two valid samples
+        is left unfilled there, and its pixels are filled from the nearest
+        background pixel in 2D.
 
-        The stripe orientation is controlled by ``spline1d_axis``:
-        ``'y'`` (default) interpolates each column down the image and, with
-        the Savitzky-Golay step, evens out *horizontal* stripes (line-to-
-        line up/down offsets); ``'x'`` interpolates each row across the
-        image and targets *vertical* stripes instead.
+        The interpolation axis is ``spline1d_axis``; which stripes each axis
+        removes is described with that parameter in `__init__`.
 
         Like every background method, the estimated background is
-        subtracted *in full*, and this path follows the legacy behavior of
-        Savitzky-Golay smoothing the interpolated background first: the
-        per-line interpolation is not smooth by construction. On
-        line-noise-dominated scans this per-line approach is empirically
-        the better-behaved choice; see the class docstring.
+        subtracted *in full*. The interpolated background is Savitzky-Golay
+        smoothed first, because the per-line interpolation is not smooth by
+        construction. Its effect on scan-line offsets, against ``'trendfill'``,
+        is in docs/validation.md section 1.5.
 
-        これは従来 ``pandas`` の行/列スプライン背景
-        (``BG_Calibrator_shimadzuOld`` 参照) の正統な復活版で、2 点を
-        現代化している:
+        ファイバーマスクは `_call_trendfill` と同じもので、``mask_dilation`` と
+        ``min_mask_component_area`` も含む。これにより ``'trendfill'`` と同様、
+        ファイバー端の肩部が背景プールから除外される。``'trendfill'`` と同様、
+        充填の前にデトレンドし後でトレンドを戻すため、どの充填器も試料傾斜を
+        再現する必要がない。
 
-        * ファイバーマスクは trendfill のリッジ検出に加えて ``mask_dilation``
-          と ``min_mask_component_area`` を併用する (旧版は両方なし)。
-          これにより ``'trendfill'`` と同様、ファイバー端の肩部が背景
-          プールから除外される。
-        * ``'trendfill'`` と同様、充填の前にデトレンドし後でトレンドを戻す。
-          どの充填器も試料傾斜を再現する必要がなくなる。
-        * ライン端は一切外挿しない。各ラインの最初/最後の有効サンプルより
-          外側 (補間軸の端にファイバーがかかる場合) は片側にしか背景データが
-          無いため、その区間を 1 次元でモデル化するとそのライン単独のフィット
-          になり、誤差は隣接ラインと無相関になる。旧 ``pandas`` の挙動である
-          定数埋め (本方式が ``'trendfill'`` へ置き換えられた既知の理由) は
-          この問題の一例にすぎず、フィットしたスプライン自身の外挿も同じ形で
-          破綻する。細いスジではなく滑らかな帯になるだけである。よってこの
-          区間は 2 次元の最近傍背景画素から埋め、隣接ラインを参照させる。
+        ライン端より外側へ形を外挿しない。各ラインの最初/最後の有効サンプルより
+        外側 (補間軸の端にファイバーがかかる場合) は片側にしか背景データが無い
+        ため、1 次元手法がそこへ置く形はそのライン単独の当てはめになり、誤差は
+        区間長とともに増え、隣接ラインと無相関になる。最終サンプルの値を一定に
+        保てば画像端に細いスジが出て、フィットしたスプライン自身の外挿では
+        滑らかな帯が出る。そこでこの区間には、そのライン自身の最近傍
+        ``savgol_window`` 個の背景サンプルの平均を保持する (`_spline1d_fill`)。
+        デトレンド後にライン固有として残る量は実質的に走査ラインのオフセットで
+        あり、ライン方向に一定であるうえ、平均を取ることでその水準に画素ノイズが
+        入らない。この区間を埋めずに残すのは有効サンプルが 2 点未満のラインだけで、
+        その画素は 2 次元の最近傍背景画素から埋める。
 
-        除去する縞の向きは ``spline1d_axis`` で制御する。``'y'`` (デフォルト)
-        は各列を画像の縦方向に補間し、Savitzky-Golay と併せて *横縞* (各走査
-        ラインが上下にずれるオフセット) を均す。``'x'`` は代わりに各行を横方向
-        に補間し *縦縞* を対象とする。
+        補間の向きは ``spline1d_axis`` で決まる。それぞれの向きがどの縞を消すかは、
+        `__init__` のそのパラメータの説明にある。
 
-        他の背景方式と同様、推定した背景は *そのまま全面* 減算する。加えて
-        旧来挙動に従い、補間した背景を先に Savitzky-Golay 平滑化する（行/列
-        ごとの補間は構成上滑らかにはならないため）。ラインノイズ主体の
-        スキャンでは経験的にこの行/列方式の方が振る舞いが良い
-        (クラス docstring 参照)。
+        他の背景方式と同様、推定した背景は *そのまま全面* 減算する。行/列ごとの
+        補間は構成上滑らかにはならないため、補間した背景を先に Savitzky-Golay
+        平滑化する。走査ラインのオフセットへの効果を ``'trendfill'`` と比べた
+        結果は docs/validation.ja.md の 1.5 節にある。
         """
         original = image.original_image
 
@@ -765,10 +772,9 @@ class BGCalibrator:
 
         # Detrend before filling and restore the trend afterwards, exactly as
         # `_bg_generate` does, so that neither filler has to reproduce the
-        # sample tilt (0.23-0.34 nm/px on the bundled scans).
+        # sample tilt.
         # `_bg_generate` と同じく、充填の前にデトレンドし後でトレンドを戻す。
-        # どちらの充填器も試料傾斜（同梱スキャンで 0.23〜0.34 nm/px）を
-        # 再現しなくてよくなる。
+        # どちらの充填器も試料傾斜を再現しなくてよくなる。
         if not valid_mask.any():
             # Pathological input: every pixel was classified as fiber. Fall
             # back to a flat zero background, as the other paths do.
@@ -809,28 +815,24 @@ class BGCalibrator:
 
         self.bg_spline1d = bg_int
 
-        # Savitzky-Golay smoothing then full-frame subtraction, matching the
-        # legacy pipeline (no exact restore of background-candidate pixels).
-        # Savitzky-Golay 平滑化のあと全面減算する。旧パイプラインと同じく
-        # 背景候補画素の厳密復元は行わない。
+        # Savitzky-Golay smoothing then full-frame subtraction (no exact
+        # restore of background-candidate pixels).
+        # Savitzky-Golay 平滑化のあと全面減算する。背景候補画素の厳密復元は
+        # 行わない。
         self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
         calibrated_image = original[1:, 1:] - self.bg_sm
-
-        if self.apply_median:
-            calibrated_image = cv2.medianBlur(calibrated_image.astype(np.float32), ksize=3)
-
-        image.calibrated_image = calibrated_image
+        self._store(image, calibrated_image)
 
     @staticmethod
-    def _spline1d_fill(bg_only: np.ndarray, axis: str = 'y', order: int = 2,
+    def _spline1d_fill(bg_only: np.ndarray, axis: str = 'x', order: int = 2,
                        end_window: int = 31) -> np.ndarray:
         """
-        Interpolate the masked positions inside each line's valid span.
-        各ラインの有効範囲内にあるマスク位置を補間する。
+        Fill each line's masked positions: interpolate inside, hold a level outside.
+        各ラインのマスク位置を埋める。有効範囲内は補間し、範囲外は水準を保持する。
 
         Parameters
         ----------
-        bg_only : np.ndarray
+        bg_only
             2D array with NaN at masked (fiber) positions. Pass a detrended
             image: the per-line fit then models only the residual.
             マスク (ファイバー) 位置が NaN の 2D 配列。デトレンド済み画像を
@@ -840,10 +842,10 @@ class BGCalibrator:
             ``'x'`` interpolates each row along columns (axis 1).
             ``'y'`` は各列を行方向 (axis 0) に、``'x'`` は各行を列方向
             (axis 1) に補間する。
-        order : int
+        order
             Spline order passed to ``pandas.Series.interpolate``.
             ``pandas.Series.interpolate`` に渡すスプライン order。
-        end_window : int
+        end_window
             Number of a line's nearest valid samples averaged to set the level
             held across its end runs.
             ライン端の区間に保持する水準を決めるために平均する、そのラインの
@@ -852,29 +854,40 @@ class BGCalibrator:
         Returns
         -------
         np.ndarray
-            ``bg_only`` with the interior NaNs filled (float64). Positions
-            beyond the first/last valid sample of their line stay NaN.
-            内側の NaN を埋めた ``bg_only`` (float64)。各ラインの最初/最後の
-            有効サンプルより外側の位置は NaN のまま残る。
+            ``bg_only`` with its NaNs filled (float64). Positions beyond the
+            first/last valid sample of their line hold the mean of that
+            line's nearest ``end_window`` valid samples. A line with fewer
+            than two valid samples is returned unchanged, so its NaNs remain.
+            NaN を埋めた ``bg_only`` (float64)。各ラインの最初/最後の有効
+            サンプルより外側の位置には、そのラインの最近傍 ``end_window`` 個の
+            有効サンプルの平均が入る。有効サンプルが 2 点未満のラインはそのまま
+            返すため、その NaN は残る。
 
         Notes
         -----
         Per line, NaNs are filled by the pandas spline of the given order,
-        falling back to linear when there are too few valid points, and the
-        result is then restricted to the span between the first and the last
-        valid sample. Outside that span a line carries background data on one
-        side only, so anything a 1D method puts there is an extrapolation
-        fitted to that one line, and its error is uncorrelated between
-        neighboring lines. Returning NaN lets the caller fill those runs from
-        the neighboring lines instead, which is what keeps the estimate free
-        of per-line stripes; see `_call_spline1d`.
+        falling back to linear when there are too few valid points, and that
+        result is kept only between the first and the last valid sample.
+        Outside that span a line carries background data on one side only,
+        so any shape a 1D method puts there is an extrapolation fitted to
+        that one line: its error grows with the run length and is
+        uncorrelated between neighboring lines, so each line would paint its
+        own band. Those runs instead hold the mean of the line's nearest
+        ``end_window`` valid samples. On a detrended image the per-line
+        residual is essentially the scan-line offset, which is constant along
+        the line, so holding a level estimates it without extrapolating a
+        slope, and averaging keeps pixel noise out of that level; see
+        `_call_spline1d`.
         各ラインの NaN は指定 order の pandas スプライン (有効点が少ない場合は
-        線形へフォールバック) で埋め、その結果を最初と最後の有効サンプルの間に
-        限定する。この範囲の外側はラインの片側にしか背景データが無いため、
-        1 次元手法が入れる値はそのライン単独で当てた外挿であり、誤差は隣接
-        ラインと無相関になる。NaN を返すことで、その区間を隣接ラインから
-        埋める判断を呼び出し側に委ねる。これが推定値をライン単位の縞から
-        守っている (`_call_spline1d` 参照)。
+        線形へフォールバック) で埋め、その結果は最初と最後の有効サンプルの間
+        だけ採用する。この範囲の外側はラインの片側にしか背景データが無いため、
+        1 次元手法が置く形はそのライン単独で当てた外挿であり、誤差は区間長と
+        ともに増え、隣接ラインと無相関になる。結果として各ラインが自前の帯を
+        描いてしまう。そこでこの区間には、そのラインの最近傍 ``end_window``
+        個の有効サンプルの平均を保持する。デトレンド後にライン固有として残る
+        量は実質的に走査ラインのオフセットであり、ライン方向に一定なので、
+        水準を保持すれば傾きを外挿せずにこれを推定でき、平均を取ることでその
+        水準に画素ノイズが入らない (`_call_spline1d` 参照)。
 
         A line with fewer than two valid samples is returned unchanged.
         有効サンプルが 2 点未満のラインはそのまま返す。
@@ -998,13 +1011,13 @@ class BGCalibrator:
 
         Parameters
         ----------
-        dif_x : np.ndarray
+        dif_x
             Horizontal difference image.
             水平方向の差分画像。
-        dif_y : np.ndarray
+        dif_y
             Vertical difference image.
             垂直方向の差分画像。
-        bin_n : int, optional
+        bin_n
             Number of histogram bins used for fitting.
             フィットに使うヒストグラムのビン数。
 
@@ -1018,6 +1031,13 @@ class BGCalibrator:
         -----
         The Gaussian center/sigma are later used as robust thresholds in `_dif_sep`.
         ここで得たガウス中心値とシグマは、後段 `_dif_sep` のしきい値に使われる。
+
+        Each histogram spans `_noise_range` of its differences, not their
+        full range, so the bins resolve the noise peak the Gaussian is fitted
+        to; see `_noise_range`.
+        各ヒストグラムは差分の全範囲ではなく `_noise_range` の範囲にわたる。
+        こうしてビンが、ガウスを当てはめるノイズのピークを分解できるようにする。
+        `_noise_range` を参照。
         """
         # Local import: lmfit takes ~3 s to import and is used only by this
         # histogram fit, so loading it here keeps GUI and CLI startup fast.
@@ -1025,8 +1045,10 @@ class BGCalibrator:
         # 使わないため、ここで読み込んで GUI / CLI の起動を速く保つ。
         from lmfit.models import GaussianModel, PolynomialModel
 
-        histx = np.histogram(np.ravel(dif_x), bins=bin_n)
-        histy = np.histogram(np.ravel(dif_y), bins=bin_n)
+        histx = np.histogram(np.ravel(dif_x), bins=bin_n,
+                             range=BGCalibrator._noise_range(dif_x))
+        histy = np.histogram(np.ravel(dif_y), bins=bin_n,
+                             range=BGCalibrator._noise_range(dif_y))
         h_arrayx = (histx[1][1:] + histx[1][:-1]) / 2
         h_arrayy = (histy[1][1:] + histy[1][:-1]) / 2
 
@@ -1058,29 +1080,80 @@ class BGCalibrator:
     
         return histx, histy, outx, outy
 
+    @staticmethod
+    def _noise_range(dif: np.ndarray) -> Optional[Tuple[float, float]]:
+        """
+        Return the histogram range that resolves the noise of a difference map.
+        差分マップのノイズを分解できるヒストグラムの範囲を返す。
+
+        Parameters
+        ----------
+        dif
+            Difference image (`_difXY`).
+            差分画像（`_difXY`）。
+
+        Returns
+        -------
+        tuple of float or None
+            The median plus and minus `_NOISE_RANGE_SIGMAS` robust standard
+            deviations (1.4826 times the median absolute deviation), or
+            ``None`` -- the full range -- when that deviation is zero or not
+            finite.
+            中央値 ± `_NOISE_RANGE_SIGMAS` × 頑健な標準偏差（中央絶対偏差の
+            1.4826 倍）。その偏差が 0 か有限でなければ ``None``（全範囲）。
+
+        Notes
+        -----
+        Over the full range of the differences the bin width is set by the
+        largest step in the image -- a particle edge, a feedback glitch --
+        rather than by the noise, so a sigma of about one bin width is fitted
+        to a peak only a few bins wide, and the fitted sigma, and with it every
+        threshold `_dif_sep` takes from it, depends on the most extreme pixel
+        pair. The median and the median absolute deviation are unaffected by
+        those outliers, and a range of `_NOISE_RANGE_SIGMAS` of their
+        deviations holds the whole peak with 150 bins about a tenth of a
+        deviation wide. The differences outside the range only leave the fit:
+        `_dif_sep` still classifies every pixel by the thresholds it gives.
+        差分の全範囲にわたると、ビン幅はノイズではなく画像中の最大の段差（粒子の縁、
+        フィードバックの乱れ）で決まる。そのため数ビン幅しかないピークに約 1 ビン幅の
+        sigma を当てはめることになり、当てはめた sigma と、それから `_dif_sep` が取る
+        すべてのしきい値が、最も極端な画素対に左右される。中央値と中央絶対偏差は
+        こうした外れ値に影響されず、その偏差の `_NOISE_RANGE_SIGMAS` 倍の範囲なら
+        ピーク全体が収まり、150 ビンの幅は偏差の約 1/10 になる。範囲外の差分は
+        当てはめから外れるだけであり、`_dif_sep` は引き続き、当てはめが与える
+        しきい値ですべての画素を分類する。
+        """
+        values = np.ravel(dif)
+        center = float(np.median(values))
+        scale = 1.4826 * float(np.median(np.abs(values - center)))
+        if not np.isfinite(scale) or scale <= 0.0:
+            return None
+        half = _NOISE_RANGE_SIGMAS * scale
+        return center - half, center + half
+
     def _dif_sep(
         self,
         dif_x: np.ndarray,
         dif_y: np.ndarray,
-        outx: float,
-        outy: float,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        outx: "ModelResult",
+        outy: "ModelResult",
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Separate differences into ternary categories using fitted thresholds.
         フィット結果のしきい値で差分を3値に分類する。
 
         Parameters
         ----------
-        dif_x : np.ndarray
+        dif_x
             Horizontal difference image.
             水平方向の差分画像。
-        dif_y : np.ndarray
+        dif_y
             Vertical difference image.
             垂直方向の差分画像。
-        outx : lmfit.model.ModelResult
+        outx
             Fit result for `dif_x` histogram.
             `dif_x` ヒストグラムのフィット結果。
-        outy : lmfit.model.ModelResult
+        outy
             Fit result for `dif_y` histogram.
             `dif_y` ヒストグラムのフィット結果。
 
@@ -1116,10 +1189,10 @@ class BGCalibrator:
 
         Parameters
         ----------
-        tri_difx : np.ndarray
+        tri_difx
             Ternary difference map along row direction.
             行方向の3値差分マップ。
-        tri_dify : np.ndarray
+        tri_dify
             Ternary difference map along column direction.
             列方向の3値差分マップ。
 
@@ -1141,7 +1214,7 @@ class BGCalibrator:
         # Process X-direction ridge patterns row by row.
         # X方向のリッジパターンを行ごとに処理する。
         tri_difx_fill = np.zeros(tri_difx.shape)
-        for j in range(tri_difx.shape[0] - 1):
+        for j in range(tri_difx.shape[0]):
             row = tri_difx[j, :]
             # Run-length encoding exposes gradient sign transitions used for ridge detection.
             # ランレングス符号化により、リッジ検出に使う勾配符号の遷移を取り出す。
@@ -1178,7 +1251,7 @@ class BGCalibrator:
         # Process Y-direction ridge patterns column by column.
         # Y方向のリッジパターンを列ごとに処理する。
         tri_dify_fill = np.zeros(tri_dify.shape)
-        for j in range(tri_dify.shape[1] - 1):
+        for j in range(tri_dify.shape[1]):
             col = tri_dify[:, j]
             # Apply the same sign-transition logic symmetrically in Y-direction.
             # X方向と同じ符号遷移判定を Y方向へ対称的に適用する。
@@ -1222,13 +1295,13 @@ class BGCalibrator:
 
         Parameters
         ----------
-        original : np.ndarray
+        original
             Original AFM image.
             元の AFM 画像。
-        tri_difx_fill : np.ndarray
+        tri_difx_fill
             Filled mask obtained from X-direction pattern detection.
             X方向パターン検出で得られた塗りつぶしマスク。
-        tri_dify_fill : np.ndarray
+        tri_dify_fill
             Filled mask obtained from Y-direction pattern detection.
             Y方向パターン検出で得られた塗りつぶしマスク。
 
@@ -1269,53 +1342,27 @@ class BGCalibrator:
         subtracted, the holes are filled by nearest-valid propagation, the
         result is Savitzky-Golay smoothed, and the surface is added back. The
         detrending step is what makes the fill accurate, and it matters because
-        raw AFM scans routinely carry a large sample tilt: on the bundled scans
-        the least-squares plane drops 0.23-0.34 nm per pixel, so the background
-        falls 7-9 nm across a single fiber hole while the fiber itself is only
-        about 10 nm tall. Any fill that cannot reproduce that ramp leaves an
-        error comparable to the signal.
+        raw AFM scans can carry a sample tilt large enough that the background
+        falls by a sizeable fraction of a fiber's height across one dilated
+        fiber hole (docs/validation.md section 1.1). Any fill that cannot
+        reproduce that ramp leaves an error of that size in the background.
         穴の充填は画像を *デトレンド* した写しの上で行う。背景候補画素に 2 次
         曲面を最小二乗フィットして減算し、最近傍の有効画素を伝播させて穴を
         埋め、Savitzky-Golay で平滑化してから曲面を足し戻す。精度の鍵はこの
-        デトレンドにある。生の AFM 走査は大きな試料傾斜を伴うのが普通で、
-        同梱スキャンでは最小二乗平面が 1 画素あたり 0.23〜0.34 nm 下がる。
-        つまり繊維 1 本分の穴を横切る間に背景が 7〜9 nm 落ちる一方、繊維自身の
-        高さは約 10 nm しかない。この傾斜を再現できない充填法は、信号と同程度
-        の誤差を残すことになる。
-
-        This replaces the previous OpenCV Navier-Stokes inpainting. That
-        scheme is a boundary-propagation method intended for thin scratches:
-        with `inpaintRadius=3` it extended each side of a hole inward as a
-        flat plateau and met in a step discontinuity at the middle, measured
-        at up to +/-4 nm across a 21-px hole. Because `savgol_polyorder <= 1`
-        makes the Savitzky-Golay pass a plain moving average along X, that
-        step was then averaged into the background estimate of every genuine
-        background pixel within half a window of the hole, producing an
-        antisymmetric halo (a trough on the uphill side, a ridge on the
-        downhill side) that reached +0.76 nm - above the default
-        `Segmenter.global_threshold` of 0.3 nm, so it binarized as a second
-        fiber running parallel to the real one.
-        これは従来の OpenCV Navier-Stokes inpainting を置き換えるものである。
-        あの方式は細い傷の修復を想定した境界伝播法で、`inpaintRadius=3` では
-        穴の左右それぞれの境界値を平坦に内側へ伸ばし、中央で段差になっていた
-        （幅 21 px の穴で実測 ±4 nm）。`savgol_polyorder <= 1` のとき
-        Savitzky-Golay は X 方向の単純移動平均そのものになるため、この段差が
-        穴から窓半分以内にある本物の背景画素の推定値へ平均化されて漏れ出し、
-        反対称のハロー（上り側に溝、下り側に尾根）を生んでいた。尾根は
-        +0.76 nm に達し、`Segmenter.global_threshold` の既定値 0.3 nm を
-        超えるため、実際の繊維に並走する 2 本目の繊維として二値化されていた。
+        デトレンドにある。生の AFM 走査は、膨張後の繊維 1 本分の穴を横切る間に
+        背景が繊維の高さのかなりの割合だけ落ちるほどの試料傾斜を伴うことがある
+        （docs/validation.ja.md の 1.1 節）。この傾斜を再現できない充填法は、
+        その大きさの誤差を背景に残すことになる。
 
         Nearest-valid propagation is enough once the image is detrended: with
         the trend removed the height difference across a hole is close to
-        zero, so the choice of filler barely matters (measured maximum
-        deviation from the chord across a 21-px hole: 0.24 nm for nearest
-        versus 0.20 nm for inpainting, against 3.93 nm before detrending).
+        zero, so the choice of filler barely matters (docs/validation.md
+        section 1.2).
         Nearest-valid propagation also preserves the background-candidate
         pixels exactly, so no explicit restore step is needed.
         デトレンド後であれば最近傍伝播で十分である。トレンドを除くと穴を跨ぐ
-        高さ差がほぼゼロになるため、充填法の選択はほとんど効かない（幅 21 px
-        の穴で弦からの最大偏差は最近傍 0.24 nm、inpainting 0.20 nm。デトレンド
-        前は 3.93 nm）。また最近傍伝播は背景候補画素をそのまま保存するので、
+        高さ差がほぼゼロになるため、充填法の選択はほとんど効かない
+        （docs/validation.ja.md の 1.2 節）。また最近傍伝播は背景候補画素をそのまま保存するので、
         明示的な復元処理を必要としない。
 
         The smoothed background is then obtained by Savitzky-Golay filtering.
@@ -1330,8 +1377,7 @@ class BGCalibrator:
         # field across `bg_only` that destabilises the background fill
         # (visible as a tiled / cellular artefact at mask_dilation >= 3).
         # Real fibers form much larger 8-connected components and survive.
-        # Skipped when `mask_dilation == 0` so the original behavior is
-        # preserved bit-identically.
+        # The filter runs only together with the dilation it guards against.
         # 理由: `_extract_fiber` の Pattern 2 (`[1, -1]`) は 2〜10 px 程度の
         # 偽検出を拾い、ノイズの多い画像や広視野画像では画面全体に密に
         # 散らばる。フィルタなしで dilation すると 1 つの偽検出が
@@ -1339,7 +1385,7 @@ class BGCalibrator:
         # ゴマ塩状の欠損を作って背景の充填を不安定化させる
         # （mask_dilation >= 3 でタイル状・細胞状パターンとして見える）。
         # 本物のファイバーは十分大きな 8 連結成分を形成するため残る。
-        # `mask_dilation == 0` の場合は従来動作と完全一致させるためスキップ。
+        # このフィルタは、それが防ごうとする膨張と一緒にだけ実行する。
         if self.mask_dilation > 0 and self.min_mask_component_area > 1:
             n_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(
                 raw_mask.astype(np.uint8), connectivity=8,
@@ -1373,11 +1419,9 @@ class BGCalibrator:
         if not valid_mask.any():
             # Pathological input: every pixel was classified as fiber, so there
             # is no background information to fit or to propagate. Fall back to
-            # a flat zero background, which is what the previous inpainting path
-            # also produced for a fully masked image.
+            # a flat zero background.
             # 病的な入力: 全画素が繊維と判定され、フィットにも伝播にも使える
-            # 背景情報が無い。平坦なゼロ背景へフォールバックする。従来の
-            # inpainting 経路も全面マスク時は同じ結果を返していた。
+            # 背景情報が無い。平坦なゼロ背景へフォールバックする。
             return bg_only, np.zeros_like(crop, dtype=np.float64)
 
         # Remove the sample tilt/bowl before filling, then add it back after
@@ -1429,24 +1473,19 @@ class BGCalibrator:
 
         Notes
         -----
-        Second order rather than a plane because real scans are bowl-shaped as
-        well as tilted: on the bundled Bruker scan 32 nm of curvature remains
-        after the best-fit plane is removed. Fitting the quadratic reduced the
-        residual fill error across a fiber hole from 0.68 nm (plane) to 0.24 nm.
+        Second order rather than a plane because real scans can be bowl-shaped
+        as well as tilted (docs/validation.md section 1.1).
         平面ではなく 2 次にするのは、実際の走査が傾いているだけでなく皿状に
-        歪んでいるためである。同梱の Bruker 走査では最適平面を除去した後も
-        32 nm のうねりが残る。2 次でフィットすると、繊維の穴を跨ぐ充填残差が
-        0.68 nm（平面）から 0.24 nm へ減少した。
+        歪んでいることがあるためである（docs/validation.ja.md の 1.1 節）。
 
         Coordinates are normalised to [-1, 1] before the quadratic terms are
         formed. On a 1024-px axis the raw-pixel design matrix has a condition
-        number near 3.6e6 against about 4 after normalisation; float64 SVD
-        solves either (the two fitted surfaces agreed to 1.8e-10 nm), but the
-        normalised form keeps headroom for larger scans.
+        number of about 3.4e6 over the full grid against about 4 after
+        normalisation; float64 SVD
+        solves either, but the normalised form keeps headroom for larger scans.
         2 次項を作る前に座標を [-1, 1] へ正規化する。1024 px 軸では生ピクセル
-        座標の設計行列の条件数が約 3.6e6、正規化後は約 4 になる。float64 の
-        SVD はどちらでも解ける（両者のフィット曲面の差は 1.8e-10 nm）が、
-        正規化しておく方が大きな走査に対して余裕がある。
+        座標の設計行列の条件数が全格子で約 3.4e6、正規化後は約 4 になる。float64 の
+        SVD はどちらでも解けるが、正規化しておく方が大きな走査に対して余裕がある。
 
         The fit degrades gracefully when the background pixels are degenerate,
         for example when they all lie on one row and leave the surface
@@ -1485,10 +1524,10 @@ class BGCalibrator:
 
         Parameters
         ----------
-        original : np.ndarray
+        original
             Original AFM image.
             元の AFM 画像。
-        bg_sm : np.ndarray
+        bg_sm
             Smoothed background estimated by `_bg_generate`.
             `_bg_generate` で推定した平滑背景。
 

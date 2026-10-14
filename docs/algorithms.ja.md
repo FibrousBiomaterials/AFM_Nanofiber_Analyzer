@@ -1,0 +1,2832 @@
+# 解析アルゴリズム
+
+このページでは、前処理の 4<!--n:count--> つの段階がそれぞれ実際に何をしているのか、そして
+各手順がソースコードのどこにあるのかを説明する。論文の図に載せる数値について
+「なぜこの値になるのか」を自分で説明しなければならない人のために書いている。
+ソフトウェアが利用者の代わりに何を決めているのか、なぜそう決めたのか、それを
+変えるにはどのパラメータを変えればよいのかを示す。
+
+このページでいう**前処理**とは、AFM の高さ画像から繊維を取り出し、キンク（繊維の
+鋭い折れ）を判定するまでの処理である。繊維の長さや高さを数える**計測**は、前処理の
+結果を使って別に行う（§5）。
+
+関数ごとの技術資料（API リファレンス。`docs/api.rst` から Sphinx で作る）は関数を個別に説明する。このページは、
+関数どうしがどうつながって全体として何をしているのかを説明する。
+
+このページには、特定のデータでの結果は載せない。同梱のスキャンや合成データで
+各段階が実際にどう動いたか、いくつかの既定値をどの結果を見て決めたかは、
+[個別データでの評価](validation.ja.md) にまとめてある。
+
+## コード参照の読み方
+
+この節は、このページをソースコードと照らし合わせて読む人のためのものである。
+コードを読まない人は、次の「全体を通じた表記規則」まで飛ばしてよい。
+
+コードは**シンボル名**（関数名やクラス名）で指し、行番号では指さない。行番号は、
+関係のない編集が 1<!--n:count--> 回入っただけでずれてしまうからである。たとえば
+`Segmenter._binaryzation` は `lib/segmenter.py` の中にある同じ名前のメソッド（クラスに
+属する関数）を、`bg_calibrator.BG_METHOD_NAMES` はファイルに直接書かれた定数を指す。このページに
+出てくるシンボルは、テストを実行するたびに `tests/test_algorithm_docs.py` が
+ソースコードと突き合わせる。名前が変わったり消えたりするとテストが失敗するので、
+間違った記述が誰にも気付かれずに残ることはない。
+
+それぞれの処理は、**その計算を行うコードと一緒に**示す。ただし §4.2 の中心線（繊維の
+高さの尾根に沿って引く線）の作成処理は、[GUI04 のファイバー計測](gui04_measurements.ja.md)
+（GUI04 は、繊維を 1<!--n:count--> 本ずつ計測して確かめる画面）の §2 が同じコードを引用して
+いるので、ここでは処理全体をまとめて呼び出す関数だけを引用する。コードブロックの先頭には、
+そのコードがどこから来たかを示す見出し行（ヘッダ）がある。
+
+```text
+# source: lib/segmenter.py::Segmenter._binaryzation
+```
+
+ヘッダには、コードのあるファイルと、関数・メソッド（`Class.method` の形）・
+モジュール定数の名前が書いてある。同じファイルのシンボルをカンマで区切って
+複数並べることもある。`...` だけの行は途中を省いた印である。コメント・空行・
+メソッドの字下げも省いている。各コード片は、ヘッダに書いたシンボルの実際の
+コードと 1<!--n:count--> 行ずつ突き合わされる（`scripts/doc_excerpts.py` が行い、
+`tests/test_algorithm_docs.py` と pre-commit フック（コミットの直前に自動で走る検査）が
+それを実行する）。英語版と
+日本語版は同じコードを引用しなければならない。こうして、このページに載せた
+コードが実際に動くコードと食い違ったまま残ることはない。
+
+同じテストは、逆に、コードだけが変わって文書が古いまま残るずれも検査する。
+アルゴリズムのファイル（4<!--n:count--> つの段階と、中心線を置く `lib/centerline.py`）について、
+コメントと説明文（docstring）を除いたコードから、内容が変われば必ず変わる短い
+識別値（ハッシュ）を作って記録している。コードの計算内容が変わると、記録を更新する
+までテストが通らない。テストが確かめるのは、コードが記録と一致することだけで、
+このページが読み直されたかどうかまでは確かめられない。記録を更新する前にこの
+ページの該当する節を読み直して直すことは、開発の規則（`AGENTS.md`）で求めている。
+
+## 全体を通じた表記規則
+
+| 量 | 単位 | 備考 |
+|---|---|---|
+| 高さ | ナノメートル (nm) | 読み込み時に nm へ変換する。以下に出てくる高さのしきい値はすべて、**背景補正をした後**の画像での nm の値そのものであり、基板の高さが 0<!--n:definition--> nm になっていることを前提にしている。 |
+| 面内の距離 | 各段階の中では画素 (px)、結果では実際の長さ（nm または µm） | 各段階はわざと画素を単位にしている。画素の大きさ（1<!--n:definition--> 画素が何 nm か）を使うのは計測のときだけである。例外は、見落とした繊維を拾い直す処理（リッジ回収、§2.6。既定では使わない）で、その設定値は nm で指定する。同じ画素の設定でも、実際の長さはスキャンの大きさで変わる（§5 の換算例）。 |
+| 角度 | パラメータファイルでは度、計算の内部ではラジアン | パラメータファイルの角度（`kinkangle_deg`）は度で書き、`pipeline.build_stages` が計算の前にラジアンに直す。 |
+| 配列の添字（コードを読む人向け） | `image[row, column]`、つまり `[y, x]` | いくつかの補助関数は `np.where` の結果をそのまま返す。その場合、最初の配列が行の添字である。 |
+
+**解析に使う画像は、元のスキャンより縦横とも 1<!--n:definition--> 画素小さく、画素の番号が 1<!--n:definition--> つずつ
+ずれる。** 背景補正（§1）には 3<!--n:count--> つの方式（`trendfill`・`tophat`・`spline1d`）があり、どれも
+元のスキャンの最初の行と最初の列を切り落とした画像（コードでは `original[1:, 1:]`）から
+背景を引く。`trendfill` と `spline1d` は、繊維の画素を隣り合う画素の高さの差から見つける（§1.3）。
+差は「右（下）の画素 − 左（上）の画素」として求め、右（下）の画素の位置に置くので、
+差が無いのは最初の行と列だけになる。`tophat` も、後の段階が同じ大きさの
+画像を受け取れるように、同じ形に切りそろえる。後の段階はすべてこの画像を使うので、
+解析結果の画素 $(r, c)$ は、元のスキャンの画素 $(r+1, c+1)$ にあたる。バンドル（解析
+結果をまとめて保存する `.b2z` ファイル。後の「パラメータ」を参照）に保存される点の座標
+（キンクの位置など）も、この切りそろえた画像の座標である。繊維の計測結果の CSV には
+画素の座標は出力されない。長さの計算では、画素の大きさを元のスキャンの画素数
+（バンドルの画像の大きさ + 1<!--n:definition-->）から求めるので、1<!--n:definition--> 行と 1<!--n:definition--> 列を切り落としたことは
+長さに影響しない（`measure.measure_bundle`）。
+
+**パラメータ**
+
+以下に出てくる利用者が設定できる値は、すべて `pipeline.ProcParams` の項目である。
+その値は、各バンドル（解析結果をまとめた `.b2z` ファイル）の隣に
+`<input_stem>_param.json` として保存される（`<input_stem>` は入力ファイルの名前から
+拡張子を除いたもの）。同じ値は、どの設定で解析したかの記録として、バンドルの中にも
+書き込まれる（§4.5）。利用者が変えられる設定はこれですべてだが、解析を再現するには
+ソフトウェアのバージョンも必要である（§6）。線の端の釣り針形の曲がりを切り取る
+処理（フック切除、§3.6）の角度のような内部の定数は、`ProcParams` の項目ではなく、
+バージョンによって決まるからである。
+
+このページで「既定値」と書いた値は `ProcParams` の既定値であり、GUI（画面からの
+操作）と CLI（コマンドからの操作）はこの値から始まる。プログラムから各段階の
+クラスを直接使う場合だけ、一部の既定値が違う。通常の利用には関係しない。
+
+## 処理の全体の流れ
+
+前処理は、次の 4<!--n:count--> つの段階からなる。
+
+1. **背景補正**（§1）: 試料の傾きやスキャナのたわみを引き、基板の高さを 0<!--n:definition--> nm に
+   そろえる。
+2. **二値化**（§2）: 各画素を繊維かそれ以外かに分け、繊維の画素に印を付けた
+   白黒の画像を作る。この画像を**マスク**と呼ぶ。
+3. **細線化**（§3）: マスクの繊維を、幅 1<!--n:definition--> 画素の線にする。この線を**スケルトン**と
+   呼ぶ。
+4. **キンク検出**（§4）: 繊維が一か所で鋭く折れているところ（**キンク**）を見つける。
+
+```text
+生の AFM テキスト / CSV  ->  afm_io.load_afm_text()      \
+Gwyddion .gwy            ->  gwy_io.load_gwy_image()     /  -> 高さ配列 (nm)
+                                                             |
+                             ProcessedImage.original_image  <-+
+                                     |
+   1. BGCalibrator   ->  calibrated_image   (nm、基板が 0)
+   2. Segmenter      ->  binarized_image    (白黒の繊維マスク)
+   3. Skeletonizer   ->  skeleton_image     (1 px 幅のスケルトン) + ep / bp
+   4. KinkDetector   ->  スケルトンのつながった部分ごとのキンクの位置と角度
+                         （中心線の上で判定。§4.2）
+                                     |
+                             .b2z バンドル + _param.json
+```
+
+図の右側の名前は、各段階が結果を書き込む `ProcessedImage` の属性である。
+`original_image` は読み込んだ高さ画像、`calibrated_image` は背景補正後の高さ画像、
+`binarized_image` はマスク、`skeleton_image` はスケルトンである。以下の各節の
+「入力」「出力」も、この名前で書く。`ep` は端点（線の端）、`bp` は分岐点（線が
+枝分かれする点）の地図である（§3.8）。
+
+この順番どおりに実行するのが `pipeline.process_file` である。GUI01（前処理を行う
+画面）でも `cli.py process`（コマンドラインから前処理を行う命令）でも、同じ処理が
+同じ順に実行されるので、2<!--n:count--> つの入口で結果が食い違うことはない。
+
+各段階は、前の段階が書いた結果を読む。それが無ければ、原因が分かりやすいように、
+その段階の入口ではっきりとエラーにする（たとえば `Segmenter.__call__`）。
+
+---
+
+## 1. 背景補正
+
+**コード:** `lib/bg_calibrator.py` — `BGCalibrator.__call__` が
+`_call_trendfill` / `_call_tophat` / `_call_spline1d` へ振り分ける。
+**入力:** `original_image`。**出力:** `calibrated_image`。
+
+背景の見積もり方は 3<!--n:count--> 通り（`trendfill`・`tophat`・`spline1d`）あり、パラメータ `bg_method`
+で選ぶ（既定は `trendfill`）。`BGCalibrator.__call__` 自身は、選ばれた方式の処理へ
+振り分けるだけである。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator.__call__
+if self.bg_method == 'tophat':
+    self._call_tophat(image)
+elif self.bg_method == 'spline1d':
+    self._call_spline1d(image)
+else:
+    self._call_trendfill(image)
+```
+
+### 1.1 なぜ背景補正が必要なのか
+
+生の AFM スキャンには、試料の傾きや、スキャナのせいで画像全体が皿のように
+たわんだ形が重なっていることがある。
+
+一方、背景補正の後に行う二値化や細線化は、高さのしきい値を**基板から何 nm 高いか**
+で決めている（二値化の `global_threshold` と `low_threshold`、細線化の `bp_height`
+など）。たとえば二値化（§2.1）は、高さが `global_threshold` を超える画素を繊維の
+候補にする。こうしたしきい値が画像のどこでも同じ意味を持つのは、基板の高さが
+どこでも 0<!--n:definition--> nm のときだけである。傾いたままの画像では、同じしきい値が、基板の
+高い場所では低すぎ、低い場所では高すぎることになる。
+
+そこで背景補正は、画像から傾きやたわみ（背景）を見積もって引き、基板をどこでも
+0<!--n:definition--> nm にそろえる。この段階の作りは、すべてこの目的から決まっている。見積もりが
+傾きやたわみを再現しきれないと、残ったずれがそのまま補正後の高さのずれになり、
+二値化や細線化のしきい値の判定に紛れ込む。
+
+### 1.2 3 方式が共通して使う処理
+
+背景の見積もり方は方式ごとに違うので、§1.3〜§1.5 で方式ごとに説明する。ここでは、
+どの方式も使う処理だけを説明する。
+
+**Savitzky–Golay フィルタによる平滑化**
+
+Savitzky–Golay フィルタは、少しずつずらした小さな窓の中で多項式を当てはめて、
+データをなめらかにするフィルタである。どの方式も、見積もった背景をこのフィルタで
+なめらかにする。窓の幅は `savgol_window`（既定 31<!--c:lib/pipeline.py::ProcParams.savgol_window--> 画素。1024<!--n:example--> 画素四方の画像なら、
+横幅のおよそ 3<!--x:31 / 1024 * 100--> %）、窓の中で当てはめる多項式の次数は `savgol_polyorder`（既定 1<!--c:lib/pipeline.py::ProcParams.savgol_polyorder-->、
+つまり直線）である。かけるのは X 方向（行に沿った方向）だけで、行と行の間（Y 方向）は
+ならさない。コードでは、`signal.savgol_filter` を、画像の最後の軸（行に沿った方向）に
+かかる既定の向きのまま呼んでいる。
+
+X 方向だけにかけるのは、走査ライン（行）ごとの高さの水準を背景に残すためである。
+走査中のドリフトなどで、行ごとに高さが少しずつずれることがある（§1.3 の「X と Y を
+別々に当てはめる」理由を参照）。行の中だけでならせば、そのずれは行ごとの背景の
+水準としてそのまま残り、背景を引くときに一緒に消える。行と行の間までならすと、
+隣の行の水準が混ざってずれが背景に残らず、補正後の画像に横縞として出てしまう
+（両方向にならした場合との比較は [個別データでの評価](validation.ja.md) §1.6）。
+
+**最後の中央値フィルタ（任意）**
+
+どの方式でも、背景を引いた後の画像に
+3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の中央値フィルタをかけることができる。`apply_median`（既定は無効）で有効に
+する。有効にすると、点状に残ったノイズは減るが、いちばん鋭い高さの特徴も鈍る。
+行または列に沿って走る尾根では、頂点を中心とする 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の窓の中央値は 1<!--n:count--> 画素脇の
+高さになる（9<!--n:count--> 個の標本のうち頂点上にあるのは 3<!--n:count--> 個だけである）。そのため細い繊維の
+頂点は低く出て、その量は繊維の向きによって変わる。そこで、フィルタをかけた画像は
+二値化（§2）と細線化（§3）が読む `detection_image` だけにし、中心線とすべての
+高さを読む、保存用の `calibrated_image` には決してかけない。どの方式も最後に
+`BGCalibrator._store` を呼ぶ。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._store
+image.calibrated_image = calibrated_image
+image.detection_image = (
+    cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
+    if self.apply_median else calibrated_image
+)
+```
+
+**トレンドの当てはめ**
+
+トレンドとは、画像全体のゆるやかな傾きやたわみを表す、なめらかな曲面のことである。
+どの方式も、背景を見積もる前に画像からトレンドをいったん引き、見積もった後で足し
+戻す。足し戻した背景（トレンドを含む）を最後に元の画像から引くので、傾きやたわみも
+結局は取り除かれる。いったん引くのは、背景の見積もりが傾きにじゃまされないように
+するためである。見積もり方は方式ごとに違い、`trendfill` は繊維の部分をまわりの背景の
+値で埋め（穴埋め、§1.3）、`tophat` は繊維より大きな円盤で画像を下からなぞり
+（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに背景の点をなめらかな曲線で
+つなぐ（§1.5）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
+`BGCalibrator._fit_trend_surface` が行う。
+
+`_fit_trend_surface` が当てはめるのは、平面ではなく**2<!--n:definition--> 次曲面**である。実際の
+スキャンは傾いているだけでなく、皿のようにたわんでいることがあるからである
+（§1.1）。2<!--n:definition--> 次の項を作る前に座標を $[-1, 1]$ の範囲に直し、計算が数値的に
+不安定にならないようにしている。背景の画素の並び方が偏っていると（たとえば
+全部の点が 1<!--n:count--> 行に並んでいると）、曲面は一通りに決まらない。それでも、使っている
+計算（`numpy.linalg.lstsq`）は何も言わずに答えを返してしまう。そこで、曲面が一通りに
+決まるかをはっきり調べ、決まらなければ 2<!--n:definition--> 次曲面 → 平面 → 背景の平均の
+高さ、の順に簡単なものへ切り替える。
+
+座標を $x_n, y_n \in [-1, 1]$ に直すと、当てはめる曲面は
+
+$$
+T(x, y) = a\,x_n^2 + b\,y_n^2 + c\,x_n y_n + d\,x_n + e\,y_n + g
+$$
+
+であり、背景とした画素（コードでは `valid_mask`。どの画素を背景とするかは方式ごとに
+違う。§1.3〜§1.5）だけを使って、最小二乗法で係数を求める。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._fit_trend_surface
+h, w = image.shape
+y_grid, x_grid = np.mgrid[0:h, 0:w]
+x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
+y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
+ones = np.ones_like(x_n)
+z = image[valid_mask]
+for terms in (
+    (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
+    (x_n, y_n, ones),
+):
+    design = np.column_stack([t[valid_mask] for t in terms])
+    coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
+    if rank == design.shape[1]:
+        return sum(c * t for c, t in zip(coef, terms))
+return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
+```
+
+### 1.3 `trendfill` — 既定の方式
+
+名前のとおり、トレンド (trend) を引いてから穴を埋める (fill) 方式である。古い
+名前 `inpaint` が書かれたパラメータファイルも、`bg_calibrator.BG_METHOD_ALIASES`
+が今の名前に読み替えるので、そのまま使える。
+
+この方式は、まず繊維の画素を見つけて印を付け、それを背景の候補から外す。この印の
+画像も「繊維のマスク」と呼ぶが、§2 の二値化で作るマスクとは別のもので、背景を
+見積もるためだけに使う。
+
+`_call_trendfill` は、次のように処理を呼び出す。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._call_trendfill
+self._detect_fiber_mask(image.original_image)
+self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
+...
+calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+self._store(image, calibrated_image)
+```
+
+各行と、この後の手順 1<!--n:label-->〜3<!--n:label--> などとの対応は次のとおりである。
+
+| コードの行 | 説明している箇所 |
+|---|---|
+| `_detect_fiber_mask(...)` | 手順 1<!--n:label-->（繊維の画素を見つける） |
+| `_bg_generate(...)` | 手順 2<!--n:label-->（マスクの掃除と膨張）と、手順 3<!--n:label--> のうち背景を作るところ（トレンドを引く・穴埋め・平滑化・トレンドを戻す） |
+| `...`（省略した行） | 他の方式の途中結果を消しておく（理由は §1.4 の最後） |
+| `_bg_calibrate(...)` | 手順 3<!--n:label--> の最後（元の画像から背景を引く） |
+| `_store(...)` | §1.2 の「最後の中央値フィルタ（任意）」 |
+
+#### 手順 1 — 高さの差の分布から繊維の画素を見つける
+
+`BGCalibrator._detect_fiber_mask` が、4<!--n:count--> つの補助関数を順に呼ぶ。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._detect_fiber_mask
+self.dif_x, self.dif_y = self._difXY(original)
+self.histx, self.histy, self.outx, self.outy = self._bg_fit(self.dif_x, self.dif_y)
+self.tri_difx, self.tri_dify = self._dif_sep(self.dif_x, self.dif_y, self.outx, self.outy)
+self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self.tri_dify)
+```
+
+`_difXY` は、横方向と縦方向それぞれについて、隣り合う画素の高さの差
+（1<!--n:definition--> 次差分）$\Delta_x$、$\Delta_y$ を取る。差が大きいところは段差（エッジ）であり、
+この試料では繊維の側面にあたる。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._difXY
+dif_x = image[:, 1:] - image[:, 0:-1]
+dif_y = image[1:, :] - image[0:-1, :]
+return dif_x, dif_y
+```
+
+`_bg_fit` は、差分画像ごとに、高さの差の値がどのくらいの頻度で現れるかを 150<!--c:lib/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> 区間の
+ヒストグラムにする。画像の大部分は平らな基板なので、隣り合う画素の差はほとんどが
+ノイズ程度の小さな値になり、ゼロ付近に高い山を作る。一方、繊維の斜面をまたぐ
+ところでは差が大きくなるので、山から離れた両側の裾に少しだけ現れる。この山に、
+当てはめ用のライブラリ `lmfit` で**ガウス関数＋直線**（山の下に敷く傾いた土台）を
+当てはめ、山の中心と幅を求める。山の
+形が分かれば、それを基準に「基板のノイズにしては大きすぎる差」を見分けられる
+（次の `_dif_sep`）。
+
+X と Y を別々に当てはめるのは、2<!--n:count--> つの方向でノイズの性質が違うからである。
+AFM は、探針を 1<!--n:count--> 本の走査ラインに沿って往復させて（高速走査軸）1<!--n:count--> 行ずつ測り、
+その走査ラインを 1<!--n:count--> 本ずつ送って（低速走査軸）画像を作る。画像では通常、行の
+方向（X）が高速走査軸、列の方向（Y）が低速走査軸である。Y 方向に隣り合う画素は
+走査ライン 1<!--n:count--> 本分の時間をおいて測られるので、その高さの差には、走査中のドリフトに
+よる走査ラインごとの高さのずれが加わる。
+
+ガウス関数の中心と幅の初期値には、高さの差の中央値と、外れ値に強い幅の目安
+（四分位範囲を 1.349<!--n:literal in the quoted code--> で割った値）を使う。正規分布では四分位範囲が標準偏差の
+1.349<!--n:literal in the quoted code--> 倍になるので、こう割ると標準偏差の目安になる。Y の当てはめは、同じコードを `dif_y`
+に対して実行する。
+
+ヒストグラムは、高さの差の全範囲にはわたらせない。全範囲にすると区間の幅がノイズ
+ではなく画像中の最大の段差（粒子の縁やフィードバックの乱れ）で決まり、山が
+わずかな区間に収まってしまう。そうなると当てはめた幅と、そこから取るすべての
+しきい値が、最も極端な画素の組に左右される。そこで `BGCalibrator._noise_range` は、
+中央値 ± 8<!--c:lib/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> 個分の頑健な標準偏差（中央絶対偏差の 1.4826<!--n:literal in the quoted code--> 倍。段差にも繊維にも
+動かされない）の範囲を取る。これで 150<!--c:lib/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> 区間のそれぞれの幅は標準偏差の約 0.11<!--x:2 * 8 / 150--> 倍になり、
+山全体が範囲に収まる。範囲外の差は当てはめから外れるだけで、次の手順は引き続き
+すべての画素を分類する。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._noise_range
+values = np.ravel(dif)
+center = float(np.median(values))
+scale = 1.4826 * float(np.median(np.abs(values - center)))
+if not np.isfinite(scale) or scale <= 0.0:
+    return None
+half = _NOISE_RANGE_SIGMAS * scale
+return center - half, center + half
+```
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._bg_fit
+histx = np.histogram(np.ravel(dif_x), bins=bin_n,
+                     range=BGCalibrator._noise_range(dif_x))
+...
+h_arrayx = (histx[1][1:] + histx[1][:-1]) / 2
+...
+bg = PolynomialModel(prefix='bg_', degree=1)
+pV1 = GaussianModel(prefix='pv1_')
+model = pV1 + bg
+pars_x = model.make_params()
+pars_x['bg_c0'].set(0)
+pars_x['bg_c1'].set(0)
+pars_x['pv1_amplitude'].set(dif_x.size / 10)
+pars_x['pv1_center'].set(np.median(dif_x))
+pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 1.349)
+outx = model.fit(histx[0], pars_x, x=h_arrayx)
+```
+
+`_dif_sep` は、当てはめで得た山の中心 $\mu$ と幅 $\sigma$ を使って、各差分画像を
+**3<!--n:definition--> 値の地図**に変える。
+
+$$
+\text{tri} = \begin{cases}
++1 & \Delta > \mu + \kappa\sigma \\
+0 & \text{それ以外} \\
+-1 & \Delta < \mu - \kappa\sigma
+\end{cases}
+$$
+
+ここで $\kappa$ は `threshold_factor`（既定 2.0<!--c:lib/pipeline.py::ProcParams.threshold_factor-->）である。つまり $\pm 1$ は「この段差は
+基板のノイズにしては大きすぎる」という意味である。その境目は決まった nm の値
+ではなく、画像ごとのノイズの幅から決まる。$\Delta$ は右（下）の画素の高さから
+左（上）の画素の高さを引いた差なので、$+1$ は左から右（上から下）へ読み進めたときに
+高さが上がる段差、$-1$ は下がる段差である。以下ではそれぞれ「上り」「下り」と呼ぶ。
+
+Y の地図も、Y の当てはめ結果から同じやり方で作る。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._dif_sep
+outx_min = outx.best_values['pv1_center'] - self.threshold_factor * outx.best_values['pv1_sigma']
+outx_max = outx.best_values['pv1_center'] + self.threshold_factor * outx.best_values['pv1_sigma']
+...
+tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
+```
+
+次に `_extract_fiber` が、3<!--n:definition--> 値の地図を行ごと（X 用）と列ごと（Y 用）に
+端から順に読んでいく。同じ値が続く区間ごとにまとめ、繊維を横切ったときに
+現れる 2<!--n:count--> 種類の並び方を探す。どちらも上り（+1<!--n:label-->）から始まる山の並びで、谷（−1<!--n:label--> から
++1<!--n:label--> への並び）は探さない。X の地図はすべての行を、Y の地図はすべての列を読むので、
+画像の端を横切る繊維にも、端まで印が付く。
+
+- **パターン 1<!--n:label--> — `[+1, 0, -1]`**: 繊維の片側の斜面を上り、てっぺんで平らになり、
+  反対側の斜面を下る並び。平らな区間の長さが `fiber_detect_factor`（既定 10<!--c:lib/pipeline.py::ProcParams.fiber_detect_factor--> 画素）より
+  短いときに繊維とみなす。つまり、てっぺんが繊維と言えるくらい狭い場合である。
+- **パターン 2<!--n:label--> — `[+1, -1]`**: てっぺんの平らな部分が見えないほど尖った山。
+  上りと下りを合わせた長さが `noise_detect_factor`（既定 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> 画素）を超えるときに
+  繊維とみなす。この条件によって、その長さが既定で 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> 画素以下の短い段差は
+  ノイズとして捨てられる。
+
+パターン 1<!--n:label--> には、パターン 2<!--n:label--> のような長さの下限が無いので、ノイズによる小さな段差にも
+反応する。そうしてできる小さな印は、手順 2<!--n:label--> で、面積の小さなかたまりとして取り除く。
+逆に、てっぺんの平らな区間が `fiber_detect_factor` 画素以上あるもの（てっぺんの広い
+太い繊維や、上の平らな大きな粒）は、どちらのパターンにも当たらないので印が付かず、
+背景の候補に残る。するとその高さは背景の見積もりに入り、背景を引いたときに一緒に
+引かれて、補正後の高さが低く出る。なお `fiber_detect_factor` と `noise_detect_factor` は、名前に factor と
+あるが、どちらも画素で数えた長さである。
+
+見つかった並びのうち、上りの区間の始まりから下りの区間の終わりまでの画素に繊維の
+印を付ける。ただし、下りの区間の最後の 1<!--n:definition--> 画素には付けない（コードでは、印を付ける
+範囲がパターン 1<!--n:label--> で `arg_arr[vi + 3] - 1`、パターン 2<!--n:label--> で `arg_arr[vi + 2] - 1` の手前で
+終わる）。差は右（下）の画素の位置に置くので、下りの区間の最後の画素は、下りきった
+後の、もう繊維の外にある画素だからである。X と Y の結果は、次の手順で合わせる（どちらかで
+印が付けば繊維とする）。
+
+横 1<!--n:count--> 行の例を示す（0<!--n:example--> でない差は、どれもノイズの幅を超えるものとする）。
+
+```text
+画素  0  1  2  3  4  5  6  7
+高さ  0  0  3  6  6  3  0  0
+差　     0 +3 +3  0 -3 -3  0
+3値      0 +1 +1  0 -1 -1  0
+印　        #  #  #  #
+```
+
+上り（画素 2〜3<!--n:example-->）・平ら（画素 4<!--n:example-->）・下り（画素 5〜6<!--n:example-->）がパターン 1<!--n:label--> に当たり、
+画素 2〜5<!--n:example--> に印が付く。下りの最後の画素 6<!--n:example--> は高さ 0<!--n:example--> で、印に含めない。
+
+下のコードでは、`l_arr` が各区間の値、`arg_arr` が各区間の始まる位置である。
+パターン 1<!--n:label--> は、てっぺんの平らな区間（0<!--n:label--> の区間）が `fiber_detect_factor` より短いときに
+採る。パターン 2<!--n:label--> は、上り（+1<!--n:label-->）の区間の始まりから下り（−1<!--n:label-->）の区間の終わりまでの
+長さが `noise_detect_factor` を超えるときに採る。Y の走査は、行と列を入れ替えた
+だけの同じコードである。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._extract_fiber
+tri_difx_fill = np.zeros(tri_difx.shape)
+for j in range(tri_difx.shape[0]):
+    row = tri_difx[j, :]
+    change_pos = np.where(np.diff(row) != 0)[0]
+    l_arr = np.empty(len(change_pos) + 1, dtype=row.dtype)
+    l_arr[0] = row[0]
+    l_arr[1:] = row[change_pos + 1]
+    arg_arr = np.empty(len(change_pos) + 1, dtype=np.intp)
+    arg_arr[0] = 0
+    arg_arr[1:] = change_pos + 1
+    n = len(l_arr)
+    if n < 4:
+        continue
+    mask1 = (l_arr[:-3] == 1) & (l_arr[1:-2] == 0) & (l_arr[2:-1] == -1)
+    gap1_ok = (arg_arr[2:-1] - arg_arr[1:-2]) < self.fiber_detect_factor
+    for vi in np.where(mask1 & gap1_ok)[0]:
+        tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 3] - 1] = 1
+    mask2 = (l_arr[:-3] == 1) & (l_arr[1:-2] == -1)
+    gap2_ok = (arg_arr[2:-1] - arg_arr[:-3]) > self.noise_detect_factor
+    for vi in np.where(mask2 & gap2_ok)[0]:
+        tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = 1
+```
+
+#### 手順 2 — マスクの掃除と膨張
+
+`_bg_generate` は、マスクを使う前に 2<!--n:count--> つの手直しをする。
+
+**ノイズによる誤検出の除去**
+
+手順 1<!--n:label--> の 2<!--n:count--> つのパターン（+1<!--n:label--> → 0<!--n:label--> → −1<!--n:label--> と +1<!--n:label--> → −1<!--n:label--> の並び）は、数画素ほどの大きさのノイズにも
+反応する。ノイズの多い画像や広い範囲を撮った画像では、そうした小さな印が画面
+全体にびっしり散らばる。
+
+この小さな印は、ほとんどがパターン 1<!--n:label--> から来る。1<!--n:count--> 行の中で印が付く長さは、パターン 1<!--n:label-->
+では最短で 2<!--x:1 + 1 + 1 - 1--> 画素（上り・平ら・下りが 1<!--n:definition--> 画素ずつで、最後の 1<!--n:definition--> 画素は印に含めない）、
+パターン 2<!--n:label--> では `noise_detect_factor` 画素以上だからである。パターン 2<!--n:label--> の印は、1<!--n:count--> 行
+だけでも `noise_detect_factor`（既定 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor-->）画素以上つながるので、面積がすでに次に説明する
+`min_mask_component_area`（既定 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area--> 画素）以上になる。既定の値どうしでは、面積がこれより
+小さなかたまりを作るのはパターン 1<!--n:label--> だけである。2<!--n:count--> つの既定値はどちらも 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area--> だが、
+別々のパラメータである（`noise_detect_factor` を小さくすると、パターン 2<!--n:label--> も小さなかたまりを作る。
+`BGCalibrator` をプログラムから直接作るときの既定値は 2<!--c:lib/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)--> なので、この場合にあたる）。
+
+そこで、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりのうち、面積が
+`min_mask_component_area`（既定 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area--> 画素）より小さいものを消す。これをしないと、
+次の膨張で 1<!--n:count--> つの誤検出が一辺 $2d+1$ 画素の正方形に広がる（$d$ は次に説明する
+膨張の幅 `mask_dilation`）。マスクの部分は手順 3<!--n:label--> で背景の候補から外され、まわりの
+背景の値で埋められる（以下ではこの部分を「穴」と呼ぶ）。誤検出が広がった穴が
+画面全体に散らばると、作り直した背景がゴマ塩のようにまだらになり、タイル状・
+細胞状の模様となって画像に現れる。
+
+**マスクの膨張**
+
+マスクを `mask_dilation` px（既定 3<!--c:lib/pipeline.py::ProcParams.mask_dilation-->）だけ外側へ太らせる。
+繊維の「肩」（斜面のすそ）の画素は `_extract_fiber` では拾いきれず、まだ繊維の
+高さが少し残っている。これを背景の候補に残すと背景の推定が持ち上がり、
+繊維の両脇を引きすぎて、暗い縁取り（ハロー）ができる。
+
+小さなかたまりを消すのは、膨張が有効（`mask_dilation` > 0<!--n:literal in the quoted code-->）で、しかも
+`min_mask_component_area` が 1<!--n:literal in the quoted code--> より大きいときだけである。膨張しないなら誤検出が
+広がらないので、この掃除はしない。コードの `tri_difx_fill[1:, :]` と
+`tri_dify_fill[:, 1:]` は、X と Y の地図を合わせる前に、どちらも最初の行と列を切り落とした
+画像（表記規則を参照）と同じマス目にそろえるためのものである。X の地図は、差を右の
+画素の位置に置くので、列はすでにそろっているが、行は元の画像のままなので最初の行を
+落とす。Y の地図はその逆で、最初の列を落とす。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._bg_generate
+raw_mask = (np.abs(tri_difx_fill[1:, :]) + np.abs(tri_dify_fill[:, 1:])) > 0
+if self.mask_dilation > 0 and self.min_mask_component_area > 1:
+    n_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(
+        raw_mask.astype(np.uint8), connectivity=8,
+    )
+    keep = np.zeros(n_cc, dtype=bool)
+    if n_cc > 1:
+        keep[1:] = cc_stats[1:, cv2.CC_STAT_AREA] >= self.min_mask_component_area
+    raw_mask = keep[cc_labels]
+if self.mask_dilation > 0:
+    kernel = np.ones(
+        (self.mask_dilation * 2 + 1, self.mask_dilation * 2 + 1),
+        dtype=np.uint8,
+    )
+    fiber_mask = cv2.dilate(raw_mask.astype(np.uint8), kernel).astype(bool)
+else:
+    fiber_mask = raw_mask
+```
+
+#### 手順 3 — 穴を埋めて背景を作り、元の画像から引く
+
+穴は、**いちばん近い背景の画素**の値で埋める（いちばん近い画素を探すのには
+`scipy.ndimage.distance_transform_edt` を使う）。背景の画素にとっていちばん近い背景の
+画素は自分自身なので、背景の画素の値は変わらない。
+
+この埋め方では、穴の中は近くの背景の値をそのまま写した平らな面になり、傾きを
+再現できない。そこで、埋める前に、背景の画素だけに当てはめたトレンド（§1.2）を
+画像から引いておく。傾きを取り除いた画像の上なら、平らに埋めても問題がない。
+
+埋め終わった面を Savitzky–Golay フィルタで X 方向になめらかにし（§1.2）、トレンドを
+足し戻す。これが背景になり、`_bg_calibrate` が元の画像から背景を引く。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._bg_generate
+crop = original[1:, 1:]
+bg_only = np.where(~fiber_mask, crop, float('nan'))
+valid_mask = ~fiber_mask
+if not valid_mask.any():
+    return bg_only, np.zeros_like(crop, dtype=np.float64)
+bg_trend = self._fit_trend_surface(crop, valid_mask)
+detrended = crop - bg_trend
+nearest_idx = distance_transform_edt(
+    fiber_mask, return_distances=False, return_indices=True,
+)
+bg_int = detrended[tuple(nearest_idx)]
+bg_sm = signal.savgol_filter(
+    bg_int, self.savgol_window, self.savgol_polyorder,
+) + bg_trend
+return bg_only, bg_sm
+```
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._bg_calibrate
+height_bgcalib = original[1:, 1:] - bg_sm
+return height_bgcalib
+```
+
+### 1.4 `tophat` — 高速・マスク不要
+
+`_call_tophat` は、直径 `tophat_se_size`（既定 25<!--c:lib/pipeline.py::ProcParams.tophat_se_size--> px）の円盤（コードでは
+`cv2.MORPH_ELLIPSE`）を使った**オープニング**（opening）で背景を見積もる。
+
+オープニングは、次の 2<!--n:count--> つの操作を続けて行う処理である。細い出っ張りだけを消し、
+それ以外は元のまま残す。ここでの「収縮」「膨張」は高さの値に対する操作で、§1.3 の
+白黒のマスクの膨張とは対象が違う。
+
+1. **最小値フィルタ（収縮）**: 各画素を、その周りの円盤の中でいちばん低い値に
+   置き換える。円盤より細い山は、周りの低い値に置き換わって消える。太い山は、
+   縁が削られて細くなるだけで残る。
+2. **最大値フィルタ（膨張）**: 各画素を、その周りの円盤の中でいちばん高い値に
+   置き換える。削られた太い山の縁が元に戻る。上の 1<!--n:label-->. で消えた細い山は、もう無い
+   ので戻らない。
+
+横 1<!--n:example--> 列の数値で、窓の幅を 3<!--n:example--> 画素にした例を示す。
+
+```text
+                     細い山 (幅 2)     太い山 (幅 4)
+元の値               0 0 5 5 0 0      0 5 5 5 5 0
+最小値フィルタの後    0 0 0 0 0 0      0 0 5 5 0 0
+最大値フィルタの後    0 0 0 0 0 0      0 5 5 5 5 0
+                     消えた           元どおり
+```
+
+この方式では、繊維が「円盤より細い山」にあたる。オープニングをかけると繊維だけが
+消えて基板が残るので、それを背景とする。そのため円盤は、画像の中でいちばん太い
+繊維より大きくしなければならない。これが守るべき条件で、典型的な繊維の幅の
+2〜3<!--n:rule of thumb from the tophat_se_size docstring--> 倍が、その条件を満たす大きさの目安である。円盤より太い繊維は消えずに背景に残り、背景と一緒に引かれて
+しまう。元の画像からオープニングの結果を引いた残り `original - opening` は、画像処理で
+white top-hat と呼ばれる操作にあたる。
+
+この方式は繊維のマスクを作らないので、トレンドの曲面も繊維を含めた全部の画素に
+当てはめる。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
+トレンドを戻す。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._call_tophat
+se = cv2.getStructuringElement(
+    cv2.MORPH_ELLIPSE,
+    (self.tophat_se_size, self.tophat_se_size),
+)
+bg_trend = self._fit_trend_surface(
+    original, np.ones(original.shape, dtype=bool),
+)
+opened_detrended = cv2.morphologyEx(
+    (original - bg_trend).astype(np.float32), cv2.MORPH_OPEN, se,
+).astype(np.float64)
+self.bg_open = opened_detrended + bg_trend
+self.bg_sm = signal.savgol_filter(
+    opened_detrended, self.savgol_window, self.savgol_polyorder,
+) + bg_trend
+calibrated_image = original[1:, 1:] - self.bg_sm[1:, 1:]
+calibrated_image -= np.median(calibrated_image)
+```
+
+各行と、それを説明している箇所の対応は次のとおりである。
+
+| コードの行 | 説明している箇所 |
+|---|---|
+| `se = ...` | 直径 `tophat_se_size` の円盤を作る（この節の冒頭） |
+| `bg_trend = ...` | 繊維も含めた全部の画素にトレンドを当てはめる（§1.2 の「トレンドの当てはめ」） |
+| `opened_detrended = ...` | トレンドを引いた画像にオープニングをかける（下の「先に傾き（トレンド）を引いてからオープニングをかける」） |
+| `self.bg_open = ...` | オープニングの結果にトレンドを戻したもの（実装上の途中結果。この後の計算には使わない） |
+| `self.bg_sm = ...` | X 方向に Savitzky–Golay フィルタでなめらかにし、トレンドを戻して背景にする（§1.2） |
+| `calibrated_image = ...` | 元の画像から背景を引く。最初の行と列を切り落とす理由は「全体を通じた表記規則」にある |
+| `calibrated_image -= ...` | 画像全体の中央値を引く（下の「最後に中央値を引いて高さをそろえ直す」） |
+
+欠かせないポイントが 2<!--n:count--> つある。
+
+**先に傾き（トレンド）を引いてからオープニングをかける。** 画像の端から円盤の
+半径までの帯では、円盤が画像の外にはみ出し、外側の値を使えない。最小値フィルタは
+画像の中に残った部分だけから最小値を取り、その結果は最大値フィルタでも元に戻らない。
+平らな画像なら、外側の値も内側と同じなので、使えなくても結果は変わらない。
+傾いた画像では外側の値が内側と違うので、オープニングの結果が平面からずれ、上り側の
+縁に沿って帯が残る（[個別データでの評価](validation.ja.md) §1.4）。先に傾きを引いておけば、
+このずれの元になる傾き自体が無くなる。
+
+**最後に中央値を引いて高さをそろえ直す。** オープニングは、凹凸の「下側の縁」を
+なぞるような見積もりになる。ノイズのある基板では、ノイズの谷の底に張り付いて
+しまう。そのため背景を引いた後の基板の高さは、ノイズの谷の深さの分だけプラス側に
+浮く。画像全体の中央値を引いてこれを 0<!--n:definition--> nm に戻し、`global_threshold`、
+`low_threshold`、`bp_height` が、他の 2<!--n:count--> 方式（背景をなめらかにして作るので、
+ノイズの真ん中を通る）と同じ意味になるようにする。繊維が画像のおよそ半分より少ない
+面積しか覆っていなければ、中央値は繊維に引っぱられず基板の高さを表す。
+
+（実装上の注意）この方式は繊維のマスクを作らないので、マスク作りの途中結果も
+計算しない。同じ `BGCalibrator` で前に別の方式を実行したときの途中結果が残らない
+ように、それらは `None`（値が無いという印）にしておく。
+
+### 1.5 `spline1d` — ラインノイズの目立つ測定データ向きの方式
+
+`_call_spline1d` は、`trendfill` と同じ繊維のマスクを使う。そのうえで、
+`spline1d_axis` が指す向きのライン 1<!--n:count--> 本ごとに、次数 `spline1d_degree`（既定 2<!--c:lib/pipeline.py::ProcParams.spline1d_degree-->）の
+1<!--n:definition--> 次元 B スプライン（点をなめらかにつなぐ曲線）で穴を埋める。ラインどうしは互いに影響しない。`'x'` では
+ライン 1<!--n:count--> 本が画像の 1<!--n:count--> **行**、`'y'` では 1<!--n:count--> **列**である。各ラインの穴は、そのライン
+自身の値だけから埋めるので、埋めた背景はそのライン独自の高さの水準を保つ。
+高速走査軸（探針が走査ラインに沿って往復する方向）が X、つまり行の方向である普通の撮り方では、
+`'x'` のラインは走査ラインそのものである。このとき保たれる水準は走査ラインごとの高さのずれ
+（走査中のドリフトなどが作る横縞）である。このずれは背景に含まれるので、背景を
+引くと横縞も一緒に消える。どちらの向きを選んでも、後の Savitzky–Golay による
+平滑化は X 方向（行に沿った方向）にしかかからない。そのため `'y'` を選ぶと、列ごとに
+保った高さの水準は、この平滑化で、横に `savgol_window` 画素の範囲にある列どうしで
+ならされる。テスト入力では、`'y'` は横縞を消さず、かえって画像全体に横帯を作った
+（[個別データでの評価](validation.ja.md) §1.5）。横縞のある入力を 90<!--n:definition--> 度回して縦縞にした画像でも、
+`'y'` は走査線のずれを消さなかった（同 §1.5）。
+
+`trendfill` と同じく、穴を埋める前に、背景の画素だけに当てはめたトレンドを画像
+から引いておく。穴埋めが試料の傾きやたわみを再現しなくて済むようにするためで
+ある。ただし順番が `trendfill` と違い、トレンドを**先に**足し戻してから
+Savitzky–Golay フィルタをかける。この順番の違いに、結果を左右する役割は無い。
+平滑化は線形なので、2<!--n:count--> つの順番の違いは、トレンドそのものとそれをならしたものの差
+だけで、テスト入力では二値化のしきい値よりずっと小さかった（[個別データでの評価](validation.ja.md) §1.7）。
+
+既定の向きは `'x'` である（2<!--n:count--> つの向きをテスト入力で比べた結果は、
+[個別データでの評価](validation.ja.md) §1.5 にある）。ラインの中の、繊維で隠れていない値（有効サンプル）が
+`spline1d_degree` + 1<!--n:literal in the quoted code--> 個より少ないとき、または次数が 2<!--n:literal in the quoted code--> より小さいときは、
+スプラインの代わりに直線で埋める。
+
+ラインの両端では、わざと**形を外へ延ばさない（外挿しない）**。各ラインの最初と
+最後の有効サンプルより外側には、片側にしか背景のデータが無い。そこに 1<!--n:definition--> 次元の
+方法で形を置くと（スプラインをそのまま延ばす、直線の傾きを延ばすなど）、その
+ラインだけに合わせた形になる。その誤差は延ばす区間が長いほど大きくなり、
+しかも隣のラインとは無関係に出るので、ラインごとに勝手な帯模様ができてしまう。
+そこで `_spline1d_fill` は、両端の区間を**そのライン自身の、端にいちばん近い背景の
+値の平均**で一定に埋める。平均する値の数（`end_window`）には `savgol_window`
+（既定 31<!--c:lib/pipeline.py::ProcParams.savgol_window-->）を使う。既定の `'x'` では、トレンドを引いた後の画像で
+ラインごとに残る量は、ほぼ走査ラインの高さのずれだけである。これはラインに
+沿って一定なので、平均の高さで一定に埋めれば、傾きを延ばさずにこのずれを
+見積もれる（`'y'` のときは、走査ラインではなく画像の列ごとに、その列の平均の高さで
+埋めることになる）。たくさんの値を
+平均するのは、その高さに画素ごとのノイズを持ち込まないためである。有効サンプルが
+2<!--n:literal in the quoted code--> 点より少ないラインだけは埋めずに残し、その画素は 2<!--n:definition--> 次元でいちばん近い
+背景の画素の値で埋める。
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._call_spline1d
+self._detect_fiber_mask(original)
+self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
+...
+bg_trend = self._fit_trend_surface(crop, valid_mask)
+detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
+bg_int = self._spline1d_fill(
+    detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
+    end_window=self.savgol_window,
+)
+unfilled = np.isnan(bg_int)
+if unfilled.any():
+    nearest_idx = distance_transform_edt(
+        ~valid_mask, return_distances=False, return_indices=True,
+    )
+    nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
+    bg_int = np.where(unfilled, nearest, bg_int)
+bg_int = bg_int + bg_trend
+...
+self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+calibrated_image = original[1:, 1:] - self.bg_sm
+```
+
+各行と、それを説明している箇所の対応は次のとおりである。
+
+| コードの行 | 説明している箇所 |
+|---|---|
+| `_detect_fiber_mask(...)`、`_bg_generate(...)` | `trendfill` と同じ繊維のマスクを作る（§1.3 の手順 1<!--n:label-->・2<!--n:label-->）。`_bg_generate` が作る背景は捨て、どこが背景の画素か（`bg_only`）だけを使う |
+| 最初の `...`（省略した行） | 端を切り落とした画像と、背景の画素の印を用意する（実装上の準備）。背景の画素がまったく無いときは、トレンドも背景も全面ゼロにする |
+| `bg_trend = ...`、`detrended = ...` | 背景の画素だけにトレンドを当てはめて引き、繊維の画素は空き（値なし）にする（この節の 2<!--n:label--> 番目の段落） |
+| `bg_int = self._spline1d_fill(...)` | ラインごとにスプラインで穴を埋め、両端は一定の高さで埋める（この節の最初の段落と、両端の扱いの段落。下の `_spline1d_fill` のコード） |
+| `unfilled = ...` から `if unfilled.any():` の終わりまで | それでも埋まらない画素を、2<!--n:definition--> 次元でいちばん近い背景の画素の値で埋める（両端の扱いの段落の最後） |
+| `bg_int = bg_int + bg_trend` | トレンドを、平滑化より**先に**足し戻す（この節の 2<!--n:label--> 番目の段落） |
+| 後の `...`（省略した行） | 平滑化する前の背景を残しておく（実装上の途中結果） |
+| `self.bg_sm = ...` | X 方向に Savitzky–Golay フィルタでなめらかにする（§1.2） |
+| `calibrated_image = ...` | 元の画像から背景を引く（「全体を通じた表記規則」） |
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._spline1d_fill
+if n_valid < 2:
+    continue
+s = pd.Series(line)
+if n_valid >= order + 1 and order >= 2:
+    filled = s.interpolate(method='spline', order=order,
+                           limit_direction='both')
+else:
+    filled = s.interpolate(method='linear', limit_direction='both')
+filled = filled.to_numpy(copy=True)
+valid_pos = np.flatnonzero(valid)
+first, last = valid_pos[0], valid_pos[-1]
+k = max(1, min(end_window, n_valid))
+filled[:first] = np.mean(line[valid_pos[:k]])
+filled[last + 1:] = np.mean(line[valid_pos[-k:]])
+```
+
+### 1.6 方式の選び方
+
+| `bg_method` | 使う場面 | 行う処理 |
+|---|---|---|
+| `trendfill`（既定） | ふつうはこれを使う。繊維を背景の候補から外すので、繊維そのものを削ってしまわない。 | 高さの差の分布への当てはめ（`lmfit`）で繊維のマスクを作り、トレンドの当てはめ、穴埋め、平滑化を行う。 |
+| `tophat` | `trendfill` の繊維のマスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。 | 繊維のマスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
+| `spline1d` | ラインノイズ（走査中のドリフトやフィードバックの不調で生じる、走査ラインごとの高さのずれ）が目立つスキャン。 | `trendfill` のマスク作りと `_bg_generate` をすべて実行したうえで、ラインごとの 1<!--n:definition--> 次元スプラインによる穴埋めを加える。 |
+
+もう使えない方式（`spline2d`）を選んだパラメータファイルを読み込むと、
+`bg_calibrator.BG_METHOD_REMOVED` がその方式の名前を挙げて知らせ、実行を止める。
+残っている別の方式に勝手に読み替えることはしない。別の方式に置き換えると、
+保存してある `_param.json` で再現できるはずの数値が変わってしまうからである。
+
+---
+
+## 2. 二値化
+
+**コード:** `lib/segmenter.py` — `Segmenter.__call__`。
+**入力:** `calibrated_image`。**出力:** `binarized_image`。
+
+この段階は、背景補正後の高さ画像の各画素を、繊維かそれ以外かに分ける。結果は、
+繊維の画素に印を付けた白黒の画像（マスク）である。まず高さのしきい値で印を付け
+（§2.1）、そこから繊維でないものを順に取り除いていく（§2.2〜§2.5）。必要なら
+見落とした繊維を拾い直し（§2.6）、最後に小さな隙間を埋める（§2.7）。
+
+この段階は、フィルタを順につないだものである。パラメータを調整するときに途中の
+結果をそれぞれ確かめられるよう、フィルタごとに別の関数になっている。
+
+| 順番 | 処理 | 関数 | 節 |
+|---|---|---|---|
+| 1<!--n:label--> | 高さのしきい値で印を付ける | `_binaryzation` | §2.1 |
+| 2<!--n:label--> | 小さすぎるかたまりを消す | `_remove_small_fragments` | §2.2 |
+| 3<!--n:label--> | 線のような形でないかたまりを消す | `_remove_nonlinear_objects` | §2.3 |
+| 4<!--n:label--> | 細い橋でつながった破片を切り離す（任意） | `_remove_connecting_fragments` | §2.4 |
+| 5<!--n:label--> | 低すぎるかたまりを消す | `remove_low_component` | §2.5 |
+| 6<!--n:label--> | 見落とした繊維を拾い直す（任意） | `_recover_missed_ridges` | §2.6 |
+| 7<!--n:label--> | 小さな隙間を埋める | `skimage.morphology.closing` | §2.7 |
+
+`Segmenter.__call__` は、これらを次の順につないでいる。読む高さはすべて
+`detection_image`（任意の中央値フィルタをかけた後の補正済み高さ、§1.2）から取る。
+
+```python
+# source: lib/segmenter.py::Segmenter.__call__
+heights = getattr(image, "detection_image", None)
+if heights is None:
+    heights = image.calibrated_image
+self.binary_image = self._binaryzation(
+    heights, self.global_threshold, self.wsize_localbin
+)
+self.no_small_binary_image = self._remove_small_fragments(self.binary_image, self.area_min)
+self.no_linear_binary_image = self._remove_nonlinear_objects(
+    self.no_small_binary_image, self.h_length, self.h_sratio
+)
+if self.apply_no_connecting:
+    self.no_connecting_binary_image = self._remove_connecting_fragments(
+        self.no_linear_binary_image
+    )
+else:
+    self.no_connecting_binary_image = self.no_linear_binary_image
+self.no_low_binary_image = self.remove_low_component(
+    heights, self.no_connecting_binary_image
+)
+self.ridge_recovered_image = self._recover_missed_ridges(
+    heights, self.no_low_binary_image, nm_per_px, pixel_aspect,
+)
+recovered_union = self.no_low_binary_image | self.ridge_recovered_image
+no_small_binary_image4 = closing(recovered_union).astype(bool)
+image.binarized_image = no_small_binary_image4
+```
+
+### 2.1 2 つのしきい値の両方を超える画素を残す
+
+`_binaryzation` は、**2<!--n:count--> つのしきい値の両方**を超えた画素だけを繊維とする。
+
+$$
+\text{mask} = (h > t_{\text{global}}) \;\wedge\; (h > t_{\text{local}}(x,y))
+$$
+
+全体のしきい値 `global_threshold`（既定 0.3<!--c:lib/pipeline.py::ProcParams.global_threshold--> nm）は、基板から測った高さそのもので
+ある。背景補正が欠かせないのは、この値のためである。局所のしきい値は、
+`skimage.filters.threshold_local` を窓の幅 `wsize_localbin` px（既定 17<!--c:lib/pipeline.py::ProcParams.wsize_localbin-->）で使ったもので、
+その画素の周りの重み付き平均であり、場所ごとに変わる。
+
+両方を満たすことを求めるのは、わざとである。局所のしきい値だけでは、何もない
+場所（周りにノイズしかない場所）でノイズを繊維として拾ってしまう。全体の
+しきい値がそれを取り除く。一方、「両方」を求めるので、局所のしきい値は、全体の
+しきい値を通った画素を減らすことしかできない。残るのは、基板からの高さが全体の
+しきい値を超え、しかも周りの重み付き平均より高い画素である。
+
+局所のしきい値を加えるのは、マスクを各繊維の断面の上のほうに絞るためである。繊維の
+断面は山の形をしているので、斜面の下のほうの画素は、てっぺんも含む窓の重み付き
+平均より低くなり、落とされる。全体のしきい値だけでは、マスクが斜面の下まで広がる。
+すると、近くを並んで走る 2<!--n:count--> 本の繊維が斜面どうしでつながって 1<!--n:count--> つのかたまりになり、
+スケルトンがその間を通ってしまう。また、斜面に触れた背景の凹凸が繊維のマスクに
+つながり、スケルトンに横枝を残す。斜面を削ると、どちらも切り離される。同梱の
+スキャンのマスクがこれでどれだけ変わるかは、[個別データでの評価](validation.ja.md) §2.4
+にある。
+
+`skimage.filters.threshold_local` は既定の引数のまま呼んでいるので、局所のしきい値は、
+窓の中の値をガウス関数で重み付けした平均である。平均にそのまま比べ、上乗せはしない
+（オフセット 0<!--n:library default (skimage.filters.threshold_local offset)-->）。
+
+```python
+# source: lib/segmenter.py::Segmenter._binaryzation
+binary_global = image > global_threshold
+local_threshold = threshold_local(image, wsize_localbin)
+binary_local = image > local_threshold
+binary_final = binary_global & binary_local
+return binary_final
+```
+
+### 2.2 面積フィルタ
+
+`_remove_small_fragments` は、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりの
+うち、面積が `area_min`（既定 100<!--c:lib/pipeline.py::ProcParams.area_min--> 画素）以下のものを消す。続けて 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の
+中央値フィルタをかける。これで、ぽつんと孤立した画素が消え、かたまりの縁の
+ギザギザがならされる。
+
+```python
+# source: lib/segmenter.py::Segmenter._remove_small_fragments
+out_binary_image = binary_image.copy()
+n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
+    np.uint8(out_binary_image), 8
+)
+areas = stats[:, cv2.CC_STAT_AREA]
+small_labels = np.where(areas <= area_min)[0]
+mask_remove = np.isin(label_image, small_labels)
+out_binary_image[mask_remove] = 0
+out_binary_image = cv2.medianBlur(out_binary_image.astype(np.float32), ksize=3)
+return out_binary_image.astype(bool)
+```
+
+### 2.3 直線性フィルタ
+
+`_remove_nonlinear_objects` は、かたまりが「線」のような形かどうかを調べる。
+繊維は線のような形をしているが、汚れの粒や、探針のせいで画像に現れる実在しない
+形（アーティファクト）はそうではない。
+
+- 面積が 1000<!--n:literal in the quoted code--> 画素以上のかたまりは、この検査をせずに残す。役割は処理時間を省く
+  ことである。大きなかたまりを切り出して Hough 変換にかけると時間がかかる。テスト
+  入力では、大きなかたまりを検査しても消えるものは無く、検査を省いても結果は
+  変わらなかった（[個別データでの評価](validation.ja.md) §2.6）。ただし、大きな汚れの
+  かたまりのような、線の形をしていない大きなものも、検査されずに残る。
+- かたまりを囲む長方形（バウンディングボックス）が縦も横も `h_length`
+  （既定 20<!--c:lib/pipeline.py::ProcParams.h_length--> px）より短いかたまりは消す。必要な長さの線が入りようがないから
+  である（`h_length` には、次の項目で使うもう 1<!--n:count--> つの役目がある。この節の最後で説明する）。
+- それ以外のかたまりは、囲む長方形の中で Canny 法（画像の縁を取り出す標準的な
+  方法）で輪郭を取り出し、Hough 変換で直線を探す。Hough 変換は、直線を「原点から
+  直線までの距離」と「直線の傾きの角度」の 2<!--n:count--> つの値で表し、考えられる直線
+  ごとに、その上に乗る輪郭の点の数を数える方法で、この数を「投票数」と呼ぶ。
+  投票数が多い直線（Hough ピーク）ほど、輪郭のうち多くの点がその直線に乗って
+  いる。投票数が `h_length` 以上の直線をすべて拾い、その投票数を合計する。直線
+  らしさの点数は
+
+  $$
+  s_{\text{ratio}} = \frac{\sum \text{Hough ピークの投票数}}{\sum \text{輪郭の画素数}}
+  $$
+
+  である。輪郭が長い直線に沿うほど大きくなる。ただし割合ではない。輪郭の点
+  1<!--n:count--> つは、傾きや位置が少しずつ違う何本もの直線に票を入れるので、投票数の合計は
+  輪郭の画素数を超えることがあり、$s_{\text{ratio}} > 1$ にもなりうる。
+  $s_{\text{ratio}}$ が `h_sratio`（既定 0.5<!--c:lib/pipeline.py::ProcParams.h_sratio-->）より小さいかたまりを消す（コードには
+  「画素数が 1000<!--n:literal in the quoted code--> より少ない」という条件も書いてあるが、1<!--n:label--> つ目の項目で 1000<!--n:literal in the quoted code--> 画素以上は
+  すでに除いてあるので、結果は変わらない）。
+
+輪郭は、囲む長方形の中のマスク全体からではなく、調べているかたまり自身の画素
+（`label_image[bbox] == i`）だけから取り出す。囲む長方形は縦横の向きにそろって
+いるので、斜めに走る繊維だと長方形は大きくすかすかになり、近くの別のものが
+入り込みやすい。マスク全体を切り出すと、それらの輪郭まで $s_{\text{ratio}}$ の
+分子と分母の両方に入り、そのかたまりが残るかどうかが「たまたま近くに何が
+あったか」で決まってしまう。
+
+切り出しは、囲む長方形ぴったりで、周りに余白を付けない。`skimage.feature.canny` は
+画像のいちばん外側の画素を輪郭にしないので、かたまりの縁のうち、長方形の辺に重なる
+部分は輪郭として数えられない。縦か横にまっすぐ走る帯では、両側の縁がどちらも
+長方形の辺に重なる。すると長い直線が 1<!--n:count--> 本も見つからず、$s_{\text{ratio}} = 0$ になり、面積が
+1000<!--n:literal in the quoted code--> 画素より小さければ、まっすぐなのに消される。これは、線のような形を残すという
+このフィルタの目的に反する性質である。囲む長方形の辺に沿う部分が多い、縦か横に
+近い向きの短い繊維片ほど消えやすいので、繊維の向きによって、残るものに偏りが
+出うる。また、曲がった繊維片や折れた繊維片は、輪郭が長い直線に乗らないので点数が
+下がり、面積が 1000<!--n:literal in the quoted code--> 画素より小さければ消されうる。テスト入力でこのフィルタが実際に
+消したもの（本物の繊維片を含む）は、[個別データでの評価](validation.ja.md) §2.5 にある。
+短い繊維片を数える解析では、この性質に注意してほしい。
+
+```python
+# source: lib/segmenter.py::Segmenter._remove_nonlinear_objects
+for i in range(1, n_labels):
+    left, top, width, height, area = stats[i]
+    if area >= 1000:
+        continue
+    if max(width, height) < h_length:
+        out_binary_image[label_image == i] = 0
+        continue
+    target = label_image[
+        top : top + height, left : left + width
+    ] == i
+    target_edge = canny(target, sigma=0, low_threshold=0, high_threshold=1)
+    h, theta, d = hough_line(target_edge)
+    accums, _, _ = hough_line_peaks(
+        h, theta, d,
+        min_distance=max(1, linegap),
+        min_angle=1,
+        threshold=h_length,
+    )
+    if len(accums) > 0:
+        total_length = float(np.sum(accums))
+    else:
+        total_length = 0.0
+    s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
+    self.h_sratio_list.append(s_ratio)
+    if s_ratio < h_sratio and np.sum(target) < 1000:
+        out_binary_image[label_image == i] = 0
+```
+
+なお、`h_length` はこの関数の中で 2<!--n:count--> つの役目を持つ。囲む長方形の判定では画素で
+測った長さとして、Hough のピーク探しでは、直線とみなすのに必要な最小の投票数
+（線の長さの目安）として使われる。
+
+コードの `linegap` は、この関数の引数で、既定は 1<!--c:lib/segmenter.py::Segmenter._remove_nonlinear_objects(linegap)--> である（`Segmenter.__call__` はこの引数を
+渡さないので、いつも既定値が使われる）。`skimage.transform.hough_line_peaks` の引数
+min_distance は、拾う直線どうしが、原点からの距離の目盛りで最低いくつ離れて
+いなければならないか、min_angle は角度の目盛りで最低いくつ離れていなければ
+ならないかである。どちらも 1<!--n:literal in the quoted code--> 目盛りなので、位置や傾きがほんの少しだけ違う直線も
+別々のピークとして拾われる。$s_{\text{ratio}} > 1$ になりうるのは、このためでもある。
+
+### 2.4 細い橋でつながった破片を切り離す（既定では無効）
+
+`_remove_connecting_fragments` は、マスクを一回り縮め（収縮。`skimage.morphology.binary_erosion` の
+既定のとおり、上下左右に 1<!--n:definition--> 画素ずつ削る）、面積が
+`area_min_connecting`（既定 3<!--c:lib/pipeline.py::ProcParams.area_min_connecting--> 画素）以下のかたまりを消し、膨張で元の太さに
+戻してからクロージング（§2.7）をかける。ねらいは、幅 1<!--n:intent--> 画素の細い橋でつながった破片を
+切り離すことである。これが実行されるのは `apply_no_connecting` が有効なときだけで、
+既定では**無効**である。
+
+```python
+# source: lib/segmenter.py::Segmenter._remove_connecting_fragments
+out_binary_image = binary_image.copy()
+out_binary_image = binary_erosion(out_binary_image)
+n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
+    np.uint8(out_binary_image), 8
+)
+for i in range(1, n_labels):
+    *_, area = stats[i]
+    if area <= self.area_min_connecting:
+        out_binary_image[label_image == i] = 0
+out_binary_image = binary_dilation(out_binary_image)
+out_binary_image = closing(out_binary_image).astype(bool)
+return out_binary_image
+```
+
+### 2.5 高さフィルタ
+
+`remove_low_component` は、背景補正後の画像で見たときに、**いちばん高い点**の
+高さが `low_threshold`（既定 1.8<!--c:lib/pipeline.py::ProcParams.low_threshold--> nm）に届かないかたまりを消す。平均ではなく
+最大を使うので、細くても本物の繊維は残り、広く薄くにじんだだけのものは
+捨てられる。
+
+```python
+# source: lib/segmenter.py::Segmenter.remove_low_component
+labels = np.arange(1, n_labels)
+max_heights = ndi_maximum(height_image, labels=label_image, index=labels)
+low_labels = labels[np.asarray(max_heights) < self.low_threshold]
+if low_labels.size > 0:
+    out_binary_image[np.isin(label_image, low_labels)] = 0
+return out_binary_image
+```
+
+### 2.6 見落とした繊維を拾い直す（リッジ回収。既定では無効）
+
+`_recover_missed_ridges` は、ここまでのしきい値処理が丸ごと見落とした繊維を
+拾うための、2<!--n:count--> 回目の探索である。リッジとは、尾根のように細長く盛り上がった
+構造のことで、ここでは繊維を指す。`ridge_recovery` が有効（既定では無効）で、しかも
+画素の大きさ（1<!--n:definition--> 画素が何 nm か）が分かっているときだけ実行する。設定値が実際の
+長さ（nm）で書かれているからである。画素の大きさは、スキャンの大きさが入力
+ファイルなどに記録されているときに分かる。
+
+1. **Frangi** フィルタ（血管のような細長い構造を強調するフィルタ）を、複数の
+   スケール（見る構造の太さの目安）でかける。スケールは、`ridge_min_width_nm` から
+   `ridge_max_width_nm` までを画素に換算した範囲を、等比で 5<!--n:literal in the quoted code--> 通りに分けたもので
+   ある。実際の長さで指定するので、1<!--n:count--> つの設定値が、どの解像度のスキャンでも
+   同じ大きさの構造を指す。
+2. フィルタの出力を**ヒステリシス**（高いしきい値を超えた部分と、そこから
+   低いしきい値の上でつながった部分を残す方法）で二値化する。高いしきい値は
+   大津法（ヒストグラムを 2<!--n:count--> つのグループに分けたとき、2<!--n:count--> つが最もはっきり分かれる
+   位置をしきい値にする方法）、低いしきい値は三角法（ヒストグラムの山の頂点と
+   分布の端を直線で結び、その直線からヒストグラムがいちばん離れる位置をしきい値に
+   する方法）で決める。コードでは `skimage.filters.threshold_otsu` と
+   `skimage.filters.threshold_triangle` を使う。
+3. すでに繊維とされた画素を**先に**除いてから、残りをつながったかたまりに分ける。
+   こうすれば、すでに見つかった繊維に一点だけ触れている長い繊維も拾える。逆に、
+   すでにある繊維にまったく触れていないかたまりだけを拾うやり方では、そうした
+   繊維は丸ごと捨てられてしまう。しかも長い繊維ほど触れやすい。
+4. 残ったかたまりのうち、細線化した画素の数に画素の大きさを掛けた長さが
+   `ridge_min_length_nm`（既定 100<!--c:lib/pipeline.py::ProcParams.ridge_min_length_nm--> nm）以上のものだけを採る。
+
+Frangi フィルタは等方的で、1<!--n:count--> つのスケールはどの向きでも同じ画素数の幅である。その
+ため X と Y の画素サイズが違う走査では、X に沿う繊維と Y に沿う繊維とで探す実寸の幅が
+変わり、スケルトンの画素数も長さにならない。そこで画素の縦横比（Y 画素サイズ ÷ X
+画素サイズ、`bundle_schema.pixel_aspect`）が 1<!--n:definition--> でないときは、まず高さと採用済みの
+マスクを Y 方向に描き直して、X 画素と同じ大きさの正方画素に載せる
+（`segmenter._to_square_pixels`。高さは線形補間、マスクは最も近い行）。上の 4<!--n:count--> つの
+手順はすべてそこで行い、回収したマスクを走査の行へ戻してから
+（`segmenter._from_square_pixels`）、採用済みの画素を除く。正方画素では何も描き直さない。
+
+Frangi フィルタのスケールの範囲の既定は、`ridge_min_width_nm` = 3.0<!--c:lib/pipeline.py::ProcParams.ridge_min_width_nm--> nm、
+`ridge_max_width_nm` = 20.0<!--c:lib/pipeline.py::ProcParams.ridge_max_width_nm--> nm である。
+
+既定で無効にしているのは、古いパラメータファイルで解析し直したときに数値が
+変わらないようにするためである。パラメータファイルに無い項目は、読み込むときに
+`ProcParams` の既定値で補われる（`pipeline.merge_params_dict`）。この機能が加わる前に
+書かれたファイルには `ridge_recovery` の項目が無いので、既定を有効にすると、
+そのファイルを書いたときには無かった処理が加わってしまう。有効にすると、この
+段階の処理時間の大半を Frangi フィルタが占める。
+
+コードでは、スケールの範囲に次の制限を設けている。最小のスケールは 0.6<!--n:literal in the quoted code--> px 以上、
+最大のスケールは最小のスケールの 1.5<!--n:literal in the quoted code--> 倍以上にする。また、三角法で決めた低いしきい値が、
+大津法で決めた高いしきい値と同じか、それより大きくなったときは、低いしきい値を
+高いしきい値の 0.3<!--n:literal in the quoted code--> 倍に置き換える。
+
+```python
+# source: lib/segmenter.py::Segmenter._recover_missed_ridges
+if not self.ridge_recovery or not nm_per_px or nm_per_px <= 0:
+    return empty
+rows = np.asarray(binary_image).shape[0]
+original_binary = np.asarray(binary_image, dtype=bool)
+resampled = float(pixel_aspect) != 1.0
+if resampled:
+    calibrated_image = _to_square_pixels(
+        np.asarray(calibrated_image, dtype=np.float64), pixel_aspect, 1)
+    binary_image = _to_square_pixels(original_binary, pixel_aspect, 0)
+lo = max(0.6, self.ridge_min_width_nm / nm_per_px)
+hi = max(lo * 1.5, self.ridge_max_width_nm / nm_per_px)
+sigmas = np.geomspace(lo, hi, 5)
+response = np.nan_to_num(
+    frangi(calibrated_image, sigmas=sigmas, black_ridges=False)
+)
+if not np.any(response > 0):
+    return empty
+try:
+    high = threshold_otsu(response)
+    low = threshold_triangle(response)
+except ValueError:
+    return empty
+if not low < high:
+    low = high * 0.3
+candidate = apply_hysteresis_threshold(response, low, high)
+outside = candidate & ~binary_image.astype(bool)
+if not outside.any():
+    return empty
+n_labels, labels = cv2.connectedComponents(outside.astype(np.uint8), connectivity=8)
+keep = [
+    label for label in range(1, n_labels)
+    if skeletonize(labels == label).sum() * nm_per_px >= self.ridge_min_length_nm
+]
+if not keep:
+    return empty
+recovered = np.isin(labels, keep)
+if resampled:
+    recovered = _from_square_pixels(recovered, rows, pixel_aspect) & ~original_binary
+return recovered
+```
+
+### 2.7 クロージングで隙間を埋める
+
+最後にマスクへクロージング（closing）をかける。クロージングは §1.4 のオープニングと
+順番が逆の処理で、最大値フィルタ（膨張）をかけてから最小値フィルタ（収縮）を
+かける。マスクをいったん太らせてから同じだけ細らせるので、太らせたときにふさがった
+小さな隙間やくぼみだけが、埋まったまま残る。使うのは `skimage.morphology.closing`
+で、窓の形はこの関数の既定の 3<!--n:library default (skimage closing footprint)-->×3<!--n:library default (skimage closing footprint)--> 画素の十字形である。
+
+リッジ回収（§2.6）は、わざとクロージングの「前」に行う。回収した線が、すでにある
+かたまりのすぐ隣で終わっていることがある。その線が別の短い繊維として残らず、
+クロージングで隣のかたまりとつながるようにするためである。
+
+---
+
+## 3. 細線化
+
+**コード:** `lib/skeletonizer.py`（端点・分岐点の判定などの補助関数は `lib/imp_tools.py`）。
+**入力:** `binarized_image`、`calibrated_image`。
+**出力:** `skeleton_image`（スケルトン）、`ep`（端点の地図）、`bp`（分岐点の地図。端点と分岐点を
+どう判定するかは §3.8）、
+およびスケルトンをつながったかたまりに分けた結果（`label_image` は各画素がどのかたまりに
+属すかの番号、`nLabels` はかたまりの数（背景を含む）、`data` はかたまりごとの外接長方形と
+画素数。`cv2.connectedComponentsWithStats` の出力）。
+
+この段階の目標は、繊維 1<!--n:count--> 本につき幅 1<!--n:definition--> 画素の線（スケルトン）を得ることである。
+難しいのは、細線化はマスクの形に忠実に従うのに、そのマスクには欠陥があること
+である。マスクの中に開いた穴（マスクに囲まれた背景の部分）、幅のばらつき、繊維の
+先端の低い裾などである。こうした欠陥は、
+どれもスケルトンの上では枝分かれや輪になって現れる。キンク検出の段階（§4.1）では、
+スケルトンを分岐点のところで切ってから、線を 1<!--n:count--> 本ずつたどる。そのため、欠陥から
+生まれた分岐点があると、単にノイズが増えるだけではすまず、**本物の繊維が
+いくつもの断片に切られてしまう**。この段階の処理の大半は、
+そうした切断を引き起こす欠陥を取り除くためのものである。
+
+`Skeletonizer.__call__` は次の処理を順に実行する。二値化と同じく、高さは
+`detection_image` から読む（§1.2）。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.__call__
+heights = getattr(image, "detection_image", None)
+if heights is None:
+    heights = image.calibrated_image
+init_skeleton_image = thin_ignoring_image_border(image.binarized_image)
+...
+self.set_low_bp_coor(heights, init_skeleton_image, self.bp_height)
+self.get_close_eps()
+nobranch_image = self.prune_branches(init_skeleton_image)
+...
+nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
+...
+cleaned_skeleton_image = collapse_skeleton_loops(
+    nobranch_skeleton_image, self.max_loop_area, heights
+)
+cleaned_skeleton_image = prune_short_spurs(
+    cleaned_skeleton_image, self.spur_length
+)
+cleaned_skeleton_image = prune_terminal_hooks(
+    cleaned_skeleton_image, heights
+)
+cleaned_skeleton_image = prune_short_spurs(
+    cleaned_skeleton_image, self.spur_length
+)
+...
+nosmall_skeleton_image = self.remove_small_and_ring(cleaned_skeleton_image)
+...
+image.skeleton_image = nosmall_skeleton_image
+...
+image.ep = imp_tools.endPoints(nosmall_skeleton_image)
+image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
+```
+
+以下の節は、このコードの順番に沿って説明する。各行と節の対応は次のとおりである。
+
+| コードの行 | 説明している節 |
+|---|---|
+| `thin_ignoring_image_border(...)` | §3.1（中で使う細線化の仕組みは §3.2） |
+| `set_low_bp_coor(...)`、`get_close_eps()`、`prune_branches(...)` | §3.3 |
+| `skeletonize(nobranch_image)` | §3.3 の最後（枝を刈った後にもう一度細線化する） |
+| `collapse_skeleton_loops(...)` | §3.4 |
+| `prune_short_spurs(...)` | §3.5。`prune_terminal_hooks` の後にもう一度実行する（§3.6 の最後） |
+| `prune_terminal_hooks(...)` | §3.6 |
+| `remove_small_and_ring(...)` | §3.7 |
+| `imp_tools.endPoints(...)`、`imp_tools.branchedPoints(...)` | §3.8 |
+| `...`（省略した行） | 途中の結果を残しておく行（実装上のもの。`get_close_eps` は最初のスケルトンをここから読む）と、最後のスケルトンをつながったかたまりに分けて記録する行 |
+
+### 3.1 最初の細線化 — 画像の端で繊維を切らない
+
+最初のスケルトンは `thin_ignoring_image_border` が作る。処理の順番は次のとおりである。
+
+1. マスクをそのまま細線化し、その結果を `plain` とする。
+2. 拡張する幅 `pad`（`DEFAULT_BORDER_PAD` = 12<!--c:lib/skeletonizer.py::DEFAULT_BORDER_PAD--> px。利用者が変えるパラメータではなく、固定の
+   値）が 0<!--n:literal in the quoted code--> 以下なら、`plain` を返して終わる。
+3. 画像のいちばん外側の画素の値を、外へ `pad` 画素分くり返して並べて画像を拡張する
+   （`np.pad` の `mode='edge'`）。これを細線化してから拡張した部分を切り落とし、
+   その結果を `padded` とする。
+4. `plain` にはスケルトンがあるのに `padded` ではスケルトンが消えたかたまりを探し、
+   そのかたまりだけ `plain` の結果に戻す。それ以外は `padded` の結果を使う。
+
+**なぜ画像を拡張するのか。** `skimage.morphology.thin` は画像の外を背景とみなす
+（§3.2）。そのため、画像の端で切れている繊維を「そこで終わっている繊維」として
+細線化する。細線化の線はかたまりの真ん中を通るので、終わっている先端では、線は
+先端の形に合わせて曲がる。斜めに切られた先端なら、線は角のほうへ曲がる（図 1<!--n:label--> の
+`plain`）。実際には繊維は画像の外へ続いているので、この曲がりは本物の折れでは
+ない。画像の外側に端の画素の値をくり返して並べ、繊維が外へ続いているように
+すれば、線は曲がらずに画像の端まで届く（図 1<!--n:label--> の `padded`）。
+
+![画像を斜めに横切る繊維の細線化](images/thin_border_oblique.png)
+
+図 1<!--n:label-->: 画像全体を斜めに横切り、上端と下端から外へ出る繊維の合成高さ画像（画像
+全体を表示。青線が画像の端）。左から、高さとマスクの縁（height and mask edge）、
+拡張せずに細線化した結果（`plain`）、拡張して細線化した結果（`padded`）。黄線は
+マスクの縁、赤はスケルトンである。この図のマスクは、説明のため高さが半分を超える
+画素として作った（実際の二値化は §2 のしきい値で行う）。`plain` では線の両端が切り口の
+角へ曲がる（上端では左の角、下端では右の角）。`padded` では、どちらの端でも尾根の
+上をまっすぐ画像の端まで届く。（作図: `scripts/make_doc_figures.py`。実際の
+`thin_ignoring_image_border` と同じ計算で描く。）
+
+**拡張すると起きる副作用**
+
+画像の端に沿って横たわる細い繊維（図 2<!--n:label--> の 1<!--n:label--> 枚目の左）は、
+拡張すると端の画素がくり返されて、外側へ太くなる。細線化の線は太くなったかたまりの
+真ん中を通るので、元の画像の外（拡張した部分）に出てしまう（2<!--n:label--> 枚目）。拡張した
+部分を切り落とすと、この線は消える（3<!--n:label--> 枚目）。
+
+**元に戻す処理の役目**
+
+最後の処理は、このように線が消えたかたまりだけを、拡張せずに
+細線化した結果（`plain`）に戻す（4<!--n:label--> 枚目）。画像全体を戻さずかたまりごとに戻すのは、
+端を横切る繊維では拡張した結果（`padded`）を使い続けるためである。こうして、端を
+横切る繊維の線は曲がらず、端に沿った繊維の線も消えない。
+
+**戻さない場合**
+
+端に沿ったかたまりでも、拡張しても線が消えないほど太いものは、元には戻さない。
+このとき線の形は拡張しなかった場合と変わり、その違いは、画像の端から拡張した幅
+より奥まで及ぶこともありうる。同梱のスキャンでは、拡張した幅より奥のスケルトンは、
+拡張してもしなくても同じだった（[個別データでの評価](validation.ja.md) §3.1）。
+
+![画像の端に沿った繊維と端を横切る繊維の細線化](images/thin_border_along_edge.png)
+
+図 2<!--n:label-->: 画像の上端に沿って横たわる細い繊維（左）と、上端を横切る繊維（右）の合成高さ
+画像。上端付近だけを表示している。4<!--n:count--> 枚とも画像の端（青線）の高さをそろえてある。
+1<!--n:label--> 枚目（original image）は拡張する前の画像。2<!--n:label--> 枚目（padded image, thinned）は、
+拡張した画像を、拡張した上の部分ごと、切り落とす前の状態で細線化したもので、破線が
+元の画像の端である。拡張した部分が一様な灰色の長方形に見えるのは、元の画像の
+いちばん上の行（沿った繊維の上側の斜面にあたり、高さは中くらい）の値を、そのまま
+上へくり返したからである（図では、高さ画像もマスクと同じように拡張して描いている）。
+沿った繊維の線は拡張した部分の中に出ている。横切る繊維の線は、
+拡張した部分の先端では、ふつうの細線化と同じように少し縮む。3<!--n:label--> 枚目（padding
+cropped off）は拡張した部分を切り落とした結果（`padded`）で、沿った繊維の線が消えて
+いる。4<!--n:label--> 枚目（after restoring）は `thin_ignoring_image_border` が返す結果で、沿った繊維
+だけが `plain` に戻り、横切る繊維は `padded` の曲がらない線のままである。黄線は
+マスクの縁、赤はスケルトン。マスクは図 1<!--n:label--> と同じく、説明のため高さが半分を超える
+画素として作った。
+
+```python
+# source: lib/skeletonizer.py::thin_ignoring_image_border
+mask = (np.asarray(binary_image) > 0).astype(np.uint8)
+plain = thin(mask).astype(np.uint8)
+if pad <= 0:
+    return plain
+extended = np.pad(mask, pad, mode='edge')
+padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
+n_labels, labels = cv2.connectedComponents(mask)
+plain_counts = np.bincount(labels[plain > 0], minlength=n_labels)
+padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
+lost = np.nonzero((plain_counts > 0) & (padded_counts == 0))[0]
+lost = lost[lost != 0]
+if lost.size:
+    padded = np.where(np.isin(labels, lost), plain, padded).astype(np.uint8)
+return padded
+```
+
+### 3.2 細線化の仕組み
+
+細線化は、二値化したマスクを**外側から 1<!--n:definition--> 画素分の皮を順にはがしていき**、
+それ以上はがせなくなったところで止める。こうして幅 1<!--n:definition--> 画素の線ができる。
+細線化が見るのは、各画素が繊維か背景かだけである。高さはまったく見ない。
+
+`skimage.morphology.thin` は、Guo と Hall の並列細線化（1989<!--n:citation-->、*Comm. ACM*
+32<!--n:citation-->(3<!--n:citation-->), 359–373<!--n:citation-->）を実装したものである。繊維の画素 $P$ を消すかどうかは、
+周りの 8<!--n:definition--> 個の画素 $x_1, \dots, x_8$ で決める。番号は右（東）から反時計回りに
+付ける。$x_i$ は、その画素が繊維なら 1<!--n:definition-->、背景なら 0<!--n:definition--> である。
+
+```text
+x4  x3  x2        NW  N   NE
+x5  P   x1        W   P   E
+x6  x7  x8        SW  S   SE
+```
+
+次の 3<!--n:count--> つの条件をすべて満たすとき、$P$ を消す（番号は一周するので $x_9 = x_1$）。
+
+**G1 — $P$ を消しても、つながり方が変わらない。**
+
+$$
+X_H(P) = \sum_{k=1}^{4} b_k = 1, \qquad
+b_k = \begin{cases}
+1 & x_{2k-1} = 0 \text{ かつ } (x_{2k} = 1 \text{ または } x_{2k+1} = 1) \\
+0 & \text{それ以外}
+\end{cases}
+$$
+
+$X_H$ は、周りの画素の中で、繊維の画素がいくつのかたまりに分かれているかを
+数える。かたまりがちょうど 1<!--n:count--> つなら、$P$ が無くても周りの画素どうしはつながった
+ままである。だから $P$ を消しても、かたまりが割れることはなく、穴の数も
+変わらない。上下左右の 4<!--n:definition--> 画素に背景が 1<!--n:count--> つも無い画素は $X_H = 0$ となり、
+消されない。つまり消えるのは、外側に面した画素だけである。
+
+**G2 — $P$ は線の端でも、切り込みの底でもない。**
+
+$$
+2 \le \min(N_1, N_2) \le 3, \qquad
+N_1 = \sum_{k=1}^{4} (x_{2k-1} \lor x_{2k}), \qquad
+N_2 = \sum_{k=1}^{4} (x_{2k} \lor x_{2k+1})
+$$
+
+$N_1$ と $N_2$ は、周りの 8<!--n:definition--> 画素を隣り合う 2<!--n:count--> 画素ずつの 4<!--n:count--> 組に分け、繊維の画素を
+含む組がいくつあるかを数えたものである。$N_1$ は（東・北東）（北・北西）（西・南西）
+（南・南東）の組で、$N_2$ は組の区切りを 1<!--n:count--> 画素ずらした（北東・北）（北西・西）
+（南西・南）（南東・東）の組で数える。おおまかには、$P$ の周りで繊維が占めている
+向きの数である。
+線の端の画素は隣の画素が 1<!--n:count--> つしかないので $\min(N_1, N_2) = 1$ となり、消されない。
+いったん幅 1<!--n:definition--> 画素になった線がそれ以上短くならないのは、このためである。
+上限のほうは、周りの 8<!--n:definition--> 画素のうち背景が上下左右のどれか 1<!--n:count--> 画素だけ、という画素
+（たとえば、マスクの縁から内側へ入り込んだ幅 1<!--n:definition--> 画素の溝の、いちばん奥の画素）を
+消さずに残す。
+
+**G3 — $P$ が、今はがしている側にある。** 1<!--n:count--> 回の反復は 2<!--n:count--> 回の小さなステップ
+（サブ反復）からなる。1<!--n:label--> つ目のサブ反復では
+$\bigl((x_2 \lor x_3 \lor \lnot x_8) \land x_1\bigr) = 0$ を、2<!--n:label--> つ目では
+$\bigl((x_6 \lor x_7 \lor \lnot x_4) \land x_5\bigr) = 0$ を求める。つまり、括弧の中の式
+全体が偽になることを求める。塗りつぶした長方形で
+試すと、1<!--n:label--> つ目は上の端の行と右の端の列を、2<!--n:label--> つ目は左の端の列と下の端の行を
+消す。
+
+各サブ反復では、すべての画素を、そのサブ反復を始めた時点の画像で判定する。
+つまり、消す画素を先に全部決めてから一度に消す（並列に消す）。2<!--n:count--> つのサブ反復を
+交互に繰り返し、1<!--n:count--> 回の反復で何も消えなくなったら終わる。判定には、周りの画素の
+並び方 256<!--x:2 ** 8--> 通りのそれぞれについて「消す／消さない」をあらかじめ書いた一覧表を
+使う。画像の外は背景として扱う。そのため、スキャンの範囲の外へ続いている
+繊維も、画像の端で終わっているものとしてはがされる（§3.1 はこれを避けるために
+画像を拡張する）。
+
+幅 5<!--n:example--> 画素の帯に、1<!--n:example--> 画素の穴と、上の辺から 2<!--n:example--> 画素突き出た出っ張りを付けたマスク
+（左。`#` が繊維）に `skimage.morphology.thin` をかけると、右のスケルトンになる。
+
+```text
+mask                        thin
+........................    ........................
+.......#................    .......#................
+.......#................    .......#................
+..####################..    .......#................
+..####################..    .......#......#.........
+..############.#######..    ....##########.#####....
+..####################..    ..............#.........
+..####################..    ........................
+```
+
+この例には、細線化の 4<!--n:count--> つの性質が表れている。この段階のこの後の処理は、どれも
+この性質への手当てである。
+
+- **線は真ん中を通る。** 両側から 1<!--n:definition--> 枚ずつ皮をはがすので、線は両側のマスクの
+  縁のちょうど中間、つまり幅 5<!--n:example--> 画素の帯の真ん中の行に残る。このページで
+  「中心軸」と書くときは、この線（マスクの両側の縁の中間を通る線）のことである。
+  §4.2 で高さから決める「中心線」とは別のものである。
+  厳密な中軸変換（`skimage.morphology.medial_axis`。ここでは使っていない）とは
+  同じではない。
+- **つながり方（位相）はそのまま保たれる。** マスクの 1<!--n:count--> つのかたまりは 1<!--n:count--> つの
+  かたまりのまま残る。穴は、それを囲む閉じた輪になる（穴の周りのひし形）。§3.4 が
+  この輪をつぶす。
+- **出っ張りはすべて線として残る。** 出っ張りも両側からはがされて真ん中で止まるので、
+  繊維の本体と同じように線が残り、分岐点から突き出た短い線になる。上の辺の
+  出っ張りから線が出ているのがそれである。§3.3 と §3.5 がこれを刈り取る。
+- **幅のある端は縮むが、幅 1<!--n:definition--> 画素になった線の端は縮まない。** 帯は、先端が幅 1<!--n:definition--> 画素になるまで両端から
+  短くなり、そこから先は G2 のおかげで残る。先端に低く広い裾があると、線は
+  その裾の中へ向かって細線化される（§3.6）。
+
+高さを使う処理は、すべて細線化の後に加えている。§3.3 の枝刈り、§3.4 のループの
+高さチェック、§3.6 のフック切除、そして §4.2 の中心線である。
+
+### 3.3 分岐点の高さで決める枝刈り
+
+ここでは、枝を刈るかどうかを分岐点の高さで決める。高さを使う掃除はほかにも
+§3.4 のループの高さチェックと §3.6 のフック切除があるが、分岐点を高さで分ける
+のはここだけである。
+
+`set_low_bp_coor` は、背景補正後の高さを `bp_height`（既定 10<!--c:lib/pipeline.py::ProcParams.bp_height--> nm）と比べて、
+スケルトンの分岐点を**低い**ものと**高い**ものに分ける。§3.3〜§3.5 では、端点から
+分岐点までの線を**腕**と呼び、刈ると決めた腕を**枝**と呼ぶ。後で説明する探索で
+腕が刈られるのは、低い分岐点にたどり着いたか、行き止まりになったときだけである。
+高い分岐点に接した腕は残る。
+
+高さで分けるのは、交差につながる腕を残すためである。2<!--n:count--> 本の繊維が交差する場所では
+一方が他方の上に乗り、高さが足し合わされるので、そこの分岐点はどちらの繊維よりも
+高くなる。したがって、この区別が働くかどうかは繊維の高さによる。繊維が `bp_height`
+よりずっと低いと、交差も含めてすべての分岐点が「低い」になり、区別は何もしない。
+また、§3.5 のとげ刈りは、長さ `spur_length`（既定 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px）以下のとげを、高さに関係なく
+刈る。この処理が調べる腕も長さ `branch_length`（既定 12<!--c:lib/pipeline.py::ProcParams.branch_length--> px）以下なので、高い分岐点に
+接していてここで残った腕も、§3.5 で刈られうる。そのため同梱のスキャンでは、この
+処理があってもなくても、最終的なスケルトンはほとんど変わらない（[個別データでの評価](validation.ja.md)
+§3.2。§3.5 のとげ刈りを止めると、この処理の有無で差が出る）。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.set_low_bp_coor
+all_bps = imp_tools.branchedPoints(init_skeleton_image)
+low_bp_coor = np.where(all_bps & (calibrated_image < bp_height))
+high_bp_coor = np.where(all_bps & (calibrated_image >= bp_height))
+```
+
+`get_close_eps` は、低い分岐点から `branch_length` px（既定 12<!--c:lib/pipeline.py::ProcParams.branch_length-->）以内にある
+端点を探す。短い偽物の枝でありうるのは、そうした端点から伸びる枝だけだから
+である。
+
+「以内」の範囲は、低い分岐点それぞれを中心とする、一辺およそ $2k$ 画素の正方形
+（上下左右およそ $k$ 画素以内。$k$ = `branch_length`）である。コードでは、低い分岐点の
+印に `scipy.ndimage.maximum_filter`（一辺 $2k$ 画素の正方形の中でいちばん大きい値を
+取るフィルタ）をかけて作る。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.get_close_eps
+all_eps_image = imp_tools.endPoints(self._init_skeleton_image)
+_low_bps_image = np.zeros_like(self._init_skeleton_image, dtype=np.uint8)
+_low_bps_image[self._coor_low_bps] = 1
+k = self.branch_length
+dilated_low_bps = maximum_filter(
+    _low_bps_image.astype(float), size=2 * k, mode='constant', cval=0, origin=0
+)
+close_eps = all_eps_image & (dilated_low_bps > 0).astype(np.uint8)
+self._coor_close_eps = np.where(close_eps)
+```
+
+`track_branches` は、それぞれの端点からスケルトンを最大 `branch_length` 歩だけたどる。
+低い分岐点にたどり着いたとき、または分岐点に着く前に行き止まりになったとき
+（ぽつんと離れた短い切れ端）は、その腕を**刈る**。高い分岐点に接したときと、
+歩数の上限まで歩ききったときは、短くて低い枝だと確かめられないので**残す**。
+
+各歩では、まず行き止まりかどうか、次に低い分岐点に接しているか、最後に高い
+分岐点に接しているかを調べる。どれも、今いる画素の周りの 3<!--n:definition-->×3<!--n:definition--> 画素で調べる。
+腕を刈るときは、それまでにたどった画素を枝として記録する。下のコードでは、
+`x` が行番号、`y` が列番号である。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.track_branches
+def touches(mask: np.ndarray, row: int, col: int) -> bool:
+    return bool(mask[max(0, row - 1): row + 2, max(0, col - 1): col + 2].any())
+starts_x, starts_y = self._coor_close_eps
+bl = self.branch_length
+for start_x, start_y in zip(starts_x, starts_y):
+    if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
+        continue
+    x, y = int(start_x), int(start_y)
+    xtrack = [x]
+    ytrack = [y]
+    visited = {(x, y)}
+    for _ in range(bl):
+        next_pixels = [
+            (x + dx, y + dy)
+            for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            if (dx, dy) != (0, 0)
+            and 0 <= x + dx < height and 0 <= y + dy < width
+            and skeleton[x + dx, y + dy]
+            and (x + dx, y + dy) not in visited
+        ]
+        if not next_pixels:
+            branches_coor_x += xtrack
+            branches_coor_y += ytrack
+            break
+        if touches(image_low_bps, x, y):
+            branches_coor_x += xtrack
+            branches_coor_y += ytrack
+            break
+        if touches(image_high_bps, x, y):
+            break
+        x, y = next_pixels[0]
+        visited.add((x, y))
+        xtrack.append(x)
+        ytrack.append(y)
+```
+
+探索は、端点のまわりの一部ではなく、画像全体のスケルトンの上を歩く。そのため、
+繊維が端点から遠くまで続いていても、それを行き止まりと読み違えることはない。また、
+「もう通った画素」の記録は端点ごとに別々に持つ。そのため、どの端点から調べても
+結果は同じである。
+
+画像の端から `branch_length` 以内にある端点は調べない。端の近くで終わる腕は、画像の
+外へ抜けていく繊維であることがあり、それを短い枝と取り違えて刈らないためである。
+
+`prune_branches` は、刈ると決めた枝の画素をスケルトンから引く。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.prune_branches
+branches_image = self.calc_branches_image(init_skeleton_image)
+return init_skeleton_image - branches_image
+```
+
+枝を刈った後のスケルトンは、`Skeletonizer.__call__` が `skimage.morphology.skeletonize`
+（2<!--n:definition--> 次元の画像では、既定で Zhang と Suen の細線化。1984<!--n:citation-->、*Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->）で
+もう一度細線化し、刈った跡を幅 1<!--n:definition--> 画素に整える。手を加えた場所以外もすでに幅 1<!--n:definition--> 画素
+だが、まったく変わらないとは限らない。`skimage.morphology.thin` が残した画素のうち、
+線の角に付いていて、取り除いても線のつながりが変わらない画素を、
+`skimage.morphology.skeletonize` は消すことがあるからである。そのため、刈った場所から
+離れたところでも、そうした画素が消えることがある。§3.4 でも同じ使い方をする。ただし、太いマスクに
+かけると `skimage.morphology.thin` と結果が違うことがあるので、最初のスケルトンは
+必ず `skimage.morphology.thin` で作る（§3.1）。
+
+### 3.4 偽物の輪（ループ）をつぶす
+
+二値マスクに穴があると、つながり方を保つ細線化（§3.2）は、穴を囲む二重の経路を
+残し、その輪の上に分岐点を作る。`collapse_skeleton_loops` は、こうしてスケルトンに
+**ぐるりと囲まれた**背景の領域を探す。
+
+スケルトンは斜めも含めて（8<!--n:definition--> 連結で）つながっているので、背景のほうは上下左右
+だけで（4<!--n:literal in the quoted code--> 連結で）つながったかたまりに分ける。背景も斜めでつながるとすると、
+スケルトンが斜めに 1<!--n:count--> 歩進むところで、線の内側と外側の背景が角で触れてつながって
+しまい、輪の内側を外側と区別できないからである。こうして分けたかたまりのうち、
+囲む長方形が画像の端に触れていないものが、本当の穴である。面積が `max_loop_area`
+（既定 100<!--c:lib/pipeline.py::ProcParams.max_loop_area--> 画素）以下の穴を塗りつぶしてから細線化し直し、二重の経路を
+1<!--n:count--> 本の線に戻す。ここで細線化し直す線は、§3.3 の最後にすでに
+`skimage.morphology.skeletonize` を通っていて、この細線化で消せる画素はもう残っていない。そのため、
+塗りつぶした場所から離れたスケルトンの画素は、同じ位置に残る。キンクや端点の
+ように画素の位置で決まる点も、そうした場所では変わらない。
+
+この処理で本物の繊維 2<!--n:count--> 本がくっついてしまわないように、**高さのチェック**を
+入れている。マスクの穴は、基板の高さの画素だけでできるとは限らない。基板から
+十分高くても、局所のしきい値（§2.1）で周りの重み付き平均より低かった画素は
+マスクから落ちるので、繊維の本体の中や交差の中にも穴ができる。そうしたループの
+アーティファクトは、囲まれた内側も高いままである（同梱のスキャンでの値は
+[個別データでの評価](validation.ja.md) §3.3）。そこで、内側の高さの中央値が、周りの
+尾根（スケルトン）の高さの中央値の `DEFAULT_LOOP_HEIGHT_RATIO` = 0.3<!--c:lib/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> 倍以上の
+ときだけ塗りつぶす。間違って塗りつぶすと 2<!--n:count--> 本がくっつき、その間の溝の真ん中に、
+実在しない経路ができてしまう。
+
+ただし、このチェックが止めるのは、内側が背景に近い高さの囲みだけである。別々の
+繊維 2<!--n:count--> 本が 2<!--n:count--> か所で触れて細長い隙間を囲む場合、塗りつぶしの対象になるほど小さな
+隙間では、2<!--n:count--> 本の斜面が重なるので内側も高く、このチェックでは止まらない。合成画像で
+そうした隙間を作ると、対象になった隙間はすべて塗りつぶされ、2<!--n:count--> 本は 1<!--n:count--> 本の線に
+まとめられた。隙間がもっと広いと囲みが `max_loop_area` を超え、2<!--n:count--> 本のまま残った
+（[個別データでの評価](validation.ja.md) §3.4）。同梱のスキャンにそうした隙間があるかどうかは、同 §3.3 に記した。
+
+コードでは、周りの尾根（`ring`）を、穴を 5<!--n:literal in the quoted code-->×5<!--n:literal in the quoted code--> で膨らませた範囲に入るスケルトンの
+画素とする。比べる 2<!--n:count--> つの高さは、どちらも中央値である。
+
+```python
+# source: lib/skeletonizer.py::collapse_skeleton_loops
+inv = (skel == 0).astype(np.uint8)
+n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
+    inv, connectivity=4
+)
+height, width = skel.shape
+fill_labels = []
+for i in range(1, n_labels):
+    x, y, cw, ch, area = stats[i]
+    if not (area <= max_loop_area and x > 0 and y > 0
+            and x + cw < width and y + ch < height):
+        continue
+    if calibrated_image is not None:
+        x0, y0 = max(0, x - 2), max(0, y - 2)
+        x1, y1 = min(width, x + cw + 2), min(height, y + ch + 2)
+        hole_local = labels[y0:y1, x0:x1] == i
+        dilated = cv2.dilate(
+            hole_local.astype(np.uint8), np.ones((5, 5), np.uint8)
+        )
+        ring = (dilated > 0) & ~hole_local & (skel[y0:y1, x0:x1] > 0)
+        cal_local = calibrated_image[y0:y1, x0:x1]
+        if ring.any():
+            interior_h = float(np.median(cal_local[hole_local]))
+            ridge_h = float(np.median(cal_local[ring]))
+            if interior_h < min_height_ratio * ridge_h:
+                continue
+    fill_labels.append(i)
+if not fill_labels:
+    return skel
+filled = (skel > 0) | np.isin(labels, fill_labels)
+return skeletonize(filled).astype(np.uint8)
+```
+
+### 3.5 短いとげ（スパー）を刈る
+
+`prune_short_spurs` は、片方が行き止まりの端点で、もう片方が分岐点につながって
+いる、長さ `spur_length`（既定 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px）以下の短いとげ（スパー）を取り除く。
+
+§3.3 と違って高さを使わず、**形（長さ）だけで判断する**。ここが肝心な点である。
+繊維の本体から生えたとげの根もとの分岐点は、繊維の上にあるので繊維とほぼ同じ高さに
+ある。§3.3 のとおり、分岐点の高さで交差と見分けられるかどうかは繊維の高さによるので、
+1<!--n:count--> つの高さのしきい値で、どの画像でもとげと交差を見分けられるとは限らない。しかし
+長さの上限なら、繊維の高さによらず見分けられる。本物の繊維の腕が
+そこまで短いことはめったにないからである（ただし、12<!--c:lib/pipeline.py::ProcParams.spur_length--> px が何 nm にあたるかは
+画素の大きさで変わる。§5）。
+
+届く範囲に分岐点が無い、ぽつんと離れた短い切れ端は、ここでは扱わない。そうした
+切れ端は、§3.3 の条件に当たれば刈られ、面積が `min_area` より小さければ §3.7 で
+取り除かれる。
+
+端点が画像の端から `border_margin` = 2<!--c:lib/skeletonizer.py::prune_short_spurs(border_margin)--> px 以内にある腕は、決して刈らない。§3.3 と
+同じく、端で終わる腕は、画像の外へ続く繊維であることがあるからである。たとえば、
+2<!--n:count--> 本の繊維が画像の端のすぐ手前で触れ合うと、そこに本物の合流点ができ、端までの
+短い腕が残る。この腕を刈ると合流点が無くなり、残った 2<!--n:count--> 本の腕が 1<!--n:count--> 本の線として
+つながってしまう。
+
+端からの幅は、§3.3 の `branch_length`（既定 12<!--c:lib/pipeline.py::ProcParams.branch_length--> px）より狭い。この幅が狭いほど、端の
+すぐそばの短いとげも刈られ、広いほど、端へ向かう短い腕が残る。2<!--n:count--> つの幅が違う理由は
+見つからなかった。互いの幅にそろえて比べても、テスト入力で変わったのは、端に沿った
+帯の中の数十画素以下であった（[個別データでの評価](validation.ja.md) §3.5）。
+
+端点からたどっていき、次のどれかで止まる。
+
+- **合流点に着いた**: たどってきた腕を刈る（合流点そのものは残す）。合流点とは、
+  分岐点のうち、今もスケルトン上の隣の画素を 3<!--n:literal in the quoted code--> つ以上持つものである
+  （`_junction_degree`）。下で説明するように、この処理は画像全体を何回も繰り返し調べる。
+  分岐点の地図は 1<!--n:count--> 回の繰り返しの最初に作るので、同じ回の中で隣のとげを刈ると、
+  隣の画素が 2<!--n:count--> つに減った分岐点が地図に残る。そのため、そのつど数え直す。
+- **合流点でない場所で道が 2<!--n:count--> つ以上に分かれた、または行き止まりになった**: 刈らない。
+- **`spur_length` を超えて歩いた**: 刈らない。
+
+とげが 1<!--n:count--> 本も取り除かれなくなるまで、画像全体についてこれを繰り返す。
+
+```python
+# source: lib/skeletonizer.py::prune_short_spurs
+while True:
+    bp = imp_tools.branchedPoints(skel).astype(bool)
+    if not bp.any():
+        return skel
+    ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
+    removed = False
+    for sy, sx in zip(*np.where(ep_mask)):
+        if (sy < border_margin or sx < border_margin
+                or sy >= height - border_margin
+                or sx >= width - border_margin):
+            continue
+        path = [(int(sy), int(sx))]
+        cy, cx = int(sy), int(sx)
+        while len(path) <= max_length:
+            candidates = []
+            hit_junction = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    ny, nx = cy + dy, cx + dx
+                    if not (0 <= ny < height and 0 <= nx < width):
+                        continue
+                    if not skel[ny, nx] or (ny, nx) in path:
+                        continue
+                    if bp[ny, nx] and _junction_degree(skel, ny, nx) >= 3:
+                        hit_junction = True
+                    else:
+                        candidates.append((ny, nx))
+            if hit_junction:
+                for py, px in path:
+                    skel[py, px] = 0
+                removed = True
+                break
+            if len(candidates) != 1:
+                break
+            cy, cx = candidates[0]
+            path.append((cy, cx))
+    if not removed:
+        return skel
+```
+
+### 3.6 線の端の釣り針形の曲がり（フック）を切り取る
+
+`prune_terminal_hooks` は、§3.3〜§3.5 の 3<!--n:count--> つの処理（枝刈り・ループつぶし・とげ刈り）の
+どれでも見つけられない欠陥を扱う。二値化で、繊維の先端にある低く広がった「裾」までマスクに入ってしまうと、
+細線化はその中心軸を裾のほうへたどり、裾の縁に沿って回り込む。その結果、
+**分岐点の無い釣り針のような曲がり（フック）**が線の端に残る。枝刈りには分岐点が、
+とげの除去には合流点が、ループつぶしには閉じた穴が必要だが、フックはそのどれも
+持たない。
+
+![繊維の先端の裾がつくるフックと、その切除](images/terminal_hook.png)
+
+図 3<!--n:label-->: 先端の右斜め上に、低く広がった裾（ぼんやりした丸い山）がある繊維の合成高さ画像（画像全体を表示。青線が画像の
+端）。左から、高さとマスクの縁（height and mask edge）、細線化した結果（thinned）、
+`prune_terminal_hooks` をかけた結果。黄線はマスクの縁、赤はスケルトンである。この図の
+マスクは、裾まで含むように低い高さで切って作った（実際の二値化は §2 のしきい値で
+行う）。細線化の線は、先端で裾の中へ曲がり込む。`prune_terminal_hooks` は、その
+曲がり込んだ部分のうち、高さが本体の高さの半分より低い画素だけを取り除く。右の図で
+線の端に斜めに 1<!--n:count--> 画素残っているのは、繊維の先端の高い部分にある画素で、高さが本体の
+半分を超えるので切り取りがそこで止まった。（作図:
+`scripts/make_doc_figures.py`。実際の `thin_ignoring_image_border` と
+`prune_terminal_hooks` で描く。）
+
+フックは、端点の近くで線の向きが折り返していることで見つける。端から
+`DEFAULT_HOOK_LENGTH` = 12<!--c:lib/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px 以内で、線が折り返す点（折り返し点）の内角が
+`DEFAULT_HOOK_APEX_ANGLE_DEG` = 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さくなる場合である（この内角の測り方は、この節の
+後半で説明する）。切り取るのは、背景補正後の
+高さが、隣に続く繊維本体の高さの中央値の `DEFAULT_HOOK_HEIGHT_RATIO` = 0.5<!--c:lib/skeletonizer.py::DEFAULT_HOOK_HEIGHT_RATIO--> 倍より
+低くなっている画素だけである。したがって、折れ曲がっていても高さが本体のこの
+割合以上ある端は切られない。
+
+この 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度は、画素の点どうしを結んだベクトルのなす角である（測り方はこの節の
+後半で説明する）。一方、キンクの判定（§4.3）は、中心線の向きの変わり方（超過回転）が
+180<!--n:definition--> 度 − `kinkangle_deg`（既定で 30<!--x:180 - 150--> 度）以上かどうかで決まる。測り方が違うので、2<!--n:count--> つの
+角度を大小で直接比べることはできない。ただ、内角が 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さく折り返すなら、
+向きは 60<!--x:180 - 120--> 度より大きく変わるので、キンクと判定されうる鋭さではある。それでもこの
+処理が本物のキンクを消さないのは、どこまで切るかを角度ではなく高さで決めているから
+である。切り取るのは、端点から続いていて本体の高さの半分より低い画素だけで、半分
+以上の高さの画素に当たったところで止まる。そのため、端の近くで鋭く折れていても、
+折れの先の腕が繊維本体の高さを保っていれば、腕は残る。
+
+また、折り返し点が見つからない端は調べるだけで何も切らない。切り取る量も、
+見つかったいちばん奥の折り返し点までに限られる。そのため、まっすぐなまま
+薄れていく端が短くされることはない。
+
+マスクが裾を含んでいる以上、フックはそのマスクの中心軸としては正しく、白黒の
+形だけでは見分けられない。見分けるには高さの情報が要る。そこでこの処理は、
+「繊維をたどる線は高さの尾根の上になければならない」という考えで、尾根から外れて
+低くなった画素だけを切り取る。
+
+コードでは、各端点から線を最大 30<!--x:12 + 6 + 12--> px たどる（`_walk_from_endpoint`）。内訳は、
+折り返し点を探す端から 12<!--c:lib/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px、その点の 6<!--c:lib/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> 歩先の向きを見る分、本体の高さを
+測る 12<!--c:lib/skeletonizer.py::_HOOK_BODY_WINDOW--> 画素である。たどった
+経路の $j$ 番目の点（$j \le 12$）での折り返しの角度は、6<!--c:lib/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> 歩先の点（$j + 6$）へ向かう
+ベクトルと、端点へ戻るベクトルとのなす角である。この角度が 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さく
+なる $j$ のうち、いちばん奥のものを折り返し点とする。本体の高さは、折り返し点より先の
+12<!--c:lib/skeletonizer.py::_HOOK_BODY_WINDOW--> 画素の高さの中央値である（4<!--n:literal in the quoted code--> 画素以上必要）。端点から順に、高さがその半分
+より低いあいだだけ画素を取り除く。ただし折り返し点とそれより先は取り除かない。
+
+```python
+# source: lib/skeletonizer.py::DEFAULT_HOOK_LENGTH, DEFAULT_HOOK_APEX_ANGLE_DEG, DEFAULT_HOOK_HEIGHT_RATIO, _HOOK_DIRECTION_WINDOW, _HOOK_BODY_WINDOW
+DEFAULT_HOOK_LENGTH = 12
+DEFAULT_HOOK_APEX_ANGLE_DEG = 120.0
+DEFAULT_HOOK_HEIGHT_RATIO = 0.5
+_HOOK_DIRECTION_WINDOW = 6
+_HOOK_BODY_WINDOW = 12
+```
+
+```python
+# source: lib/skeletonizer.py::prune_terminal_hooks
+path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
+n = len(path)
+py = np.array([p[0] for p in path], dtype=float)
+px = np.array([p[1] for p in path], dtype=float)
+apex = -1
+for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
+    body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
+    body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
+    end_y = py[0] - py[j]
+    end_x = px[0] - px[j]
+    norm_body = float(np.hypot(body_y, body_x))
+    norm_end = float(np.hypot(end_y, end_x))
+    if norm_body == 0.0 or norm_end == 0.0:
+        continue
+    cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
+    angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
+    if angle < max_apex_angle_deg:
+        apex = j
+if apex < 0:
+    continue
+body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
+if len(body_px) < 4:
+    continue
+body_median = float(np.median(
+    [calibrated_image[p] for p in body_px]
+))
+threshold = max_height_ratio * body_median
+if threshold <= 0.0:
+    continue
+run = 0
+while run < apex and calibrated_image[path[run]] < threshold:
+    run += 1
+for i in range(run):
+    skel[path[i]] = 0
+```
+
+フックを切り取ると、そのフックで終わる腕が短くなる。その腕が合流点に届いていて、
+長さが `spur_length` 以下になった場合、それは §3.5 の時点でその長さだったなら
+§3.5 が刈っていたとげである。そこで `Skeletonizer.__call__` は、この処理の後に
+`prune_short_spurs` をもう一度実行する。
+
+### 3.7 小さなかたまりと輪を取り除く
+
+`remove_small_and_ring` は、`min_area`（既定 10<!--c:lib/pipeline.py::ProcParams.min_area--> 画素）より小さいかたまりと、
+**端点を 1<!--n:count--> つも持たない**かたまりを取り除く。端点の無いかたまりは閉じた輪であり、
+端から端へたどる繊維の追跡ではたどれない。そのため、本当に輪の形をした繊維も
+ここで取り除かれる。
+
+```python
+# source: lib/skeletonizer.py::Skeletonizer.remove_small_and_ring
+returned_image = np.copy(skeleton_image)
+nLabels, label_Images, data, center = cv2.connectedComponentsWithStats(returned_image)
+ep = imp_tools.endPoints(returned_image)
+ring_frac_label = np.setdiff1d(np.arange(1, nLabels), label_Images[ep > 0])
+areas = np.array([data[i][4] for i in range(1, nLabels)])
+small_labels = np.nonzero(areas < self.min_area)[0] + 1
+remove_labels = np.union1d(small_labels, ring_frac_label)
+if remove_labels.size > 0:
+    returned_image[np.isin(label_Images, remove_labels)] = 0
+return returned_image
+```
+
+### 3.8 端点と分岐点を見つける
+
+`imp_tools.endPoints` と `imp_tools.branchedPoints` は、スケルトンの各画素の周りの
+3<!--n:definition-->×3<!--n:definition--> 画素を、端点や分岐点の並び方のひな形と照らし合わせて分類する。できた `ep`（端点）と `bp`（分岐点）の地図は
+バンドルに保存され、後の追跡や、`measure.isolated_fiber_flags` の孤立判定（その
+繊維が交差や画像の端で切れずに、全長を測れているかの判定。GUI04 が使う）が使う。
+
+ひな形は 3<!--n:definition-->×3<!--n:definition--> の表で、中央が調べる画素である。表の 1<!--n:definition--> はスケルトンの画素、0<!--n:definition--> は
+背景でなければならないマス、2<!--n:definition--> はどちらでもよいマスを表す（`_to_cv2_hitmiss_kernel` が
+OpenCV の形に直す）。
+
+- **端点**: 中央の画素につながる画素が、一方の側にしか無い形である。真下にあり
+  （その両斜めはあってもなくてもよい）、ほかは背景という形、斜め下に 1<!--n:count--> つだけある形、
+  およびそれらを 90<!--n:definition--> 度ずつ回した形と、周りに 1<!--n:count--> つも画素の無い孤立した画素。
+- **分岐点**: 線が 3<!--n:count--> 方向以上に分かれる形と、画素が 2<!--n:definition-->×2<!--n:definition--> に固まった形である。Y 字形と T 字形（それぞれ縦横の
+  向きと斜めの向きを 90<!--n:definition--> 度ずつ回したもの）、十字形（縦横と斜め）、および 2<!--n:definition-->×2<!--n:definition--> の
+  正方形のかたまり。
+
+```python
+# source: lib/imp_tools.py::_build_branch_patterns, _build_end_patterns
+vh_xbranch = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]])
+diagonal_xbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 1]])
+vh_ybranch = np.array([[1, 0, 1], [0, 1, 0], [2, 1, 2]])
+diagonal_ybranch = np.array([[0, 1, 2], [1, 1, 2], [2, 2, 1]])
+vh_tbranch = np.array([[0, 0, 0], [1, 1, 1], [0, 1, 0]])
+diagonal_tbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 0]])
+square_branch = np.array([[2, 2, 2], [1, 1, 2], [1, 1, 2]])
+patterns = []
+for rot_time in range(4):
+    for branch_pattern in [vh_ybranch, diagonal_ybranch, vh_tbranch, diagonal_tbranch]:
+        patterns.append(_to_cv2_hitmiss_kernel(np.rot90(branch_pattern, k=rot_time)))
+for branch_pattern in [vh_xbranch, diagonal_xbranch, square_branch]:
+    patterns.append(_to_cv2_hitmiss_kernel(branch_pattern))
+return patterns
+...
+endpoint1 = np.array([[0, 0, 0], [0, 1, 0], [2, 1, 2]])
+endpoint2 = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
+endpoint_single = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]])
+patterns = []
+for rot_time in range(4):
+    for end_pattern in [endpoint1, endpoint2]:
+        patterns.append(_to_cv2_hitmiss_kernel(np.rot90(end_pattern, k=rot_time)))
+patterns.append(_to_cv2_hitmiss_kernel(endpoint_single))
+return patterns
+```
+
+照らし合わせる前に、スケルトンの外側を背景の画素 1<!--n:literal in the quoted code--> つ分で囲む。そのため、
+画像の縁にある画素は、スキャンがそこで終わっているものとして分類される。
+
+```python
+# source: lib/imp_tools.py::_hitmiss_union, branchedPoints, endPoints
+padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
+hits = np.zeros_like(padded, dtype=np.uint8)
+for p in patterns:
+    hits |= cv2.morphologyEx(padded, cv2.MORPH_HITMISS, p)
+return np.ascontiguousarray(np.where(hits > 0, 1, 0).astype(np.uint8)[1:-1, 1:-1])
+...
+return _hitmiss_union(skel, _BRANCH_PATTERNS)
+...
+return _hitmiss_union(skel, _END_PATTERNS)
+```
+
+---
+
+## 4. キンク検出
+
+**コード:** `lib/kink_detector.py` — `KinkDetector.__call__` と
+`KinkDetector.kinks_on_line`。判定は、`lib/centerline.py` が置く中心線（§4.2）の
+上で行う。
+**入力:** `skeleton_image`、`calibrated_image`、`bp`。**出力:** 繊維ごとのキンクの
+位置と角度、端のそばで判定しなかった折れの位置（§4.4）、およびそれらを画像全体で
+1<!--n:count--> つにまとめた一覧。
+
+キンクとは、繊維が**一か所で鋭く折れているところ**であり、なだらかな曲がりとは
+区別する。見つけるには、何を「鋭い」とみなすかを決めなければならない。見落と
+しやすいが、どれくらいの大きさの目で見るか（尺度）も決めなければならない。
+画素の細かさで見れば鋭い折れでも、繊維の太さくらいの目で見ればなだらかな曲がり
+かもしれないからである。ここでは、画像に写った繊維の幅を尺度にする。探針で
+撮ると繊維は実際より太く写るので、この幅を**見かけの幅** $W$ と呼ぶ（測り方は
+§4.2）。$W$ よりずっと近い 2<!--n:count--> つの折れは画像の上で見分けられないので、$W$ を
+物差しにする（理由は §4.3 の「尺度とノイズ床」）。
+
+`KinkDetector.__call__` は、追跡したかたまりごとに中心線を置き、その上でキンクを
+判定する。中心線の各点はスケルトンの点と 1<!--n:count--> 対 1<!--n:count--> に対応する（§4.2）ので、キンクは、
+対応するスケルトンの画素の位置として保存する。
+
+```python
+# source: lib/kink_detector.py::KinkDetector.__call__
+no_bp_skel = imp_tools.remove_bp(image.skeleton_image)
+no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
+nLabels, label_image, data, center = cv2.connectedComponentsWithStats(no_Lcorner_skel)
+branch_points = getattr(image, "bp", None)
+if branch_points is None:
+    branch_points = imp_tools.branchedPoints(image.skeleton_image)
+...
+for label in range(1, nLabels):
+    x, y, w, h, area = data[label]
+    sub_label = label_image[y:y+h, x:x+w]
+    target_image = (sub_label == label).astype(np.uint8)
+    try:
+        _xtrack_local, _ytrack_local = imp_tools.tracking(target_image)
+...
+    _xtrack = _xtrack_local + x
+    _ytrack = _ytrack_local + y
+    placed = place_centerline(
+        image.calibrated_image, _xtrack, _ytrack, branch_points,
+        method=self.centerline_method, aspect=pixel_aspect,
+    )
+...
+    judged = self.judge_line(
+        placed.x, placed.y, placed.width_px, pixel_aspect)
+...
+    all_kink_coordinate_x.extend(_xtrack[kink_indices])
+    all_kink_coordinate_y.extend(_ytrack[kink_indices])
+    all_kink_angles.extend(list(kink_angles))
+    all_kink_excess.extend(list(judged.kink_excess))
+    unjudged_point_x.extend(_xtrack[unjudged_indices])
+    unjudged_point_y.extend(_ytrack[unjudged_indices])
+```
+
+### 4.1 たどれる線（トラック）を用意する
+
+`imp_tools.remove_bp` は、各分岐点を中心とする一辺 $(2r+1)$ の正方形（$r$ =
+`remove_size` = 1<!--c:lib/imp_tools.py::remove_bp(remove_size)-->）の画素を消す。こうして交差のところでスケルトンを切り、残った
+かたまりがどれも枝分かれの無い 1<!--n:count--> 本の線になるようにする。面積が `min_area` = 10<!--c:lib/imp_tools.py::remove_bp(min_area)--> 画素
+より小さいかたまりは捨てる（§3.7 のパラメータ `min_area` とは別の、固定の値）。
+
+続いて `imp_tools.remove_Lcorner` が、L 字の角の画素（上と左のように、直角を
+なす 2<!--n:count--> 方向の隣にだけ線が続く画素）を取り除き、L 字を斜めの段差にする（下のひな形では、
+1<!--n:definition--> のマスはスケルトン、0<!--n:definition--> のマスは背景でなければならない）。L 字の角の画素の前後にある
+2<!--n:count--> つの画素は、角を通らなくても斜めにつながっているので、角の画素は線をたどるのに
+要らない。これを除いて、次の追跡が 1<!--n:count--> 本の線を 1<!--n:count--> 画素ずつたどれるようにする。
+
+つながったかたまりごとに、`imp_tools.tracking` が一方の端点からもう一方の端点まで
+歩き、画素の位置を**並び順どおりに**返す。出発点は、画像を左上から行ごとに読んだ
+ときに先に来る端点である。こうして端から順に並べた、繊維 1<!--n:count--> 本分のスケルトンの
+画素の列を、以下では**トラック**と呼ぶ。端点がちょうど 2<!--n:literal in the quoted code--> 個ではないかたまりは
+たどれないので、画像全体の処理は止めずに、ログに書いてそのかたまりだけ飛ばす。
+飛ばしたかたまりは、キンク判定からも計測からも外れる。
+
+```python
+# source: lib/imp_tools.py::remove_bp
+bp = branchedPoints(imgcopy)
+bp_coor = np.where(bp)
+for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
+    imgcopy[
+    max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
+    max(int(bp_y) - remove_size, 0): bp_y + remove_size + 1,
+    ] = 0
+if min_area != 0:
+    tmp_nlabels, tmp_label_image = cv2.connectedComponents(np.uint8(imgcopy))
+    sizes = np.bincount(tmp_label_image.ravel())
+    small_mask = sizes < min_area
+    small_mask[0] = False
+    imgcopy[small_mask[tmp_label_image]] = 0
+```
+
+```python
+# source: lib/imp_tools.py::remove_Lcorner
+corner = np.array([[0, 1, 0],
+                   [1, 1, 0],
+                   [0, 0, 0]])
+...
+for corner_pattern in [corner, corner2, corner3, corner4]:
+    h = cv2.morphologyEx(src, cv2.MORPH_HITMISS, _to_cv2_hitmiss_kernel(corner_pattern))
+    hits += np.where(h > 0, 1, 0).astype(np.uint8)
+Lremoved_img = imgcopy - hits
+```
+
+```python
+# source: lib/imp_tools.py::tracking
+ep = endPoints(imgcopy)
+ep_y, ep_x = np.where(ep)
+if len(ep_y) != 2:
+    raise ValueError(
+        "tracking requires exactly 2 endpoints; "
+        f"detected {len(ep_y)} endpoint(s)"
+    )
+...
+for i in range(np.sum(imgcopy)):
+    imgcopy[y, x] = 0
+    window = imgcopy[y - 1: y + 2, x - 1: x + 2]
+    direction_y, direction_x = np.where(window != 0)
+    if len(direction_y) == 0:
+        break
+    dy = int(direction_y[0]) - 1
+    dx = int(direction_x[0]) - 1
+    y += dy
+    x += dx
+    xtrack.append(x)
+    ytrack.append(y)
+    if x == ep_x_end and y == ep_y_end:
+        break
+```
+
+`remove_bp` が分岐点の周りを消してから追跡するので、キンク検出にも、同じ追跡の
+経路を使う高さの読み取りにも、分岐点のすぐ近くの画素は入らない。これはねらい
+どおりである。交差しているところの高さは、どれか 1<!--n:count--> 本の繊維だけのものではない
+からである。
+
+### 4.2 繊維の中心線を高さの断面から決める
+
+**コード:** `lib/centerline.py` — `centerline.place_centerline`。
+
+追跡したスケルトンは、どの画素が 1<!--n:count--> 本の繊維に属し、どんな順に並ぶかを決める。
+しかし、繊維が*どこを*通っているかを表すものとしては正確ではない。スケルトンは
+二値化したマスクの中心軸なので、マスクの両側の縁のちょうど中間を通る。隣の繊維、
+分岐のところの裾、背景のでこぼこのどれかがマスクを片側だけ広げると、軸もそれに
+つられて動く。さらに、斜め隣も含めてつながった画素の列（8<!--n:definition--> 連結の画素の鎖）なので、
+階段のようなギザギザも加わる。その結果、マスクがたまたま広がっただけの
+まっすぐな繊維に、折れが現れてしまう。
+
+そこでキンクは、スケルトンの画素ではなく、繊維の高さの上に置いた**中心線**で
+判定する。どの画素が 1<!--n:count--> 本の繊維に属すかは引き続きスケルトンが決め、中心線は、
+その各点をどこに置くかだけを決める。
+
+#### 中心線の置き方
+
+既定の方式では、スケルトンの各点を、次の 5<!--n:count--> つの手順で繊維の高さの上へ動かす。
+
+この節では、繊維を横切る向きにとった高さの断面を山の形とみて、そのいちばん高い
+点を**頂点**、山の両側の低いところを**ふもと**と呼ぶ。ふもとの高さの取り方は、
+幅を測る手順 1<!--n:label--> と、位置を決める手順 3<!--n:label--> とで違う（それぞれの手順で説明する）。
+
+1. `centerline.measure_apparent_width` が、繊維の見かけの幅 $W$ を測る。トラックの
+   各点で、トラックの向きに直角な方向に、その点から左右 12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px の範囲で高さの
+   断面をとる。トラックの向きは、その点の前後 3<!--c:lib/centerline.py::_WIDTH_TANGENT_HALF--> 点目どうしを結んだ向きである
+   （`_unit_tangents`）。この向きはスケルトントラックだけから決まり、$W$ を使わない
+   ので、$W$ を使う手順 2<!--n:label--> より先に求められる。各断面で半値全幅（ふもとから
+   測って、頂点までの高さの半分以上ある部分の幅）を求める。ここでのふもとの高さには、
+   断面の値を低い順に並べて下から 10<!--n:literal percentile in centerline.measure_apparent_width--> % の位置にある値を使う。$W$ は、トラック全体でのこの幅の中央値で、繊維
+   ごとに 1<!--n:count--> つの値である。この後の手順の長さはすべて $W$ の何倍かで決めるので、
+   スキャンの大きさが違っても同じ意味になる。
+2. トラックを、標準偏差 $W/4$ のガウス関数でなめらかにし、これを**基準線**とする。
+   基準線の各点は、その点の横方向の位置を測るときの原点になる。基準線の向きから
+   は、測る方向（繊維に直角な方向、法線方向）が決まる。なめらかにした位置を
+   そのまま中心線にはしない。そうすると本物の角まで丸まってしまうからである。
+   中心線の位置は、次の手順で高さから測った横方向のずれ（オフセット）で決まる。
+3. `centerline.refine_centerline` が、その法線に沿って断面を読み（基準線の点から両側に
+   $2.25\,W$）、基準線の点から坂を上って、いちばん近い頂点を見つける。読んだ範囲で
+   いちばん高い点を選ぶわけではないので、もっと高い隣の繊維に中心線を横取りされる
+   ことはない。そのうえで点を、**断面の高さが、ふもとと頂点のちょうど中間の高さ
+   （半値）まで下がる 2<!--n:count--> つの位置の真ん中**に置く。ここでのふもとは、頂点から左右
+   それぞれ $1.5\,W$ 以内の最低値のうち、低いほうである。半値まで下がる位置も、この
+   範囲の中で探す。
+4. この 1<!--n:count--> 本の繊維の位置を決められない断面には「信頼できない」と印を付け、その
+   オフセットは測らずに、周りの信頼できる点から補間する。次の断面がこれにあたる。
+   - 分岐点から $W$ 以内の断面
+   - 半値の幅が $1.5\,W$ を超える断面（繊維が 2<!--n:count--> 本並んでいる）
+   - 基準線の点が、見つけた山の半値の範囲の外にある断面（見つけた山が、この繊維
+     ではなく別の繊維のもの）
+   - 頂点から $1.5\,W$ 以内に、半値まで下がる位置が左右のどちらか一方でも見つからない断面
+   - 坂を上って見つけた頂点が、基準線の点から $0.75\,W$ の範囲（`_CREST_REACH_WIDTHS`）の
+     中に無い断面（離れた頂点は別の物体のもの。境目は $0.75\,W$ から、断面を読む間隔
+     0.25<!--c:lib/centerline.py::_WIDTH_STEP_PX--> px の半分だけ内側にとる）
+   - 山の高さ（頂点とふもとの差）が、この繊維の断面での中央値の
+     0.25<!--c:lib/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> 倍に届かない断面（信号が弱すぎる）
+
+   各点のオフセットは、Whittaker 平滑化で、トラックに沿ってなめらかにつなぐ。これは、
+   測ったオフセット $y_i$ から、ならしたオフセット $z_i$ が離れることと、$z_i$ が隣り合う
+   点どうしで変わることの両方を小さくする計算である。
+
+   $$
+   \min_{z} \; \sum_i w_i\,(z_i - y_i)^2 + \lambda \sum_i (z_{i+1} - z_i)^2
+   $$
+
+   重み $w_i$ は、信頼できる点で 1<!--n:definition-->、信頼できない点で 0<!--n:definition--> であり、すべての点を一度に
+   計算する（`_whittaker_first_order`）。そのため、信頼できない点のオフセットは、
+   両側の信頼できる点からなめらかにつながる値になる（これが補間にあたる）。信頼
+   できる点のオフセットも、少しならされる。$\lambda$ が大きいほど強くならし、
+   $\lambda = (W/4 \div \text{点の間隔})^2$ とする（点の間隔は、トラックの隣り合う点どうしの距離の
+   平均。$W/4$ を点の数に直した値の 2<!--n:definition--> 乗である）。
+5. 中心線の各点を、基準線の点から法線方向にそのオフセットだけ動かした位置に置く。
+   オフセットは $\pm 0.75\,W$ を超えないように切り詰める。ただし、画像のいちばん外側の画素の中心より外には出さない。スキャンの範囲の
+   外へ続く繊維では、手順 2〜4<!--n:label--> が最後の点を画像の縁の外（高さを測っていない
+   位置）へ運んでしまうことがあるからである。
+
+計算の各手順は、コードと一緒に [GUI04 のファイバー計測](gui04_measurements.ja.md)
+§2 で説明している。キンク検出も同じ関数を呼ぶ。
+
+```python
+# source: lib/centerline.py::place_centerline
+width, measured = measure_apparent_width(
+    height, x, y, return_measured=True, aspect=aspect)
+lx, ly, reliable, crest = _refine(
+    height, x, y, width, branch_points, method, aspect)
+return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
+```
+
+**実空間の幾何。** 上の手順と §4.3 のキンク規則は、向き・法線・距離を計算する。
+X と Y の画素サイズが違う走査でこれを画素座標のまま行うと、試料ではなく画素の
+格子の角度が出てしまう。そこで、Y 画素サイズ ÷ X 画素サイズである `aspect`
+（`bundle_schema.pixel_aspect`。記録された走査範囲と保存配列の形状から求める）で
+すべての Y 座標を拡大してから幾何を計算し、高さ画像は画素の行に戻して読む。
+このとき長さは $W$ も含めて X 画素単位になり、中心線は画素座標で返す。走査範囲が
+記録されていない走査は正方画素として扱う。
+
+```python
+# source: lib/bundle_schema.py::pixel_aspect
+if not scan_size_um:
+    return 1.0
+rows, cols = int(stored_shape[0]), int(stored_shape[1])
+return (pixel_size_nm(scan_size_um[1], rows)
+        / pixel_size_nm(scan_size_um[0], cols))
+```
+
+できあがった中心線は、スケルトンの点 1<!--n:count--> つにつき、ちょうど 1<!--n:count--> つの点を持つ。
+そのため、中心線の上で判定したキンクを、バンドルにはスケルトンの画素として保存
+できる。また、描画と計測はすべて中心線を使い、除外や連結（GUI04 で、繊維を
+手で計測から外したり、交差で切れた断片をつないだりする操作）の対象は、スケルトンの
+画素の座標で記録する。
+
+前処理（GUI01 と `cli.py process`）は、キンクを判定するときにこの関数で中心線を
+作る。`fiber_tracking_image.FiberTrackingImage` は、バンドルを開くときに同じ関数で
+中心線を作り直す。だから、画面に出るキンクと、それが載っている中心線は、同じ
+1<!--n:count--> つの計算から来ている。
+
+バンドルには形式のバージョンが記録されており、形式によって、キンクを判定した
+線が違う。バンドルを開くときにどの線の上に繊維を組み立て直すかは、この
+形式で決まる（`bundle_schema.centerline_from_meta`）。どのリリースがどの形式でバンドルを
+書くかは、`CHANGELOG.md` にある。下の表の「スケルトントラック」は、§4.1 で追跡した
+スケルトンの画素の列のことである。形式 1.2<!--n:bundle format version--> 以降では、解析に
+使った中心線の種類がバンドルに記録されている（`bundle_schema.CENTERLINE_KEY`）。
+形式 1.3<!--n:bundle format version--> からは中心線とキンクを実空間の幾何で計算し、読み取り側は
+記録された走査範囲の縦横比で中心線を組み立て直す
+（`bundle_schema.pixel_aspect_from_meta`）。それより古いバンドルは、判定されたときの
+画素座標の幾何で組み立て直す。
+
+| バンドルの形式 | キンクを判定した線 | 組み立て直すときに使う線 |
+|---|---|---|
+| 1.3<!--n:bundle format version--> | 記録された種類の中心線（実空間の幾何） | 同じ中心線（実空間の幾何） |
+| 1.2<!--n:bundle format version--> | 記録された種類の中心線（画素座標の幾何） | 同じ中心線（画素座標の幾何） |
+| 1.1<!--n:bundle format version--> | 既定の中心線（半値の中点） | 既定の中心線 |
+| 1.0<!--n:bundle format version--> | スケルトントラック | 再解析されるまでスケルトントラック |
+
+#### 中心線と一緒に返すもの
+
+`centerline.place_centerline` は、中心線と一緒に、その上で計算する数値を左右する
+3<!--n:count--> つの情報を、`centerline.CenterlineResult` として返す。
+
+- **$W$ と、それが実際に測った値かどうか**: キンク判定の規則の長さは、すべて
+  $W$ の何倍かで決まるので、$W$ がそのまま、その繊維のキンクを判定したときの
+  物差しになる。$W$ には繊維そのものの幅だけでなく、探針による広がりも含まれる。
+  半値まで下がる区間を測れた断面が、トラックの点の半分に満たないとき、または測った $W$ が
+  ゼロか有限の値でないときは、代わりに
+  `centerline.FALLBACK_WIDTH_PX`（8<!--c:lib/centerline.py::FALLBACK_WIDTH_PX--> px）を使う。2<!--c:lib/centerline.py::_MIN_WIDTH_PX--> px
+  （`centerline._MIN_WIDTH_PX`）より細く測られた繊維には、代わりに 2<!--c:lib/centerline.py::_MIN_WIDTH_PX--> px を与える。
+  代わりの値では自身の幅の数倍の尺度でキンクを判定してしまい、測った $W$ のままでは
+  規則の窓が画素の階段の一段ほどの大きさまで縮み、階段や画素のノイズが折れとして読まれる
+  からである。代わりの値は繊維の幅をもとにした値では
+  なく、ただの画素数なので、代わりの値を使ったことを隠さずに知らせる。各繊維は
+  自分の $W$（`Fiber.width_px`、`Fiber.width_measured`）を GUI04 の繊維の一覧と CSV に
+  渡す。バンドルには、画像全体での $W$ の中央値と、代わりの値を使ったかたまりの数を
+  記録する（`bundle_schema.APPARENT_WIDTH_KEY`）。
+- **どの点の位置を実際に決められたか**: 手順 4<!--n:label--> で補間した点は、まっすぐな
+  区間の上に並ぶので、そこではキンクも曲率も見つけられない。各点が信頼できたか
+  どうかの印（`Fiber.line_reliable`）を持ち、信頼できた点の割合が、一覧と CSV に出る。
+- **頂点高さ**: 各点での繊維の高さには、中心線の位置で画像から補間した値では
+  なく、**断面のいちばん高い値**（`CenterlineResult.crest`）を使う。中心線は半値の
+  真ん中にあるので、左右が非対称な断面では、頂点の真上ではなく横にずれ、そこで
+  読んだ高さは頂点より低い。頂点高さは、断面を細かい間隔で読んだ値（周りの 4<!--n:count--> 画素の
+  値から、間の位置の値を縦横に直線で補って求める双線形補間の値）の最大値である。
+  断面を決められなかった点では、補間した
+  点から $W/4$ 以内でいちばん高い値を使う。どちらの点でも、中心線の位置で読んだ高さの
+  ほうが高ければそちらを使うので、頂点高さが中心線上の高さを下回ることは無い。
+  中心線の位置で読むと繊維がどれだけ低く出るかは、[個別データでの評価](validation.ja.md)
+  §4.10 にある。`Fiber.height`、高さプロファイル、
+  すべての高さの統計は、この頂点高さを使う。
+
+#### 別の中心線を選ぶ
+
+標準偏差 $W/4$ でなめらかにする半値の中点は既定の方式だが、`centerline_method`
+（GUI01 の Kinkdetector グループ、`cli.py process --centerline`）で、
+`centerline.CENTERLINE_METHODS` にある 8<!--c:lib/centerline.py::len(CENTERLINE_METHODS)--> 種類の中心線から 1<!--n:count--> つを選べる。
+既定の方式は、合成データと同梱スキャンでの比較を見て、経験的に選んだもので
+ある（[個別データでの評価](validation.ja.md) §4.2、§4.3）。ほかの方式も選べるのは、
+利用者が自分の画像でこの選び方を確かめられるようにするためである。
+
+どの中心線も、どの画素が 1<!--n:count--> 本の繊維に属すかについてはスケルトンの判断をそのまま
+使い、スケルトンの点 1<!--n:count--> つにつき 1<!--n:count--> つの点を返す。断面の読み方（頂点へ上ることと、
+半値の高さで信頼できるかを判定すること）は共通で（`"quarter_max"` と `"centroid"` は
+判定を 1<!--n:count--> つ加える。下を参照）、主に違うのは各点を置く位置である。
+
+それぞれのコードは [GUI04 のファイバー計測](gui04_measurements.ja.md) §2.8 に
+引用している。次の表は、それぞれの中心線が点をどこに置くかをまとめたものである
+（「なめらかにする幅」は、基準線とスケルトンではガウス関数の標準偏差、オフセット
+では手順 4<!--n:label--> の $\lambda$ を決める幅である）。
+
+| `centerline_method` | 各点を置く位置 |
+|---|---|
+| `"half_max_025w"`（既定） | 半値の中点。基準線とオフセットをなめらかにする幅は $W/4$ |
+| `"half_max_05w"` | 同じく半値の中点。なめらかにする幅は $W/2$ |
+| `"skeleton_pixels"` | スケルトンの画素そのもの |
+| `"smoothed_skeleton_05w"`、`"smoothed_skeleton_1w"` | スケルトンを長さ方向になめらかにしたもの。なめらかにする幅は、`_05w` が $W/2$、`_1w` が $W$ |
+| `"quarter_max"` | 高さが 1/4 になる 2<!--n:count--> 点の中点 |
+| `"centroid"` | ふもとより上の高さで重みを付けた重心 |
+| `"crest"` | 断面の頂点の位置（放物線を当てて、断面に沿って値を読んだ点と点の間まで求める） |
+
+置く位置のほかに、次の違いがある。
+
+- `"half_max_05w"` は、基準線とオフセットをなめらかにする幅が $W/2$ である。
+- `"quarter_max"` と `"centroid"` は、自分が読む高さまで断面が下がる位置が、頂点から
+  $1.5\,W$ 以内に左右のどちらか一方でも見つからない断面を、信頼できない点として補間する。
+  そのため、信頼できる点と、それにつれて頂点高さ（信頼できない点では近くの
+  いちばん高い値を使う）が、既定の方式と違うことがある。
+
+断面の形が向きによって違う（異方的な）繊維は、ねじれるにつれて、断面のいちばん
+高い部分を左右交互に向ける。そのため、頂点の位置（`"crest"`）を中心線にすると、
+繊維の軸から左右に揺れる。既定の方式が頂点ではなく半値の中点を使うのは、この
+ためである（[個別データでの評価](validation.ja.md) §4.2）。探針が太いと、この左右の揺れ
+（ねじれにつれて断面の高い部分が左右に移ること）は
+画像そのものに含まれてしまい、高さから読み取るどの中心線でも取り除けない。
+
+キンク判定の規則とその長さ（W の何倍か）は、どの中心線でも同じである。その
+ため、既定の方式より横方向のノイズが大きい中心線は、それだけで折れを多く
+報告する。長さ・高さ・キンクはすべて中心線の選び方で変わるので、違う中心線で
+得た結果どうしを比べることはできない。
+
+### 4.3 各折れを超過回転で判定する
+
+**コード:** `KinkDetector.judge_line`（`KinkDetector.kinks_on_line` は、同じ判定の結果のうち、
+キンクの番号・角度・判定しなかった折れの番号の 3<!--n:count--> つをタプルで返す）。
+
+この節では、中心線が向きを変えているところを**折れ**と呼ぶ。折れはキンクの候補で
+あり、下の規則で認められた折れだけを**キンク**と呼ぶ。
+
+#### 超過回転規則
+
+この規則は、中心線の向き $\theta(s)$ を使う。$s$ は中心線に沿って測った長さ（弧長）
+である。中心線の上に $s$ で 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px ごとに点を取り直し、各点での向きを、標準偏差
+$W/4$ のガウス関数でなめらかにしたものが $\theta(s)$ である
+（`kink_detector._heading_profile`）。弧長で表した位置 $p$ では、$p$ を中心とする窓の
+中で中心線がどれだけ向きを変えるかを、窓のすぐ外側で繊維がもともとどれくらいの
+割合で向きを変えていたかと比べる。
+
+$$
+T(p) = \theta(p + c) - \theta(p - c), \qquad c = 0.75\,W
+$$
+
+$$
+r_{\text{L}} = \frac{\theta(p - c) - \theta(p - c - f)}{f}, \qquad
+r_{\text{R}} = \frac{\theta(p + c + f) - \theta(p + c)}{f}, \qquad f = W
+$$
+
+$$
+E(p) = |T(p)| - 2c \, \max\bigl(0,\ \min(\operatorname{sgn} T(p)\, r_{\text{L}},\ \operatorname{sgn} T(p)\, r_{\text{R}})\bigr)
+$$
+
+$T$ は、窓の中で向きが変わった角度（回転角）である。$r_{\text{L}}$ と $r_{\text{R}}$ は、
+窓の左右の脇で、長さあたりどれだけ向きが変わっているか（回転率）である。窓の長さは
+$2c$ なので、$2c$ に脇の回転率を掛けたものは、「窓の中でも脇と同じ割合で回り続けた
+とき」の回転になる。$\operatorname{sgn} T(p)$（$T$ の符号）を掛けるのは、窓の中と同じ
+向きに曲がっている脇だけを数えるためである。$E$ を**超過回転**と呼ぶ。窓の中での
+回転のうち、脇と同じ割合で回り続けただけでは説明できない分である。
+
+しきい値は、折れの内角で表す。内角は折れの内側の角度で、まっすぐなら 180<!--n:definition--> 度、
+鋭く折れるほど小さい。内角 $\phi_{\text{max}}$ の折れは、向きを $180^\circ - \phi_{\text{max}}$
+だけ変える。そこで折れは
+
+$$
+E \ge 180^\circ - \phi_{\text{max}}
+$$
+
+のときキンクと判定する。$\phi_{\text{max}}$ は `kinkangle_deg`（既定
+150<!--c:lib/pipeline.py::ProcParams.kinkangle_deg--> 度）なので、既定では超過回転が 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度以上必要である。形式 1.0<!--n:bundle format version--> の
+バンドルに使う折れ線規則（§4.6）も、同じ `kinkangle_deg` を内角のしきい値として
+読む。
+`pipeline.build_stages` が、検出器に渡す前にラジアンに直す。キンクとして*保存
+する*角度は、これとは別に、折れの両側の腕の向きから測る（後の「キンクとして保存する角度」を
+参照）。
+
+**なぜ回転そのものではなく超過回転を使うのか。** 窓の中の回転だけを見ると、
+キンクだけでなく、なだらかな曲がりまで拾ってしまう。たとえば半径 $3\,W$ の円弧は、
+$1.5\,W$ 進むあいだに 29<!--x:degrees(2 * 0.75 / 3)--> 度も向きを変える。しかし円弧は、窓の中でも両脇でも
+同じ割合で曲がるので、超過回転はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる。一方、まっすぐな腕にはさまれた
+角では、窓の中の回転がそのまま残る。両脇の回転率のうち*小さいほう*を使うのは、
+曲線が終わるところにある角では、片方の脇は曲がっていてもう片方はまっすぐだが、
+それでも角であることに変わりはないからである。どちらかの脇が、窓の中の回転とは
+逆向きに曲がっている場合は、何も差し引かない。たとえば、2<!--n:count--> つの折れが向きを戻し
+合って階段のような段差をつくる線では、1<!--n:label--> つ目の折れの脇に 2<!--n:label--> つ目の折れが入り、
+その脇は逆向きに回る（図 4<!--n:label--> の右）。
+
+![合成した中心線の向き θ(s) と、回転 T・超過回転 E](images/kink_heading.png)
+
+図 4<!--n:label-->: 合成した 3<!--n:count--> 本の中心線の向き $\theta(s)$（画像を通さず、線を検出器に直接渡した。
+見かけの幅 $W$ は 8<!--n:example--> px）。横軸は弧長を $W$ で割ったもの、縦軸は向き（度）である。
+橙色の帯が窓 $p \pm c$、青い帯が長さ $f$ の左右の脇、破線は「窓の中でも脇の回転率で
+回り続けた」ときの向き（差し引く分）を表す。左は、まっすぐな腕にはさまれた角である。
+脇は回っていないので何も差し引かず、$E = T$ になる。中は、半径 $3\,W$ の円弧である。
+窓の中も脇も同じ割合で回るので、破線は曲線に重なり、$E$ はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる。右は、
+2<!--n:count--> つの折れが向きを戻し合って段差をつくる線の、1<!--n:label--> つ目の折れである。右の脇は 2<!--n:label--> つ目の
+折れで逆向きに回るので、何も差し引かず、$E = T$ になる。各パネルの上に、実際に
+計算した $T$ と $E$ を示す。（作図: `scripts/make_doc_figures.py`。$E$ の式が
+`KinkDetector.judge_line` と同じであることを、その出力と照合して確かめる。）
+
+コードでは、`_heading_profile` が点の取り直し・向きの計算・なめらかにする処理を
+行い、`excess_profile` が任意の位置で $T$ と $E$ を計算する。端の近くでは脇の
+区間が切れて短くなるが、割る長さは $f$ のままである。そのぶん脇の
+回転率は小さく見積もられ、差し引く量も小さくなる。脇を打ち切る位置は中心線の端
+そのものではなく、向きを求めた最初と最後の点（後の「腕のなす角の計算のしかた」の
+$s_0$ と $s_1$）で、端から $\delta$ だけ内側にある（$0.25 \le \delta < 0.75$ px）。
+折れの中心から脇の外側の端までの
+距離は $c + f = 1.75\,W$ で、端から $1.5\,W$ 以内の折れは判定しない（§4.4）。そのため、判定する
+折れのうちこの影響を受けるのは、端から $1.5\,W$〜$1.75\,W + \delta$ にあるものだけである。
+脇が切れる長さは最大 $0.25\,W + \delta$ で、差し引く量は、その長さの $f$（$= W$）に
+対する割合だけ小さくなる。$W$ が $\delta$ より十分大きければ、この割合はおよそ
+$1/4$ である。位置 $p$ を採るのは、次の
+条件をすべて満たすときだけである。
+
+- 両端から $c$ 以上離れている。これより端に近いと、窓が中心線からはみ出して
+  $T$ を計算できない（§4.4 の $1.5\,W$ は、計算できた折れのうち、どこまでを
+  判定するかの範囲である）。
+- $|T(p)|$ がしきい値以上である。$E$ は $|T|$ を超えないので、この条件は次の
+  条件から自動的に満たされる。それでも挙げるのは、コード（`excess_at`）が、計算の軽い
+  この条件を先に調べて候補を絞っているからである。
+- $E(p)$ が、しきい値とノイズ床（後の「尺度とノイズ床」で説明する）の両方以上
+  である。既定ではノイズ床を使わない（0<!--c:lib/kink_detector.py::NOISE_SIGMAS--> である）。
+
+しきい値は、ラジアンで表した $\pi - \phi_{\text{max}}$（`turn_threshold`）である。
+
+```python
+# source: lib/kink_detector.py::_CORE_WIDTHS, _FLANK_WIDTHS, _HEADING_SIGMA_WIDTHS
+_CORE_WIDTHS = 0.75
+_FLANK_WIDTHS = 1.0
+_HEADING_SIGMA_WIDTHS = 0.25
+```
+
+```python
+# source: lib/kink_detector.py::_heading_profile
+seg = np.hypot(np.diff(x), np.diff(y))
+keep = np.concatenate([[True], seg > 1e-9])
+orig = np.nonzero(keep)[0]
+x, y = x[keep], y[keep]
+if x.size < 2:
+    return None
+s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+length = float(s[-1])
+su = np.arange(0.0, length + 1e-9, _HEADING_STEP_PX)
+if su.size < 2:
+    return None
+xu = np.interp(su, s, x)
+yu = np.interp(su, s, y)
+theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
+sm = su[:-1] + 0.5 * _HEADING_STEP_PX
+heading = _smooth_extrapolated(
+    theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
+)
+return orig, s, length, sm, heading
+```
+
+```python
+# source: lib/kink_detector.py::KinkDetector.judge_line
+width = float(width_px)
+c = _CORE_WIDTHS * width
+f = _FLANK_WIDTHS * width
+profile = _heading_profile(x, y, width)
+...
+turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
+curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
+curvature_floor = _CURVATURE_FLOOR_FRAC * turn_threshold / (2.0 * c)
+radius = _SUPPRESS_WIDTHS * width
+def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
+    core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
+    sense = np.sign(core)
+    left = (np.interp(p - c, sm, heading)
+            - np.interp(np.maximum(sm[0], p - c - f), sm, heading)) / f
+    right = (np.interp(np.minimum(sm[-1], p + c + f), sm, heading)
+             - np.interp(p + c, sm, heading)) / f
+    background = np.maximum(0.0, np.minimum(sense * left, sense * right))
+    return core, np.abs(core) - 2.0 * c * background
+grid = sm[(sm >= c) & (sm <= length - c)]
+...
+def excess_at(p: float) -> Optional[float]:
+    if p < c or p > length - c:
+        return None
+    core, excess = excess_profile(np.array([p]))
+    if abs(float(core[0])) < turn_threshold:
+        return None
+    excess = float(excess[0])
+    return excess if excess >= max(turn_threshold, floor) else None
+```
+
+コードの `self.threshold_angle_from_decomposed_indices` は、`kinkangle_deg` をラジアンに直した値で
+ある（`pipeline.build_stages` が渡す）。名前は §4.6 の折れ線の規則の引数と同じだが、
+ここでは超過回転のしきい値 180<!--n:definition--> 度 − `kinkangle_deg`（`turn_threshold`）を作るのに使う。
+`_smooth_extrapolated` は、向きの列をガウス関数でならす前に、列の両端の先を直線で
+延ばしておく補助関数である。端の値をそのままくり返して延ばすと、ならしたときに端の
+値が内側の値に引っぱられるが、直線で延ばせば、まっすぐな端はならしても変わらない。
+`_SUPPRESS_WIDTHS`（$0.75\,W$）は、次の
+「候補の探し方」で、2<!--n:count--> つの候補を同じ折れとみなす距離である。
+
+#### 候補の探し方
+
+$E$ は、候補の位置でだけ計算する。候補は 2<!--n:count--> 種類ある。
+
+- **曲率がまわりより大きくなる点（曲率の極大）**: 曲率とは、向きが長さあたりに
+  変わる速さ $|d\theta/ds|$ のことである。曲率の極大のうち、下限以上のものを候補に
+  する。下限は、しきい値ちょうどの折れが窓全体で持つ平均の曲率の半分、つまり
+  $0.5 \times (\pi - \phi_{\text{max}}) / (2c)$ である
+  （`_CURVATURE_FLOOR_FRAC` = 0.5<!--c:lib/kink_detector.py::_CURVATURE_FLOOR_FRAC-->）。
+- **$|T|$ そのものの極大**: ただし、$0.75\,W$ 以内に、上の曲率の極大から採った
+  候補が無い場所だけに加える。ノイズで曲率の山が 2<!--n:count--> つに割れてしまった角や、
+  回転がそのまま曲線へ続いていく角では、真ん中に曲率の極大が 1<!--n:count--> つも無いから
+  である。両端から $c$ 以上離れた点（`grid`）の上で探す。
+
+$0.75\,W$ より近い候補どうしは、1<!--n:count--> つの折れとみなす。候補を超過回転の大きい
+順に処理するので、そうした組の中では超過回転がいちばん大きいものが残る。
+
+```python
+# source: lib/kink_detector.py::KinkDetector.judge_line
+fine: List[Tuple[float, float]] = []
+for i in range(1, curvature.size - 1):
+    if (curvature[i] >= curvature[i - 1] and curvature[i] > curvature[i + 1]
+            and curvature[i] >= curvature_floor):
+        excess = excess_at(float(sm[i]))
+        if excess is not None:
+            fine.append((excess, float(sm[i])))
+coarse: List[Tuple[float, float]] = []
+if grid.size >= 3:
+    window_turn = np.abs(np.interp(grid + c, sm, heading)
+                         - np.interp(grid - c, sm, heading))
+    for i in range(1, grid.size - 1):
+        if (window_turn[i] >= window_turn[i - 1]
+                and window_turn[i] > window_turn[i + 1]
+                and window_turn[i] >= turn_threshold):
+            p = float(grid[i])
+            excess = excess_at(p)
+            if excess is not None and all(abs(p - q) > radius for _, q in fine):
+                coarse.append((excess, p))
+kept: List[Tuple[float, float]] = []
+for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
+    if all(abs(p - q) > radius for _, q in kept):
+        kept.append((excess, p))
+```
+
+#### キンクとして保存する角度
+
+キンクかどうかを決めるのは角度ではなく $E$ なので、保存された角度が
+`kinkangle_deg` 以下になるとは限らない。
+
+バンドルにキンクの角度として保存する値（`ka`）は、180<!--n:definition--> 度から超過回転を引いた値では
+ない。折れの両側にのびる 2<!--n:count--> 本の部分（この節では**腕**と呼ぶ。§3.3〜§3.5 の腕とは別の
+もの）がなす内角である（`KinkDetector.judge_line`）。各腕の向きは、折れの位置から $W$ の
+半分だけ離れたところ（探針が折れを丸めてしまう範囲の外側）から、$W$ 1<!--c:lib/kink_detector.py::_ARM_LENGTH_WIDTHS--> 個分の長さの
+区間で平均した向きである。区間は次の折れの手前で打ち切る。こうして、近くにある
+次の折れ（たとえば、2<!--n:count--> つの折れが向きを戻し合って段差をつくるときの 2<!--n:label--> つ目の折れ）
+の曲がりが、腕の向きに入り込まないようにする（図 5<!--n:label-->）。判定に使った超過回転も、
+角度の隣に保存する（§4.5）。
+
+![段差をつくる一対の折れと、最初の折れの腕](images/kink_arms.png)
+
+図 5<!--n:label-->: それぞれ 45<!--n:example--> 度曲がる 2<!--n:count--> つの折れが段差をつくる、合成の中心線（画像を通さず、
+線を検出器に直接渡した。見かけの幅 $W$ は 8<!--n:example--> px、折れの間隔は $1.375\,W$）。
+青が 1<!--n:label--> つ目の折れの左の腕、橙が右の腕で、右の腕は 2<!--n:label--> つ目の折れの手前
+（$p_{\text{next}} - g$）で打ち切ってある。点線は、打ち切らなかった場合の右の腕である。
+打ち切らないと、腕の向きに 2<!--n:label--> つ目の折れの曲がりが入り込み、角度は描いた角より
+大きく（浅く）読まれる。図の上に、描いた角の内角、保存された角度、打ち切らなかった
+場合の角度を示す。（作図: `scripts/make_doc_figures.py`。腕から読んだ角度を、
+`KinkDetector.judge_line` が保存する角度と照合して確かめる。）
+
+**腕のなす角の計算のしかた**
+
+中心線の上で、弧長の位置 $p$ にある折れを考える。$g = 0.5\,W$（`_ARM_GAP_WIDTHS`）、$a = 1.0\,W$
+（`_ARM_LENGTH_WIDTHS`）とすると、2<!--n:count--> 本の腕は次の弧長の区間である。
+
+$$
+A_{\text{L}} = \bigl[\max(s_0,\ p - g - a,\ p_{\text{prev}} + g),\ p - g\bigr],
+\qquad
+A_{\text{R}} = \bigl[p + g,\ \min(s_1,\ p + g + a,\ p_{\text{next}} - g)\bigr]
+$$
+
+ここで、
+
+- $s_0$ と $s_1$ は、向きを求めた最初の点と最後の点の位置である（始まりの端から
+  0.25<!--x:0.5 / 2--> px、終わりの端から 0.25〜0.75<!--x:[0.5 / 2, 0.5 * 1.5]--> px 内側）。
+- $p_{\text{prev}}$ と $p_{\text{next}}$ は、候補を 1<!--n:count--> つにまとめた後に残った折れ（端の
+  そばで判定しなかったものも含む）のうち、前後でいちばん近いものである。無ければ、
+  その項は使わない。
+
+各腕の向き $\bar\theta$ は、区間の中に等間隔に取った 16<!--n:literal in the quoted code--> 点で、なめらかにした後の
+向きを読み、平均したものである。内角は
+
+$$
+\phi = \max\bigl(0,\ \pi - |\bar\theta_{\text{R}} - \bar\theta_{\text{L}}|\bigr)
+$$
+
+である。どちらかの区間が $0.25\,W$（`_ARM_MIN_WIDTHS`）より短いとき、つまり
+2<!--n:count--> つの折れが近すぎて間に腕が取れないときは、代わりに $\phi = \pi - E$ を保存
+する。そのため `ka` には、腕から読んだ角度と、$\pi - E$ の角度の 2<!--n:count--> 種類が混ざる。
+どちらで求めたかを示す印は保存されない。ただし、各キンクの超過回転 $E$ も `ke` として
+一緒に保存されるので、`ka` が $\pi - $`ke` と一致するかどうかで確かめられる。
+角度は最後に $[10^{-6},\ \pi - 10^{-6}]$ rad の範囲に収め、ラジアンのまま `ka` に
+書き込む。折れの位置は、弧長で $p$ にいちばん近い中心線の点とし、キンクの位置
+（`kp`）には、その点に対応するスケルトンの画素を書く。2<!--n:count--> つの折れが同じ点に
+重なったときは、超過回転の大きいほうを残す。
+
+`measure.compute_fiber_stats` は角度を度に直し（`FiberStats.kink_angles_deg`）、
+繊維ごとの値を書き出す CSV にはこの値が入る。`measure.fiber_kink_angle` はその
+中央値を繊維ごとの代表値とする。GUI03（多くの画像の繊維の値を集めて、グループ
+どうしで比べる画面）は、集計単位が kink のときは各キンクの角度をそのまま、fiber の
+ときはこの繊維ごとの中央値を、image のときは繊維ごとの中央値を画像ごとにさらに
+中央値にした値を、ヒストグラムにする。
+
+```python
+# source: lib/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS
+_ARM_GAP_WIDTHS = 0.5
+_ARM_LENGTH_WIDTHS = 1.0
+_ARM_MIN_WIDTHS = 0.25
+```
+
+```python
+# source: lib/kink_detector.py::_arm_interior_angle
+gap = _ARM_GAP_WIDTHS * width
+arm = _ARM_LENGTH_WIDTHS * width
+left_lo = max(float(sm[0]), p - gap - arm)
+if prev_bend is not None:
+    left_lo = max(left_lo, prev_bend + gap)
+left_hi = p - gap
+right_lo = p + gap
+right_hi = min(float(sm[-1]), p + gap + arm)
+if next_bend is not None:
+    right_hi = min(right_hi, next_bend - gap)
+shortest = _ARM_MIN_WIDTHS * width
+if left_hi - left_lo < shortest or right_hi - right_lo < shortest:
+    return float("nan")
+def mean_heading(lo: float, hi: float) -> float:
+    return float(np.mean(np.interp(np.linspace(lo, hi, 16), sm, heading)))
+turn = abs(mean_heading(right_lo, right_hi) - mean_heading(left_lo, left_hi))
+return max(np.pi - turn, 0.0)
+```
+
+```python
+# source: lib/kink_detector.py::KinkDetector.judge_line
+margin = END_MARGIN_WIDTHS * width
+positions = sorted(q for _, q in kept)
+...
+for excess, p in kept:
+    index = int(orig[int(np.argmin(np.abs(s - p)))])
+    if index in taken:
+        continue
+    taken.add(index)
+    if margin <= p <= length - margin:
+        before = [q for q in positions if q < p]
+        after = [q for q in positions if q > p]
+        angle = _arm_interior_angle(
+            sm, heading, p, width,
+            max(before) if before else None,
+            min(after) if after else None,
+        )
+        if not np.isfinite(angle):
+            angle = np.pi - excess
+        kinks.append((index, angle, excess))
+    else:
+        unjudged.append(index)
+kinks.sort()
+kink_indices = np.array([k for k, _, _ in kinks], dtype=np.intp)
+kink_angles = np.clip(
+    np.array([a for _, a, _ in kinks], dtype=np.float64),
+    _MIN_INTERIOR_ANGLE, np.pi - _MIN_INTERIOR_ANGLE,
+)
+kink_excess = np.array([e for _, _, e in kinks], dtype=np.float64)
+```
+
+```python
+# source: lib/measure.py::compute_fiber_stats
+angles = tuple(float(np.degrees(a)) for a in f.kink_angles)
+```
+
+```python
+# source: lib/measure.py::fiber_kink_angle
+if not stat.kink_angles_deg:
+    return float("nan")
+return float(np.median(stat.kink_angles_deg))
+```
+
+#### 尺度とノイズ床
+
+規則の長さはすべて $W$ の何倍かで決まる。$W$ は、画像で見分けられる
+細かさの限界（分解能）でもある。探針はどの繊維もおよそ $W$ の幅に広げて写すので、
+繊維そのものがどれほど鋭く折れていても、角は中心線の上でおよそ $W$ の長さに
+広がる。それよりずっと近い 2<!--n:count--> つの折れは、見分けられない。したがって、$W$ が
+十分な画素数で写っている限り、同じ繊維を別の画素の大きさで撮っても、同じ
+物差しで判定することになる。ただし、それぞれの長さを $W$ の何倍に
+するかは理論から一つに決まるものではない。同梱スキャンを目で見て作った基準で
+確かめた、経験的な値である（[個別データでの評価](validation.ja.md) §4.4）。
+
+$W$ ではなく画素の数で決まっているのは、次のものである。
+
+- $W$ を測る手順の中の長さ: 幅を測るときに断面を読む範囲（トラックから
+  ±12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px）、$W$ を測れなかったときの代わりの値 `centerline.FALLBACK_WIDTH_PX`
+  （8<!--c:lib/centerline.py::FALLBACK_WIDTH_PX--> px）など
+- 点を取る間隔: 断面は 0.25<!--c:lib/centerline.py::_WIDTH_STEP_PX--> px、向きは 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px
+
+`kink_decompose_px` は、この規則では使わない。使うのは形式 1.0<!--n:bundle format version--> のバンドルの
+折れ線規則だけである（§4.6）。
+
+**中心線ごとのノイズ床（既定では無効）**
+
+ノイズ床とは、ノイズだけでも出てしまう
+大きさの目安のことである。中心線ごとにこれを決める仕組みも用意してある
+（`NOISE_SIGMAS`、`KinkJudgement.noise_excess`）。中心線全体で超過回転がどれくらい
+ばらつくかを、中央絶対偏差（中央値からのずれの絶対値の中央値）の 1.4826<!--n:literal in KinkDetector.judge_line; MAD to Gaussian standard deviation--> 倍
+（ばらつきが正規分布なら、その標準偏差にあたる）として求め、折れの超過回転が
+そのばらつきの `NOISE_SIGMAS` 倍を超えることを求めるものである。既定では**無効**である（`NOISE_SIGMAS` = 0<!--c:lib/kink_detector.py::NOISE_SIGMAS-->）。
+無効にした理由は [個別データでの評価](validation.ja.md) §4.7 にある。
+
+### 4.4 端のそばの折れは判定せずに示す
+
+超過回転がしきい値に届いた折れでも、中心線の端から $1.5\,W$ 以内に中心があるものは、
+**判定しない**（キンクとして数えない）。理由は 2<!--n:count--> つある。
+
+- 端に近い折れでは、端の側の腕が短くなる。目で見た基準（同梱のスキャンの高さ画像で、
+  はっきりしたキンクを目で印した参照データ。[個別データでの評価](validation.ja.md) §4.4）で、
+  折れをはっきりしたキンクと呼ぶのに要した長さに、腕が届かない。
+- トラックの端には、繊維の本当の端のほかに、§4.1 の `imp_tools.remove_bp` が交差の
+  ところで切った切り口もある。切り口では、中心線が分岐のところの裾につられて
+  曲がることがある。
+
+この $1.5\,W$ という範囲は、経験的に選んだ値である
+（[個別データでの評価](validation.ja.md) §4.9）。
+
+こうした折れも、捨てずに残しておく。`KinkDetector.kinks_on_line` はこれを別にして
+返し、バンドルにも別に保存する（`up`）。各繊維には `Fiber.unjudged_indices` として
+渡る。GUI04 はこれを灰色の中が空いた丸で描く。こうして、「しきい値に届いたが、端に
+近いので判定しなかった」ものと、「しきい値に届かなかった」もの（どこにも記録しない）を
+区別できる。キンクの数・密度・角度は、
+GUI04 の一覧でも CSV でも、判定したキンクだけから求め、判定しなかった折れは入れない。
+判定しなかった折れの数は、キンクとは別に、GUI04 の一覧の `unjudged` 列と CSV の
+`unjudged_count` 列に出す。
+
+GUI04 では、繊維を連結したときと、高さによる絞り込みをしたときに、組み立て直した
+繊維に同じ規則をもう一度かける。高さによる絞り込みとは、高さの範囲を指定し、
+その範囲に入る部分だけを繊維から取り出す機能である
+（`fiber_connector.filter_fibers_by_height`）。連結した繊維が切り口をつなげば、その
+折れはもう端のそばではなくなり、判定される。反対に、高さによる絞り込みは繊維を
+切るので、新しくできた端のそばの折れは判定されなくなる。
+
+### 4.5 キンクのしきい値も結果と一緒にバンドルに保存する
+
+キンクのパラメータは、解析時の設定としてバンドルの中に書き込まれ（`params`）、
+後で `bundle_schema.kink_params_from_meta` がそれを読み出す（`lib.measure` がバンドルを
+開くときに読み、`fiber_tracking_image.FiberTrackingImage` に渡す）。バンドルを開いた後で
+キンクを計算し直すときは、このうち `kinkangle_deg` を必ず使う。バンドルに入っていない
+トラック（交差をまたいで連結した
+繊維や、高さによる絞り込みで切り出した繊維の一部）でキンクを計算し直す
+ときは、保存してあるキンクの点を生んだのと同じ規則を使わなければならないから
+である。その規則を、保存したキンクと一緒に持ち運べる場所は、バンドルしかない。
+`kink_decompose_px` も読み出すが、使うのは形式 1.0<!--n:bundle format version--> のバンドルのときだけである
+（§4.6）。
+
+キンクのパラメータを `_param.json`（バンドルの隣に置くファイル）から読まないのは、わざとで
+ある。このファイルは解析の*入力*であり、解析の後でも書き換えられる。そこから
+読むと、解析をやり直していないのに、ファイルを書き換えただけで連結した繊維の
+キンクが変わってしまう。
+
+バンドルは、各キンクの角度 `ka` の隣に、判定に使った超過回転（`ke`、
+`KinkJudgement.kink_excess`）も保存する。角度は折れの形を表し、超過回転は規則が
+実際に試した量を表す。両方あれば、規則を実行し直さなくても、各キンクがしきい値
+をどれだけ超えていたかを確かめられる。
+
+### 4.6 古い形式（1.0）のバンドルで使う折れ線の規則
+
+形式 1.0<!--n:bundle format version--> のバンドルのキンクは、スケルトントラックの上で、折れ線規則によって
+判定されている。`KinkDetector._binary_decompose_simple` が、**Douglas–Peucker** 法の
+考え方でトラックを折れ線に単純化する。弦（折れ線の辺）から
+`kink_decompose_px`（既定 3.0<!--c:lib/pipeline.py::ProcParams.kink_decompose_px--> px）以上離れたトラックの点があれば、そこに頂点を
+加える。`KinkDetector._detect_kink_from_decomposed_indices` は、頂点のうち、内角
+$\phi$ が `kinkangle_deg` 以下で、しかも直線から曲がっている分 $\pi - \phi$ が、頂点の
+位置の誤差から来る角度の誤差より大きいものを残す。
+
+$$
+\pi - \phi > \frac{2d}{\min(A_{\text{prev}},\, A_{\text{next}})}
+$$
+
+ここで $d$ は `kink_decompose_px`、$A_{\text{prev}}$ と $A_{\text{next}}$ は頂点の前後の辺
+（ここでの腕）の長さである。単純化は頂点の位置を $d$ の精度でしか決めないので、
+頂点が $d$ ずれると、長さ $A$ の腕は約 $d/A$ ラジアン傾く。腕は頂点の両側に
+1<!--n:count--> 本ずつあるので、内角は約 $2d/A$ 動く。式の右辺はこの誤差である。
+
+この規則は、画素の許容誤差のほかに物差しを持たない。そのため、なめらかな円弧も
+頂点で区切って、キンクとして報告することがある。また、スケルトンの上で判定する
+ので、画素の鎖の階段状のギザギザや、幅の広いところでの線のふらつきといった、
+繊維そのものには無い折れも報告することがある。形式 1.0<!--n:bundle format version--> のバンドルは、解析し
+直すまでスケルトントラックと保存済みのキンクをそのまま使い
+（`bundle_schema.centerline_from_meta`）、その中でつなぎ直した繊維もこの規則で
+判定する（`KinkDetector.kinks_and_decomposed_from_track`）。こうして、1<!--n:count--> 枚の画像の
+中に 2<!--n:count--> つの規則のキンクが混ざることはない。
+
+コードでは、折れ線は両端の 2<!--n:literal in the quoted code--> 点から始まる。弦ごとに、その弦からいちばん遠い
+トラックの点を調べ、`threshold_distance`（`kink_decompose_px`）以上離れていれば
+頂点に加える。これを、どの点も自分の弦から `threshold_distance` 未満に収まる
+まで繰り返す。その後、内側の各頂点の角度を調べる。
+
+```python
+# source: lib/kink_detector.py::KinkDetector._binary_decompose_simple
+decomposed_indices = [0, n_pts - 1]
+updated = True
+while updated:
+    updated = False
+    for n, (i, j) in enumerate(zip(decomposed_indices[:-1], decomposed_indices[1:])):
+        if j - i < 2:
+            continue
+        ax = cx[i]; ay = cy[i]
+        bx = cx[j]; by = cy[j]
+        abx = bx - ax
+        aby = by - ay
+        length_ab = (abx * abx + aby * aby) ** 0.5
+        if length_ab == 0.0:
+            continue
+        xs = cx[i + 1:j]
+        ys = cy[i + 1:j]
+        dist = np.abs(abx * (ys - ay) - aby * (xs - ax)) / length_ab
+        k = int(dist.argmax())
+        farthest_distance = dist[k]
+        if farthest_distance == 0:
+            continue
+        elif farthest_distance >= threshold_distance:
+            added_indices = [k + i + 1]
+            decomposed_indices = decomposed_indices[:n + 1] + added_indices + decomposed_indices[n + 1:]
+            updated = True
+            break
+```
+
+```python
+# source: lib/kink_detector.py::KinkDetector._detect_kink_from_decomposed_indices
+v1x = cx[prev_idx] - cx[mid_idx]
+v1y = cy[prev_idx] - cy[mid_idx]
+v2x = cx[next_idx] - cx[mid_idx]
+v2y = cy[next_idx] - cy[mid_idx]
+dot = v1x * v2x + v1y * v2y
+norm1 = np.sqrt(v1x ** 2 + v1y ** 2)
+norm2 = np.sqrt(v2x ** 2 + v2y ** 2)
+angles = np.arccos(dot / (norm1 * norm2))
+mask = angles <= threshold_angle
+arm = np.minimum(norm1, norm2)
+with np.errstate(divide="ignore", invalid="ignore"):
+    angular_error = np.where(arm > 0.0,
+                             2.0 * self.threshold_distance / arm,
+                             np.inf)
+mask &= (np.pi - angles) > angular_error
+return mid_idx[mask], angles[mask]
+```
+
+---
+
+## 5. 前処理では行わないこと（計測は別の場所で行う）
+
+ここまでの処理が作るのは、画像（背景補正後の高さ、マスク、スケルトン）と点の
+一覧（端点、分岐点、キンク）である。そこから数値を計算する作業は別の場所で行う。
+この役割分担をはっきりさせてあるので、画像を解析し直さなくても計測だけを
+やり直せる。
+
+- **繊維ごとの計測**（繊維に沿った長さ、高さの統計、まっすぐさ、曲率、キンクの密度）は
+  `lib/measure.py` にあり、GUI03、GUI04、`cli.py measure` が同じものを使う。どの
+  繊維も §4.2 の中心線に沿って測る（形式 1.0<!--n:bundle format version--> のバンドルでは、§4.2 の表の
+  とおりスケルトントラックに沿って測る）。中心線は、バンドルを開くときに
+  `fiber_tracking_image.FiberTrackingImage` が、保存してあるスケルトンと高さから
+  作り直す。次の 2<!--n:count--> つの決まりは、§4.1 の切り方と §4.4 の判定範囲に合わせたもので
+  ある。
+  - **高さの統計**: §4.2 の頂点高さについて取り、繊維の本当の端ではなく切り口で
+    ある端では、最後の $W$ の分を除く（`measure.height_sample_mask`）。
+    §4.1 が消すのは分岐点の周りの 3<!--c:lib/imp_tools.py::remove_bp(remove_size)|2 * v + 1-->×3<!--c:lib/imp_tools.py::remove_bp(remove_size)|2 * v + 1--> 画素だけだが、
+    交差での相手繊維の裾はその先まで広がるため、切り口の近くの標本は一部が相手の
+    繊維の高さである。テスト入力では、切り口の高さは繊維自身の高さより持ち上がり、
+    幅ひとつ分ほどのうちに戻った（[個別データでの評価](validation.ja.md) §4.11）。中央値は
+    その影響をほとんど受けないが、最大値は交差の高さを拾ってしまう。
+    交差で切れた断片をつなぐ処理（GUI04 の連結）が、断片と断片の間を埋めるために
+    補間した高さも、画像から測った値ではないので除く。
+  - **キンクの密度**（`measure.fiber_kink_density`）: **判定した**長さ、つまり繊維に
+    沿った長さから両端の $1.5\,W$ ずつを引いた長さで割る。§4.4 のとおり、それより
+    端に近い折れは判定しないからである。繊維全体の長さで割ると、判定していない
+    両端の分だけ値が小さく出て、繊維が短いほどそのずれは大きくなる。
+- 交差で切れた**断片をつなぎ直す処理**は `lib/fiber_connector.py` にある。つなぐ
+  相手を探すのは GUI04 だけで、ほかのところは、その探索で記録した連結の情報を
+  そのまま使う。
+- **手で除外する処理**は `lib/fiber_selection.py` にある。
+- **画素の大きさ**を使うのは計測のときだけである。ここまでの各段階は、既定では
+  使わないリッジ回収（§2.6。設定値が nm なので、画素の大きさが分からなければ
+  実行しない）を除いて、画素を単位にしている。だからこそ、スキャンの大きさが
+  記録されていてもいなくても、各段階のパラメータは同じ意味を持つ。その裏返しとして、
+  同じパラメータファイルでも、スキャンの大きさによって実際の長さは変わる。たとえば
+  とげの長さの上限 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px は、1<!--n:count--> 辺 1024<!--n:example--> 画素で撮った場合、走査範囲が 2<!--n:example--> µm なら
+  約 23<!--x:12 * 2000 / 1024--> nm、10<!--n:example--> µm なら約 117<!--x:12 * 10000 / 1024--> nm にあたる。バンドルには、解析に使った
+  設定（`bundle_schema.PARAMS_KEY`）とスキャンの大きさ（`bundle_schema.SPATIAL_CALIBRATION_KEY`）が記録されるので、画素で
+  決めた各設定が何 nm にあたったかは、そこから計算できる。走査範囲の違う画像どうしを
+  比べるときは、2<!--n:count--> つのバンドルの各段階の設定が、実際の長さとして同じだったかどうかを
+  これで確かめられる。
+
+## 6. 結果を再現する
+
+このソフトウェアが出す数値を再現するには、元の測定データと、次の 3<!--n:count--> つの記録が要る。
+
+| 記録 | 記録する内容 |
+|---|---|
+| `<input_stem>_param.json` | 解析に使ったすべての `ProcParams` の項目。解析をやり直すときに読み込む入力で、項目の名前は変えないことにしているので、古いファイルも読み込める。解析の後でも書き換えられるので、解析に使った値の記録としては、バンドルの中の値を見る（§4.5）。 |
+| `<input_stem>.b2z` | 各段階の出力（画像と点の一覧）、バンドルの形式のバージョン、キンクを判定した中心線（形式 1.2<!--n:bundle format version--> から）、スキャンの大きさとその出どころ、一部の走査ラインだけを解析した場合はその範囲（GUI01 の走査ライン範囲、または `cli.py process --rows` で指定する）、および解析に使ったパラメータ。元の測定データのファイル名と SHA-256 ハッシュ、その読み込み方も記録されるので、再解析に使うファイルが同じものかを確かめられる。 |
+| ソフトウェアのバージョン | バンドルに記録される。数値が変わる変更は `CHANGELOG.md` にはっきり書かれる。 |
+
+Python と依存ライブラリのバージョンはバンドルに記録されない。テストが通ることを
+確かめた組み合わせは `requirements.lock.txt` に固定してある。
+
+解析の出力を変える変更は、再現性を壊す変更として扱う。プログラムの使い方が
+変わるかどうかに関係なく、その変更が入ったバージョンの `CHANGELOG.md` にはっきり書く。

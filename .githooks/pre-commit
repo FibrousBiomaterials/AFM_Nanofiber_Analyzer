@@ -4,14 +4,45 @@
 #      machine-local absolute paths, and locally defined blocked words.
 #   2. Changelog — a change to the strict-regression goldens (i.e. the
 #      numeric results moved) must come with a CHANGELOG.md entry.
-# A finding in either check blocks the commit.
+#   3. Algorithm docs — a change to one of the four algorithm modules must come
+#      with an update to docs/algorithms.md (or its Japanese counterpart), and
+#      every code excerpt the document quotes must still match the code.
+#   4. GUI04 measurement docs — docs/gui04_measurements.md quotes the code that
+#      places GUI04's centerline and computes its displayed values. A change to
+#      what a quoted symbol computes, or an excerpt that no longer matches the
+#      code, blocks the commit until the document is updated.
+#   5. Numbers in the algorithm and evaluation docs — every number in
+#      docs/algorithms*.md and docs/validation*.md must carry a source marker that still matches what it cites, and the
+#      pending list of unverified lines may only shrink
+#      (scripts/check_doc_numbers.py).
+#   6. Versions — the package version must be later than the last release tag
+#      and the same in pyproject.toml and lib/__init__.py; a bundle-format bump
+#      must be listed in SUPPORTED_BUNDLE_VERSIONS, CHANGELOG.md [Unreleased]
+#      and both READMEs, with at least a MINOR version step; removing a
+#      ProcParams field needs a MAJOR step (scripts/check_versions.py).
+# A finding in any check blocks the commit.
 # The pre-push hook remains the final net for check 1: it also covers commit
 # messages and merge commits, which this hook cannot see.
 # コミット前の確認をステージ済み差分に対して順に実行する。
 #   1. 機微情報 — 認証情報・個人情報・ローカル絶対パス・ローカル定義の NG ワード。
 #   2. CHANGELOG — 厳密回帰テストの golden 値が変わる(= 数値結果が変わる)変更には
 #      CHANGELOG.md への追記を必須にする。
-# どちらかで検出された場合はコミットを中止する。
+#   3. アルゴリズム解説 — アルゴリズム 4 モジュールの変更には
+#      docs/algorithms.md(または日本語版)の更新を必須にし、文書が引用する
+#      コード片がコードと一致していることも確認する。
+#   4. GUI04 計測解説 — docs/gui04_measurements.md は GUI04 の中心線と表示値を
+#      計算するコードを引用している。引用シンボルの計算内容が変わった場合や、
+#      引用がコードと一致しなくなった場合は、文書を更新するまでコミットを中止する。
+#   5. アルゴリズム解説と評価文書の数値 — docs/algorithms*.md と docs/validation*.md の
+#      すべての数値に、今も引用先と
+#      一致する出典の印が要る。未検証の行の一覧は減る方向にしか変えられない
+#      (scripts/check_doc_numbers.py)。
+#   6. バージョン — パッケージの版は最新のリリースタグより後で、pyproject.toml と
+#      lib/__init__.py で一致していなければならない。バンドル形式を上げたら
+#      SUPPORTED_BUNDLE_VERSIONS・CHANGELOG.md の [Unreleased]・両 README に記載し、
+#      版を少なくとも MINOR 上げる。ProcParams のフィールド削除には MAJOR が要る
+#      (scripts/check_versions.py)。
+# いずれかで検出された場合はコミットを中止する。
 # 1 についてはコミットメッセージとマージコミットをこのフックでは検査できない
 # ため、pre-push フックが最終防衛線として引き続き検査する。
 #
@@ -28,10 +59,14 @@ set -u
 repo_root=$(git rev-parse --show-toplevel) || exit 1
 checker="$repo_root/scripts/check_sensitive.py"
 changelog_checker="$repo_root/scripts/check_changelog.py"
+algorithm_doc_checker="$repo_root/scripts/check_algorithm_docs.py"
+gui04_doc_checker="$repo_root/scripts/check_gui04_docs.py"
+doc_number_checker="$repo_root/scripts/check_doc_numbers.py"
+version_checker="$repo_root/scripts/check_versions.py"
 
 # Fail closed: a missing checker script also blocks the commit.
 # フェイルクローズ方針: 検査スクリプトが無い場合もコミットを中止する。
-for script in "$checker" "$changelog_checker"; do
+for script in "$checker" "$changelog_checker" "$algorithm_doc_checker" "$gui04_doc_checker" "$doc_number_checker" "$version_checker"; do
     if [ ! -f "$script" ]; then
         echo "pre-commit: $script not found; blocking commit (fail-closed)." >&2
         exit 1
@@ -59,4 +94,12 @@ fi
 # 直している最中に CHANGELOG の指摘が混ざらないようにする。
 $py "$checker" --staged || exit $?
 
-exec $py "$changelog_checker" --staged
+$py "$changelog_checker" --staged || exit $?
+
+$py "$algorithm_doc_checker" --staged || exit $?
+
+$py "$gui04_doc_checker" --staged || exit $?
+
+$py "$doc_number_checker" --staged || exit $?
+
+exec $py "$version_checker" --staged

@@ -3,12 +3,12 @@
 Save and load NumPy arrays with blosc2 compression.
 blosc2 圧縮を用いて NumPy 配列を保存・読み込みする。
 
-This module centralizes the legacy single-array payload helpers
-(`save_blosc2` / `load_blosc2`) and the current multi-array `.b2z` bundle API
-used by the pipeline, CLI, measurement layer, and GUI plugins.
-本モジュールは、従来の単一配列 payload ヘルパー
-（`save_blosc2` / `load_blosc2`）と、パイプライン・CLI・計測層・GUI
-プラグインが使う現行の複数配列 `.b2z` バンドル API を一元管理する。
+This module centralizes the single-array payload helpers
+(`save_blosc2` / `load_blosc2`) and the multi-array `.b2z` bundle API used by
+the pipeline, CLI, measurement layer, and GUI plugins.
+本モジュールは、単一配列 payload ヘルパー（`save_blosc2` / `load_blosc2`）と、
+パイプライン・CLI・計測層・GUI プラグインが使う複数配列 `.b2z` バンドル API を
+一元管理する。
 
 Notes
 -----
@@ -76,11 +76,6 @@ def save_blosc2(path: str, x: np.ndarray) -> None:
     x
         NumPy array to be saved.
         保存対象の NumPy 配列。
-
-    Returns
-    -------
-    This function writes data to disk and returns nothing.
-    この関数はディスクに書き込みを行い、戻り値は持たない。
     """
     # Empty arrays must bypass blosc2 packer due to known crash behavior.
     # 既知のクラッシュ挙動があるため、空配列は blosc2 圧縮を回避する。
@@ -102,6 +97,23 @@ def _check_size_limit(declared_bytes: int, limit: int | None, path: str) -> None
     """
     Raise when an array's declared size exceeds `limit`.
     配列の宣言サイズが `limit` を超える場合に例外を送出する。
+
+    Parameters
+    ----------
+    declared_bytes
+        Decompressed size the array declares, in bytes.
+        配列が宣言する展開後のサイズ（バイト）。
+    limit
+        Largest size allowed, in bytes; ``None`` disables the check.
+        許容する最大サイズ（バイト）。``None`` なら検査しない。
+    path
+        File the array is read from, named in the error message.
+        配列を読むファイル。エラーメッセージに示す。
+
+    Raises
+    ------
+    ValueError
+        If `declared_bytes` exceeds `limit`.
     """
     if limit is not None and declared_bytes > limit:
         raise ValueError(
@@ -117,12 +129,20 @@ def _npy_declared_bytes(path: str) -> int | None:
     Read a `.npy` header's declared array size in bytes, without loading it.
     `.npy` ヘッダが宣言する配列サイズ（バイト）を、読み込まずに取得する。
 
+    Parameters
+    ----------
+    path
+        `.npy` file to inspect.
+        調べる `.npy` ファイル。
+
     Returns
     -------
-    Declared byte count, or None when the header format version is one this
-    function cannot parse (the caller then lets `np.load` report the problem).
-    宣言バイト数。ヘッダの形式バージョンを解釈できない場合は None（呼び出し側は
-    `np.load` に問題を報告させる）。
+    int or None
+        Declared byte count, or None when the header format version is one
+        this function cannot parse (the caller then lets `np.load` report the
+        problem).
+        宣言バイト数。ヘッダの形式バージョンを解釈できない場合は None（呼び出し側は
+        `np.load` に問題を報告させる）。
 
     Notes
     -----
@@ -176,8 +196,9 @@ def load_blosc2(
 
     Returns
     -------
-    Loaded NumPy array.
-    読み込まれた NumPy 配列。
+    ndarray
+        Loaded NumPy array.
+        読み込まれた NumPy 配列。
 
     Raises
     ------
@@ -233,9 +254,9 @@ def load_blosc2(
 # 内部的には `blosc2.TreeStore` を使い、階層キー（例: "/calibrated",
 # "/binarized"）配下に配列を格納し、可変長メタデータ（vlmeta）も併せて保持する。
 #
-# Designed to replace per-array .npy files with one bundle per source input.
-# 1 解析対象（テキスト/CSV または .gwy）ごとに .npy 群を出力していた旧仕様を、
-# 1 ファイル（.b2z）へまとめる現行仕様に置き換えるために設計されている。
+# One bundle holds every array of one source input.
+# 1 解析対象（テキスト/CSV または .gwy）のすべての配列を 1 ファイル（.b2z）に
+# まとめる。
 # =============================================================================
 
 BUNDLE_EXT = ".b2z"
@@ -275,6 +296,18 @@ def _needs_ascii_path(path: str) -> bool:
     Report whether blosc2 needs an ASCII stand-in path for `path`.
     `path` に対して blosc2 用の ASCII 代替パスが必要かを判定する。
 
+    Parameters
+    ----------
+    path
+        Bundle path to read or write.
+        読み書きするバンドルのパス。
+
+    Returns
+    -------
+    bool
+        True on Windows when `path` holds a non-ASCII character.
+        Windows で `path` が ASCII 以外の文字を含むとき True。
+
     Notes
     -----
     blosc2 encodes the path to UTF-8 and hands the bytes to the C-Blosc2
@@ -297,9 +330,17 @@ def _needs_ascii_path(path: str) -> bool:
 
 
 def _ascii_scratch_root() -> str:
-    """
+    r"""
     Return a writable directory whose absolute path is pure ASCII.
     絶対パスが ASCII のみで構成された、書き込み可能なディレクトリを返す。
+
+    Returns
+    -------
+    str
+        A project subdirectory of the first ASCII, writable candidate,
+        created if needed and remembered for later calls.
+        ASCII かつ書き込み可能な最初の候補の下にある本プロジェクト用の
+        サブディレクトリ。必要なら作成し、以後の呼び出しのために記憶する。
 
     Raises
     ------
@@ -311,11 +352,11 @@ def _ascii_scratch_root() -> str:
     The candidates are tried in order of locality to the user, but the usual
     first choice can itself be unusable: `%TEMP%` sits under the user profile,
     so an account named in Japanese makes it non-ASCII. `%PUBLIC%`,
-    `%SystemRoot%\\Temp`, and `%ProgramData%` are fixed ASCII paths on a
+    `%SystemRoot%\Temp`, and `%ProgramData%` are fixed ASCII paths on a
     standard Windows install and serve as fallbacks.
     候補はユーザーに近い順に試すが、通常の第一候補自体が使えないことがある。
     `%TEMP%` はユーザープロファイル配下にあるため、日本語のアカウント名では
-    非 ASCII になる。`%PUBLIC%`・`%SystemRoot%\\Temp`・`%ProgramData%` は
+    非 ASCII になる。`%PUBLIC%`・`%SystemRoot%\Temp`・`%ProgramData%` は
     標準的な Windows では ASCII 固定のパスであり、代替として使える。
     """
     global _ascii_scratch_root_cache
@@ -360,6 +401,22 @@ def _ascii_read_path(path: str) -> Iterator[str]:
     Yield a path blosc2 can open in read mode for the bundle at `path`.
     `path` のバンドルを blosc2 が読み取りモードで開けるパスを提供する。
 
+    Parameters
+    ----------
+    path
+        Bundle to read.
+        読み込むバンドル。
+
+    Yields
+    ------
+    str
+        `path` itself when blosc2 can open it as it is (`_needs_ascii_path`
+        is false); otherwise an ASCII-named hard link or copy of it, removed
+        when the context exits.
+        blosc2 がそのまま開ける場合（`_needs_ascii_path` が偽）は `path`
+        そのもの。それ以外は ASCII 名のハードリンクまたはコピーで、コンテキストを
+        抜けると削除される。
+
     Notes
     -----
     Read mode gives the C layer the `.b2z` itself (it opens the embedded
@@ -395,6 +452,22 @@ def _ascii_write_kwargs(path: str) -> Iterator[dict]:
     Yield extra `TreeStore` keyword arguments for writing a bundle to `path`.
     `path` へバンドルを書き込む `TreeStore` に渡す追加キーワード引数を提供する。
 
+    Parameters
+    ----------
+    path
+        Destination of the bundle.
+        バンドルの保存先。
+
+    Yields
+    ------
+    dict
+        ``{}`` when the destination needs no workaround (`_needs_ascii_path`
+        is false); otherwise ``{"tmpdir": ...}`` naming an ASCII working
+        directory, removed when the context exits.
+        回避が要らない保存先（`_needs_ascii_path` が偽）では ``{}``。それ以外は
+        ASCII の作業ディレクトリを指す ``{"tmpdir": ...}`` で、コンテキストを
+        抜けると削除される。
+
     Notes
     -----
     A `.b2z` is a stored (uncompressed) zip that blosc2 builds by writing the
@@ -421,6 +494,64 @@ def _ascii_write_kwargs(path: str) -> Iterator[dict]:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def _verify_written_bundle(tmp_path: str, arrays: dict, path: str) -> None:
+    """
+    Read a freshly written bundle back and check it holds the arrays given.
+    書き込んだ直後のバンドルを読み直し、渡した配列が保存されているか確かめる。
+
+    blosc2 4.3.3 and earlier close such a write without error yet leave a node
+    that no blosc2 version can read (seen when kp, dp, ka, up and ke are all
+    empty). Checking here refuses the bundle at save time, so a broken file
+    never replaces the destination and the failure is not deferred to the
+    next analysis step that opens it.
+    blosc2 4.3.3 以前はエラーなく close できるのに、どの版でも読めないノードを
+    残すことがある（kp, dp, ka, up, ke がすべて空のときに確認）。ここで検査
+    すれば保存時点で拒否でき、壊れたファイルが保存先を置き換えることも、
+    後でそれを開く解析段階まで失敗が持ち越されることもない。
+
+    Parameters
+    ----------
+    tmp_path
+        Bundle just written, before it replaces the destination.
+        保存先を置き換える前の、書き込んだ直後のバンドル。
+    arrays
+        Arrays that were written, by key.
+        書き込んだ配列（キーごと）。
+    path
+        Destination, named in the error message.
+        保存先。エラーメッセージに示す。
+
+    Raises
+    ------
+    OSError
+        If a key cannot be read back, or reads back with a different shape,
+        dtype, or content.
+    """
+    with (
+        _ascii_read_path(tmp_path) as open_path,
+        blosc2.TreeStore(open_path, mode="r") as ts,
+    ):
+        for key, arr in arrays.items():
+            k = key if key.startswith("/") else "/" + key
+            expected = np.asarray(arr)
+            try:
+                stored = ts[k][:]
+            except Exception as exc:
+                raise OSError(
+                    f"blosc2 {blosc2.__version__} wrote an unreadable array "
+                    f"{key!r}; the bundle was not saved: {path}"
+                ) from exc
+            if (stored.shape != expected.shape
+                    or stored.dtype != expected.dtype
+                    or not np.array_equal(
+                        stored, expected,
+                        equal_nan=expected.dtype.kind in "fc")):
+                raise OSError(
+                    f"blosc2 {blosc2.__version__} did not store array "
+                    f"{key!r} as given; the bundle was not saved: {path}"
+                )
+
+
 def save_bundle(path: str, arrays: dict, vlmeta: dict | None = None) -> None:
     """
     Save multiple named NumPy arrays into a single bundle file.
@@ -442,10 +573,23 @@ def save_bundle(path: str, arrays: dict, vlmeta: dict | None = None) -> None:
         任意のメタデータ辞書（msgpack でシリアライズ可能な値）。
         TreeStore のルートに保存される。
 
-    Returns
-    -------
-    This function writes the bundle to disk and returns nothing.
-    この関数はバンドルをディスクに書き込み、戻り値は持たない。
+    Raises
+    ------
+    OSError
+        If the written bundle does not read back as the arrays given. The
+        destination is then left untouched.
+
+    Examples
+    --------
+    >>> import os, tempfile
+    >>> from lib.blosc2_io import save_bundle, load_bundle
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     path = os.path.join(folder, "demo.b2z")
+    ...     save_bundle(path, {"calibrated": np.arange(6.0).reshape(2, 3)})
+    ...     loaded = load_bundle(path)
+    >>> loaded["calibrated"]
+    array([[0., 1., 2.],
+           [3., 4., 5.]])
     """
     directory = os.path.dirname(os.path.abspath(path))
     basename = os.path.basename(path)
@@ -473,6 +617,7 @@ def save_bundle(path: str, arrays: dict, vlmeta: dict | None = None) -> None:
             if vlmeta:
                 for k, v in vlmeta.items():
                     ts.vlmeta[k] = v
+        _verify_written_bundle(tmp_path, arrays, path)
         os.replace(tmp_path, path)
     except Exception:
         try:
@@ -514,8 +659,9 @@ def load_bundle(
 
     Returns
     -------
-    Mapping from key name (without leading "/") to loaded NumPy array.
-    キー名（先頭の "/" は除去）から NumPy 配列への辞書。
+    dict
+        Mapping from key name (without leading "/") to loaded NumPy array.
+        キー名（先頭の "/" は除去）から NumPy 配列への辞書。
 
     Raises
     ------
@@ -523,6 +669,20 @@ def load_bundle(
         If the bundle declares more keys or a larger decompressed size than
         the limits allow. Raised before any oversized array is materialized,
         so a crafted (or corrupted) bundle cannot exhaust memory during load.
+
+    Examples
+    --------
+    Loading only the keys a caller needs:
+
+    >>> import os, tempfile
+    >>> from lib.blosc2_io import save_bundle, load_bundle
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     path = os.path.join(folder, "demo.b2z")
+    ...     save_bundle(path, {"calibrated": np.zeros((2, 2)),
+    ...                        "skeletonized": np.zeros((2, 2), dtype=bool)})
+    ...     loaded = load_bundle(path, keys=["calibrated"])
+    >>> sorted(loaded)
+    ['calibrated']
     """
     out: dict = {}
     with (
@@ -576,8 +736,9 @@ def load_bundle_meta(path: str) -> dict:
 
     Returns
     -------
-    Decoded vlmeta dictionary. Empty dict if no metadata.
-    デコード済み vlmeta 辞書。メタデータがなければ空辞書。
+    dict
+        Decoded vlmeta dictionary. Empty dict if no metadata.
+        デコード済み vlmeta 辞書。メタデータがなければ空辞書。
 
     Raises
     ------
@@ -590,6 +751,25 @@ def load_bundle_meta(path: str) -> dict:
         バンドルはエラーではなく（blosc2 自体が空辞書を返す）、ここでの例外は
         本物の破損を意味する。握りつぶすと形式バージョン検査が黙って
         スキップされてしまう。
+
+    Examples
+    --------
+    The metadata records the bundle format and, when a scan size was given,
+    the spatial calibration. The input path is relative to the repository
+    root:
+
+    >>> import tempfile
+    >>> from lib.pipeline import ProcParams, process_file
+    >>> from lib.blosc2_io import load_bundle_meta
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     bundle = process_file("testdata_artificial/sample_isotropic.txt",
+    ...                           ProcParams(), output_dir=folder,
+    ...                           scan_size_um=(1.25, 1.25)).bundle_path
+    ...     meta = load_bundle_meta(bundle)
+    >>> meta["version"]
+    '1.3'
+    >>> meta["spatial_calibration"]
+    {'scan_size_x_um': 1.25, 'scan_size_y_um': 1.25, 'source': 'manual'}
     """
     with (
         _ascii_read_path(path) as open_path,
@@ -612,8 +792,9 @@ def bundle_keys(path: str) -> list[str]:
 
     Returns
     -------
-    Leaf keys with leading "/" (e.g. ["/calibrated", "/binarized", ...]).
-    先頭の "/" を含むリーフキー一覧（例: ["/calibrated", "/binarized", ...]）。
+    list of str
+        Leaf keys with leading "/" (e.g. ["/calibrated", "/binarized", ...]).
+        先頭の "/" を含むリーフキー一覧（例: ["/calibrated", "/binarized", ...]）。
     """
     keys: list[str] = []
     with (
@@ -644,9 +825,10 @@ def bundle_has_keys(path: str, required: list[str]) -> tuple[bool, list[str]]:
 
     Returns
     -------
-    Whether all keys are present and the missing keys normalized with a
-    leading slash.
-    全て存在するか、および存在しないキー一覧（先頭の "/" 付き）。
+    tuple
+        Whether all keys are present, and the missing keys normalized with a
+        leading slash.
+        全て存在するか、および存在しないキー一覧（先頭の "/" 付き）。
     """
     if not os.path.isfile(path):
         return False, [k if k.startswith("/") else "/" + k for k in required]

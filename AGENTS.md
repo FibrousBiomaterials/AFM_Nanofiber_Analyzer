@@ -29,6 +29,29 @@ and never let the two files diverge.
 - Do not rewrite an entire non-ASCII file through PowerShell `Set-Content`, shell redirection, or ad hoc scripts merely to make targeted edits; this can permanently save mojibake. Use your agent's targeted-edit tool (`apply_patch`, `Edit`, or equivalent) for small edits, and preserve the file's existing encoding.
 - If Japanese text appears garbled after an edit, stop immediately and restore the affected comments/docstrings from Git or a known-good UTF-8/cp932 backup before making further changes.
 - Prefer minimal diffs over full rewrites.
+- Never write an unverified statement into documentation (`docs/`, the
+  READMEs, `CHANGELOG.md`, commit messages, docstrings). A statement about
+  what the code does is verified by reading that code; a number or an
+  outcome ("found", "separates", "identical", "does not change") is verified
+  by running the computation that produces it. A reason you supplied yourself
+  — why a threshold works, what a stripe orientation does — is an inference,
+  not a verification, however plausible. When a statement cannot be verified,
+  do not write it: keep the existing text and mark it `TODO(review)` (§4.4
+  applies to documents as well as comments), or ask the user. When reporting
+  a documentation change, state for each statement whether it was measured
+  (with the script and its output), read in code (with the location), or is
+  still unverified; an unverified one is reported, not written.
+- Comments, docstrings and the explanatory documents (`docs/algorithms*.md`,
+  `docs/gui04_measurements*.md`) describe the code as it is now. Do not
+  describe methods the code used before, change history ("up to 1.0.0 …",
+  "previously …", 「従来は…」), or what a prototype did; that history belongs
+  in `CHANGELOG.md` and Git. State a design reason directly ("moving points
+  onto the smoothed track would round real corners"), not as the story of an
+  earlier version. Compatibility behaviour the current code still executes —
+  retired `bg_method` aliases, removed-method messages, the handling of older
+  bundle formats and CSV column sets — is described as current behaviour.
+  Results on particular data (the bundled scans, the synthetic suite) belong
+  in `docs/validation*.md`, not in comments or the explanatory documents.
 - `README.md` and `README.ja.md` are a synchronized pair. When editing either
   one, apply the same corresponding edit to the other. Translating the edited
   passage into the other file's language is part of this synchronization and
@@ -38,6 +61,26 @@ and never let the two files diverge.
   deletion, history filtering) unless the user explicitly requests that
   specific operation. Exception: restoring files corrupted by your own edit
   (e.g., `git restore <file>`) under the mojibake rule above is allowed.
+- Delete files and folders only by sending them to the recycle bin with
+  `.venv\Scripts\python.exe scripts\trash.py PATH ...` (`scripts/trash.py`;
+  it refuses paths outside the repository), so every deletion can be undone.
+  Commands that delete irreversibly — `rm`, `rmdir`, `find -delete`,
+  `Remove-Item`, `del`, `rd` — are denied in `.claude/settings.json`. When a
+  deletion is denied, do not reach the same result another way (Python's
+  `shutil.rmtree` or `os.remove`, a different shell): use `scripts/trash.py`,
+  or ask. Code that prunes its own files does the same through
+  `trash.send_to_trash`, as `scripts/bundle_cache.py` does.
+- Write a multi-line commit message to a file under `.tmp/` and pass it with
+  `git commit -F .tmp/commit_msg.txt`. Never hand-quote one inline: PowerShell
+  needs a here-string (`@'` … `'@`) and POSIX `sh` needs a here-document
+  (`<<'EOF'` … `EOF`), the two are not interchangeable, and an agent that runs
+  the wrong form for the shell it is in leaves the delimiter in the message.
+  Nothing fails: the commit succeeds with `@` as its subject line and the real
+  summary pushed to line 2, and only a history rewrite — which the rule above
+  forbids without the user asking for it — can fix it afterwards. The `-F`
+  form is identical in both shells. `.githooks/commit-msg` blocks a message
+  that carries such a delimiter; write the message properly rather than
+  passing `--no-verify`.
 - Do not use personal information (email addresses, real names, etc.) obtained from system context in examples, output, or generated code. Use placeholder values (e.g., `your@email.com`, `Your Name`) instead.
 - Do not display the user's local absolute paths (anything outside the
   repository, such as the user profile directory) in chat responses.
@@ -288,6 +331,13 @@ A confidently worded but incorrect translation or rewrite is worse than an
 untranslated or out-of-sync Japanese comment — it misleads reviewers and
 corrupts the documentation silently.
 
+The same rule governs documents. When a passage of `docs/`, a README or
+`CHANGELOG.md` is unclear, contradicts the code, or states a result you
+cannot reproduce, keep it and add an HTML comment
+`<!-- TODO(review): ... -->` naming what is unverified, rather than
+replacing it with an explanation you reasoned out. See the Editing Rules
+bullet on unverified statements.
+
 ---
 
 ## 5. AI-Assisted Editing
@@ -297,8 +347,25 @@ must be verified by the author. Do not accept AI-generated wording for
 instrument behavior, physical interpretation, or algorithm rationale until it
 has been checked against the code and the author's domain knowledge.
 
-If AI is used in preparing the JOSS submission, disclose that use in the JOSS
-paper or submission materials per current JOSS guidelines.
+If AI is used in preparing the JOSS submission, `paper.md` must carry an
+`AI usage disclosure` section; it is an item of the JOSS review checklist, and
+the JOSS AI usage policy
+(<https://joss.readthedocs.io/en/latest/policies.html>) requires it to state:
+
+1. **Tools and where they were applied** — each AI system with its version,
+   and which parts of the submission it was used on (code, documentation,
+   manuscript).
+2. **Scope of assistance** — what kind of help it gave, for example code
+   generation, refactoring, test scaffolding, translation, editorial review,
+   or manuscript drafting.
+3. **Human verification** — that the authors reviewed, modified, and
+   validated all AI-generated content and made the primary architectural and
+   design decisions.
+
+If no AI was used, the section says so explicitly. JOSS treats an incomplete
+disclosure as an ethics issue, not a formatting one. An agent working with a
+tool or model version the section does not yet name reports that to the user
+rather than editing `paper.md` unasked.
 
 ---
 
@@ -475,13 +542,18 @@ GUI plugins, such as:
 - ttk theme setup via `setup_ttk_theme`
 - Matplotlib defaults via `setup_matplotlib_style` and `PLOT_FS_DEFAULTS`
 - plot export via `save_figure_with_dialog`
-- tooltip behavior via `ToolTip`
+- tooltip behavior via `ToolTip`, and per-column tooltips on Treeview headings
+  via `HeadingToolTip`
 - log saving via `save_text_widget_log`
 - mouse-wheel scrolling of a canvas via `bind_mousewheel_scroll`
 - an embedded Matplotlib pan/zoom toolbar via `build_pan_zoom_toolbar`
 - common unit strings such as `UNIT_MICROMETER`
 - common image display limits such as `DEFAULT_VMIN`, `DEFAULT_VMAX`, and
   `compute_auto_vrange`
+- the X/Y scale-entry contract via `scale_xy_um` (a blank Y follows X, so the
+  scan is square) and `extent_scales_xy_and_unit` (X takes the width scale and
+  Y the height scale, so a rectangular scan draws with the right aspect)
+- a placeholder ghost overlaid on an entry via `refresh_entry_placeholder`
 
 When adding a new GUI, reuse these helpers before introducing another local
 implementation. If a new helper would be useful to more than one GUI file, ask
@@ -684,10 +756,63 @@ input were analyzed; absent means the whole image). Read the key list, shapes, a
 this document intentionally does not duplicate them. The pipeline validates
 before saving, `lib/measure.py` validates at load time, and `cli.py validate`
 checks bundles on demand. Bump `BUNDLE_FORMAT_VERSION` (recorded in vlmeta as
-`version`) only when keys, shapes, or units change.
+`version`) when keys, shapes, or units change, and also when a stored array
+keeps its shape but changes meaning: an older release would otherwise misread
+it without noticing. Format 1.1 is such a change — `kp` and `ka` are judged by
+the excess-turning rule on the half-maximum centerline of `lib/centerline.py`,
+`dp` is written empty, and the optional `up` holds the bends not judged next to
+a track end — and a reader builds a 1.0 bundle on its skeleton track, and
+judges a fibril reconnected in it by the earlier polyline rule, until it is
+re-analyzed (`bundle_schema.centerline_from_meta`). In 1.1 `ka` is the
+interior angle between the arms read beside each bend
+(`KinkDetector.judge_line`), and the excess each kink was judged by is
+written to the optional `ke`, so the tested quantity travels with the arrays.
+Format 1.1 had not been released when `ke` was added, so that definition was
+folded into it rather than given a new version; a bundle labelled 1.1 without
+`ke` came from the interim development code and should be re-analyzed. Format
+1.2 is the next such change: the centerline is chosen per analysis
+(`ProcParams.centerline_method`, one of `centerline.CENTERLINE_METHODS`) and
+recorded in the required vlmeta entry `bundle_schema.CENTERLINE_KEY`, and every
+reader builds fibers on exactly that line. No array changes, but a 1.1 reader
+would build every bundle on the half-maximum line and draw kinks on a line they
+were not judged on, so the version was bumped; a 1.2 bundle that names no known
+line is refused rather than built on a guess. Format 1.3 places the line and
+judges the kinks in physical geometry, with Y scaled by the pixel aspect of the
+recorded scan size (`bundle_schema.pixel_aspect`), and never median-filters
+`calibrated` (`apply_median` reaches only the image segmentation and
+skeletonization read). No array changes, but a 1.2 reader would place a
+non-square scan's line in pixel geometry beside kinks judged physically, so the
+version was bumped; a reader builds a 1.2 or older bundle in the pixel geometry
+it was judged in (`bundle_schema.pixel_aspect_from_meta`).
+
+`scripts/check_versions.py`, run from `.githooks/pre-commit`, blocks a commit
+that bumps `BUNDLE_FORMAT_VERSION` without listing the new version in
+`SUPPORTED_BUNDLE_VERSIONS`, in the `## [Unreleased]` section of
+`CHANGELOG.md`, and in both READMEs, or without a package version at least one
+MINOR step above the last release tag. It also blocks a package version that is
+not later than the last release tag or differs between `pyproject.toml` and
+`lib/__init__.py`, and a removed or renamed `ProcParams` field without a MAJOR
+step. Do not bypass it with `--no-verify`; add what it names.
+`scripts/release.py prepare X.Y.Z` writes a release into every file that
+records the version (RELEASING.md checklist) and `start-dev X.Y.Z` sets the
+next `.dev0`; use them rather than editing those files by hand.
+A public name listed in §8.7 is renamed, not removed, by keeping the old name
+in the module's `_DEPRECATED_ALIASES` (resolved with a `DeprecationWarning` by
+the module's `__getattr__`, as `lib/centerline.py` does) with a
+`# remove-in: X.Y.Z` marker naming the next MAJOR release, and by a CHANGELOG
+`### Deprecated` entry. `release.py prepare` refuses to release that version
+while the marker remains, so the alias is deleted then and not carried on.
+`scripts/release.py suggest` classifies the changes since the last tag by the
+RELEASING.md MAJOR / MINOR / PATCH table and proposes the next number, with the
+evidence for each signal; the choice stays with the user.
+`scripts/compare_bundles.py OLD NEW --reanalyze RAW` re-analyzes the inputs of
+earlier bundles with the settings each recorded and compares arrays,
+parameters and curated measurements, which is how an unchanged default is
+checked on real data before a release.
 
 GUI04 requires the keys listed in `TRACKING_BUNDLE_KEYS` (`calibrated`,
-`skeletonized`, `bp`, `ep`, `kp`, `dp`, `ka`).
+`skeletonized`, `bp`, `ep`, `kp`, `dp`, `ka`), and reads the optional `up` when
+the bundle has it.
 
 If a `.b2z` key, shape, unit, or meaning changes, ask before touching
 additional files and keep at least these files consistent:
@@ -697,7 +822,7 @@ additional files and keep at least these files consistent:
 - `lib/measure.py`
 - `guis/GUI01_Image_Preprocessor.py`
 - `guis/GUI02_PlotProfiler.py`
-- `guis/GUI03_Fiber_Height_Histogram.py`
+- `guis/GUI03_Fiber_Morphology_Statistics.py`
 - `guis/GUI04_Tracking_fiber.py`
 - `lib/blosc2_io.py`
 - `README.md` / `README.ja.md`
@@ -759,15 +884,19 @@ all call sites in `guis/`, `Main.py`, `cli.py`, `tests/`, and `lib/` imports.
 | `bg_mask_filter.py` | `filter_bg_fiber_mask`, `filter_bg_fiber_mask_for_bundle`, `read_bundle_params` | Applies the background stage's fiber-mask cleanup (small-component removal, then dilation) to an externally produced mask, so a `bg_mask` model's prediction can be compared with the classical mask at the stage the pipeline actually uses. Deliberately duplicates the block inside `BGCalibrator._bg_generate` instead of sharing it, so exposing the step cannot change any background-correction result; `tests/test_bg_mask_filter.py` pins the duplicate to the calibrator's real behavior and fails if they drift. |
 | `bg_quality.py` | `BgQuality`, `evaluate_background`, `WARN_HIGH_COVERAGE`, `WARN_NO_SKELETON`, `WARN_NO_PROFILES`, `WARN_FEW_PROFILES`, `WARN_NO_FAR_BACKGROUND`, `WARN_PROFILE_TRUNCATED`, `WARN_WIDE_HALO` | Scores how well the background was estimated on one processed bundle, so two runs on the same input can be compared and a scan can be screened before it becomes ML training data. Read-only: nothing in the classical pipeline calls it, and the metrics are never written to the `.b2z` bundle — they are exactly reproducible from the arrays and parameters it already holds, so a stored copy would only let values from an older metric definition be read back and compared, unmarked, against current ones. Surfaced by `cli.py bgquality` and `cli.py bgcompare`. Halo detection anchors on the skeleton and never consults the binarized mask; do not "simplify" it to a mask-anchored or both-flanks-pooled statistic, either of which cancels the antisymmetric halo it exists to find. |
 | `blosc2_io.py` | `save_blosc2`, `load_blosc2`, `save_bundle`, `load_bundle` | |
-| `bundle_schema.py` | `validate_bundle`, `BUNDLE_FORMAT_VERSION`, `SUPPORTED_BUNDLE_VERSIONS`, `REQUIRED_BUNDLE_KEYS`, `OPTIONAL_BUNDLE_KEYS`, `TRACKING_BUNDLE_KEYS`, `SPATIAL_CALIBRATION_KEY`, `SOURCE_REGION_KEY`, `SCAN_SIZE_SOURCES`, `make_spatial_calibration`, `scan_size_um_from_meta` | Executable `.b2z` contract (§8.2): keys, shapes, units, coordinate convention, format version, and the optional `spatial_calibration` vlmeta entry (scan size + source). Depends only on NumPy. |
-| `fiber.py` | `Fiber` | Immutable dataclass holding height, length, kink points, and endpoints per fiber. |
-| `fiber_connector.py` | `ConnectParams`, `connect_fiber_fragments`, `filter_fibers_by_height`, `angle_between_three_points` | Reconnects skeleton fragments split at crossings/branches into whole fibrils by local position/direction/height continuity, rebuilding one `Fiber` per fibril (features recomputed via `KinkDetector`). Used by GUI04's optional fiber-connection mode via `measure_bundle(connect_fibers=True)`. Sequential (order-dependent), so not parallelized. `filter_fibers_by_height` implements GUI04's "connect, then filter" order: it slices each already-built fibril by its own `Fiber.height` profile (bridge heights included, so an in-band bridge keeps the fibril joined) instead of masking the raw skeleton like `FiberTrackingImage.specific_height_fibers`. |
-| `fiber_tracking_image.py` | `FiberTrackingImage` | GUI04 data container; builds `Fiber` instances from a `.b2z` bundle. |
-| `gwy_io.py` | `GWY_EXT`, `GwyChannel`, `GwyImage`, `list_gwy_channels`, `load_gwy_image`, `read_gwy_scan_size`, `select_default_channel`, `is_gwy_path` | Reads Gwyddion native `.gwy` files (binary, multi-channel). `load_gwy_image` returns the selected channel's height matrix in nm plus its scan size (µm); `select_default_channel` auto-selects the topography/height channel, overridable by id or title. Imports the optional `gwyfile` package lazily inside its functions; reuses `afm_io.ScanSize`. |
-| `imp_tools.py` | `branchedPoints`, `endPoints`, `tracking`, `convert_track_to_distance` | |
-| `kink_detector.py` | `KinkDetector` | |
-| `measure.py` | `FiberStats`, `MeasureResult`, `compute_fiber_stats`, `load_tracking_image`, `measure_bundle`, `read_scan_size_from_bundle`, `write_fiber_csv`, `all_pixel_height`, `skeleton_height_values`, `write_heights_csv`, `TRACKING_BUNDLE_KEYS`, `FIBER_CSV_COLUMNS` | GUI-independent fiber measurement shared by GUI03, GUI04, and `cli.py measure` / `heights`; keeps GUI and CLI statistics identical. `measure_bundle` resolves the pixel size per axis (X from image width, Y from image height) so rectangular scans and non-square pixel grids are measured correctly; it defaults both axes to the bundle's recorded scan size when `scale_um` / `scale_y_um` are omitted, and a single `scale_um` keeps a square scan. |
-| `pipeline.py` | `ProcParams`, `STAGE_KEYS`, `build_stages`, `PipelineStages`, `process_file`, `PipelineResult`, `merge_params_dict`, `validate_params`, `existing_min_set`, `bundle_path_for`, `param_path_for`, `row_range_suffix`, `BG_METHODS`, `canonical_bg_method` | GUI-independent preprocessing driver shared by GUI01 and `cli.py process`; owns `ProcParams` (field names frozen, §8.1) and stage construction. `BG_METHODS` and `canonical_bg_method` are re-exported from `bg_calibrator`; `merge_params_dict` applies the alias translation so every file-load path normalizes `bg_method`. |
+| `bundle_schema.py` | `validate_bundle`, `BUNDLE_FORMAT_VERSION`, `SUPPORTED_BUNDLE_VERSIONS`, `REQUIRED_BUNDLE_KEYS`, `OPTIONAL_BUNDLE_KEYS`, `TRACKING_BUNDLE_KEYS`, `SPATIAL_CALIBRATION_KEY`, `SOURCE_REGION_KEY`, `PARAMS_KEY`, `SCAN_SIZE_SOURCES`, `make_spatial_calibration`, `scan_size_um_from_meta`, `pixel_size_nm`, `pixel_aspect`, `pixel_aspect_from_meta`, `kink_params_from_meta`, `HALF_MAX_CENTERLINE_VERSIONS`, `CENTERLINE_KEY_VERSIONS`, `PHYSICAL_GEOMETRY_VERSIONS`, `CENTERLINE_KEY`, `centerline_from_meta`, `APPARENT_WIDTH_KEY`; deprecated alias `PIXEL_LENGTHS_KEY` (removed in 3.0.0) | Executable `.b2z` contract (§8.2). `pixel_size_nm` is the single place that converts a recorded scan size into the pixel size of the stored arrays (the stored count plus one, for the background calibrator's one-pixel trim); `lib.measure`, the pipeline's ridge recovery and its scan-line-range crop all call it, because when each wrote out its own division, later code divided by the stored count and a cropped analysis measured Y lengths up to 2.7% short. `pixel_aspect` (Y pixel size over X pixel size, 1 without a scan size) is the geometry the centerline and the kink rule work in, and `pixel_aspect_from_meta` returns it for a format listed in `PHYSICAL_GEOMETRY_VERSIONS` (1.3) and 1 for older bundles, which were judged in pixel geometry; readers set `FiberTrackingImage.pixel_aspect` from it, never from a scale entered at measurement time. Format 1.1 carries the optional `ke` (excess turning per kink, radians, one per `kp` column) beside `ka`, which is the arm angle, not 180° minus the excess. `APPARENT_WIDTH_KEY` names the optional vlmeta summary of the apparent widths the kink rule was scaled by (median, component count, fallback count), the scale a bundle's kinks were judged at. `PIXEL_LENGTHS_KEY` is deprecated: it names the record 2.0.x bundles carry of what the pixel-unit stage settings amounted to in nm, which the pipeline does not write and no reader uses, because `params` and `spatial_calibration` determine those values. keys, shapes, units, coordinate convention, format version, and the optional `spatial_calibration` vlmeta entry (scan size + source). `centerline_from_meta` says which line a bundle's kinks were judged on — the line recorded in `CENTERLINE_KEY` for a format listed in `CENTERLINE_KEY_VERSIONS` (1.2), raising `ValueError` when that entry is missing or unknown; the half-maximum centerline for a format listed in `HALF_MAX_CENTERLINE_VERSIONS` (1.1); otherwise the skeleton track — and every reader builds fibers on that line, so a bundle's stored kinks and its drawn line never come from two definitions. `validate_bundle` reports a 1.2 bundle whose `CENTERLINE_KEY` is not a known line. Imports the NumPy-only `lib.centerline` for the line names. `PARAMS_KEY` names the vlmeta entry holding the `ProcParams` the analysis ran with, and `kink_params_from_meta` reads `kinkangle_deg` and `kink_decompose_px` back out of it. Those two are the only fields any reader *acts* on — `kink_decompose_px` only for a bundle of format 1.0, whose reconnected fibrils are judged by the earlier polyline rule — and they have to be: anything that recomputes kinks on a track the bundle does not contain — a reconnected fibril, a height-band sub-fiber — must apply the rule that produced `kp` / `ka`, and the bundle is the only place that rule travels with the arrays it explains. Deliberately not read from the `_param.json` sidecar, which is the analysis *input* and stays editable afterwards, so an edit there would change a fibril's kinks with no re-analysis. Each field is reported independently, and a missing or out-of-range one reads as "not recorded" (the caller then uses the `KinkDetector` default, which is what such a run used) rather than raising, because it is provenance written by an unknown release and refusing the bundle over it would block measurements that do not depend on it. Depends only on NumPy. |
+| `connect_selection.py` | `CONNECT_SUFFIX`, `CONNECT_FORMAT`, `CONNECT_VERSION`, `CONNECT_PARAM_FIELDS`, `ChainMember`, `ConnectionPlan`, `connect_path_for`, `skeleton_digest`, `params_to_dict`, `params_from_dict`, `plan_from_chains`, `resolve_plan_chains`, `plan_with_chain`, `plan_without_anchors`, `plan_without_junctions`, `plan_state_key`, `load_connect_plan`, `save_connect_plan` | Fiber-connection **result** recorded in `<stem>_connect.json` beside the bundle, written by GUI04's 「除外・連結を保存」 — which writes this file and the exclusion sidecar in one press, deliberately offering no way to write only one, because `curate_fibers` reads them together and a pair recorded at different moments describes a population that was never on screen (measured: 29 aggregated fibrils against 56 displayed fragments, unsignalled) — and applied by `measure.collect_fiber_stats(apply_connection=True)` and its three sibling collectors. It is the sibling of `fiber_selection.py` and now **the same kind of record**: both store an irreproducible human decision as data. Connection was stored as settings through the unreleased development version, on the ground that it is a deterministic function of the bundle and `ConnectParams`; that is true of the search but makes the *decision* depend on the population it runs over, so excluding a fragment could manufacture a join nobody chose — with `A-B-C` connected, discarding `B` re-ran the search and joined `A` to `C`, because `C` had become the only remaining candidate. Storing the result makes an exclusion able to cut a chain and never to extend one. What is stored is the **join structure, not the geometry**: one chain per fibril, each an ordered `ChainMember` list of `(anchor pixel, flip)`, and `build_connected_fibers` docks them again at measurement time. Storing the pixels instead would be the cache the settings design was avoiding — re-analyzing the bundle in GUI01 changes the skeleton, and a stored track keeps "working" while describing a skeleton that no longer exists, whereas an anchor matches no fragment and fails loudly. `skeleton_digest` makes that check immediate rather than waiting for the anchors to miss; `measure_bundle` refuses a plan whose digest does not match. Anchors follow `fiber_selection.fiber_anchor` and resolve uniquely because branch-point removal leaves the fragments disjoint. **Whether a join was automatic or manual is deliberately not recorded**: once the user has accepted a connection it is their decision either way, and a distinction nothing acts on would only invite code that acts on it. `CONNECT_PARAM_FIELDS` names are serialized verbatim and are frozen for the same reason `ProcParams` field names are (§8.1); a missing one falls back to its dataclass default. Only `trim_points` and `num_avg_points` affect a fibril built from a stored chain — the other four gate the search — but all six are stored so GUI04 can search again with what the user tuned and so the run is auditable; `plan_state_key` therefore excludes them, or editing a threshold would light the save button over a change that cannot alter a number. A file whose `version` exceeds `CONNECT_VERSION` is refused rather than parsed for the keys this version happens to understand, a file carrying one anchor in two chains is refused because it describes a fibril that cannot be built, and a malformed file raises instead of reading as "not connected", because falling back silently would measure fragments while the user believes whole fibrils were measured. A development file carrying `enabled` instead of `chains` is refused with an instruction to connect and save again: which fragments it would have joined is recoverable only by running the search, which is the thing this format exists to stop doing. Unlike `save_exclusions`, a plan with no chains writes the file instead of deleting it: a stale exclusion file would restore fibers the user rejected, whereas "nothing connects" and "no file" measure identically here, and keeping the file preserves both the tuned thresholds and the fact that not connecting was a decision. `load_connect_plan` returns `None` for a missing file, which is deliberately distinct from a stored empty result — GUI03 counts how many bundles carry a decision. `plan_without_anchors` dissolves whole fibrils, while `plan_without_junctions` cuts only the named junctions (pairs of adjacent members) and keeps the runs between cuts joined, which is what GUI04's connection list uses so one wrong join can be undone without taking the whole fibril apart. Depends on the standard library, NumPy, `fiber_connector.ConnectParams`, and `fiber_selection`'s anchor helpers. |
+| `fiber.py` | `Fiber`, `skeleton_track` | Immutable dataclass holding height, length, kink points, and endpoints per fiber. `width_px` / `width_measured` carry the apparent width the kink rule was scaled by and whether it was measured, `line_reliable` marks the points located on the fiber's own cross-section, and `height_measured` marks the height samples that are image samples rather than connector bridges; `measure.height_sample_mask` reads the last two. `xtrack` / `ytrack` are the line the fiber is drawn and measured along — the half-maximum centerline for a format 1.1 bundle, the skeleton pixel chain for an older one (`Fiber.centerline` says which) — and `skeleton_xtrack` / `skeleton_ytrack` hold the skeleton pixels it was traced from, one per line point. `unjudged_indices` marks the bends the kink rule measured within 1.5 apparent widths of an end and did not judge; they are drawn, never counted. **Everything that identifies a fiber reads `skeleton_track`, never the drawn line**: exclusion and connection anchors, `fiber_track_pixels`, and the branch-point and frame tests. The skeleton moves only when the image is re-analyzed, which `skeleton_digest` detects, while the line moves whenever the centerline estimate changes, so keying identity on the line would silently detach existing sidecars. |
+| `centerline.py` | `place_centerline`, `CenterlineResult`, `half_max_centerline`, `refine_centerline`, `measure_apparent_width`, `polyline_distance`, `sample_height`, `HALF_MAX_025W_CENTERLINE`, `SKELETON_TRACK`, `FALLBACK_WIDTH_PX`, `CENTERLINE_METHODS`, `DEFAULT_CENTERLINE_METHOD`, `SKELETON_PIXEL_LINE`, `SMOOTHED_SKELETON_05W`, `SMOOTHED_SKELETON_1W`, `HALF_MAX_05W_CENTERLINE`, `QUARTER_MAX_CENTERLINE`, `CENTROID_CENTERLINE`, `CREST_CENTERLINE`, `PIXEL_CHAIN_LINES`, `is_pixel_chain_line`, `is_placed_line`; deprecated alias `HALF_MAX_CENTERLINE` (removed in 3.0.0) | `place_centerline` is the full form: it returns the line as a `CenterlineResult` together with the apparent width W and whether it was measured or `FALLBACK_WIDTH_PX` was substituted, the per-point reliability (an interpolated run is straight, so nothing can be found on it), and the **crest height** per point — the maximum of the resolved cross-section, which is what `Fiber.height` holds, because the line sits at the half-maximum midpoint and a height interpolated there reads low on an asymmetric section. `half_max_centerline` is the line-only wrapper of the default. The single definition of a fiber's line for each value of `CENTERLINE_METHODS`, which `place_centerline(method=...)` selects; the default, `HALF_MAX_025W_CENTERLINE`, is each traced skeleton point moved, along the normal of the smoothed track, to the midpoint of the two half-maximum crossings of the height cross-section, with sections that cannot locate the fiber (next to a branch point, two fibers side by side, a faint or foreign maximum) interpolated. The seven alternatives are the lines the default was chosen against (the half-maximum line at 0.5 W, skeleton pixels, skeleton smoothed over 0.5 W / 1 W, the quarter-maximum midpoint, the height centroid, the crest), kept selectable so the choice can be checked on the user's own images; they share the frame, the reliability tests (always at the half-maximum level) and the crest height, and differ only in where a point is placed. **Do not change the default without re-running the comparison in `docs/validation.md` §4.2–§4.3**: every result of a default analysis moves with it. `is_placed_line` separates the selectable lines from the format 1.0 `SKELETON_TRACK`, and `is_pixel_chain_line` marks the lines measured with the chain-code metric (`SKELETON_TRACK` and `SKELETON_PIXEL_LINE`). One point per skeleton point. GUI01's `KinkDetector` and `FiberTrackingImage` (when a bundle is opened) both call `place_centerline` with the bundle's method, so the stored kinks and the drawn line come from one computation; `fiber_connector` docks the fragments' existing lines rather than placing new ones. The frame and the offsets are smoothed over a quarter of the apparent width, not half: at half a width, same-sense corners 1–3 widths apart were judged as one bend in 2 of 8 synthetic scans, at a quarter width in none (`docs/validation.md` §4.2). **The half-maximum midpoint was chosen over the crest because a twisted fibril with an anisotropic cross-section swings its crest from side to side** (on synthetic twisted ribbons the crest left the axis 1.1–1.4 times as far), and over lower levels because those follow background bumps beside thin fibers; see `docs/validation.md` §4.2. Every length is a multiple of the apparent width, so nothing depends on the scan size. Covered by the §8.13 documentation rule. Depends only on NumPy. |
+| `fiber_connector.py` | `ConnectParams`, `MANUAL_RANGE_FACTOR`, `plan_from_auto_connect`, `build_connected_fibers`, `connect_fiber_fragments`, `connection_candidate_flags`, `connection_candidates`, `connection_candidates_by_index`, `chain_for_manual_join`, `filter_fibers_by_height`, `angle_between_three_points` | **The search, the candidate lists and the docking read the fragments' skeleton pixels** (`fiber.skeleton_track`), so which joins are proposed does not depend on where the line is placed; a built fibril carries its fragments' own lines joined by straight bridges, index-aligned with the docked skeleton pixels, and `filter_fibers_by_height` cuts the parent's line instead of placing a new one. Reconnection is split into a **search** (`plan_from_auto_connect`, returning one `(fragment_index, flip)` chain per fibril) and a **construction** (`build_connected_fibers`, docking a chain into a `Fiber`); `connect_fiber_fragments` composes the two and is the convenience form for a caller with nothing to store. The split exists because the search is what cannot be repeated safely — it is sequential and population-dependent — while construction is a pure function of the chain, so recording the boundary between them is what lets a later measurement rebuild the fibrils that were on screen instead of searching again over a population that has meanwhile changed. Construction trims each junction by the **fragment's own length**, not by the length of the fibril grown so far, so the result does not depend on which end the search happened to grow from; verified bit-identical to the pre-split connector on two real scans (136 and 14 fragments). A fragment no chain claims is **passed through untouched rather than rebuilt**, so adding one join does not perturb every unrelated fiber in the image; measured on two real scans this changes no measured quantity (length, height median/max and kink count were identical) and corrects `EP count`, which rebuilding forced to 2 for fragments whose second end is a cut rather than a skeleton endpoint. `connection_candidates` backs GUI04's manual connection: it lists the ends within `MANUAL_RANGE_FACTOR` × `clusters_range` of one fiber's ends and **reports** the angle and height gates per candidate instead of applying them, because restricting the list to what the search accepts would let a manual connection only re-choose among joins the machine already considered, while the case that actually needs a human — a continuation the angle gate rejects — would be unreachable except by editing thresholds, which is the mode-like behavior a per-connection decision replaces. `connection_candidates_by_index` is the whole-population form GUI04 fills its candidate cache from, and both share one per-fiber scan so they cannot report different candidates. It exists because the end geometry and the per-fiber median heights describe the *population*, so calling `connection_candidates` per fiber rebuilds them `n` times over: measured on the tunicate test scan (60 fibers) that was 0.55 s against 0.015 s for the equivalent whole-population pass in `connection_candidate_flags`, and it grows as `n^2` on the Tk main thread. `chain_for_manual_join` concatenates two displayed fibers' chains end to end, reversing order and flips where the join is at a chain's head, so a fragment pair, an extension of a fibril, and the merging of two fibrils are one construction. `connection_candidate_flags` answers "could the connector extend this fragment?" as a **standalone, order-independent predicate over the original fragments** — deliberately not a record of what `connect_fiber_fragments` did, because that function consumes fragments as it grows, so which joins happen depends on the visiting order and a predicate used to judge a fiber cannot depend on it. It applies the same distance, angle, and height gates, evaluated on each fragment's own end, look-back direction, and median height, and flags **both** fragments of a joinable pair of ends (the connector's gate is written from the growing side and is not symmetric, so one orientation alone under-reports). Measured against what the connector actually joined on two real scans, it agreed on 145 of 146 extended fragments. Used by `measure.isolated_fiber_flags`, and **only in conjunction with the branch-point and frame tests** — alone it is about five times looser, because "no candidate" conflates "complete" with "the connector could not tell", which is the common case in a dense tangle. The search reconnects skeleton fragments split at crossings/branches into whole fibrils by local position/direction/height continuity, and construction rebuilds one `Fiber` per fibril (features recomputed via `KinkDetector`). Only GUI04 runs the search, when the user presses 「自動連結」; a measurement elsewhere applies the chains that press recorded. Sequential (order-dependent), so not parallelized. `filter_fibers_by_height` implements GUI04's "connect, then filter" order: it slices each already-built fibril by its own `Fiber.height` profile (bridge heights included, so an in-band bridge keeps the fibril joined) instead of masking the raw skeleton like `FiberTrackingImage.specific_height_fibers`. |
+| `fiber_selection.py` | `EXCLUSION_SUFFIX`, `EXCLUSION_FORMAT`, `EXCLUSION_VERSION`, `exclusion_path_for`, `fiber_anchor`, `constituent_anchors`, `fiber_track_pixels`, `excluded_flags`, `load_exclusions`, `save_exclusions` | Manual fiber exclusions recorded in `<stem>_excluded.json` beside the bundle, written by GUI04 and applied by `measure.collect_fiber_stats(apply_exclusions=True)`. An exclusion is an **anchor pixel on the excluded fiber's track, never a list index**: turning fiber connection on or off renumbers the fiber list, so a stored index would point at a different object, while a pixel keeps its meaning across tracing modes. A fiber is excluded when its track passes through any anchor. Clearing every exclusion deletes the file, so "no sidecar" always means "nothing excluded"; a malformed sidecar raises rather than reading as empty, because silently ignoring it would restore fibers the user rejected. A sidecar whose `version` exceeds `EXCLUSION_VERSION` is refused for the same reason and on the same terms as `connect_selection.load_connect_plan` — a later version could give an entry a meaning beyond "exclude the fiber through this pixel", and reading it as a plain point exclusion would measure a population nobody chose — while a file with no `version` key reads as the current version, so a hand-written sidecar still loads. The two sidecars are written together, so their readers must not disagree about what an unreadable file means. **Anchors are applied to the fragments before fiber connection** (`measure.curate_fibers`), so excluding a *connected fibril* must record `constituent_anchors` — one anchor per constituent fragment — not the fibril's own `fiber_anchor`: a fibril's midpoint lies on only one of the fragments it was built from, so a single anchor removes that fragment and lets the rest reconnect into a shorter fibril, partly restoring the object the user rejected and leaving it no longer matched by its own anchor. A fragment counts as constituent when more than half its track lies on the displayed fiber, so a fibril merely crossing another fragment in a dense region does not drag it in. Anchors and track pixels are the **skeleton pixels** a fiber was traced from (`fiber.skeleton_track`), never its drawn line, so a sidecar written before the half-maximum centerline still matches after re-analysis. Depends only on NumPy and `lib.fiber`. |
+| `group_compare.py` | `PairComparison`, `compare_groups`, `cliffs_delta`, `holm_adjusted`, `delta_magnitude`, `MAGNITUDE_THRESHOLDS`, `MAGNITUDE_LARGE`, `MIN_SAMPLES_FOR_TEST` | Between-group comparison of collected samples, used by GUI03: two-sided Mann-Whitney U and two-sample KS with Holm correction across all pairs, plus Cliff's delta as a sample-size-independent effect size. Both tests are rank-based because fiber morphology distributions are right-skewed. `cliffs_delta` derives the effect size from the U statistic rather than counting pairs, which would be quadratic. **The caller owns the independence assumption**: GUI03 offers these only for its `fiber` and `image` aggregation units, because skeleton pixels, length-weighted points, and several kinks from one fiber are not independent observations and a p-value over them measures the sampling density rather than the specimen. Imports `scipy.stats` inside its functions, per §8.5. |
+| `fiber_tracking_image.py` | `FiberTrackingImage` | GUI04 data container; builds `Fiber` instances from a `.b2z` bundle, on the line its `centerline` attribute names: the recorded line of a format 1.2 bundle or the half-maximum centerline of a format 1.1 bundle (`centerline.place_centerline`, given the branch-point mask so junction neighbourhoods are interpolated), the skeleton track for an older one. `lib.measure` sets the attribute from the bundle (`bundle_schema.centerline_from_meta`); a container built by hand defaults to the skeleton track. `unjudged_point_coordinates` carries the optional `up` key into `Fiber.unjudged_indices`, and is empty for a bundle that lacks it. Also carries `kink_angle_deg` / `kink_decompose_px`, the thresholds the stored kink points were detected with, which `lib.measure` fills in from the bundle. They live on the container rather than being passed per call because every consumer that recomputes kinks already holds the image, and one that has to be told separately is one that can be told wrong — which is exactly what happened: `fiber_connector` recomputed a reconnected fibril's kinks at the hard-coded `KinkDetector()` defaults, so a scan analyzed at any other angle showed two rules at once. `None` means the bundle records no usable value and the detector default applies, which is what such a run used. |
+| `gwy_io.py` | `GWY_EXT`, `GwyChannel`, `GwyImage`, `list_gwy_channels`, `load_gwy_image`, `read_gwy_scan_size`, `select_default_channel` | Reads Gwyddion native `.gwy` files (binary, multi-channel). Callers test for a `.gwy` path inline (`os.path.splitext(path)[1].lower() == ".gwy"`) rather than through a helper here, and must keep doing so: `gwy_io` imports from `afm_io`, so `afm_io` cannot import `gwy_io` at module level, and `afm_io` / `pipeline` deliberately run the test *before* the lazy `from . import gwy_io` so a text-only workflow never loads the module. A predicate living here is unreachable from the three places that need it, which is why `is_gwy_path` was removed rather than adopted. `load_gwy_image` returns the selected channel's height matrix in nm plus its scan size (µm); `select_default_channel` auto-selects the topography/height channel, overridable by id or title. Imports the optional `gwyfile` package lazily inside its functions; reuses `afm_io.ScanSize`. |
+| `imp_tools.py` | `branchedPoints`, `endPoints`, `tracking`, `convert_track_to_distance` | `convert_track_to_distance` applies the corrected chain-code weights of an 8-connected pixel chain. It measures the skeleton track of a bundle older than format 1.1; a centerline is measured with `centerline.polyline_distance`. |
+| `kink_detector.py` | `KinkDetector`, `KinkJudgement`, `END_MARGIN_WIDTHS`, `NOISE_SIGMAS` | Judges kinks on each traced component's centerline (`centerline.place_centerline` with `KinkDetector.centerline_method`, the half-maximum centerline by default), not on its skeleton pixels, by the **excess-turning rule** of `KinkDetector.judge_line` (`kinks_on_line` is its tuple form): a bend is a kink when its turning within ±0.75 W, less what the fiber's own curvature on the flanks accounts for, reaches 180° minus `kinkangle_deg`. The angle it *reports* is the interior angle between the arms read beside the bend (beyond the half width the probe rounds the apex over, cut short at the next bend), not 180° minus the excess, which read low on sharp corners; the excess is returned beside it (`KinkJudgement.kink_excess`, bundle key `ke`) because it is the quantity that was tested. `NOISE_SIGMAS` gates a per-line noise floor of the excess (robust scale of the excess along the whole line); it ships at 0 because on the visual reference the floor removed clear kinks at about half the rate it removed false detections — the false detections are rounded bends and tangles, not noise — and it inflates on a heavily bent fiber, whose own kinks raise its floor. Do not turn it on without re-scoring `scripts/kink_reference_score.py`. Every length is a multiple of the apparent width W, so nothing depends on the pixel size; changing any one length to a neighbouring value kept the clear kinks found on the bundled scans' visual reference between 56 and 62 of 64, so do not tune one to a fiber. A bend within 1.5 W of an end is **not judged** and is returned separately (bundle key `up`, `Fiber.unjudged_indices`), so GUI04 can show it without counting it — neither fold it into the kinks nor drop it, because "not judged" must stay distinguishable from "measured and below the threshold". Kinks are stored at the skeleton pixels of the same indices, so no bundle array changes shape, and `dp` is written empty. `kinks_and_decomposed_from_track` keeps the earlier polyline rule only for bundles of format 1.0, whose reconnected fibrils must be judged by the rule that produced the rest of the image; it is the only reader of `threshold_distance` (`kink_decompose_px`). Requires `calibrated_image`. |
+| `measure.py` | `FiberStats`, `MeasureResult`, `curate_fibers`, `compute_fiber_stats`, `fiber_straightness`, `fiber_curvature_profile`, `fiber_mean_curvature`, `fiber_kink_angle`, `fiber_kink_density`, `collect_fiber_curvature`, `DEFAULT_CURVATURE_WINDOW_NM`, `isolated_fiber_flags`, `load_tracking_image`, `measure_bundle`, `collect_fiber_stats`, `contour_length_weights`, `collect_skeleton_height_profiles`, `read_fiber_csv`, `collect_fiber_stats_from_csv`, `read_scan_size_from_bundle`, `write_fiber_csv`, `skeleton_height_values`, `write_heights_csv`, `TRACKING_BUNDLE_KEYS`, `FIBER_CSV_COLUMNS`, `FIBER_CSV_COLUMNS_V3`, `FIBER_CSV_COLUMNS_V2`, `FIBER_CSV_COLUMNS_V1`, `read_centerline_from_bundle`, `height_sample_mask`, `CUT_END_EXCLUSION_WIDTHS`, `HEIGHT_UPPER_PERCENTILE` | GUI-independent fiber measurement shared by GUI03, GUI04, and `cli.py measure` / `heights`; keeps GUI and CLI statistics identical. `height_sample_mask` is the single definition of which height samples a fiber's statistics use — the crest heights less the last `CUT_END_EXCLUSION_WIDTHS` at a cut end (the other fiber's skirt at a crossing extends about a width past the 3×3 `remove_bp` clears) and less the connector's interpolated bridges — and GUI04's profile draws the excluded samples dashed and reads its guide lines from the same mask. `fiber_kink_density` divides by the **judged** length (contour less `kink_detector.END_MARGIN_WIDTHS` × W at each end), never by the whole contour. `FIBER_CSV_COLUMNS` only ever grows by appending, so every earlier set is a prefix and `read_fiber_csv` accepts all of them. `measure_bundle` resolves the pixel size per axis (X from image width, Y from image height) so rectangular scans and non-square pixel grids are measured correctly; it defaults both axes to the bundle's recorded scan size when `scale_um` / `scale_y_um` are omitted, and a single `scale_um` keeps a square scan. `curate_fibers` is the **single owner of the order in which the measured population is built**: manual exclusions are applied to the traced fragments, and only then is the recorded connection plan applied to the survivors. No search runs there: a chain whose member was excluded is **split, not discarded** (discarding would delete the real fibers around a speck of debris) and never re-derived, which is what stops an exclusion from creating a join nobody chose. `measure_bundle` delegates to it, takes `exclude_anchors` for that purpose and `plan` for the connection, and refuses a plan whose `skeleton_digest` does not match the bundle; `MeasureResult.fragments` carries the uncurated fragments back so GUI04 can rebuild the population after an exclusion change without tracing again, and `MeasureResult.curated_count` reports how many fibers entered reconnection, so the difference from the fiber count is the number of joins the connector made — GUI04 logs it, because otherwise a run that joined nothing is indistinguishable from one that joined everything. Applying exclusions after connection instead deletes real fibers: an anchor matches any fiber whose track passes through it, so a discarded speck of debris that the connector had joined onto a real fibril took the whole fibril with it (on a test scan, five debris fragments discarded close to four times their combined contour length). **The height filter deliberately keeps the opposite order** — connect, then filter, see `fiber_connector.filter_fibers_by_height` — because it selects a height band *inside* a real fibril, which only has a meaning once the fibril is whole; exclusion instead asserts the object is not a fiber at all, so the connector must never see it. `isolated_fiber_flags` backs GUI04's "非孤立を除外" button and answers **"was this fiber measured over its whole length?"**, which takes three tests, not one: no track pixel within `BRANCH_TOUCH_RADIUS_PX` of a branch point, no track pixel on the outermost row or column, **and** no connection candidate (`fiber_connector.connection_candidate_flags`, using the `connect_params` the caller passes so the filter and the connection feature agree on what a continuation is). A fiber reaching the frame continues outside the scan, and the branch-point test cannot catch that on its own — there are no branch points beyond the frame, so a fiber running off the edge looks *more* isolated, not less. The frame carries no margin: measured on two real scans the count of fibers reaching it was identical for margins of 0 through 5 pixels, so a fiber that leaves the scan reaches the very edge. Only GUI04 calls this, so `cli.py` and GUI03 see it only through a GUI04 CSV. **It is evaluated once, when the button is pressed, and its verdict is recorded as manual exclusions** (`note: "not isolated"`) rather than re-derived whenever a view is drawn. It was a checkbox filter through 1.0.0, and re-deriving it applied it to whatever list the views held: with the height filter also on, that was the sub-segments `filter_fibers_by_height` cuts out of a fibril, whose ends are the filter's cuts rather than the fiber's own. Measured on the tunicate test scan, the two filters together reported 26 "isolated" objects out of 137 segments — 22 of them pieces of a fiber the height filter had cut apart, 2-15 track pixels long — against 1 of 61 for the fibers themselves. Deciding once also lets the height filter run *on* the isolated population, which making the two filters mutually exclusive would have forbidden. Do not turn it back into a view filter. Two further properties follow from the verdict being taken once: it is **population-dependent**, because `connection_candidate_flags` compares each fiber against the others in the list it is given (dropping one fiber in turn flipped other fibers' candidate flags 18 times on the tunicate scan and 35 on the NDTOC scan, and their isolation verdict twice on the latter), and the branch-point test reads `image.bp`, which exclusions never rewrite — so of the three tests only the candidate test responds to a fiber being excluded. **On a dense specimen the conjunction can leave almost nothing** — 1 of 61 fibers on the tunicate test scan, and inspecting that survivor showed it to be a fragment between two crossings the connector could not resolve. That is the honest answer for such an image rather than a defect to tune away: do not loosen a test to make the count larger. `collect_fiber_stats` is the multi-bundle wrapper of `measure_bundle` and the per-fiber counterpart of `skeleton_height_values`: it shares that failure contract (an unreadable or scan-size-less bundle becomes an error entry instead of aborting) and returns results per bundle, because whether one sample is one fiber or one image is the caller's decision. `collect_skeleton_height_profiles` is the length-weighted counterpart, returning each bundle's tracked heights with the contour length each point represents (`contour_length_weights`, which sums to the fiber length). Weighting by length rather than counting points removes two biases: diagonal skeleton steps are about 1.41x longer than orthogonal ones, and the pixel size varies with the scan size across images. It samples the traced fibers, not the skeleton mask; so does `skeleton_height_values` since 1.0.0, which makes the two share one population and differ only in whether a point is counted or weighted by the contour length it represents. Both therefore exclude the branch-point neighborhoods `imp_tools.remove_bp` clears before tracing. **`skeleton_height_values` was changed to trace because exclusion and connection cannot be expressed on the skeleton mask** — an exclusion names an object, and reconnection adds interpolated bridge pixels that exist in no mask — so a curated population is reachable only through tracing; measured on two real scans the switch alone moved the pooled point count by -2.0% (tunicate) and -4.4% (NDTOC), and rendering the dropped pixels over the calibrated height image showed them clustered at the crossings, which are exactly the pixels whose height is not one fiber's. It keeps working on a bundle with no recorded scan size — the one combination GUI03 offers for pre-contract bundles — by tracing with `HEIGHT_ONLY_SCALE_UM`: heights come from the calibrated image and every connection gate is computed in pixel, degree, and relative-height space, as is kink detection, so the pixel size reaches nothing but `Fiber.horizon`, which this path never reads. `read_fiber_csv` / `collect_fiber_stats_from_csv` read `write_fiber_csv` output back into `FiberStats`, which is how a population curated in GUI04 reaches GUI03; both collectors take `apply_exclusions` (default `False`, so an existing sidecar never silently changes what `cli.py measure` reports). The four bundle collectors — `collect_fiber_stats`, `collect_skeleton_height_profiles`, `collect_fiber_curvature`, `skeleton_height_values` — also take `apply_connection`, which honors each bundle's `connect_selection` sidecar with the same default and for the same reason. All four resolve both sidecars through the single private `_curation_for`, so "apply the saved curation" cannot come to mean different things in different collectors; the **order** the two are applied in is not decided there but in `curate_fibers`. A bundle without a connection sidecar is measured as fragments rather than refused, so a folder can be curated one bundle at a time — GUI03 reports how many bundles in each folder carried settings, because a partially curated folder is otherwise invisible in the result. Uniformity across compared groups is deliberately **not** enforced: `ConnectParams.clusters_range` is in pixels, so the same value is a different physical gap at a different scan size, and GUI03 already never checks that bundles share a `_param.json` either. On the half-maximum centerline (format 1.1) `FiberStats.straightness` is the Euclidean chord over the contour length, which is itself a Euclidean polyline length (0.9994 on a synthetic straight fiber), and the branch-point and frame tests of `isolated_fiber_flags` read the skeleton pixels (`fiber.skeleton_track`) they were measured on. On an older bundle's skeleton track, `FiberStats.straightness` is the length of a digitised straight line between the fiber's endpoints divided by its contour length, **both measured with the same corrected chain-code metric**: a Euclidean chord over that metric reads about 1.055 for a straight fiber, so measuring the reference line the same way is what makes 1.0 mean straight. It needs the pixel size and is NaN without it. Adding it extended `FIBER_CSV_COLUMNS`; `FIBER_CSV_COLUMNS_V1` is the 1.0.0 column set and `read_fiber_csv` accepts either, leaving straightness undefined for the older one, because that CSV is how a curated population reaches GUI03. `fiber_curvature_profile` needs a window because a skeleton step is orthogonal or diagonal only, so pixel-scale turning angles are quantised to multiples of 45 degrees: against arcs of known radius a 20 nm window returned 19.4 rad/µm whatever the true curvature, while 100 nm and above settled to a consistent 13-19% low. **That residual is the contour-length metric over-measuring strongly curved digitised paths** (+15-21% at 1.5 rad of total turn, +0.8% at 0.15 rad); the turning angle itself is exact. A larger window drops every fiber shorter than it, so raising it changes the population and GUI03 logs how many fibers it excluded. `fiber_mean_curvature` is the single definition of one fiber's curvature; `collect_fiber_curvature` and GUI04's fiber table both call it, so a value checked against the rendered fiber in GUI04 is the value GUI03 histograms. `fiber_kink_angle` (median, NaN without a kink) and `fiber_kink_density` (kinks per micrometer, a real 0 without a kink) are shared the same way, and GUI03's `_fiber_value` calls both. **Every quantity GUI03 can histogram has a GUI04 fiber-table column except kink angle**, because GUI03 shows them only pooled into a distribution, where a wrong value is invisible; the user checks a value by reading it beside the fiber it came from. Adding a GUI03 quantity means adding its GUI04 column, which `test_gui04_fiber_table_covers_every_gui03_quantity` enforces. Kink angle is the recorded exception: a cell holds one number, but the kinks along a fiber are **distinct defect events, not repeated measurements of one fiber property** the way height pixels are, so a per-fiber median of them is not a property of the fiber — and for most fibers it degenerates anyway (27 of 37 fibers in the tunicate test image carry zero or one kink). The individual angles reach the user through the CSV, which stores all of them. Before adding a quantity to either GUI, apply the test in the `orientation order`/`network density` note above: is it a scientifically meaningful parameter of a nanofiber? An orientation order parameter and a network density were each implemented and then removed. **The test a quantity must pass is whether it is a scientifically meaningful parameter of a nanofiber** — whether it corresponds to a property of the fibril that nanofiber research asks about. Contour length, height, straightness, curvature, and kink geometry do: they describe an individual fibril's dimensions and shape. Alignment and areal coverage are meaningful for oriented films, mats, and nanopaper, where the network itself is the object of study; here the object of study is the individual fibril, dispersed and drop-cast onto the substrate, so neither answers any question about it. Do not adopt a quantity from comparable software (FiberApp, CT-FIRE, OrientationJ) without first checking it against what this project studies. |
+| `pipeline.py` | `ProcParams`, `STAGE_KEYS`, `build_stages`, `PipelineStages`, `process_file`, `PipelineResult`, `merge_params_dict`, `validate_params`, `existing_min_set`, `bundle_path_for`, `param_path_for`, `row_range_suffix`, `BG_METHODS`, `canonical_bg_method`; deprecated alias `pixel_lengths_nm` (removed in 3.0.0) | GUI-independent preprocessing driver shared by GUI01 and `cli.py process`; owns `ProcParams` (field names frozen, §8.1) and stage construction. `BG_METHODS` and `canonical_bg_method` are re-exported from `bg_calibrator`; `merge_params_dict` applies the alias translation so every file-load path normalizes `bg_method`. |
 | `processed_image.py` | `ProcessedImage` | Image and result container for the GUI01 pipeline. |
 | `segmenter.py` | `Segmenter` | |
 | `skeletonizer.py` | `Skeletonizer` | |
@@ -875,10 +1004,15 @@ When a change makes the analysis produce different numbers, updating
 research software: users cite a version and reproduce results from it, so a
 silent change in output is a reproducibility break even when no API breaks.
 
-The trigger is `tests/strict_regression_golden.json`. If a change updates the
-recorded golden values, the pipeline's output moved and the changelog entry is
-mandatory. If the goldens are untouched, the results did not change and no
-entry is required on this ground.
+The triggers are two golden files: `tests/strict_regression_golden.json`, the
+arrays the pipeline stores, and `tests/measurement_regression_golden.json`, the
+values `lib/measure.py` reports from them
+(`tests/test_measurement_regression.py`; the five bundled scans, analyzed with
+the defaults and with each skeleton cleanup turned off). The second exists
+because a change made only when a bundle is read leaves every pipeline golden
+intact. If a change updates either, the output moved and the changelog entry is
+mandatory. If both are untouched, the results did not change and no entry is
+required on this ground.
 
 Add the entry under `## [Unreleased]`, normally under `### Fixed`, and state
 explicitly that results change from this version — the wording matters more
@@ -937,6 +1071,257 @@ It is the analysis-side counterpart of §7.10.
 - **Believe a user-reported detection failure.** If the user says fibers are
   missing and a metric disagrees, the metric is suspect first.
 
+### 8.13 Algorithm changes and `docs/algorithms.md`
+
+`docs/algorithms.md` and its Japanese counterpart `docs/algorithms.ja.md`
+explain what background calibration, binarization, skeletonization, and kink
+detection do, and why, referencing the source by symbol name. They exist so the
+analysis is not a black box to the people who cite its output — a requirement
+of the JOSS submission and of the lab's own reproducibility. When a change
+alters what one of these four stages computes, updating both language versions
+is **part of that change**, not a follow-up task.
+
+The trigger is a change to any of:
+
+- `lib/bg_calibrator.py`
+- `lib/segmenter.py`
+- `lib/skeletonizer.py`
+- `lib/kink_detector.py`
+- `lib/centerline.py` (the fiber's line, which kink detection and every
+  measurement read; explained in §4.2 of the documents)
+
+A stale explanation is worse than a missing one, because it is read as
+authoritative: a reader who checks the document instead of the code and finds a
+confident description of a rule the software no longer applies has been
+actively misled. This is the same reasoning as §4.4 (flag, do not guess) at
+document scale.
+
+Two mechanisms enforce it, and neither is sufficient alone:
+
+- `scripts/check_algorithm_docs.py`, run from `.githooks/pre-commit`, blocks a
+  commit that changes what one of these modules computes without touching
+  either document. It is the early warning, and it is opt-in per clone.
+- `tests/test_algorithm_docs.py` runs in CI, where it cannot be skipped. It
+  checks that every project symbol the documents name still exists, that every
+  `ProcParams` field and every `bg_method` value is documented, that the two
+  language versions share one heading skeleton, and it fingerprints each
+  definition of these modules with comments and docstrings removed. A
+  behavioral change fails the fingerprint test until
+  `tests/algorithm_doc_manifest.json` is refreshed with
+  `.venv\Scripts\python.exe tests\test_algorithm_docs.py --update`.
+
+Both, and the `PostToolUse` hook below, decide "changes what it computes" by one
+rule, `scripts/doc_excerpts.computation_changes`, applied definition by
+definition: a changed or removed function, method, constant or import, or a
+new definition that existing code refers to by name (which includes shadowing a
+builtin). Comments, docstrings, function annotations, `if TYPE_CHECKING:`
+blocks, and new definitions that no existing code uses — a deprecated alias, a
+helper only new code calls, an import needed only by a type hint — do not
+count, so such a commit needs neither a document edit nor `--no-verify`.
+Removing an import still counts, because the recorded fingerprint cannot tell
+what the name was used for. Do not use
+`--no-verify` to get past this check: it skips the sensitive-information and
+version checks too. If it reports a change you believe cannot affect the
+explanation, the rule is wrong and should be fixed instead.
+
+The fingerprint is a tripwire, not a proof: nothing forces the person
+refreshing it to have reread the document. That is what this rule is for. Do
+not refresh the manifest as a mechanical step to make a test pass — read the
+sections covering the stage you changed first, and update them when the
+explanation no longer matches.
+
+Reference code from these documents **by symbol name, never by line number**.
+Line numbers rot on the first unrelated edit and cannot be checked; symbol
+names are verified on every test run.
+
+**Explain each step with the code that performs it.** The reader of these
+documents has to be able to check a number against the computation, so every
+stage, every rule, and every stored quantity (for example the kink angle) is
+shown with its code and, where there is one, its formula. Quote code only as a
+verified excerpt: a fenced block whose first line is
+`# source: <path>::<symbol>` (several symbols of one file may be listed,
+comma-separated), with `...` on its own line for omitted code, quoting code
+only — no comments, docstrings, or method indentation. `scripts/doc_excerpts.py`
+compares every excerpt with the code it names, and requires the English and
+Japanese versions to quote identical code. When a change alters a quoted line,
+update the excerpt and the prose around it in both documents. Never paste code
+any other way: an unverified excerpt is exactly the stale explanation this rule
+exists to prevent.
+
+The excerpts are checked in three places: `tests/test_algorithm_docs.py` (CI),
+`scripts/check_algorithm_docs.py --staged` (pre-commit, against the staged
+code), and the Claude Code hook `.claude/hooks/doc_code_reminder.py`, which
+reports a stale excerpt or a changed algorithm module right after the edit.
+Third-party functions are named in prose with their package prefix
+(`skimage.filters.threshold_local`), because a bare snake_case name is checked
+as a project symbol.
+
+The two documents are a synchronized pair on the same terms as the README pair
+(see Editing Rules): an edit to either one requires the corresponding edit,
+including translation, in the other.
+
+### 8.14 GUI04 measurement changes and `docs/gui04_measurements.md`
+
+`docs/gui04_measurements.md` and its Japanese counterpart
+`docs/gui04_measurements.ja.md` explain how GUI04 places each fiber's
+centerline and computes every value it displays — the fiber-table columns, the
+detail window's height profile, and the fiber-connection candidates — quoting
+the code that does it. They exist for the same reason as the algorithm
+documents (§8.13): the people who cite GUI04's numbers must be able to check
+them against the computation. When a change alters what one of the quoted
+symbols computes, updating both language versions — prose **and** the quoted
+excerpts — is **part of that change**, not a follow-up task.
+
+The trigger is a change to any symbol listed in `WATCHED_SYMBOLS` in
+`scripts/check_gui04_docs.py`, which is the authoritative list (functions in
+`lib/centerline.py`, `lib/measure.py`, `lib/fiber_tracking_image.py`,
+`lib/fiber.py`, `lib/fiber_connector.py`, `lib/kink_detector.py`, and
+`guis/GUI04_Tracking_fiber.py`). **Every column of GUI04's fiber table must be
+explained**: adding a column requires a subsection of §3 in both documents
+whose heading names the column in backticks — how the value is computed, its
+unit, and when the cell is blank. A mention in the §3 overview table alone does
+not count.
+
+The documents distinguish two coordinate sequences along a fiber, defined in
+their *Conventions* section: the **centerline** (the half-maximum centerline in
+`Fiber.xtrack` / `Fiber.ytrack`) and the **skeleton track** (the ordered pixels
+of the skeletonized image, `Fiber.skeleton_xtrack` / `Fiber.skeleton_ytrack`).
+Always write which one is meant — 「中心線」 or 「スケルトントラック」, "centerline"
+or "skeleton track" — and never a bare 「線」 / "line" for either. The check
+rejects a bare one outside code; compounds that mean neither sequence (直線,
+破線, "straight line", "guide lines", ...) are allowed through
+`ALLOWED_LINE_JA` / `ALLOWED_LINE_EN` in `scripts/check_gui04_docs.py`.
+
+As in §8.13, these documents **quote code**, because the reader is meant to see
+the computation itself, and they follow the same verified-excerpt contract
+(`scripts/doc_excerpts.py`): each code block starts with
+`# source: <path>::<symbol>` and must still match that symbol line for line.
+Do not paste code into these documents in any other form. Unlike §8.13, the
+fingerprint is per symbol rather than per module, so add a symbol to
+`WATCHED_SYMBOLS` before quoting it (the check refuses unwatched excerpts).
+
+Three mechanisms enforce the rule:
+
+- `scripts/check_gui04_docs.py`, run from `.githooks/pre-commit` on the staged
+  snapshot, blocks a commit when a quoted symbol's fingerprint (comments and
+  docstrings removed) no longer matches `tests/gui04_doc_manifest.json`, when
+  an excerpt no longer matches its symbol, when a fiber-table column has no
+  §3 subsection naming it (or the columns can no longer be read), when the
+  prose says a bare 「線」 / "line" instead of the centerline or the skeleton
+  track, when the two language versions differ in heading structure or
+  excerpts, or when the manifest is refreshed without touching either
+  document.
+- `tests/test_gui04_docs.py` runs the same checks in CI, where they cannot be
+  skipped.
+- The Claude Code hook `.claude/hooks/doc_code_reminder.py` (`PostToolUse`)
+  tells the agent, right after an edit, which quoted symbols drifted and which
+  sections quote them. Act on it within the same change.
+
+As with §8.13, the fingerprint is a tripwire, not a proof. Refresh it with
+`.venv\Scripts\python.exe scripts\check_gui04_docs.py --update` only after
+rereading and updating the affected sections of both documents.
+
+The two documents are a synchronized pair on the same terms as the README pair.
+
+### 8.15 Numbers in the algorithm documents
+
+Every number in the prose of `docs/algorithms.md`, `docs/algorithms.ja.md`,
+`docs/validation.md` and `docs/validation.ja.md` carries a hidden source marker
+directly after it, and `scripts/check_doc_numbers.py` checks each one. The
+reason is what happened without it: the documents quoted evaluation results
+from a prototype that the shipped code never reproduced, and nothing compared
+them.
+
+The algorithm documents explain what the code computes and hold no result on
+particular data (the bundled scans, the synthetic suite): such results go in the
+evaluation documents `docs/validation.md` and `docs/validation.ja.md`, which
+state the data they were measured on. When a default was chosen from such a
+result, the algorithm documents say that it is empirical and link the
+evaluation section; they do not restate the result.
+
+| Marker | Meaning | Checked against |
+|---|---|---|
+| `64<!--m:kink_reference.default.false-->` | measured | the value under that key in `tests/doc_measurements.json` |
+| `3<!--c:lib/pipeline.py::ProcParams.mask_dilation-->` | a constant or default in the code (`path::NAME`, `path::Class.name`, `path::func(param)`; `\|expr` with `v` transforms it) | the code, read with `ast` |
+| `23<!--x:12 * 2000 / 1024-->` | arithmetic on stated numbers | evaluated |
+| `1989<!--n:citation-->` | not a result (citation, label, a count in a definition, a value an example is built with); the reason is required | nothing — the reason is reviewed |
+
+A number matches at the precision it is written with; a range `a–b` followed by
+one marker matches a two-element value. Numbers in code, math, headings,
+section references, link targets, version strings and list markers are exempt.
+The two languages must cite the same `m:`, `c:` and `x:` sources.
+
+- **Measured values come only from `scripts/measure_docs.py`.** Each experiment
+  there reproduces one group of statements from the current code and records
+  its values with the fingerprints of the analysis modules it ran on. Never
+  edit `tests/doc_measurements.json` by hand, and never write a measured number
+  that no experiment produces: add the experiment first.
+- **A recording goes stale with the code.** When what a recorded module
+  computes changes (the §8.13 rule, `doc_excerpts.computation_changes`), the
+  check fails until the experiment is run again with
+  `.venv\Scripts\python.exe scripts\measure_docs.py --only <name>` and the
+  documents are updated to the new values.
+- **Cached bundles are keyed by the code that made them.** The experiments
+  reuse analyzed bundles, and a bundle made by older code still yields numbers
+  while the recording names the current code — bundles cached on 2026-09-30
+  were still being measured on 2026-10-07, after background calibration had
+  changed every calibrated pixel. `scripts/bundle_cache.py` therefore names
+  each cache folder by a fingerprint of the analysis modules, the code that
+  writes synthetic inputs, and the numerical libraries' versions, and sends
+  the folders of other fingerprints to the recycle bin. Any new cache an experiment or scoring
+  script keeps goes through `measure_docs.cache_dir` or
+  `bundle_cache.cache_root`, never a fixed path under `.tmp/`.
+  `tests/test_bundle_cache.py` checks that the fingerprint follows a change to
+  the computation or a library and ignores a comment.
+- **`n:` is not an escape hatch.** Use it only for numbers that are not results.
+  A result you cannot yet measure is not written at all (Editing Rules).
+- **The pending list only shrinks.** `tests/doc_numbers_pending.json` lists the
+  lines whose numbers predate this check and are still unverified. Editing
+  such a line makes it no longer match its entry, so its numbers must then be
+  marked; `--prune-pending` removes resolved entries, and the staged check
+  refuses a commit that adds one.
+
+Enforced by `.githooks/pre-commit` (`--staged`) and `tests/test_doc_numbers.py`
+(CI). Do not bypass either with `--no-verify`.
+
+### 8.16 Readers measure the stored record
+
+A bundle is the record of one analysis, made with the settings it ran with.
+Code that reads bundles — `lib/measure.py`, `lib/fiber_tracking_image.py`,
+`lib/fiber_connector.py`, `lib/connect_selection.py`, `lib/fiber_selection.py`,
+GUI02–GUI04, and the bundle-reading commands of `cli.py` — measures that record
+as stored. It never runs a stage that produces or rewrites the stored arrays:
+background calibration, segmentation, skeletonization or any of its cleanup
+passes, `pipeline.process_file`, `pipeline.build_stages`.
+
+The reason is what happened without the rule. A loop-collapse and spur-prune
+pass was added to `FiberTrackingImage` so that bundles written before the
+pipeline did that cleanup would "benefit without re-analysis". It ran at its own
+defaults on every bundle, new ones included, so a `max_loop_area` or
+`spur_length` below its default never reached a measurement — two fibers the
+user had kept apart with `max_loop_area` = 0 were still joined when measured —
+and fibers were traced along pixels the stored skeleton does not contain. The
+principle "loading must not reinterpret the stored record" had already been
+written for terminal-hook trimming, in the docstring of that same function,
+without anyone checking the repair beside it.
+
+- **Recomputing what the recorded settings determine is measurement, not a
+  stage**, and is allowed: placing the centerline with the bundle's
+  `centerline_method`, judging kinks on a reconnected fibril with
+  `kink_params_from_meta`. Such a computation reads its settings from the
+  bundle, never from a hard-coded default.
+- **An older bundle is handled by its format version, not repaired.** The reader
+  measures it as stored and tells the user to re-analyze it, as GUI03, GUI04 and
+  `cli.py` do for format 1.0. When a new analysis step changes what the pipeline
+  stores, bundles written before it are re-analyzed to receive it.
+- **When a rule like this is introduced or tightened, search the existing code
+  for violations in the same change.**
+
+Enforced by `tests/test_reader_purity.py` (CI), which fails when a reader module
+imports a stage module or a stage driver, and by
+`tests/test_measurement_regression.py` (local), whose golden moves — and so
+requires a changelog entry under §8.11 — whenever a measured value changes.
+
 ## 9. Summary
 
 | Item | Rule |
@@ -956,6 +1341,9 @@ It is the analysis-side counterpart of §7.10.
 | Global delete-and-regenerate | Forbidden |
 | Mass deletion of Japanese comments in one file | Stop and confirm with user |
 | Unclear comments | Flag with `TODO(review)`; never guess |
+| Unverified statements in documentation | Never write one: verify by reading the code or running the computation, otherwise keep the existing text with `TODO(review)` or ask; report each statement as measured / read in code / unverified |
+| Past methods and change history | Comments, docstrings and explanatory docs describe the current code only; history goes to `CHANGELOG.md` and Git; compatibility behaviour still executed is described as current behaviour; results on particular data go to `docs/validation*.md` |
+| Numbers in the algorithm and evaluation docs | Results on particular data go in `docs/validation*.md`, never in `docs/algorithms*.md`. Every number carries a source marker (`m:` measured by `scripts/measure_docs.py`, `c:` code constant, `x:` arithmetic, `n:` not a result); checked by `scripts/check_doc_numbers.py` in pre-commit and `tests/test_doc_numbers.py`; a recording goes stale when its code changes; bundles the experiments reuse are cached under a fingerprint of the code and libraries that made them (`scripts/bundle_cache.py`); the pending list only shrinks (§8.15) |
 | Comment incomplete vs. code (code does more than comment says) | Extend the comment under §4.2; preserve original wording's intent |
 | Comment contradicts code (says different thing than code does) | Flag with `TODO(review)` under §4.4; do not rewrite to match code unless user explicitly says the code is authoritative |
 | `PLUGIN_INFO` | Plain English string literals; never wrap with `_()`; do not add `\n` to `description` only for launcher wrapping |
@@ -975,5 +1363,11 @@ It is the analysis-side counterpart of §7.10.
 | Scratch / temporary files | Write to `.tmp/` at the repository root, not to a harness-assigned scratch directory under the user profile (§8.10). |
 | Translation catalogs | Refresh with `.venv\Scripts\python.exe prepare_translate_catalogs.py` (keeps `PLUGIN_INFO` descriptions; a bare `pybabel extract/update` drops them and obsoletes the entries); never edit `.mo` files directly (§8.8). |
 | README pair | `README.md` ↔ `README.ja.md` stay synchronized in both directions, including translation of the edited passage. |
-| Result-changing fixes | If `tests/strict_regression_golden.json` changes, add a `CHANGELOG.md` `[Unreleased]` entry stating that results change from this version; enforced by `.githooks/pre-commit` (§8.11). |
+| Result-changing fixes | If `tests/strict_regression_golden.json` or `tests/measurement_regression_golden.json` changes, add a `CHANGELOG.md` `[Unreleased]` entry stating that results change from this version; enforced by `.githooks/pre-commit` (§8.11). |
+| Readers of bundles | Measure the stored record as stored; never run background calibration, segmentation, skeletonization or its cleanup passes, `process_file` or `build_stages` when reading a bundle; recompute only what the recorded settings determine; handle an older format by asking for re-analysis, never by repairing it on load; enforced by `tests/test_reader_purity.py` and `tests/test_measurement_regression.py` (§8.16). |
+| Algorithm changes | A change to `bg_calibrator.py`, `segmenter.py`, `skeletonizer.py`, `kink_detector.py`, or `centerline.py` includes updating `docs/algorithms.md` **and** `docs/algorithms.ja.md`; refresh `tests/algorithm_doc_manifest.json` only after rereading the affected sections. Explain each step with its code and formula, quoting code only as verified `# source: <path>::<symbol>` excerpts (identical in both languages); reference code by symbol name, never by line number. Enforced by `.githooks/pre-commit`, `tests/test_algorithm_docs.py`, and the `PostToolUse` hook `.claude/hooks/doc_code_reminder.py` (§8.13). |
+| GUI04 measurement changes | A change to a symbol in `WATCHED_SYMBOLS` (`scripts/check_gui04_docs.py`), or a new GUI04 fiber-table column (which needs its own §3 subsection naming it), includes updating `docs/gui04_measurements.md` **and** `docs/gui04_measurements.ja.md`, prose and quoted excerpts alike; refresh `tests/gui04_doc_manifest.json` with `scripts/check_gui04_docs.py --update` only after rereading. Quote code only in `# source: <path>::<symbol>` blocks. Say 「中心線」/「スケルトントラック」 ("centerline"/"skeleton track"), never a bare 「線」/"line". Enforced by `.githooks/pre-commit`, `tests/test_gui04_docs.py`, and the `PostToolUse` hook `.claude/hooks/doc_code_reminder.py` (§8.14). |
+| Version bookkeeping | Package version later than the last `vX.Y.Z` tag and equal in `pyproject.toml` / `lib/__init__.py`; a bundle-format bump listed in `SUPPORTED_BUNDLE_VERSIONS`, CHANGELOG `[Unreleased]` and both READMEs with at least a MINOR step; a removed `ProcParams` field only with a MAJOR step. Enforced by `scripts/check_versions.py` in `.githooks/pre-commit` (§8.2). |
 | Destructive Git operations | Forbidden unless explicitly requested; `git restore` of files corrupted by your own edit is allowed. |
+| Deleting files | Only to the recycle bin with `scripts/trash.py` (or `trash.send_to_trash` in code); irreversible delete commands are denied in `.claude/settings.json`, and a denial is not worked around another way. |
+| Multi-line commit messages | Write to a file and pass with `git commit -F .tmp/commit_msg.txt`; never hand-quote inline (PowerShell `@'`…`'@` vs. `sh` `<<'EOF'`…`EOF` are not interchangeable, and the wrong one silently leaves the delimiter as the subject line). Enforced by `.githooks/commit-msg`. |

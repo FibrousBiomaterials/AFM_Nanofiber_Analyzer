@@ -3,11 +3,11 @@
 GUI-independent quality metrics for the estimated background surface.
 推定された背景曲面に対する GUI 非依存の品質評価指標。
 
-`lib.bg_calibrator` offers four `bg_method` strategies whose relative merit
+`lib.bg_calibrator` offers three `bg_method` strategies whose relative merit
 depends on the sample, and nothing in the pipeline reported how well the
 chosen one actually worked. This module scores one processed image so that a
 method or parameter choice can be justified by numbers instead of by eye.
-`lib.bg_calibrator` は 4 種類の `bg_method` を提供し、どれが優れているかは
+`lib.bg_calibrator` は 3 種類の `bg_method` を提供し、どれが優れているかは
 試料に依存するが、選んだ方式が実際どれだけうまく効いたかを報告する仕組みは
 パイプラインに無かった。本モジュールは処理済み画像 1 枚を採点し、方式や
 パラメータの選択を目視ではなく数値で正当化できるようにする。

@@ -87,10 +87,13 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 # lib/ フォルダ内の各モジュールをインポートする。これらが AFM 画像処理の本体。
 from lib.fiber_tracking_image import FiberTrackingImage
 from lib.fiber import Fiber
-from lib.fiber_connector import ConnectParams, filter_fibers_by_height
+from lib.fiber_connector import (
+    ConnectParams, filter_fibers_by_height, plan_from_auto_connect,
+)
 from lib.blosc2_io import bundle_has_keys, load_bundle, BUNDLE_EXT
+from lib.connect_selection import plan_from_chains
 from lib.measure import (
-    TRACKING_BUNDLE_KEYS, compute_fiber_stats,
+    TRACKING_BUNDLE_KEYS, compute_fiber_stats, curate_fibers,
     measure_bundle, read_scan_size_from_bundle, write_fiber_csv,
 )
 from lib.translator import _
@@ -1960,9 +1963,22 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                     scale_um=scale_um,
                     progress_cb=_progress,
                     scale_y_um=scale_y_um,
-                    connect_fibers=connect_fibers,
-                    connect_params=connect_params,
                 )
+                if connect_fibers:
+                    # Search the fragments and build the fibrils the same way
+                    # GUI04's automatic connection does: a search, a plan, then
+                    # `curate_fibers` assembling the population from the plan.
+                    # GUI04 の自動連結と同じく、断片を探索して連結結果を作り、
+                    # `curate_fibers` がそこから母集団を組み立てる。
+                    chains = plan_from_auto_connect(
+                        result.image, result.fragments, connect_params,
+                    )
+                    result = curate_fibers(
+                        result.image, result.fragments,
+                        plan=plan_from_chains(
+                            result.fragments, chains, connect_params,
+                        ),
+                    )
                 image, fibers = result.image, result.fibers
 
                 # Precompute (median, max) pairs for table rebuilds.

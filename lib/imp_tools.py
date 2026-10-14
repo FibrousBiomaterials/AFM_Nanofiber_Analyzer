@@ -20,39 +20,61 @@ from numpy.typing import NDArray
 # Hit-or-miss pattern matching (OpenCV MORPH_HITMISS).
 # ヒットオアミス・パターンマッチング（OpenCV MORPH_HITMISS）。
 #
-# Patterns are written with 0 = background, 1 = foreground, 2 = wildcard (the
-# encoding of the original lab code) and converted once to the OpenCV
-# convention (-1 = background, 1 = foreground, 0 = wildcard). The patterns and
-# their rotation order are preserved so each kernel matches the intended
-# skeleton neighborhood.
-# パターンは 0=背景, 1=前景, 2=ワイルドカード（元のラボコードの符号化）で記述し、
-# OpenCV 表記（-1=背景, 1=前景, 0=ワイルドカード）へ一度だけ変換する。パターン
-# と回転順は保持し、各カーネルが意図したスケルトン近傍に一致するようにする。
+# Patterns are written with 0 = background, 1 = foreground, 2 = wildcard and
+# converted once to the OpenCV convention (-1 = background, 1 = foreground,
+# 0 = wildcard).
+# パターンは 0=背景, 1=前景, 2=ワイルドカードで記述し、OpenCV 表記
+# （-1=背景, 1=前景, 0=ワイルドカード）へ一度だけ変換する。
 # ---------------------------------------------------------------------------
 
 def _to_cv2_hitmiss_kernel(arr: np.ndarray) -> np.ndarray:
     """
     Convert a 0/1/2-encoded hit-or-miss kernel to the OpenCV convention.
     0/1/2 符号化の hit-or-miss カーネルを OpenCV 表記へ変換する。
+
+    Parameters
+    ----------
+    arr
+        Kernel with 1 = skeleton pixel, 0 = background, 2 = either.
+        1 = 骨格画素、0 = 背景、2 = どちらでもよい、で書いたカーネル。
+
+    Returns
+    -------
+    ndarray
+        int8 kernel with 1 = foreground, -1 = background, 0 = either, as
+        ``cv2.MORPH_HITMISS`` expects.
+        ``cv2.MORPH_HITMISS`` が受け取る形（1 = 前景、-1 = 背景、0 = どちらでも
+        よい）の int8 カーネル。
     """
     return np.where(arr == 2, 0, np.where(arr == 0, -1, 1)).astype(np.int8)
 
 
 def _build_branch_patterns() -> list:
-    """Branch-point kernels, in the rotation order of the legacy code."""
+    """
+    Build the branch-point kernels.
+    分岐点のカーネルを作る。
+
+    They are four rotations of the Y- and T-shaped patterns, plus the X-shaped
+    and square ones.
+    Y 字形と T 字形のパターンをそれぞれ 4 方向に回したものと、X 字形と正方形の
+    パターンである。
+
+    Returns
+    -------
+    list of ndarray
+        OpenCV hit-or-miss kernels (`_to_cv2_hitmiss_kernel`).
+        OpenCV の hit-or-miss カーネル（`_to_cv2_hitmiss_kernel`）。
+    """
     vh_xbranch = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]])
     diagonal_xbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 1]])
     vh_ybranch = np.array([[1, 0, 1], [0, 1, 0], [2, 1, 2]])
     # diagonal_ybranch is intentionally permissive (4 wildcard cells) so it
-    # catches diagonally oriented Y-junctions the axis-aligned kernels miss;
-    # it supplies ~half of all detected branch points on the bundled test
-    # scans. Verified that every pixel it uniquely flags is a genuine local
-    # junction (skeleton-neighbor degree >= 3, never a straight-path pixel),
-    # so the wildcards do not create spurious branch points.
+    # catches diagonally oriented Y-junctions the axis-aligned kernels miss.
+    # Whether the wildcards flag pixels that are not junctions is checked on the
+    # bundled scans in docs/validation.md §3.6.
     # diagonal_ybranch はワイルドカード 4 セルで意図的に緩く、軸平行カーネルが
-    # 取りこぼす斜め方向の Y 分岐を拾う（同梱テストスキャンで全分岐点の約半数を
-    # 供給）。このカーネル固有の検出画素はすべて近傍次数 >= 3 の真の局所分岐で
-    # あり（直線パス上では発火しない）、緩さが偽分岐を生まないことを確認済み。
+    # 取りこぼす斜め方向の Y 分岐を拾う。ワイルドカードが分岐でない画素を拾うか
+    # どうかは、同梱スキャンで docs/validation.ja.md §3.6 に確かめてある。
     diagonal_ybranch = np.array([[0, 1, 2], [1, 1, 2], [2, 2, 1]])
     vh_tbranch = np.array([[0, 0, 0], [1, 1, 1], [0, 1, 0]])
     diagonal_tbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 0]])
@@ -67,7 +89,19 @@ def _build_branch_patterns() -> list:
 
 
 def _build_end_patterns() -> list:
-    """Endpoint kernels, in the rotation order of the legacy code."""
+    """
+    Build the endpoint kernels.
+    端点のカーネルを作る。
+
+    They are four rotations of each end pattern, plus the isolated pixel.
+    各端点パターンを 4 方向に回したものと、孤立画素のパターンである。
+
+    Returns
+    -------
+    list of ndarray
+        OpenCV hit-or-miss kernels (`_to_cv2_hitmiss_kernel`).
+        OpenCV の hit-or-miss カーネル（`_to_cv2_hitmiss_kernel`）。
+    """
     endpoint1 = np.array([[0, 0, 0], [0, 1, 0], [2, 1, 2]])
     endpoint2 = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
     endpoint_single = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]])
@@ -95,6 +129,21 @@ def _hitmiss_union(skel: NDArray[np.uint8], patterns: list) -> NDArray[np.uint8]
     values 0 and 1.
     1 画素ゼロパディングで境界画素にも 3x3 カーネルを適用し、対応するクロップで
     元の形状へ戻す。戻り値の値は 0 と 1 のみ。
+
+    Parameters
+    ----------
+    skel
+        Binary skeleton image.
+        2 値の骨格画像。
+    patterns
+        OpenCV hit-or-miss kernels.
+        OpenCV の hit-or-miss カーネル。
+
+    Returns
+    -------
+    ndarray
+        uint8 image, 1 where any kernel matches, shaped like `skel`.
+        いずれかのカーネルが一致した画素を 1 とする uint8 画像（`skel` と同じ形）。
     """
     padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
     hits = np.zeros_like(padded, dtype=np.uint8)
@@ -129,6 +178,18 @@ def branchedPoints(skel: NDArray[np.uint8]) -> NDArray[np.uint8]:
     テンプレートは ``2`` をワイルドカード値として記述し、`_build_branch_patterns`
     で OpenCV の hit-or-miss カーネルへ一度だけ変換する。複数テンプレートに一致
     した画素も、応答を論理和で結合するため 1 として返る。
+
+    Examples
+    --------
+    Two lines crossing at row 3, column 3 meet at one branch point:
+
+    >>> import numpy as np
+    >>> from lib.imp_tools import branchedPoints
+    >>> skel = np.zeros((7, 7), dtype=np.uint8)
+    >>> skel[3, :] = 1
+    >>> skel[:, 3] = 1
+    >>> np.argwhere(branchedPoints(skel)).tolist()
+    [[3, 3]]
     """
     return _hitmiss_union(skel, _BRANCH_PATTERNS)
 
@@ -149,6 +210,18 @@ def endPoints(skel: NDArray[np.uint8]) -> NDArray[np.uint8]:
     ndarray
         Binary image whose nonzero pixels mark detected end points.
         検出された端点を非ゼロ画素で示す二値画像。
+
+    Examples
+    --------
+    The same crossing has four ends, one per arm (``(row, column)``):
+
+    >>> import numpy as np
+    >>> from lib.imp_tools import endPoints
+    >>> skel = np.zeros((7, 7), dtype=np.uint8)
+    >>> skel[3, :] = 1
+    >>> skel[:, 3] = 1
+    >>> np.argwhere(endPoints(skel)).tolist()
+    [[0, 3], [3, 0], [3, 6], [6, 3]]
     """
     return _hitmiss_union(skel, _END_PATTERNS)
 
@@ -180,14 +253,44 @@ def remove_bp(
     ndarray
         Skeleton image after branch-neighborhood and small-component removal.
         分岐点周辺と小成分を除去した後のスケルトン画像。
+
+    Examples
+    --------
+    Clearing the 3x3 neighbourhood of the crossing leaves four separate
+    two-pixel arms, which an area filter of 3 then removes:
+
+    >>> import numpy as np
+    >>> from lib.imp_tools import remove_bp
+    >>> skel = np.zeros((7, 7), dtype=np.uint8)
+    >>> skel[3, :] = 1
+    >>> skel[:, 3] = 1
+    >>> remove_bp(skel, remove_size=1, min_area=0)
+    array([[0, 0, 0, 1, 0, 0, 0],
+           [0, 0, 0, 1, 0, 0, 0],
+           [0, 0, 0, 0, 0, 0, 0],
+           [1, 1, 0, 0, 0, 1, 1],
+           [0, 0, 0, 0, 0, 0, 0],
+           [0, 0, 0, 1, 0, 0, 0],
+           [0, 0, 0, 1, 0, 0, 0]], dtype=uint8)
+    >>> int(remove_bp(skel, remove_size=1, min_area=3).sum())
+    0
     """
     imgcopy = img.copy()
     bp = branchedPoints(imgcopy)
     bp_coor = np.where(bp)
     for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
+        # Clamp the low edge at 0: a branch point on the first row or column
+        # gives a negative slice start, which NumPy reads as an index from the
+        # far end, so the assignment covers nothing and the junction survives.
+        # `tracking` then sees a component with more than two endpoints and
+        # `FiberTrackingImage` drops that fiber entirely.
+        # 下端を 0 で丸める。先頭行・先頭列にある分岐点はスライス開始が負になり、
+        # NumPy はこれを末尾からの位置と解釈するため、代入は何も覆わず分岐が
+        # 残る。すると `tracking` は端点が 3 つ以上の連結成分を見ることになり、
+        # `FiberTrackingImage` はそのファイバーを丸ごと捨ててしまう。
         imgcopy[
-        bp_x - remove_size: bp_x + remove_size + 1,
-        bp_y - remove_size: bp_y + remove_size + 1,
+        max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
+        max(int(bp_y) - remove_size, 0): bp_y + remove_size + 1,
         ] = 0
 
     if min_area != 0:
@@ -215,6 +318,22 @@ def remove_Lcorner(skeleton_image: NDArray[np.uint8]) -> NDArray[np.uint8]:
     ndarray
         Skeleton image with detected L-corner pixels removed.
         検出された L 字コーナー画素を除去したスケルトン画像。
+
+    Examples
+    --------
+    The corner pixel of a right-angle step is removed, leaving a diagonal
+    step in its place:
+
+    >>> import numpy as np
+    >>> from lib.imp_tools import remove_Lcorner
+    >>> skel = np.zeros((5, 5), dtype=np.uint8)
+    >>> skel[1, 1] = skel[1, 2] = skel[2, 2] = skel[3, 2] = 1
+    >>> remove_Lcorner(skel)
+    array([[0, 0, 0, 0, 0],
+           [0, 1, 0, 0, 0],
+           [0, 0, 1, 0, 0],
+           [0, 0, 1, 0, 0],
+           [0, 0, 0, 0, 0]], dtype=uint8)
     """
     imgcopy = skeleton_image.copy()
     imgcopy = np.pad(imgcopy, pad_width=1, mode='constant', constant_values=0)
@@ -270,6 +389,12 @@ def tracking(skeleton_image: NDArray[np.uint8]) -> tuple[NDArray, NDArray]:
         ``(xtrack, ytrack)`` coordinate arrays in tracing order.
         追跡順の ``(xtrack, ytrack)`` 座標配列。
 
+    Raises
+    ------
+    ValueError
+        If the skeleton does not have exactly two end points, as a branched or
+        closed component does.
+
     Notes
     -----
     If multiple next pixels are available, the first candidate returned by
@@ -277,6 +402,17 @@ def tracking(skeleton_image: NDArray[np.uint8]) -> tuple[NDArray, NDArray]:
     before tracing.
     複数の次候補画素がある場合は ``np.where`` が返す最初の候補を使う。
     この関数は追跡前に分岐点が除去されていることを前提とする。
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from lib.imp_tools import tracking
+    >>> skel = np.zeros((4, 6), dtype=np.uint8)
+    >>> skel[1, 1:5] = 1
+    >>> skel[2, 5] = 1
+    >>> xtrack, ytrack = tracking(skel)
+    >>> xtrack.tolist(), ytrack.tolist()
+    ([1, 2, 3, 4, 5], [1, 1, 1, 1, 2])
     """
     if np.array_equal(skeleton_image, np.array([[1]])):
         return (np.array([0]), np.array([0]))
@@ -395,6 +531,14 @@ def convert_track_to_distance(xtrack: np.ndarray,
     補正重みはこのバイアスを平均的に除去する
     (Kulpa 1977; Vossepoel & Smeulders 1982)。補正定数は正方格子で導出された
     ものであり、異方性格子ではステップ種別ごとの近似として適用する。
+
+    Examples
+    --------
+    One orthogonal step followed by two diagonal steps:
+
+    >>> from lib.imp_tools import convert_track_to_distance
+    >>> convert_track_to_distance(np.array([0, 1, 2, 3]), np.array([0, 0, 1, 2]), 1.0)
+    array([0.   , 0.948, 2.288, 3.628])
     """
     x_step = pixel_step_size
     y_step = pixel_step_size if y_pixel_step_size is None else y_pixel_step_size

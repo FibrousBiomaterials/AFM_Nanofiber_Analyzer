@@ -1,7 +1,7 @@
 # AFM Nanofiber Analyzer
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![tests](https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/actions/workflows/test.yml/badge.svg)](https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer/actions/workflows/test.yml)
 
 ![AFM Nanofiber Analyzer overview](assets/afm_symbol.png)
@@ -22,7 +22,7 @@ that gap with a documented, reproducible pipeline and a stable data format.
 
 ## Demo
 
-![The four GUI plugins of the classical workflow: (a) Image Preprocessor, (b) Plot Profiler, (c) Fiber Height Histogram, and (d) Fiber Tracker.](figures/guis.png)
+![The four GUI plugins: (a) Image Preprocessor, (b) Plot Profiler, (c) Fiber Morphology Statistics, and (d) Fiber Tracker.](figures/guis.png)
 
 - **(a) Image Preprocessor** runs an AFM height image through background
   calibration, segmentation, and skeletonization, showing the original,
@@ -30,10 +30,15 @@ that gap with a documented, reproducible pipeline and a stable data format.
   overlaid.
 - **(b) Plot Profiler** extracts a height profile along a line placed
   interactively on the height map.
-- **(c) Fiber Height Histogram** compares skeleton-pixel height distributions
-  between user-defined sample groups and reports per-group statistics.
-- **(d) Fiber Tracker** lists per-fiber length, median and maximum height, and
-  endpoint and kink counts, and locates each fiber in the full scan.
+- **(c) Fiber Morphology Statistics** shows the distribution of height, contour
+  length, straightness, curvature, kink angle, or kink density for one sample
+  group or compares it between user-defined groups, per skeleton pixel, per
+  unit of contour length, per fiber, or per image, and reports per-group
+  statistics.
+- **(d) Fiber Tracker** lists the per-fiber quantities the Fiber Morphology
+  Statistics can plot — length, median and maximum height, straightness,
+  curvature and kink density — plus endpoint and kink counts, and locates each
+  fiber in the full scan.
 
 The optional machine-learning tools (GUI05–GUI08) are not shown here; see
 GUI Tools below.
@@ -43,7 +48,7 @@ GUI Tools below.
 Before running the helper scripts, install one of the following Python
 distributions:
 
-- Python 3.10 or later from <https://www.python.org/>
+- Python 3.11 or later from <https://www.python.org/>
 - Anaconda or Miniconda from <https://www.anaconda.com/download> or
   <https://docs.conda.io/en/latest/miniconda.html>
 
@@ -238,7 +243,7 @@ the plugin/resource folders needed by the launcher. Distribute the entire
 
 ## Dependencies
 
-- Python 3.10 or later
+- Python 3.11 or later
 - Windows is the primary target platform
 
 Runtime dependencies are declared in `pyproject.toml`, the single source of
@@ -301,8 +306,8 @@ ranges, and those lines are shaded on the Original preview panel. The screening
 is a diagnostic only — it changes nothing the pipeline computes.
 
 When a scan is only partly usable, the scan-line-range column analyzes just the
-ranges you enter (`473-696,709-842`); "縞ノイズで分割" fills it from the
-screening and "分割を解除" collapses the entries back.
+ranges you enter (`473-696,709-842`); "Split by stripe noise" fills it from the
+screening and "Undo split" collapses the entries back.
 Each range becomes its own entry and its own `.b2z`, and is analyzed as its own
 image, which is the point: the stages take thresholds from statistics over the
 whole array, so excluding the disturbed lines changes what the rest is compared
@@ -319,43 +324,275 @@ height profiles along selected line segments. The scale defaults to the
 recorded (`.b2z`), header (text/CSV), or channel-extent (`.gwy`) scan size so
 profile distances are reproducible.
 
-### Fiber Height Histogram — `guis/GUI03_Fiber_Height_Histogram.py`
+### Fiber Morphology Statistics — `guis/GUI03_Fiber_Morphology_Statistics.py`
 
-![Fiber Height Histogram window: two sample groups with their height distributions and a per-group statistics table.](figures/gui03.png)
+![Fiber Morphology Statistics window: two sample groups with their height distributions and a per-group statistics table.](figures/gui03.png)
 
-Compare height distributions from skeletonized fiber pixels across
-user-defined groups of `.b2z` bundles.
+Compare the distribution of one morphological quantity across user-defined
+groups of inputs. The input selector takes either `bundle` — GUI01's `.b2z`
+files, which support every aggregation unit — or `fiber csv`, a folder of
+`_fibers.csv` files exported from the Fiber Tracker. The CSV path exists
+because automatic filters cannot curate a dense network: nearly every traced
+fiber there touches a crossing, so the Fiber Tracker's visual exclusion is the
+only way to drop debris and scan-line artifacts, and its export is exactly the
+population that survived that review. For bundle input, the same exclusions are
+applied from each bundle's `_excluded.json` sidecar unless the checkbox is
+cleared, and the log reports how many fibers each folder lost. "Apply connection"
+does the same for fiber connection: a bundle whose `_connect.json` sidecar was
+written by the Fiber Tracker is measured as the whole fibrils shown there
+rather than as skeleton fragments, and the log reports how many bundles in
+each folder carried those settings. Connection settings are per bundle, so a
+folder can be curated one bundle at a time; the count is what makes a
+partially curated folder visible.
+
+The quantity selector offers `height`, `contour length`, `straightness`,
+`curvature`, `kink angle`, and `kink density` (kinks per micrometer of
+contour). All of them come from the same per-fiber measurement `cli.py
+measure` and the Fiber Tracker use, because exclusion and connection act on
+traced fibers and cannot be expressed on the skeleton mask. Height is the one
+quantity that still works on a bundle with no recorded scan size, since
+heights do not depend on the pixel size; the rest need the scan size to turn
+track steps into nanometers.
+
+Every quantity here describes the shape of an individual fiber. Coverage-type
+quantities are deliberately absent: the specimen is a dispersion drop-cast onto
+the substrate and dried, so how densely it covers the scan is set by the
+dilution, the drop volume, and where in the dried droplet the scan was taken,
+not by the material.
+
+Every fiber is measured along its **centerline**: the skeleton decides which
+pixels form one fiber, and each skeleton point is then moved to the midpoint of
+the fiber's height cross-section at half its maximum (see
+`docs/algorithms.md`, §4.2). Contour length is the Euclidean length of that
+line, and the heights are read along it. A bundle analyzed before format 1.1 is
+measured along its skeleton track until it is re-analyzed, and the log says so.
+
+The centerline is an analysis parameter, `centerline_method` (GUI01's
+Kinkdetector group, or `cli.py process --centerline`). The default, `half_max_025w`,
+is the line described above. Seven alternatives compared while choosing it can
+be selected to check that choice on your own images: the half-maximum line
+smoothed over half a width (`half_max_05w`), the skeleton pixels themselves
+(`skeleton_pixels`), the skeleton smoothed over 0.5 or 1 apparent width
+(`smoothed_skeleton_05w`, `smoothed_skeleton_1w`), the quarter-maximum midpoint
+(`quarter_max`), the height-weighted centroid (`centroid`), and the section
+crest (`crest`). Kinks are judged on the chosen line and every measurement reads
+it, so results from different lines are not comparable; the bundle records the
+line, GUI04 names a non-default one when it opens the bundle, and GUI03 names
+the lines of each folder whenever one is not the default. How each line is
+placed is in `docs/algorithms.md` §4.2 and `docs/gui04_measurements.md` §2.8,
+and what it did worse than the default in the comparison is in
+`docs/validation.md` §4.3.
+
+`straightness` divides the Euclidean distance between a fiber's two ends by its
+contour length. A straight fiber reads 1.0 up to the small lateral noise of the
+line (0.9994 on a synthetic straight fiber). On a bundle older than format 1.1
+it divides the length of a digitised straight line between the endpoints by the
+contour length, both measured with the same corrected chain-code metric, which
+puts a straight skeleton track at exactly 1.0.
+
+`curvature` is the mean turning rate along a fiber, measured over an arc window
+set by the "Curvature window" entry. The window is not optional: over a few pixels the
+turning angle is set by the line's own lateral noise rather than by the fiber's
+shape. Against synthetic arcs of 80–400 nm radius (2 nm pixels), the
+centerline's estimate was within 2% of 1/R with a 100 nm window and within 3%
+at 50 nm, while a 20 nm window read the 400 nm arc as 1.9 times too curved; on
+the skeleton track, whose steps are orthogonal or diagonal only, a 20 nm window
+was off by 1.3–5.3 times. Raising the window smooths the estimate but drops
+every fiber shorter than it, so the log reports how many fibers that excluded.
+
+`contour length` has one more setting, "Fibers at frame". A
+fiber that reaches the edge of the scan continues outside it, so its measured
+length is only a lower bound, while its height, curvature and kinks remain valid
+for the part inside; the setting therefore applies to length only. `include`
+(the default) aggregates every fiber; `exclude` leaves out the fibers whose
+skeleton reaches the outermost row or column. Excluding them alone biases the
+distribution toward short fibers, because a long fiber is more likely to reach
+the frame, so `Miles-Lantuejoul` also weights each remaining fiber by the
+inverse of its chance of fitting inside the frame —
+(W − 2)(H − 2) / ((W − 1 − w)(H − 1 − h)) for a W × H pixel image and a w × h
+skeleton bounding box. Weighted samples are not tested between groups, because
+Mann-Whitney U and KS take no weights. The correction covers the frame only: a
+fragment cut at a crossing is still counted as a whole fiber, and the log
+reports how many of the remaining lengths are such lower bounds. A fiber CSV
+exported before the frame columns existed records no frame test, so it is left
+out of the length aggregation under `exclude` and `Miles-Lantuejoul`, and the
+log names it.
+
+A separate aggregation-unit selector decides what counts as one sample:
+`pixel` (one skeleton pixel), `length` (one skeleton pixel weighted by the
+contour length it represents), `kink` (one kink), `fiber` (one fiber, using
+the median within that fiber for height and kink angle), or `image` (one
+scan, using the median of that image's fiber values). This distinction is
+reported, not just applied: pooled skeleton pixels are not independent
+observations — a long fiber contributes more pixels than a short one — so
+the statistics table and the figure annotation give the sample count broken
+down into samples, fibers, and images.
+
+`length` exists because counting points equally carries two biases. There is
+one point per skeleton pixel, and the skeleton alternates orthogonal and
+diagonal steps, so within one image the stretch of line a point stands for
+varies by a factor of about 1.41; across images
+the pixel size follows the scan size, so a finely sampled scan contributes more
+points per micrometer of fiber and dominates a pooled distribution. Weighting
+each point by its step length removes both and makes the distribution
+scale-invariant: it describes the fraction of observed contour length at each
+height rather than the fraction of sampled points. Its sample size is reported
+as a contour length in micrometers, and its raw-value CSV carries a
+`weight_nm` column so the exported file reproduces the same distribution.
+
+The plot selector offers `histogram`, `ECDF`, and `box`. The ECDF places every
+group on one axes without a bin width to choose, so a difference cannot be made
+to appear or disappear by rebinning; the box summarises each group from the same
+quartiles the table reports, weighted ones included, which Matplotlib's own
+boxplot cannot compute.
+
+Below the statistics table, a comparison table tests every pair of groups with
+a two-sided Mann-Whitney U and a two-sample Kolmogorov-Smirnov test, Holm-
+corrected across all pairs, and reports Cliff's delta as an effect size that
+does not grow with sample size. The tests are offered only for the `fiber` and
+`image` units: skeleton pixels, length-weighted points, and several kinks from
+one fiber are not independent observations, so a p-value over them would
+measure how finely the images were sampled rather than whether the specimens
+differ.
+
+Each group reports median and interquartile range alongside mean, standard
+deviation, and mode, because fiber morphology distributions are right-skewed
+and the mode moves with the histogram bin width. Samples outside the plotted
+range are reported in the log as a percentage rather than dropped silently;
+the summary statistics always describe the whole sample. A group with fewer
+than eight samples is flagged as one whose histogram shape cannot be read —
+the normal situation for `image`, where a group holds as many samples as it
+holds scans, and where the table's median and IQR are the output to read.
 
 ### Fiber Tracker — `guis/GUI04_Tracking_fiber.py`
 
 ![Fiber Tracker window: per-fiber statistics table beside the full AFM overview with the selected fiber highlighted.](figures/gui04.png)
 
 Load `.b2z` bundles, rebuild tracked `Fiber` objects, inspect individual
-fibers, export plots, and export fiber statistics to CSV. An optional
-fiber-connection mode (toggle plus a settings window) reconnects skeleton
-fragments split at crossings and branches into whole fibrils before
-measurement. The connection and height-filter modes compose in "connect, then
-filter" order: when both are on, the height filter slices each connected fibril
-by its own height profile (including bridge heights), so the two are not
-mutually exclusive.
+fibers, export plots, and export fiber statistics to CSV.
 
-A separate isolated-fiber filter restricts the table, the overview, and the CSV
-export to fibers that touch no other fiber anywhere along their path
-(`lib.measure.isolated_fiber_flags`). A fiber cut where it crosses another one
-has a truncated length rather than a short one, so leaving those fragments in
-the population biases length statistics low. The filter selects among the
-fibers already measured and triggers no reanalysis.
+The fiber table lists length, median, maximum and 90th-percentile height,
+`straightness`, `curvature`, endpoint and kink counts, `kink density`, the
+number of bends measured but not judged (`unjudged`), the apparent width `W`
+the kink rule was scaled by, and the fraction of the fiber's line that was
+actually located on the fiber (`reliable`), for each fiber. Those values are
+the same ones GUI03 histograms, computed by the same `lib.measure` functions
+and shown here beside the fiber they describe, because a pooled distribution
+gives no way to tell whether an individual value is right. Select a row and
+the overview highlights that fiber, so a number can be read against the shape
+it came from. The table scrolls horizontally, which keeps every column
+reachable without squeezing the overview. A `≥` in front of a length marks a
+lower bound: the fiber reaches the frame, or has an end cut at a crossing or by
+the height filter, so it continues past what was measured.
 
-The isolated-fiber filter and fiber connection are mutually exclusive; turning
-one on turns the other off. They answer the same problem in opposite ways:
-connection reconstructs a fiber through a crossing, while this filter declines
-to trust any fiber that reaches one. Running both would also be
-self-defeating, because connection joins an isolated fiber to the network and
-it then stops being isolated. In a dense network most fibers reach a crossing,
-so a small retained count is the expected outcome rather than a detection
-failure. Note that the filter tests fiber topology, not whether an object is a
-fiber: a scan-line artifact touches nothing and passes it, which is what
-GUI01's stripe-noise screening is for.
+Heights are the crest of each height cross-section, not the image read at the
+line, and the median, maximum and 90th percentile leave out the last width of
+an end that is a cut at a crossing rather than a fiber end, and any bridge the
+fiber connector interpolated; the height profile draws those samples dashed.
+`kink density` divides by the judged length — the contour less 1.5 widths at
+each end, where the kink rule judges nothing — so a fiber too short to judge
+shows a blank cell rather than 0. A blank `W` cell means the fiber's sections
+gave no usable width and the fixed fallback was used; the log says how many.
+
+`kink angle` is the one plotted quantity with no column. A cell holds one
+number, but the kinks along a fiber are distinct defect events rather than
+repeated measurements of a single fiber property the way height pixels are, so
+a per-fiber summary of them describes no property of the fiber — and for most
+fibers it would degenerate, since a fiber usually carries zero or one kink. The
+individual angles are exported in full by the CSV, in the `kink_angles_deg`
+column.
+
+A curvature cell can be blank: a fiber shorter than the curvature window has no
+curvature, and showing 0 would read as perfectly straight. A kink density of 0
+is not blank, because zero kinks over a judged contour length is a real
+measurement. The log reports how many fibers the curvature window excluded.
+That window is the `lib.measure` default, which is also GUI03's default.
+
+Kinks are drawn as filled cyan points on the fiber's line, in the fiber view
+and in the overview. A bend closer than 1.5 apparent widths to an end of a
+fiber is drawn as a grey hollow circle instead: the kink rule measures it but
+does not judge it, because too little fiber lies on one side, and it is not
+counted in any kink number (see `docs/algorithms.md`, §4.4).
+
+Skeleton fragments split at crossings and branches can be reconnected into
+whole fibrils before measurement. "Auto Connect" searches for continuations and
+adopts what it finds; "Connect Manually" offers, for one selected fiber, the
+candidates near its ends — with the distance, the angle, and whether the
+automatic search's gates accept each one — so a continuation the automatic
+gates declined can still be joined by eye; each partner fiber is listed once.
+"Disconnect" lists every junction in the image and cuts the chosen ones, or
+all of them. "Undo" walks back one connection operation (an automatic run,
+a manual join, or a disconnection), so undoing a disconnection joins the
+fibril again. These are buttons rather than a mode switch because what they
+produce is a result that is kept: pressing "Auto Connect" again discards the
+current connection (it asks first), and editing a threshold changes nothing
+until the next press. Connection and the height filter compose in "connect,
+then filter" order: with both in effect the height filter slices each
+connected fibril by its own height profile (including bridge heights), so the
+two are not mutually exclusive.
+
+"Save Curation" writes the exclusion set and the connection result together,
+to `<stem>_excluded.json` and `<stem>_connect.json` beside the bundle, so the
+Fiber Morphology Statistics can aggregate the same population this window is
+showing. One press writes both and there is no way to write only one: while
+they had separate buttons, saving the connection, turning it off, curating as
+fragments and saving the exclusions left the pair on disk describing a state
+that was never on screen, and GUI03 then aggregated 29 whole fibrils where the
+window showed 56 fragments with nothing to say so. What is stored is which
+fragments are joined, in what order and orientation — not the settings that
+produced them, and not whether a join was automatic or manual. Storing the
+result is what stops an exclusion from *creating* a connection: with `A-B-C`
+recorded and `B` excluded, `A` and `C` stay separate, where re-running the
+search would have joined them because `C` had become `A`'s only remaining
+candidate. Fragments are named by an anchor pixel on their track and the file
+carries a fingerprint of the skeleton it was built on, so re-analyzing the
+bundle in the Image Preprocessor makes the measurement refuse the file rather
+than silently measure against a skeleton that no longer exists. Loading a
+bundle that carries such a file restores its connection, and the save button is
+enabled exactly when the file no longer matches what the window shows. Unlike
+the exclusion sidecar, saving with nothing connected records an empty result
+rather than deleting the file, which keeps the thresholds that were tuned.
+
+Fibers can also be excluded by hand: select one, check it in the overview, and
+"Exclude selected" drops it from the table, the overview, and the CSV export.
+"Undo last" undoes the last exclusion, and pressing it repeatedly walks back
+through them in reverse order. Changes take effect in the views at once but
+reach the sidecars only when "Save Curation" is pressed, because those files are an
+analysis input — GUI03 aggregates over what it says — and a mis-click should
+not rewrite it on its own. Leaving a dataset with unsaved changes (selecting
+another dataset, changing folders, or closing the window) offers to save,
+discard, or cancel, so the choice is never made silently. This is
+what makes a dense network analyzable at all — nearly every fiber there touches
+a crossing, so no automatic filter can separate debris and scan-line artifacts
+from real fibrils. Exclusions are written to `<stem>_excluded.json` beside the
+bundle, so they survive the session, travel with the data, and can be audited or
+edited outside the app. Each exclusion records an anchor pixel on the excluded
+fiber's track rather than its row number, because turning fiber connection on or
+off renumbers the list while the pixel keeps its meaning. "Exclusion settings" opens a
+window listing them, where any one or all of them can be restored.
+
+"Exclude non-isolated" is the bulk counterpart of "Exclude selected": it excludes, in one
+press, every fiber whose whole length could not be measured
+(`lib.measure.isolated_fiber_flags`) — one that touches another fiber somewhere
+along its path, one that runs off the edge of the scan, or one the connector
+can see a continuation past. A fiber cut where it crosses another one has a
+truncated length rather than a short one, so leaving those fragments in the
+population biases length statistics low. The excluded fibers are recorded like
+any hand-picked exclusion, with the note `not isolated`, so one press of
+"Undo last" takes them all back and "Exclusion settings" shows why each one went.
+
+Because this is an exclusion rather than a view filter, the verdict is taken
+once, on the fibers as they were traced, and the height filter can then be
+applied to the isolated population. Nothing may be connected: isolation is
+defined on the fragments as traced, and connection joins a fiber across a
+crossing into the network so that it stops being isolated. The two are
+alternative answers to fragmentation — measure only what is whole, or make it
+whole — so the button reports the precondition instead of taking the
+connection apart on its own. In a dense network
+most fibers reach a crossing, so a small remainder is the expected outcome
+rather than a detection failure. Note that the test is about fiber topology,
+not about whether an object is a fiber: a scan-line artifact touches nothing
+and survives it, which is what GUI01's stripe-noise screening is for.
 
 The AFM overview carries the same pan/zoom toolbar as the Plot Profiler, plus
 a reset button, a "zoom to selection" button, and a toggle for the fiber
@@ -489,7 +726,7 @@ which this loader reads as `.txt`. Gwyddion writes the matrix in SI units
 (meters) with a small comment header recording the scan size and value unit;
 both are normalized automatically (heights to nm, sizes to µm). The header keys
 are written in Gwyddion's UI language — English (`# Width`/`# Height`/`# Value
-units`) and Japanese (`# 幅`/`# 高さ`/`# 値の単位`) are both recognized, because
+units`) and their Japanese-localized equivalents are both recognized, because
 keys are parsed from the value structure rather than the translated words. Keep the
 informational header enabled on export so the scan size is preserved; otherwise
 set it in the GUI/CLI. Bruker `.spm` binaries can likewise be exported to text
@@ -510,8 +747,8 @@ by `gwy_io.load_gwy_image()`. Both feed `lib.pipeline.process_file` — the code
 path shared by GUI01 and `cli.py` — which applies `BGCalibrator`, `Segmenter`,
 `Skeletonizer`, and `KinkDetector` in that order and writes one
 `<input_stem>.b2z` compressed TreeStore bundle and one
-`<input_stem>_param.json` per input. The Plot Profiler (GUI02), Fiber Height
-Histogram (GUI03), and Fiber Tracker (GUI04) then read those bundles.
+`<input_stem>_param.json` per input. The Plot Profiler (GUI02), Fiber Morphology
+Statistics (GUI03), and Fiber Tracker (GUI04) then read those bundles.
 
 The preprocessing parameters are stored in the generated
 `<input_stem>_param.json` file. They cover background calibration, segmentation,
@@ -570,7 +807,7 @@ scripted workflows.
 
 ### Judging the background estimate
 
-Which of the four `bg_method` strategies suits a sample is not obvious in
+Which of the three `bg_method` strategies suits a sample is not obvious in
 advance, so `lib/bg_quality.py` scores the result. The metrics exist to screen
 which scans are worth training an ML model on: the classical pipeline's output
 is what the ML tasks are trained against, so a scan whose background correction
@@ -720,7 +957,10 @@ python cli.py heights results --output heights.csv
 
 `measure` writes one `<stem>_fibers.csv` per bundle with columns `index`,
 `length_nm`, `height_median_nm`, `height_max_nm`, `ep_count`, `kink_count`,
-and `kink_angles_deg` (semicolon-separated degrees). `heights` prints a
+`kink_angles_deg` (semicolon-separated degrees), `straightness`,
+`height_p90_nm`, `apparent_width_nm`, `width_measured` (1 when the width was
+read from the fiber, 0 when the fallback was used), `line_reliable_fraction`,
+and `unjudged_count`. Earlier column sets are read back. `heights` prints a
 per-bundle summary and optionally writes a long-format CSV (`bundle`,
 `height_nm`) for regrouping and re-binning in external tools. Folder
 arguments expand to all bundles directly inside the folder.
@@ -748,11 +988,33 @@ them on Linux under a virtual framebuffer:
 xvfb-run -a python -m pytest tests/
 ```
 
+### How the analysis works
+
+[`docs/algorithms.md`](docs/algorithms.md) explains what the four preprocessing
+stages — background calibration, binarization, skeletonization, and kink
+detection — actually do, what each parameter changes, and why each decision was
+made, with references into the source. Read it when you need to justify a
+number this software reports rather than only reproduce it.
+[`docs/algorithms.ja.md`](docs/algorithms.ja.md) is the Japanese counterpart.
+
+[`docs/validation.md`](docs/validation.md) collects what the stages did on the
+bundled scans and on synthetic data, and which of those results several
+defaults were chosen by. Every number there describes the data it was measured
+on, not the algorithm. [`docs/validation.ja.md`](docs/validation.ja.md) is the
+Japanese counterpart.
+
+The document is kept in step with the code mechanically:
+`tests/test_algorithm_docs.py` verifies that every symbol it names still
+exists, that every analysis parameter is documented, and fingerprints the four
+algorithm modules so a change to what they compute fails the test suite until
+the explanation has been reviewed.
+
 ### API documentation
 
 The modules in `lib/` are documented with Sphinx, which renders their
-docstrings into an API reference. The published version is built from `main` by
-`.github/workflows/docs.yml` and served from GitHub Pages.
+docstrings into an API reference, alongside the algorithm document above. The
+published version is built from `main` by `.github/workflows/docs.yml` and
+served from GitHub Pages.
 
 To build it locally, install the `docs` extra and run Sphinx **from the `docs/`
 directory** — the working directory matters, because `docs/docutils.conf` is
@@ -785,16 +1047,18 @@ GUI01 writes these array keys:
 | `bp` | `(H, W)` | Branch-point mask on the skeleton (nonzero = branch point). |
 | `ep` | `(H, W)` | Endpoint mask on the skeleton (nonzero = endpoint). |
 | `kp` | `(2, N)` | Kink-point pixel coordinates; see the convention below. |
-| `dp` | `(2, M)` | Decomposition-point pixel coordinates; see the convention below. |
-| `ka` | `(N,)` | Kink interior angles in radians, one per `kp` column. |
+| `dp` | `(2, M)` | Polyline vertices the kink rule of format 1.0 judged kinks at; written empty (`M` = 0) from format 1.1, whose rule does not decompose the line. |
+| `ka` | `(N,)` | Kink interior angles in radians, one per `kp` column: the angle between the two arms read beside the bend, beyond the half width the probe rounds the apex over (see `docs/algorithms.md`, §4.3). |
+| `ke` | `(N,)` | Excess turning each kink was judged by, in radians, one per `kp` column: the turning within ±0.75 W beyond what the fiber's own curvature on the flanks accounts for. Written from format 1.1. |
+| `up` | `(2, K)` | Bends the kink rule measured within 1.5 apparent fiber widths of a fiber end, where it does not judge them; see the convention below. GUI04 draws them as grey hollow circles and never counts them. Written from format 1.1. |
 | `original` | `(H+1, W+1)` | Raw height image in nm; present only when saving the original was requested. |
 
 All image-like arrays in one bundle share the same `(H, W)` shape. The
 background calibrator trims one pixel per axis, so `H` and `W` are one less
 than the raw input size (and one less than `original` when present).
 
-Coordinate convention: `kp[0]` and `dp[0]` hold x (column) indices, and
-`kp[1]` and `dp[1]` hold y (row) indices — 0-based pixel positions in the
+Coordinate convention: `kp[0]`, `dp[0]` and `up[0]` hold x (column) indices,
+and `kp[1]`, `dp[1]` and `up[1]` hold y (row) indices — 0-based pixel positions in the
 `calibrated` image. For example, `calibrated[kp[1][i], kp[0][i]]` is the
 height at the i-th kink.
 
@@ -802,20 +1066,36 @@ Each bundle also stores root metadata (blosc2 `vlmeta`):
 
 | Key | Content |
 |---|---|
-| `params` | Analysis-parameter dictionary, identical to `<input_stem>_param.json`. |
-| `version` | Bundle format version (currently `"1.0"`). |
+| `params` | Analysis-parameter dictionary, identical to `<input_stem>_param.json`. Read back for `kinkangle_deg` (see below), and for `kink_decompose_px` on a bundle of format 1.0; the remaining fields are provenance. |
+| `version` | Bundle format version (currently `"1.3"`, whose centerline and kinks are computed in the scan's physical geometry, so the angles on a scan with different X and Y pixel sizes are the specimen's; a `"1.2"` bundle was computed in pixel geometry and is read in it, a `"1.1"` bundle is measured along the half-maximum centerline, and a `"1.0"` bundle along its skeleton track until it is re-analyzed). |
+| `centerline` | The centerline the kinks were judged on and the fibers are measured along, one of the `centerline_method` values. Required from format 1.2; a reader builds the fibers on exactly this line and refuses a 1.2 or later bundle that does not name a known one. |
 | `software_version` | Application release that wrote the bundle. |
 | `input_file` | Base name of the processed input file. |
 | `input_sha256` | SHA-256 digest of the input file contents. |
 | `created_utc` | Processing time as an ISO 8601 UTC timestamp. |
 | `input_format` | Input interpretation. Text inputs record `kind`, `skiprows`, `n_cols`, and `encoding`; native `.gwy` inputs record `kind="gwy"` plus the selected channel id, title, and value-axis unit. |
 | `spatial_calibration` | Physical scan size: `scan_size_x_um`, `scan_size_y_um`, and `source` (`input_header`, `manifest`, or `manual`). Present only when the scan size is known. |
+| `apparent_width` | The apparent width W the kink rule scaled its lengths by: `median_px` over the traced components, `component_count`, and `fallback_count` with `fallback_px`, the fixed width substituted where a component's sections gave none. This is the physical scale the bundle's kinks were judged at. |
+| `pixel_lengths_nm` | Present only in bundles written by 2.0.x when the scan size was known: what each pixel-unit setting amounted to in nanometres on that scan. Not written by this release and ignored by readers; the same values follow from `params` and `spatial_calibration`. |
 
 The provenance keys (`software_version`, `input_file`, `input_sha256`,
-`created_utc`, `input_format`, `spatial_calibration`) are optional: bundles
+`created_utc`, `input_format`, `spatial_calibration`, `apparent_width`,
+`pixel_lengths_nm`) are optional: bundles
 written by older releases lack them, and readers must not require them. When
 `spatial_calibration` is present, `measure` and GUI04 default the scale to its
 recorded value, so fiber lengths are reproducible from the bundle alone.
+
+The kink thresholds in `params` are read back rather than treated as pure
+provenance. GUI04 recomputes kink points whenever it builds a track the bundle
+does not contain — a fibril reconnected from fragments, or a sub-fiber cut out
+by the height filter — and those fibers are then displayed and measured beside
+fibers whose kinks came straight from the bundle. Taking `kinkangle_deg` from
+the bundle keeps one rule in one image. `kink_decompose_px` no longer affects an
+analysis; a bundle of format 1.0 still applies the value it recorded when GUI04
+rebuilds a fibril in it, because that bundle was judged by the earlier polyline
+rule (see `docs/algorithms.md`, §4.6). A bundle written before a threshold was
+recorded simply lacks it, and the analysis then falls back to the value that
+run used.
 
 GUI01 also writes `<input_stem>_param.json` for analysis parameters. The raw
 AFM image is not duplicated in the bundle by default because it can be
@@ -869,7 +1149,7 @@ AFM_Nanofiber_Analyzer/
 |-- guis/
 |   |-- GUI01_Image_Preprocessor.py
 |   |-- GUI02_PlotProfiler.py
-|   |-- GUI03_Fiber_Height_Histogram.py
+|   |-- GUI03_Fiber_Morphology_Statistics.py
 |   |-- GUI04_Tracking_fiber.py
 |   |-- GUI05_ML_Model_Trainer.py
 |   |-- GUI06_ML_Model_Compare.py
@@ -941,13 +1221,16 @@ Markdown documentation such as this README's Japanese counterpart, `README.ja.md
 | `lib/bg_mask_filter.py` | Apply the background stage's fiber-mask cleanup (small-component removal, then dilation) to an externally produced mask, so a background-mask model's prediction can be compared with the classical mask at the stage the pipeline actually uses. |
 | `lib/blosc2_io.py` | Blosc2 array storage and `.b2z` TreeStore bundle helpers. |
 | `lib/bundle_schema.py` | Executable `.b2z` contract: required keys, array shapes, value ranges, units, coordinate convention, and format version, with `validate_bundle` enforcing them at write and load time. |
+| `lib/connect_selection.py` | Fiber-connection results stored in `<stem>_connect.json` beside the bundle: written by GUI04, applied by `lib/measure.py`. What is stored is which fragments are joined, in what order and orientation — named by anchor pixels, with a fingerprint of the skeleton they were found on, so a re-analyzed bundle is refused rather than measured against a plan describing a skeleton it no longer has. Whether a join was automatic or manual is deliberately not recorded. |
 | `lib/fiber.py` | Immutable `Fiber` dataclass for fiber geometry, height profile, kink indices, and endpoint indices. |
-| `lib/fiber_connector.py` | `connect_fiber_fragments` and `ConnectParams`: reconnect skeleton fragments split at crossings/branches into whole fibrils, used by GUI04's optional fiber-connection mode. |
+| `lib/fiber_connector.py` | Reconnection of skeleton fragments split at crossings/branches into whole fibrils, split into a search (`plan_from_auto_connect`) and a construction (`build_connected_fibers`) so the decision the search reaches can be stored and rebuilt without searching again. `connection_candidates` backs GUI04's manual connection. |
+| `lib/group_compare.py` | Between-group comparison for GUI03: Mann-Whitney U and two-sample KS with Holm correction over all pairs, plus Cliff's delta as an effect size that does not grow with sample size. |
+| `lib/fiber_selection.py` | Manual fiber exclusions stored in `<stem>_excluded.json` beside the bundle: written by GUI04, applied by `lib/measure.py`. An exclusion is an anchor pixel on the excluded fiber's track rather than a list index, so it keeps its meaning when fiber connection renumbers the list. |
 | `lib/fiber_tracking_image.py` | `FiberTrackingImage`, used by GUI04 to rebuild and track fibers from GUI01 bundle outputs. |
 | `lib/gwy_io.py` | Lazy-loading reader for native, multi-channel Gwyddion `.gwy` files, including channel selection, length-channel conversion to nm, and scan-size extraction. |
 | `lib/imp_tools.py` | Skeleton morphology helpers, endpoint/branch-point detection, line tracing, and path-distance conversion. |
 | `lib/kink_detector.py` | `KinkDetector`, which detects kink points from tracked skeleton components. |
-| `lib/measure.py` | GUI-independent fiber measurement on `.b2z` bundles: `measure_bundle`, per-fiber `FiberStats`, `isolated_fiber_flags` (which fibers touch no other fiber), skeleton-height collection, and the CSV writers shared by GUI03/GUI04 and `cli.py`. |
+| `lib/measure.py` | GUI-independent fiber measurement on `.b2z` bundles: `measure_bundle`, per-fiber `FiberStats`, `collect_fiber_stats` (per-fiber statistics over many bundles), `collect_skeleton_height_profiles` (tracked heights with the contour length each point represents), `isolated_fiber_flags` (which fibers touch no other fiber), skeleton-height collection, and the CSV writers shared by GUI03/GUI04 and `cli.py`. |
 | `lib/ml_connect_dataset.py` | Build fragment-pair training datasets from bundles and their label sidecars, with per-image grouping. Only decided candidates become samples. |
 | `lib/ml_connect_features.py` | Order-independent feature extraction for a candidate fragment-end pair, including height sampled along the gap -- the evidence the classical distance-and-angle rule never uses. |
 | `lib/ml_connect_labels.py` | Executable contract for the connection-label sidecar: verdict vocabulary, skeleton binding by hash, and validation. Depends only on the standard library and NumPy. |
@@ -1077,7 +1360,7 @@ If you use this software in your research, please cite it as:
   author    = {Kiyoto, Shingo and Ito, Tomoki and Mayumi, Keita and Kobayashi, Kayoko},
   title     = {AFM Nanofiber Analyzer},
   year      = {2026},
-  version   = {1.0.0},
+  version   = {2.0.1},
   url       = {https://github.com/FibrousBiomaterials/AFM_Nanofiber_Analyzer}
 }
 ```

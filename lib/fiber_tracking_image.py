@@ -25,6 +25,13 @@ import cv2
 import numpy as np
 
 from . import imp_tools
+from .centerline import (
+    SKELETON_TRACK,
+    is_pixel_chain_line,
+    is_placed_line,
+    place_centerline,
+    polyline_distance,
+)
 from .fiber import Fiber
 
 
@@ -39,6 +46,10 @@ def _build_fiber(
     ep_set: set,
     kink_angle_map: dict,
     y_size_per_pixel: Optional[float] = None,
+    branch_points: Optional[np.ndarray] = None,
+    centerline: str = SKELETON_TRACK,
+    unjudged_set: Optional[set] = None,
+    pixel_aspect: float = 1.0,
 ) -> Fiber:
     """
     Build one Fiber from a labeled skeleton component and feature lookups.
@@ -86,6 +97,31 @@ def _build_fiber(
         Y（行）軸の物理ピクセルサイズ (nm/px)。``None`` のときは
         ``size_per_pixel`` を流用し等方（正方ピクセル）スケールとする。
 
+    branch_points
+        Branch-point mask of the whole image. The centerline is not measured
+        next to a junction, where the height belongs to more than one fiber.
+        Read only when building on the centerline.
+        画像全体の分岐点マスク。高さが複数の繊維に属する分岐のそばでは、中心線の
+        位置を測らない。中心線で組み立てる場合にのみ読む。
+    centerline
+        Which line to build the fiber on: the value of
+        `centerline.CENTERLINE_METHODS` the bundle's kinks were judged on, or
+        `SKELETON_TRACK` for a bundle older than format 1.1.
+        繊維を組み立てる線。バンドルのキンクを判定した
+        `centerline.CENTERLINE_METHODS` の値、または形式 1.1 より古いバンドルなら
+        `SKELETON_TRACK`。
+    unjudged_set
+        ``(x, y)`` coordinate set of the bends the kink rule did not judge
+        because they lie next to a track end; ``None`` or empty for a bundle
+        older than format 1.1.
+        トラック端のそばにあるためキンク規則が判定しなかった折れの ``(x, y)``
+        座標集合。形式 1.1 より古いバンドルでは ``None`` または空。
+    pixel_aspect
+        Y pixel size over X pixel size of the geometry the bundle's line and
+        kinks were computed in (`bundle_schema.pixel_aspect_from_meta`).
+        バンドルの線とキンクを計算した幾何の Y 画素サイズ ÷ X 画素サイズ
+        （`bundle_schema.pixel_aspect_from_meta`）。
+
     Returns
     -------
     Fiber
@@ -98,19 +134,63 @@ def _build_fiber(
     # Track skeleton pixels in order so we can treat the fiber as a 1D sequence.
     # 骨格ピクセルを順序付きで追跡し、ファイバーを1次元列として扱えるようにする。
     xtrack_prcimg, ytrack_prcimg = imp_tools.tracking(target_image)
-    xtrack = xtrack_prcimg - x
-    ytrack = ytrack_prcimg - y
-    horizon = imp_tools.convert_track_to_distance(
-        xtrack, ytrack, size_per_pixel, y_size_per_pixel,
-    )
-    height = cal[ytrack_prcimg, xtrack_prcimg]
     fiber_image = cal[y: y + h, x: x + w].copy()
+    if is_placed_line(centerline):
+        # The skeleton fixes which pixels are this fiber and their order; the
+        # line itself is placed on the height, one point per skeleton pixel,
+        # so the feature lookup below still matches skeleton coordinates.
+        # スケルトンはどの画素がこの繊維か・その順序を決め、線そのものは高さの
+        # 上に置く。線はスケルトン画素ごとに 1 点なので、下の特徴点照合は
+        # 引き続きスケルトン座標で一致する。
+        placed = place_centerline(
+            cal, xtrack_prcimg, ytrack_prcimg, branch_points,
+            method=centerline, aspect=pixel_aspect,
+        )
+        xtrack = placed.x - x
+        ytrack = placed.y - y
+        # The skeleton pixel chain (line A) is measured with the chain-code
+        # metric, as the skeleton track of a 1.0 bundle is; every other line
+        # is a sub-pixel polyline.
+        # スケルトンの画素鎖（線 A）は、1.0 のバンドルのスケルトントラックと同じく
+        # チェーンコード尺度で測る。他の線はすべて小数座標の折れ線である。
+        if is_pixel_chain_line(centerline):
+            horizon = imp_tools.convert_track_to_distance(
+                xtrack, ytrack, size_per_pixel, y_size_per_pixel,
+            )
+        else:
+            horizon = polyline_distance(
+                xtrack, ytrack, size_per_pixel, y_size_per_pixel,
+            )
+        # The fiber's height is the crest of each cross-section, not the
+        # image interpolated at the line: the line sits at the half-maximum
+        # midpoint, which on an asymmetric section lies beside the top.
+        # 繊維の高さは各断面の頂点であり、線の位置で補間した画像値ではない。
+        # 線は半値中点にあり、非対称な断面では頂部の脇に来る。
+        height = placed.crest
+        skeleton_xtrack = xtrack_prcimg - x
+        skeleton_ytrack = ytrack_prcimg - y
+        width_px = placed.width_px
+        width_measured = placed.width_measured
+        line_reliable = placed.reliable
+    else:
+        xtrack = xtrack_prcimg - x
+        ytrack = ytrack_prcimg - y
+        horizon = imp_tools.convert_track_to_distance(
+            xtrack, ytrack, size_per_pixel, y_size_per_pixel,
+        )
+        height = cal[ytrack_prcimg, xtrack_prcimg]
+        skeleton_xtrack = skeleton_ytrack = None
+        width_px = float("nan")
+        width_measured = False
+        line_reliable = None
 
     # Linear scan keeps index alignment with the xtrack/ytrack arrays, so all
     # feature indices come out in track order for downstream consistency.
     # 線形走査により xtrack/ytrack 配列とのインデックス対応を保つ。特徴点の
     # インデックスは後段処理の一貫性のため追跡順になる。
+    unjudged = unjudged_set if unjudged_set is not None else set()
     kink_indices, decomposed_point_indices, ep_indices = [], [], []
+    unjudged_indices = []
     for i, (px, py) in enumerate(zip(xtrack_prcimg.tolist(), ytrack_prcimg.tolist())):
         if (px, py) in kink_set:
             kink_indices.append(i)
@@ -118,19 +198,31 @@ def _build_fiber(
             decomposed_point_indices.append(i)
         if (px, py) in ep_set:
             ep_indices.append(i)
+        if (px, py) in unjudged:
+            unjudged_indices.append(i)
 
-    # Translate each kink index back into a coordinate key to read its angle.
-    # 各 kink インデックスを座標キーに変換し、辞書から角度を取得する。
-    kink_angles = np.array([
+    # Translate each kink index back into a coordinate key to read its angle
+    # and the excess it was judged by.
+    # 各 kink インデックスを座標キーに変換し、辞書から角度と判定した超過回転を
+    # 取得する。
+    kink_values = [
         kink_angle_map[(int(xtrack_prcimg[i]), int(ytrack_prcimg[i]))]
         for i in kink_indices
         if (int(xtrack_prcimg[i]), int(ytrack_prcimg[i])) in kink_angle_map
-    ])
+    ]
+    kink_angles = np.array([v[0] for v in kink_values], dtype=np.float64)
+    kink_excess = np.array([v[1] for v in kink_values], dtype=np.float64)
 
     return Fiber(
         fiber_image, tuple(data_row), xtrack, ytrack, horizon, height,
         np.array(kink_indices), np.array(ep_indices),
         kink_angles, np.array(decomposed_point_indices),
+        skeleton_xtrack=skeleton_xtrack, skeleton_ytrack=skeleton_ytrack,
+        centerline=centerline,
+        unjudged_indices=np.array(unjudged_indices, dtype=np.intp),
+        width_px=width_px, width_measured=width_measured,
+        line_reliable=line_reliable, kink_excess=kink_excess,
+        pixel_aspect=float(pixel_aspect),
     )
 
 
@@ -178,14 +270,76 @@ class FiberTrackingImage:
         Global kink coordinates as x-array and y-array tuple.
         グローバルな kink 座標を x 配列・y 配列で保持するタプル。
     decomposed_point_coordinates
-        Coordinates of decomposition points.
-        分解点の座標配列。
+        Coordinates of the polyline vertices a bundle of format 1.0 judged
+        kinks at; empty from format 1.1.
+        形式 1.0 のバンドルがキンクを判定した折れ線頂点の座標配列。形式 1.1
+        以降は空。
+    unjudged_point_coordinates
+        ``(2, N)`` coordinates of the bends the kink rule did not judge
+        because they lie within 1.5 apparent widths of a track end (bundle
+        key ``up``); empty for a bundle older than format 1.1.
+        トラック端から見かけ幅 1.5 本分以内にあるためキンク規則が判定しなかった
+        折れの ``(2, N)`` 座標（バンドルキー ``up``）。形式 1.1 より古い
+        バンドルでは空。
     all_kink_angles
         Angle values corresponding to kink points.
         kink 点に対応する角度配列。
     skipped_fiber_labels
         Labels skipped during the most recent tracing call with their reasons.
         直近の追跡呼び出しでスキップされたラベルと理由。
+    kink_angle_deg
+        Interior-angle threshold (degrees) the stored kink points were detected
+        with; None when the bundle does not record it.
+        保存済みキンク点の検出に使われた内角しきい値（度）。バンドルに記録が
+        無ければ None。
+    kink_decompose_px
+        Perpendicular tolerance (px) of the polyline decomposition those kink
+        points were judged at; None when the bundle does not record it. Only a
+        bundle of format 1.0 was judged that way; the current rule ignores it.
+        それらのキンク点を判定した折れ線分解の垂直許容量 (px)。バンドルに記録が
+        無ければ None。そのように判定されたのは形式 1.0 のバンドルだけで、現行の
+        規則はこれを使わない。
+    centerline
+        Which line fibers are built on: the value of
+        `centerline.CENTERLINE_METHODS` the bundle's kinks were judged on
+        (format 1.1 and later), otherwise `centerline.SKELETON_TRACK`, which
+        is also the default for a container not loaded from a bundle. Set by
+        `lib.measure` from the bundle (`bundle_schema.centerline_from_meta`).
+        繊維を組み立てる線。バンドルのキンクを判定した
+        `centerline.CENTERLINE_METHODS` の値（形式 1.1 以降）、それ以外は
+        `centerline.SKELETON_TRACK`。バンドルから読み込まないコンテナの既定値も
+        後者である。`lib.measure` がバンドルから設定する
+        （`bundle_schema.centerline_from_meta`）。
+    pixel_aspect
+        Y pixel size over X pixel size of the geometry the bundle's line and
+        kinks were computed in; 1.0 for square pixels, for a format older than
+        1.3 and for a container not loaded from a bundle. Set by `lib.measure`
+        from the bundle (`bundle_schema.pixel_aspect_from_meta`), never from a
+        scale entered at measurement time.
+        バンドルの線とキンクを計算した幾何の Y 画素サイズ ÷ X 画素サイズ。正方
+        画素、形式 1.3 より古いバンドル、バンドルから読み込まないコンテナでは 1.0。
+        `lib.measure` がバンドルから設定し（`bundle_schema.pixel_aspect_from_meta`）、
+        計測時に入力された寸法からは決して設定しない。
+
+    Examples
+    --------
+    `lib.measure.measure_bundle` rebuilds the container from a bundle and
+    records the line its fibers are built on. The synthetic test scan records
+    no scan size, so the 1.25 µm listed for it in
+    ``testdata_artificial/scale_table_sample.csv`` is passed. The input path
+    is relative to the repository root:
+
+    >>> import tempfile
+    >>> from lib.pipeline import ProcParams, process_file
+    >>> from lib.measure import measure_bundle
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     bundle = process_file("testdata_artificial/sample_isotropic.txt",
+    ...                           ProcParams(), output_dir=folder).bundle_path
+    ...     image = measure_bundle(bundle, scale_um=1.25).image
+    >>> image.centerline
+    'half_max_025w'
+    >>> image.calibrated_image.shape == image.skeleton_image.shape
+    True
     """
 
     def __init__(
@@ -217,10 +371,10 @@ class FiberTrackingImage:
             失敗する。ファイバー追跡を行う呼び出し側は必ず明示値を渡すこと。
         y_size_per_pixel
             Physical Y (row) pixel size (nm/px). None reuses ``size_per_pixel``
-            so a single value keeps the historical isotropic behavior; pass a
-            distinct value for rectangular scans or non-square pixel grids.
+            so a single value treats the pixels as square; pass a distinct
+            value for rectangular scans or non-square pixel grids.
             Y（行）軸の物理ピクセルサイズ (nm/px)。None のときは
-            ``size_per_pixel`` を流用し、単一値で従来の等方挙動を保つ。矩形
+            ``size_per_pixel`` を流用し、単一値では画素を正方として扱う。矩形
             スキャンや非正方ピクセル格子では別の値を渡す。
         """
         self.name: str = name
@@ -247,8 +401,40 @@ class FiberTrackingImage:
         self.all_kink_coordinates: Optional[
             tuple[np.ndarray, np.ndarray]] = None
         self.all_kink_angles: Optional[np.ndarray] = None
+        # Excess turning per stored kink (bundle key ``ke``); ``None`` for a
+        # bundle without the key, whose fibers then carry none.
+        # 保存された各キンクの超過回転（バンドルキー ``ke``）。このキーを持たない
+        # バンドルでは ``None`` で、その繊維は持たない。
+        self.all_kink_excess: Optional[np.ndarray] = None
         self.decomposed_point_coordinates: Optional[np.ndarray] = None
+        self.unjudged_point_coordinates: np.ndarray = np.zeros((2, 0), dtype=np.int64)
         self.skipped_fiber_labels: tuple[tuple[int, str], ...] = ()
+
+        # The kink thresholds that produced the arrays above, read from the
+        # bundle by `lib.measure`. They are carried on the container rather
+        # than passed per call because every consumer that recomputes kinks
+        # already holds the image, and one that had to be told separately is
+        # one that can be told wrong, which would put two rules in one image.
+        # None means the bundle recorded no usable value, and the
+        # detector's own default applies — which is what such a run used.
+        # 上記の配列を生んだキンクしきい値。`lib.measure` がバンドルから読み取る。
+        # 呼び出しごとに渡すのではなくコンテナに載せるのは、キンクを再計算する
+        # 側は必ず image を持っており、別途伝える方式では伝え間違いが起きうる
+        # ためであり、伝え間違えると 1 枚の画像に 2 つの規則が混在する。None は
+        # 使用可能な値がバンドルに記録されていないことを表し、検出器自身の既定値を
+        # 使う。それがそのような実行で実際に使われた値である。
+        self.kink_angle_deg: Optional[float] = None
+        self.kink_decompose_px: Optional[float] = None
+        # Which line fibers are built on; `lib.measure` sets it from the
+        # bundle (`bundle_schema.centerline_from_meta`).
+        # 繊維を組み立てる線。`lib.measure` がバンドルから設定する
+        # （`bundle_schema.centerline_from_meta`）。
+        self.centerline: str = SKELETON_TRACK
+        # The pixel aspect the line and kinks were computed with; `lib.measure`
+        # sets it from the bundle (`bundle_schema.pixel_aspect_from_meta`).
+        # 線とキンクの計算に使われた画素の縦横比。`lib.measure` がバンドルから
+        # 設定する（`bundle_schema.pixel_aspect_from_meta`）。
+        self.pixel_aspect: float = 1.0
 
     def fibers_in_image_parallel(
         self,
@@ -258,6 +444,7 @@ class FiberTrackingImage:
         """
         Process fibers in parallel with ThreadPoolExecutor.
         ThreadPoolExecutor でファイバーを並列処理して返す。
+
         If provided, `progress_cb(done, total)` is called on each completion.
         progress_cb(done, total) が指定されていれば1本完了するごとに呼ぶ。
 
@@ -272,8 +459,9 @@ class FiberTrackingImage:
 
         Returns
         -------
-        Fiber list extracted in parallel.
-        並列処理で抽出された Fiber のリスト。
+        list of Fiber
+            Fiber list extracted in parallel.
+            並列処理で抽出された Fiber のリスト。
         """
         return self._generate_fiber_instances(
             self.skeleton_image, parallel=True,
@@ -326,8 +514,9 @@ class FiberTrackingImage:
 
         Returns
         -------
-        Fiber list that satisfies the height condition.
-        高さ条件を満たす Fiber のリスト。
+        list of Fiber
+            Fiber list that satisfies the height condition.
+            高さ条件を満たす Fiber のリスト。
         """
         lower_cond = (self.calibrated_image >= lower_height) if include_lower_limit else (self.calibrated_image > lower_height)
         upper_cond = (self.calibrated_image <= upper_height) if include_upper_limit else (self.calibrated_image < upper_height)
@@ -387,11 +576,13 @@ class FiberTrackingImage:
 
         Returns
         -------
-        Constructed fibers for each connected component, in label order.
-        各連結成分に対して構築された Fiber のリスト（ラベル順）。
+        list of Fiber
+            Constructed fibers for each connected component, in label order.
+            各連結成分に対して構築された Fiber のリスト（ラベル順）。
         """
         nLabels, label_image, data = self._labeled_components(skeleton_image)
         kink_set, dp_set, ep_set, kink_angle_map = self._feature_lookups()
+        unjudged_set = self._unjudged_lookup()
         total = nLabels - 1
         skipped: list[tuple[int, str]] = []
 
@@ -406,10 +597,16 @@ class FiberTrackingImage:
         # 分からない場合は等方挙動を保つ。
         spp_y = self.y_size_per_pixel if self.y_size_per_pixel is not None else spp
 
+        bp = self.bp
+        kind = self.centerline
+        aspect = self.pixel_aspect
+
         def build(label: int) -> Fiber:
             return _build_fiber(
                 label_image, label, data[label], cal, spp,
                 kink_set, dp_set, ep_set, kink_angle_map, spp_y,
+                branch_points=bp, centerline=kind, unjudged_set=unjudged_set,
+                pixel_aspect=aspect,
             )
 
         if not parallel:
@@ -454,31 +651,47 @@ class FiberTrackingImage:
         skeleton_image: np.ndarray,
     ) -> tuple[int, np.ndarray, np.ndarray]:
         """
-        Label line-like skeleton components after artifact and branch cleanup.
-        アーティファクト除去と分岐除去後の線状骨格成分をラベリングする。
+        Label the line-like components of the stored skeleton.
+        保存された骨格の線状成分をラベリングする。
 
-        Collapse small loop artifacts and prune short spurs first: bundles
-        saved before the pipeline performed this cleanup carry spurious branch
-        points on continuous fibers, and cutting at those would split one
-        fiber into many fragments. Then remove branch points and L-corners so
-        each connected component becomes a line-like shape that
-        `imp_tools.tracking` can follow as a single path. Shared by the
-        sequential and parallel tracing paths.
-        まず小ループの潰しと短いスパーの除去を行う。パイプラインがこの
-        クリーニングを行う前に保存されたバンドルは連続ファイバー上に偽の
-        分岐点を持ち、そこで切断すると 1 本のファイバーが多数の断片に分断
-        されるためである。その後、分岐点とL字角を除去し、各連結成分を
-        `imp_tools.tracking` が単一の経路として追跡できる線状の形へ単純化
-        する。逐次・並列の両経路で共有する。
+        Remove branch points and L-corners so each connected component becomes
+        a line-like shape that `imp_tools.tracking` can follow as a single
+        path. Shared by the sequential and parallel tracing paths.
+        分岐点とL字角を除去し、各連結成分を `imp_tools.tracking` が単一の経路
+        として追跡できる線状の形へ単純化する。逐次・並列の両経路で共有する。
 
-        Cleanup only removes or locally re-thins pixels, so bundle-stored
-        feature coordinates (kinks, endpoints, decomposition points) keep
-        matching on all untouched pixels; features on repaired pixels are
-        dropped, which is intended — they were artifacts of the loops/spurs.
-        クリーニングは画素の除去と局所的な再細線化のみを行うため、バンドルに
-        保存された特徴点座標（kink・端点・分解点）は変更のない画素上では
-        そのまま一致する。修復された画素上の特徴点は失われるが、それらは
-        ループ／スパー由来のアーティファクトなので意図した挙動である。
+        The skeleton is traced as the bundle stores it. Loop collapsing, spur
+        pruning and terminal-hook trimming
+        (`skeletonizer.collapse_skeleton_loops`,
+        `skeletonizer.prune_short_spurs`, `skeletonizer.prune_terminal_hooks`)
+        run only in the pipeline, the first two with the analysis settings
+        `ProcParams.max_loop_area` and `ProcParams.spur_length`. Running any of
+        them again here would override those settings and can trace pixels the
+        stored skeleton does not contain, so the fibers measured would no
+        longer be the ones the bundle's branch points and kinks were stored
+        with: loading must not silently reinterpret the stored record. A
+        skeleton stored without this cleanup keeps its loops and spurs, and
+        their branch points split a continuous fiber into fragments; such a
+        bundle receives the cleanup by being re-analyzed, and GUI03, GUI04 and
+        `cli.py` ask for a format 1.0 bundle to be re-analyzed.
+        骨格はバンドルに保存されたとおりに追跡する。ループの潰し、スパーの除去、
+        末端フックの切除（`skeletonizer.collapse_skeleton_loops`、
+        `skeletonizer.prune_short_spurs`、`skeletonizer.prune_terminal_hooks`）は
+        パイプラインでのみ実行し、前の 2 つは解析の設定
+        `ProcParams.max_loop_area` と `ProcParams.spur_length` に従う。ここで
+        いずれかを再び実行すると、その設定を上書きし、保存された骨格に無い画素を
+        追跡しうる。そうなると計測するファイバーは、バンドルの分岐点やキンクが
+        保存されたときのファイバーではなくなる。読み込みが保存済みの記録を
+        黙って再解釈してはならない。このクリーニングなしで保存された骨格は
+        ループとスパーを残しており、その分岐点で連続したファイバーが断片に
+        分断される。そうしたバンドルは再解析によってクリーニングを受け取る。
+        GUI03・GUI04・`cli.py` は形式 1.0 のバンドルに再解析を求める。
+
+        Parameters
+        ----------
+        skeleton_image
+            The bundle's skeleton.
+            バンドルの骨格。
 
         Returns
         -------
@@ -488,17 +701,7 @@ class FiberTrackingImage:
             ``cv2.connectedComponentsWithStats`` の
             ``(nLabels, label_image, data)``。
         """
-        # Local import: lib.skeletonizer pulls skimage/scipy, so defer the
-        # cost to the first tracing call and keep GUI04 plugin startup fast.
-        # ローカル import。lib.skeletonizer は skimage/scipy を読み込むため、
-        # 初回追跡時までコストを遅延させ GUI04 プラグインの起動を速く保つ。
-        from .skeletonizer import collapse_skeleton_loops, prune_short_spurs
-
-        cleaned_skel = collapse_skeleton_loops(
-            skeleton_image, calibrated_image=self.calibrated_image
-        )
-        cleaned_skel = prune_short_spurs(cleaned_skel)
-        no_bp_skel = imp_tools.remove_bp(cleaned_skel)
+        no_bp_skel = imp_tools.remove_bp(skeleton_image)
         no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
         nLabels, label_image, data, _center = \
             cv2.connectedComponentsWithStats(no_Lcorner_skel)
@@ -526,9 +729,16 @@ class FiberTrackingImage:
         """
         all_kink_x, all_kink_y = self.all_kink_coordinates
         kink_set: set[tuple] = set(zip(all_kink_x.tolist(), all_kink_y.tolist()))
-        kink_angle_map: dict[tuple, float] = {
-            (int(kx), int(ky)): float(ka)
-            for kx, ky, ka in zip(all_kink_x, all_kink_y, self.all_kink_angles)
+        # The value is (angle, excess); a bundle without ``ke`` maps every
+        # kink's excess to NaN so the fiber carries "not recorded", not 0.
+        # 値は (角度, 超過回転)。``ke`` の無いバンドルでは超過回転を NaN にし、
+        # 繊維が 0 ではなく「未記録」を持つようにする。
+        excess = self.all_kink_excess
+        if excess is None or len(excess) != len(all_kink_x):
+            excess = np.full(len(all_kink_x), np.nan)
+        kink_angle_map: dict[tuple, tuple] = {
+            (int(kx), int(ky)): (float(ka), float(ke))
+            for kx, ky, ka, ke in zip(all_kink_x, all_kink_y, self.all_kink_angles, excess)
         }
         dp_set: set[tuple] = set(zip(
             self.decomposed_point_coordinates[0].tolist(),
@@ -537,3 +747,25 @@ class FiberTrackingImage:
         ep_y, ep_x = np.where(self.ep)
         ep_set: set[tuple] = set(zip(ep_x.tolist(), ep_y.tolist()))
         return kink_set, dp_set, ep_set, kink_angle_map
+
+    def _unjudged_lookup(self) -> set:
+        """
+        Build the coordinate lookup of the bends the kink rule did not judge.
+        キンク規則が判定しなかった折れの座標検索テーブルを構築する。
+
+        Kept apart from `_feature_lookups` because the bundle key it reads,
+        ``up``, is optional: a bundle older than format 1.1 has none, and the
+        set is then empty.
+        `_feature_lookups` と分けるのは、読むバンドルキー ``up`` が任意キーで
+        あるためである。形式 1.1 より古いバンドルには無く、そのとき集合は空になる。
+
+        Returns
+        -------
+        set
+            ``(x, y)`` pixel coordinates consumed by `_build_fiber`.
+            `_build_fiber` が使用する ``(x, y)`` 画素座標の集合。
+        """
+        points = self.unjudged_point_coordinates
+        if points is None or len(points[0]) == 0:
+            return set()
+        return set(zip(np.asarray(points[0]).tolist(), np.asarray(points[1]).tolist()))

@@ -78,9 +78,9 @@ from typing import List, Optional, Tuple, Union
 import numpy as np
 
 # Format kinds accepted by `detect_afm_format` and `load_afm_text`.
-# "auto" tries multi-column first, then single-column (the historical order).
+# "auto" tries multi-column first, then single-column.
 # `detect_afm_format` と `load_afm_text` が受け付ける形式種別。
-# "auto" は多列形式 → 1 列形式の順に試す（従来どおりの順序）。
+# "auto" は多列形式 → 1 列形式の順に試す。
 FORMAT_KINDS = ("auto", "multi-column", "single-column")
 
 
@@ -231,6 +231,14 @@ def check_input_file_size(path: str) -> None:
     ため、正当に大きなファイルを扱う場合は本モジュールの
     `MAX_INPUT_FILE_BYTES` を引き上げるか ``None`` にできる。
 
+    Parameters
+    ----------
+    path
+        Input file to check. A file whose size cannot be read passes, so the
+        read itself reports it as missing or unreadable.
+        検査する入力ファイル。サイズを読めないファイルは通過させ、欠損・読込不能は
+        実際の読み込み側が報告する。
+
     Raises
     ------
     ValueError
@@ -242,8 +250,8 @@ def check_input_file_size(path: str) -> None:
     try:
         size = os.path.getsize(path)
     except OSError:
-        # Let the actual read report missing/unreadable files as before.
-        # 欠損・読込不能ファイルは従来どおり実際の読み込み側に報告させる。
+        # Let the actual read report missing/unreadable files.
+        # 欠損・読込不能ファイルは実際の読み込み側に報告させる。
         return
     if size > limit:
         raise ValueError(
@@ -257,6 +265,12 @@ def _read_text_lines(path: str) -> Tuple[List[str], str]:
     """
     Read all lines of the file, auto-detecting the text encoding.
     テキストエンコーディングを自動判定しながらファイル全行を読み込む。
+
+    Parameters
+    ----------
+    path
+        Text file to read.
+        読み込むテキストファイル。
 
     Returns
     -------
@@ -310,6 +324,19 @@ def _split_data_fields(line: str) -> List[str]:
     カンマ区切りは島津 SPM-9600 の出力、空白/タブ区切りの行列は Gwyddion の
     「Export Text」（ネイティブ対応の無い機種向けの推奨経路）や他の多くの
     ツールが出力する。行ごとに区切りを選ぶことで、手動切替なしに両方を読む。
+
+    Parameters
+    ----------
+    line
+        One line of the file. It is split on commas when it contains one,
+        otherwise on whitespace.
+        ファイルの 1 行。カンマを含めばカンマで、含まなければ空白で分割する。
+
+    Returns
+    -------
+    list of str
+        The non-empty fields, stripped.
+        前後の空白を除いた、空でないフィールド。
     """
     s = line.strip()
     parts = s.split(",") if "," in s else s.split()
@@ -328,6 +355,12 @@ def _find_multi_column_start(lines: List[str]) -> Optional[Tuple[int, int]]:
     ``_MIN_COLS`` を超える行を「数値行」とみなし、同じ列数の数値行が 2 行
     連続した時点でデータ先頭と確定する。
 
+    Parameters
+    ----------
+    lines
+        Lines of the file, as `_read_text_lines` returns them.
+        `_read_text_lines` が返すファイルの行。
+
     Returns
     -------
     tuple or None
@@ -343,8 +376,8 @@ def _find_multi_column_start(lines: List[str]) -> Optional[Tuple[int, int]]:
         try:
             ncols = len(stripped)
             if ncols <= _MIN_COLS:
-                raise ValueError  # 列数不足はメタデータ行とみなす
-            _ = [float(v) for v in stripped]   # 全フィールドが数値か検証
+                raise ValueError  # too few columns: a metadata row / 列数不足はメタデータ行とみなす
+            _ = [float(v) for v in stripped]   # every field must be numeric / 全フィールドが数値か検証
         except ValueError:
             prev_ncols = -1
             prev_index = -1
@@ -367,6 +400,12 @@ def _find_single_column_start(lines: List[str]) -> Optional[int]:
     as a single float fixes the data start.
     判定規則: float に変換できる行が 2 行連続した最初の位置をデータ先頭と
     確定する。
+
+    Parameters
+    ----------
+    lines
+        Lines of the file, as `_read_text_lines` returns them.
+        `_read_text_lines` が返すファイルの行。
 
     Returns
     -------
@@ -408,6 +447,21 @@ def _verify_multi_column_consistency(
     切り捨てる。そのため判定が列数の少ない数値メタデータブロックに固定
     されると、エラーなしにデータが破損してしまう。この検証でレイアウト
     不一致を明示的な失敗に変える。
+
+    Parameters
+    ----------
+    lines
+        Lines of the file.
+        ファイルの行。
+    skiprows
+        Index of the first data row.
+        最初のデータ行の位置。
+    n_cols
+        Column count detected for the data.
+        データについて検出した列数。
+    path
+        The file, named in the error message.
+        エラーメッセージに示すファイル。
 
     Raises
     ------
@@ -462,6 +516,18 @@ def detect_afm_format(path: str, fmt: str = "auto") -> AfmTextFormat:
         If `fmt` is unknown, the file exceeds `MAX_INPUT_FILE_BYTES`, no
         numeric data region matching the requested layout can be found, or
         the multi-column region has an inconsistent column count.
+
+    Examples
+    --------
+    The synthetic scan is a header-less grid of 256 columns; the Bruker
+    export is one column of values after one header line. The paths are
+    relative to the repository root:
+
+    >>> from lib.afm_io import detect_afm_format
+    >>> detect_afm_format("testdata_artificial/sample_isotropic.txt")
+    AfmTextFormat(kind='multi-column', skiprows=0, n_cols=256, encoding='utf-8-sig')
+    >>> detect_afm_format("testdata_Bruker_txt/NDTOC250306.000.txt")
+    AfmTextFormat(kind='single-column', skiprows=1, n_cols=1, encoding='utf-8-sig')
     """
     if fmt not in FORMAT_KINDS:
         raise ValueError(
@@ -495,6 +561,24 @@ def _read_header_lines(path: str, encoding: str, limit: int) -> List[str]:
     Used to recover the delimiter and the height value unit without re-reading
     a multi-megabyte data body.
     数 MB のデータ本体を読み直さずに区切りと高さの値単位を得るために使う。
+
+    Parameters
+    ----------
+    path
+        Text file to read.
+        読み込むテキストファイル。
+    encoding
+        Codec that already decoded the file (`_read_text_lines`).
+        既にこのファイルを読めたコーデック（`_read_text_lines`）。
+    limit
+        Largest number of lines to read.
+        読み込む行数の上限。
+
+    Returns
+    -------
+    list of str
+        The first lines of the file, at most `limit` of them.
+        ファイル先頭の行（最大 `limit` 行）。
     """
     out: List[str] = []
     with open(path, encoding=encoding) as f:
@@ -512,6 +596,12 @@ def _shimadzu_scan_size(
     """
     Parse Shimadzu ``SizeX`` / ``SizeY`` keys into micrometers.
     島津の ``SizeX`` / ``SizeY`` キーを µm として読み取る。
+
+    Parameters
+    ----------
+    header_lines
+        Leading lines of the file (`_read_header_lines`).
+        ファイル先頭の行（`_read_header_lines`）。
 
     Returns
     -------
@@ -548,6 +638,19 @@ def _gwyddion_scan_size(
     最初の 2 つの ``# <キー>: <数値> <長さ単位>`` コメントを、（ローカライズ
     された）キー語に依存せず読み取る。日本語・英語どちらのロケール出力も同様に
     扱える。Gwyddion の出力では Width が Height より先に並ぶ。
+
+    Parameters
+    ----------
+    header_lines
+        Leading lines of the file (`_read_header_lines`).
+        ファイル先頭の行（`_read_header_lines`）。
+
+    Returns
+    -------
+    tuple
+        ``(x_um, y_um)``, or ``(None, None)`` unless two size entries were
+        found.
+        ``(x_um, y_um)``。サイズの記載が 2 つ見つからなければ ``(None, None)``。
     """
     sizes: List[float] = []
     for line in header_lines:
@@ -575,6 +678,20 @@ def _gwyddion_height_unit_to_nm(header_lines: List[str]) -> float:
     Gwyddion は高さを SI 単位（行列は通常メートル）で出力し、``# Value units: m``
     のような単位のみのコメントで記録する。そのコメントが無い場合（島津/Bruker の
     出力）は ``1.0`` を返し、データを既に nm とみなす。
+
+    Parameters
+    ----------
+    header_lines
+        Leading lines of the file (`_read_header_lines`).
+        ファイル先頭の行（`_read_header_lines`）。
+
+    Returns
+    -------
+    float
+        Nanometres per unit of the stored heights; ``1.0`` when no value-unit
+        comment is found or its unit is not recognized.
+        保存された高さ 1 単位あたりの nm。値単位のコメントが無いか単位を
+        認識できなければ ``1.0``。
     """
     for line in header_lines:
         m = _GWY_COMMENT_RE.match(line)
@@ -629,6 +746,17 @@ def read_scan_size(path: str) -> Optional[ScanSize]:
     ``xreal`` / ``yreal`` extents instead of a text header (see `lib.gwy_io`).
     Gwyddion ネイティブの ``.gwy`` ファイルではテキストヘッダではなくチャンネルの
     ``xreal`` / ``yreal`` 範囲から読み取る（`lib.gwy_io` を参照）。
+
+    Examples
+    --------
+    A Gwyddion text export records its size; the Bruker single-column export
+    does not. The paths are relative to the repository root:
+
+    >>> from lib.afm_io import read_scan_size
+    >>> read_scan_size("testdata_Gwyddion_txt/_20250318-164122_T.ssp.txt")
+    ScanSize(x_um=2.0, y_um=2.0)
+    >>> read_scan_size("testdata_Bruker_txt/NDTOC250306.000.txt") is None
+    True
     """
     # Dispatch binary .gwy to the Gwyddion reader; the gwyfile dependency is
     # imported only inside lib.gwy_io, so text-only callers never need it.
@@ -715,6 +843,16 @@ def load_afm_text(
         ファイルが `MAX_INPUT_FILE_BYTES` を超える場合、数値データ領域を
         検出できない場合、多列領域の列数が一致しない場合、1 列形式の要素数が
         平方数にならない場合、または読み込んだデータに非有限値が含まれる場合。
+
+    Examples
+    --------
+    The path is relative to the repository root, where the test scans are
+    stored:
+
+    >>> from lib.afm_io import load_afm_text
+    >>> image = load_afm_text("testdata_artificial/sample_isotropic.txt")
+    >>> image.shape, image.dtype
+    ((256, 256), dtype('float64'))
     """
     # Check here as well as in _read_text_lines: a pre-detected AfmTextFormat
     # skips detection, and np.loadtxt below reads the whole file regardless.
@@ -816,6 +954,17 @@ def load_afm_image(
     np.ndarray
         2-D height array in nanometers.
         nm 単位の 2 次元高さ配列。
+
+    Examples
+    --------
+    A Gwyddion text export and a native ``.gwy`` file; the paths are relative
+    to the repository root, where the test scans are stored:
+
+    >>> from lib.afm_io import load_afm_image
+    >>> load_afm_image("testdata_Gwyddion_txt/_20250318-164122_T.ssp.txt").shape
+    (1024, 1024)
+    >>> load_afm_image("testdata_Gwyddion_gwy/_20250318-164122_T.ssp.gwy").shape
+    (1024, 1024)
     """
     if os.path.splitext(path)[1].lower() == ".gwy":
         from . import gwy_io

@@ -68,8 +68,10 @@ from lib.bundle_schema import (
     scan_size_um_from_meta,
     validate_bundle,
 )
+from lib.centerline import CENTERLINE_METHODS, SKELETON_TRACK
 from lib.measure import (
     measure_bundle,
+    read_centerline_from_bundle,
     skeleton_height_values,
     write_fiber_csv,
     write_heights_csv,
@@ -207,6 +209,12 @@ def cmd_process(args: argparse.Namespace) -> int:
     Run the preprocessing pipeline over all requested input files.
     要求された全入力ファイルに対して前処理パイプラインを実行する。
 
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
+
     Returns
     -------
     int
@@ -245,6 +253,14 @@ def cmd_process(args: argparse.Namespace) -> int:
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    # --centerline overrides the parameter file, the way --format and
+    # --channel override the input handling, so one parameter file can be
+    # run on several lines for comparison.
+    # --centerline はパラメータファイルより優先する。--format や --channel が
+    # 入力の扱いを上書きするのと同じで、1 つのパラメータファイルを複数の線で
+    # 走らせて比べられるようにする。
+    if getattr(args, "centerline", None):
+        params.centerline_method = args.centerline
 
     # Validate once before the batch so every problem is reported together,
     # instead of the same failure repeating per input file.
@@ -334,6 +350,18 @@ def cmd_show_params(args: argparse.Namespace) -> int:
     The output can be redirected to a file, edited, and passed back through
     `process --params`.
     出力をファイルへリダイレクトして編集し、`process --params` に渡せる。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand; nothing is read from them.
+        サブコマンドの解析済み引数。何も読まない。
+
+    Returns
+    -------
+    int
+        Always 0.
+        常に 0。
     """
     from dataclasses import asdict
     print(json.dumps(asdict(ProcParams()), ensure_ascii=False, indent=2))
@@ -351,6 +379,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     `npz` はバンドルごとに 1 つの圧縮 NumPy アーカイブを、`csv` は配列キー
     ごとに 1 つのテキストファイルを書き出す。バンドルのメタデータ（解析
     パラメータと来歴）は常に `<stem>_meta.json` として併記出力される。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
 
     Returns
     -------
@@ -445,6 +479,12 @@ def cmd_measure(args: argparse.Namespace) -> int:
     各バンドルにつき `<stem>_fibers.csv` を 1 つ、GUI04 のエクスポートと同じ
     `lib.measure.write_fiber_csv` 経由で出力する。
 
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
+
     Returns
     -------
     int
@@ -494,6 +534,14 @@ def cmd_measure(args: argparse.Namespace) -> int:
             failures.append(name)
             continue
         print(f"{len(result.stats)} fibers -> {os.path.basename(csv_path)}")
+        if result.image.centerline == SKELETON_TRACK:
+            print(
+                "    note: analyzed before bundle format 1.1, so fibers are "
+                "measured along the skeleton track, and the stored skeleton, "
+                "traced as it is, can still hold loops and spurs the current "
+                "analysis removes, splitting fibers there; re-analyze the input",
+                file=sys.stderr,
+            )
 
     if failures:
         print("failed bundles: " + ", ".join(failures), file=sys.stderr)
@@ -510,6 +558,12 @@ def cmd_heights(args: argparse.Namespace) -> int:
     long-format CSV lets external tools regroup and re-bin the values freely.
     GUI03 の高さヒストグラムの元データに相当する。任意出力の縦持ち CSV に
     より、外部ツールで自由に再グループ化・再ビニングできる。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
 
     Returns
     -------
@@ -540,10 +594,27 @@ def cmd_heights(args: argparse.Namespace) -> int:
             continue
         stem = os.path.splitext(name)[0]
         per_bundle.append((stem, heights))
+        if heights.size == 0:
+            # A readable bundle whose skeleton traced no fiber is a real
+            # outcome, not a failure; summarizing it would emit NumPy's
+            # "mean of empty slice" warning and print nan for both statistics.
+            # 読み取れたバンドルでファイバーを 1 本も追跡できなかったのは正当な
+            # 結果であり失敗ではない。要約すると NumPy の「空スライスの平均」
+            # 警告が出て、両統計量とも nan と表示されてしまう。
+            print(f"[{i}/{len(inputs)}] {name}: no traced fiber points")
+            continue
         print(
             f"[{i}/{len(inputs)}] {name}: {heights.size} skeleton px, "
             f"mean {np.mean(heights):.3f} nm, std {np.std(heights):.3f} nm"
         )
+        if read_centerline_from_bundle(bundle_path) == SKELETON_TRACK:
+            print(
+                "    note: analyzed before bundle format 1.1, so heights are "
+                "read along the skeleton track, and the stored skeleton, "
+                "traced as it is, can still hold loops and spurs the current "
+                "analysis removes; re-analyze the input",
+                file=sys.stderr,
+            )
 
     if args.output and per_bundle:
         write_heights_csv(args.output, per_bundle)
@@ -569,6 +640,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
     `lib.bundle_schema.validate_bundle` で検証する。来歴メタデータの有無は
     情報として表示するだけで失敗にはしない。旧リリースのバンドルには来歴が
     無いのが正常なためである。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
 
     Returns
     -------
@@ -1098,6 +1175,13 @@ def build_parser() -> argparse.ArgumentParser:
     """
     Build the argument parser for the CLI entry point.
     CLI エントリポイント用の引数パーサーを構築する。
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        Parser whose subcommands each set ``func`` to the ``cmd_*`` function
+        that runs them.
+        各サブコマンドが ``func`` に実行用の ``cmd_*`` 関数を設定するパーサー。
     """
     parser = argparse.ArgumentParser(
         prog="cli.py",
@@ -1176,6 +1260,14 @@ def build_parser() -> argparse.ArgumentParser:
              "stages take a threshold from a statistic over the whole image, "
              "so leaving them in changes what the rest is compared against. "
              "Default: analyze the whole image.",
+    )
+    p_proc.add_argument(
+        "--centerline", choices=CENTERLINE_METHODS, default=None,
+        help="line kinks are judged on and fibers are measured along; "
+             "overrides centerline_method in --params. Default: the parameter "
+             "file's value, otherwise half_max_025w (the half-maximum midpoint "
+             "line smoothed over a quarter of the apparent width). The line "
+             "is recorded in the bundle and every reader measures along it",
     )
     p_proc.add_argument(
         "--strict", action="store_true",
@@ -1322,10 +1414,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """
     Parse arguments and dispatch to the selected subcommand.
     引数を解析し、選択されたサブコマンドへ振り分ける。
+
+    Parameters
+    ----------
+    argv
+        Arguments without the program name; ``None`` reads them from
+        ``sys.argv``.
+        プログラム名を除いた引数。``None`` なら ``sys.argv`` から読む。
+
+    Returns
+    -------
+    int
+        Exit code of the subcommand.
+        サブコマンドの終了コード。
     """
     parser = build_parser()
     args = parser.parse_args(argv)

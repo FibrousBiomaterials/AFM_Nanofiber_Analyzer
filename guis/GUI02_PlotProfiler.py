@@ -9,6 +9,15 @@ segments using `skimage.measure.profile_line`.
 バンドル、NumPy ファイル、テキスト/CSV エクスポート、または Gwyddion
 ネイティブファイルから 2 次元 AFM 配列を読み込み、ヒートマップ上で 2 点以上を
 指定して `skimage.measure.profile_line` により各線分のプロファイルを連結計算する。
+
+Accepted inputs are ``.b2z`` (its ``calibrated`` array), ``.npy``, ``.csv``,
+``.txt``, and ``.gwy``. Nothing is written automatically: the heatmap and
+profile figures, and the profile itself as CSV (``Length`` in the displayed
+unit, ``Height (nm)``), are saved through file dialogs.
+受け付ける入力は ``.b2z``（その ``calibrated`` 配列）、``.npy``、``.csv``、
+``.txt``、``.gwy``。自動では何も書き出さない。ヒートマップ図・プロファイル図と、
+プロファイル自体の CSV（``Length`` は表示単位、``Height (nm)``）をファイル
+ダイアログから保存する。
 """
 
 # ===== Plugin metadata =====
@@ -29,6 +38,7 @@ PLUGIN_INFO = {
 
 # ===== Standard library =====
 import os
+from typing import Iterator
 
 # ===== Numerical / scientific libraries =====
 import numpy as np
@@ -42,6 +52,7 @@ from tkinter import filedialog, messagebox, ttk
 import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
+from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 # FigureCanvasTkAgg embeds matplotlib figures in tkinter windows.
 # The pan/zoom toolbar itself comes from lib.ui_tools.build_pan_zoom_toolbar.
@@ -53,14 +64,17 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 # これらのモジュールは本プロジェクト共通の読み込み、描画既定値、UI 補助機能を提供する。
 from lib.blosc2_io import load_blosc2, load_bundle, BUNDLE_EXT
 from lib.afm_io import load_afm_text, read_scan_size
+from lib.bundle_schema import pixel_size_nm
 from lib.gwy_io import GWY_EXT, list_gwy_channels, load_gwy_image, select_default_channel
 from lib.measure import read_scan_size_from_bundle
 from lib.translator import _
 from lib.ui_tools import (
     apply_window_size, ToolTip, setup_matplotlib_style,
     save_figure_with_dialog, PLOT_FS_DEFAULTS, setup_ttk_theme,
-    UNIT_MICROMETER, extent_scale_and_unit, save_csv_with_dialog,
-    rewrite_entries, mark_entry_state, build_pan_zoom_toolbar,
+    UNIT_MICROMETER, extent_scale_and_unit, extent_scales_xy_and_unit,
+    save_csv_with_dialog, scale_xy_um,
+    rewrite_entries, mark_entry_state, refresh_entry_placeholder,
+    build_pan_zoom_toolbar,
     UnconfirmedEntryMixin, localized_combobox_width,
     DEFAULT_VMIN, DEFAULT_VMAX,
 )
@@ -413,10 +427,22 @@ class ModalWindow(UnconfirmedEntryMixin):
             title=_("プロファイル画像を保存"),
         )
             
-    def _walk_widgets(self, root) -> list:
+    def _walk_widgets(self, root: tk.Misc) -> Iterator[tk.Misc]:
         """
         Recursively yield widgets under `root`.
         `root` 配下のウィジェットを再帰的に列挙する。
+
+        Parameters
+        ----------
+        root
+            Widget whose descendants are walked.
+            子孫をたどるウィジェット。
+
+        Yields
+        ------
+        tk.Misc
+            Every descendant of `root`, each child before its own children.
+            `root` のすべての子孫。各子をその子より先に返す。
         """
         for child in root.winfo_children():
             yield child
@@ -557,6 +583,15 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # 自動 vmin/vmax の推定精度を上げる。生のテキスト/CSV/.npy/.gwy では
         # None のままとし、マスク非依存の規則にフォールバックする。
         self._fiber_mask = None
+        # True while the displayed array is a bundle's `calibrated`, which the
+        # background calibrator stored one row and one column smaller than the
+        # scan the recorded scan size describes (see `_image_extent_um`).
+        # 表示中の配列がバンドルの `calibrated` のとき True。背景補正器は、記録
+        # された走査範囲が表す画像より 1 行 1 列小さく保存する（`_image_extent_um` 参照）。
+        self._bundle_trimmed = False
+        # Path of the last file whose array loaded successfully.
+        # 配列の読み込みに最後に成功したファイルのパス。
+        self._loaded_path = None
         self.linewidth = 3
         self.reduce_func = np.max
         # Band patches visualizing the profile_line sampling width on the heatmap.
@@ -645,10 +680,12 @@ class App(tk.Tk, UnconfirmedEntryMixin):
 
     def _build_param_row(self) -> None:
         """
-        Build the parameter row (Row 1): scale, height range, line width,
-        aggregation method, and font sizes.
-        パラメータ行（Row 1）: スケール・高さ範囲・線幅・計算方法・
-        フォントサイズを構築する。
+        Build the parameter row (Row 1).
+        パラメータ行（Row 1）を構築する。
+
+        It holds the scale, height range, line width, aggregation method, and
+        font sizes.
+        スケール・高さ範囲・線幅・計算方法・フォントサイズを並べる。
         """
         # Numeric Entry values are committed only by Enter; unit radios apply immediately.
         # 数値 Entry は Enter でのみ確定し、単位ラジオは選択時に即時反映する。
@@ -1105,6 +1142,14 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         change in the effective Y scale.
         空欄は ``None`` を確定し（Y は X に従う＝正方スキャン）、非空欄は正の数で
         あること。実効 Y スケールの変化分だけ打点を Y 方向に再変換する。
+
+        Returns
+        -------
+        bool
+            True when the field was committed; False after an error dialog for
+            a non-numeric or non-positive value.
+            確定できたら True。数値でないか正でない値なら、エラーダイアログを出して
+            False。
         """
         old_x, old_y = self._scale_xy_um()
         raw = self.entry_scale_y.get().strip()
@@ -1141,33 +1186,47 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         Show or hide the "= X" ghost on the Y (height) scale field.
         Y（高さ）スケール欄の "= X" ゴーストの表示/非表示を切り替える。
 
-        The ghost is shown only while the Y field is empty and unfocused, so it
-        reads as placeholder text hinting that a blank Y follows X (square
-        scan) without ever contributing to ``Entry.get()``.
-        ゴーストは Y 欄が空かつ非フォーカスのときだけ表示し、空の Y が X に従う
-        （正方スキャン）ことを示すプレースホルダとして読ませる。Entry.get() には
-        一切影響しない。
+        The ghost tells the user that a blank Y follows X (square scan, see
+        `lib.ui_tools.scale_xy_um`); when it is shown is decided by
+        `lib.ui_tools.refresh_entry_placeholder`.
+        ゴーストは、空の Y が X に従う（正方スキャン、`lib.ui_tools.scale_xy_um`
+        参照）ことを示す。表示する条件は `lib.ui_tools.refresh_entry_placeholder`
+        が決める。
         """
-        entry = self.entry_scale_y
-        try:
-            focused = entry.focus_get() is entry
-            empty = entry.get() == ""
-        except tk.TclError:
-            return
-        if empty and not focused:
-            # Overlay the ghost at the left inner edge of the field.
-            # フィールド左内側にゴーストを重ねる。
-            self._scale_y_ph.place(x=4, rely=0.5, anchor="w")
-        else:
-            self._scale_y_ph.place_forget()
+        refresh_entry_placeholder(self.entry_scale_y, self._scale_y_ph)
 
     def _scale_xy_um(self) -> tuple:
         """
         Return the (X, Y) scan size in micrometers; Y falls back to X when unset.
         走査範囲 (X, Y) を µm で返す。Y 未設定時は X にフォールバックする。
         """
-        y = self.scale_y_um if self.scale_y_um is not None else self.scale_um
-        return self.scale_um, y
+        return scale_xy_um(self.scale_um, self.scale_y_um)
+
+    def _image_extent_um(self) -> tuple:
+        """
+        Return the (X, Y) physical extent of the displayed array in micrometers.
+        表示中の配列が占める物理範囲 (X, Y) を µm で返す。
+
+        For a GUI01 bundle the scale entries hold the recorded scan size, which
+        spans one pixel more per axis than the stored ``calibrated`` array,
+        because the background calibrator trims the first row and column.
+        `lib.bundle_schema.pixel_size_nm` converts it, as `lib.measure` does, so
+        a profile measures distances with the same pixel size as GUI03 and
+        GUI04. Other inputs are not trimmed, and their scan size is the extent
+        of the array itself.
+        GUI01 バンドルでは、スケール欄は記録された走査範囲を保持する。背景補正器が
+        先頭の 1 行 1 列を削るため、走査範囲は保存された ``calibrated`` 配列より
+        各軸 1 画素分広い。`lib.measure` と同じく `lib.bundle_schema.pixel_size_nm`
+        で換算し、プロファイルの距離を GUI03・GUI04 と同じ画素サイズで測る。
+        その他の入力は削られていないため、走査範囲がそのまま配列の範囲になる。
+        """
+        x_um, y_um = self._scale_xy_um()
+        if not self._bundle_trimmed:
+            return x_um, y_um
+        return (
+            pixel_size_nm(x_um, self.image_w) * self.image_w / 1000.0,
+            pixel_size_nm(y_um, self.image_h) * self.image_h / 1000.0,
+        )
 
     def _rescale_points(self, old_x: float, new_x: float,
                         old_y: float, new_y: float) -> None:
@@ -1193,15 +1252,13 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         軸別の extent スケールと共通の単位ラベルを返す。
 
         X uses the width scale and Y the height scale, so rectangular scans draw
-        with the correct physical aspect. Nanometer display multiplies by 1000.
+        with the correct physical aspect. Both come from `_image_extent_um`, the
+        extent of the displayed array. Nanometer display multiplies by 1000.
         X は幅スケール、Y は高さスケールを使い、矩形スキャンを正しい物理アスペクト
-        で描画する。nm 表示では 1000 倍する。
+        で描画する。どちらも表示中の配列の範囲（`_image_extent_um`）から取る。
+        nm 表示では 1000 倍する。
         """
-        x_um, y_um = self._scale_xy_um()
-        unit = self.unit_var.get()
-        x_scale, unit_label = extent_scale_and_unit(x_um, unit)
-        y_scale, _unit_label = extent_scale_and_unit(y_um, unit)
-        return x_scale, y_scale, unit_label
+        return extent_scales_xy_and_unit(*self._image_extent_um(), self.unit_var.get())
 
     def _default_save_dir(self) -> str:
         """
@@ -1343,7 +1400,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             on_success=_on_success,
         )
 
-    def rf_selected(self, event) -> None:
+    def rf_selected(self, event: tk.Event) -> None:
         """
         Update the profile aggregation function from the combobox selection.
         Combobox の選択からプロファイル集計関数を更新する。
@@ -1364,7 +1421,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         if self.flag2:
             self.make_profile()
 
-    def load_array_file(self, path) -> np.ndarray | None:
+    def load_array_file(self, path: str) -> np.ndarray | None:
         """
         Load a 2D AFM height array from bundle, NumPy, text, CSV, or .gwy input.
         バンドル、NumPy、テキスト、CSV、.gwy 入力から 2D AFM 高さ配列を読み込む。
@@ -1461,6 +1518,8 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # Pixel-grid extents: image_h rows (Y), image_w columns (X).
         # 画素格子の大きさ：image_h 行（Y）、image_w 列（X）。
         self.image_h, self.image_w = data.shape[:2]
+        self._bundle_trimmed = path.endswith(BUNDLE_EXT)
+        self._loaded_path = path
         return data
 
     def _apply_loaded_scan_size(self, path: str) -> bool:
@@ -1744,7 +1803,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # により、flag1 は前回の状態のまま維持される。
         self.flag1 = True
 
-    def file_select(self, path) -> None:
+    def file_select(self, path: str) -> None:
         """
         Handle a selected file path and refresh the heatmap workflow.
         選択されたファイルパスを処理し、ヒートマップ操作を更新する。
@@ -1799,11 +1858,31 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             # プロファイル距離を再現可能にするため、スケールをこのファイルの記録/
             # ヘッダ走査範囲で既定化する（ユーザーは上書き可能）。初回描画前に
             # 行い、軸 extent に新スケールを反映する。
-            self._apply_loaded_scan_size(path)
+            found_scan_size = self._apply_loaded_scan_size(path)
 
             # New file selected — force a fresh load.
             # 新しいファイルが選ばれたので必ずディスクから読み込む。
+            self._loaded_path = None
             self.image_showing(reload=True)
+
+            # Without a recorded scan size the scale entries keep whatever the
+            # previous file (or the default) set, and every profile distance is
+            # computed from it, so say so. Only after a successful load, so a
+            # file that cannot be read gets its own error and not this warning.
+            # 走査範囲の記録が無いとスケール欄は前のファイル（または既定値）の値の
+            # ままで、プロファイルの距離はすべてそれから計算されるため、その旨を
+            # 知らせる。読めないファイルには別のエラーが出るので、読み込みに成功
+            # した場合に限る。
+            if not found_scan_size and self._loaded_path == path:
+                x_um, y_um = self._scale_xy_um()
+                messagebox.showwarning(
+                    _("注意"),
+                    _("このファイルには走査範囲が記録されていません。\n"
+                      "現在のスケール（X {x} µm、Y {y} µm）をそのまま使います。"
+                      "距離を測る前にスケールを確認してください。").format(
+                        x=self._fmt_num(x_um), y=self._fmt_num(y_um),
+                    ),
+                )
 
             # Update the operation guide after a valid file is selected.
             self.guide_label.config(
@@ -1819,7 +1898,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             self._click_cid = self.fig.canvas.mpl_connect(
                 "button_press_event", self.click1)
 
-    def click1(self, event) -> None:
+    def click1(self, event: MouseEvent) -> None:
         """
         Add a right-clicked point on the heatmap and update the profile.
         ヒートマップ上の右クリック点を追加し、プロファイルを更新する。
@@ -1935,7 +2014,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # 配置を打ち消す -0.5 も含む（列 c は (c + 0.5) * x_um / image_w を中心に
         # 描かれる）。同一の変換式を使うことで、帯が profile_line の実サンプリング
         # 画素を示すようになる。
-        x_um, y_um = self._scale_xy_um()
+        x_um, y_um = self._image_extent_um()
         c1 = x1 * self.image_w / x_um - 0.5
         c2 = x2 * self.image_w / x_um - 0.5
         r1 = self.image_h - y1 * self.image_h / y_um - 0.5
@@ -2084,7 +2163,8 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         else:
             messagebox.showerror(_("エラー"), _("画像を開いてください"))
 
-    def profile_between_points(self, x1, x2, y1, y2) -> tuple[np.ndarray, np.ndarray]:
+    def profile_between_points(self, x1: float, x2: float, y1: float,
+                               y2: float) -> tuple[np.ndarray, np.ndarray]:
         """
         Compute a height profile between two points stored in micrometers.
         µm 単位で保持された 2 点間の高さプロファイルを計算する。
@@ -2118,11 +2198,13 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # µm 座標を軸別に画素座標へ変換する（X は幅スケール、Y は高さスケール）。
         # これで矩形スキャンも正しく対応づく。imshow は表示上は左下原点、ndarray は
         # 左上原点なので y 方向を反転する。
-        x_um, y_um = self._scale_xy_um()
+        x_um, y_um = self._image_extent_um()
         # Columns map X via image_w, rows map Y via image_h, so non-square pixel
-        # grids convert correctly.
+        # grids convert correctly. The extent is that of the displayed array,
+        # which for a bundle is one trimmed pixel smaller than the scan size.
         # 列は image_w で X、行は image_h で Y に対応づけ、非正方形の画素格子も
-        # 正しく変換する。
+        # 正しく変換する。範囲は表示中の配列のもので、バンドルでは削られた
+        # 1 画素分だけ走査範囲より小さい。
         # The -0.5 inverts imshow's pixel-center placement: column c is drawn
         # centered at (c + 0.5) * x_um / image_w, so a clicked coordinate maps
         # back to index x * image_w / x_um - 0.5. Without it the profile was

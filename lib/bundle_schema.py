@@ -21,8 +21,18 @@ Contract summary / 契約の要約
   only values 0 and 1.
   画像系キーは同一形状の 2 次元配列。二値キーの値は 0 と 1 のみ。
 - ``kp``, ``dp``: integer coordinate arrays of shape ``(2, N)`` where row 0 is
-  the x (column) index and row 1 is the y (row) index.
+  the x (column) index and row 1 is the y (row) index. From format 1.1
+  ``dp`` is written empty: the kink rule does not decompose the line, and
+  the key stays so every bundle carries the same required keys.
   ``kp``/``dp`` は形状 ``(2, N)`` の座標配列。行 0 が x（列）、行 1 が y（行）。
+  形式 1.1 以降、``dp`` は空で書く。キンク規則は線を分解しないが、どの
+  バンドルも同じ必須キーを持つようにキーは残す。
+- ``up`` (optional, from format 1.1): the bends the kink rule measured within
+  1.5 apparent widths of a track end, where it does not judge them, in the
+  layout of ``kp``. Readers show them but never count them as kinks.
+  ``up``（任意キー、形式 1.1 から）は、トラック端から見かけ幅 1.5 本分以内に
+  あるためキンク規則が判定しなかった折れで、``kp`` と同じ形式で持つ。読み取り
+  側は表示するが、キンクとしては数えない。
 - ``ka``: shape ``(N,)`` kink interior angles in **radians**, strictly inside
   ``(0, pi)``; ``N`` equals ``kp.shape[1]``. Degrees appear only in user-facing
   output (see `lib.measure.FiberStats.kink_angles_deg`).
@@ -36,7 +46,7 @@ Contract summary / 契約の要約
 
 Known accepted limitation / 既知の許容済み制限
 ----------------------------------------------
-The one-pixel trim is a legacy artifact of the gradient-based background
+The one-pixel trim is an artifact of the gradient-based background
 mask (a row/column difference shrinks the array by one), not a scientific
 requirement. It shifts the coordinate frame of every processed key by one
 pixel relative to ``original``, so raw and processed data cannot be compared
@@ -45,16 +55,18 @@ shape contract of every existing bundle; restoring full-size output (e.g.
 by padding the trimmed edge) is the leading candidate change for bundle
 format 2.0.
 1 画素トリミングは勾配ベースの背景マスク（行・列差分で配列が 1 つ縮む）に
-由来する歴史的産物であり、科学的な必然ではない。処理済みキーの座標系が
+由来する産物であり、科学的な必然ではない。処理済みキーの座標系が
 ``original`` に対して 1 画素ずれるため、生データと処理結果を画素単位で
 整合比較できない。トリミングの廃止は既存全バンドルの形状契約を変えるため
 形式 1.0 では維持し、フルサイズ出力への復元（トリム端のパディング等）を
 バンドル形式 2.0 の変更候補の筆頭とする。
 
-This module depends only on NumPy so GUI plugins and `lib.measure` can import
-it without pulling in the heavy preprocessing stack.
-本モジュールの依存は NumPy のみとし、GUI プラグインや `lib.measure` が重い
-前処理スタックを読み込まずに import できるようにする。
+This module depends only on NumPy and on `lib.centerline`, which is itself
+NumPy-only, so GUI plugins and `lib.measure` can import it without pulling in
+the heavy preprocessing stack.
+本モジュールの依存は NumPy と、それ自体 NumPy のみに依存する `lib.centerline`
+だけとし、GUI プラグインや `lib.measure` が重い前処理スタックを読み込まずに
+import できるようにする。
 """
 
 # ===== Standard library =====
@@ -63,17 +75,110 @@ from typing import Dict, List, Optional, Sequence, Tuple
 # ===== Numerical / scientific libraries =====
 import numpy as np
 
+# ===== Project libraries =====
+from .centerline import CENTERLINE_METHODS, HALF_MAX_025W_CENTERLINE, SKELETON_TRACK
+
 # Version of the bundle layout itself, distinct from the application release
-# recorded as "software_version". Bump only when keys, shapes, or units change.
+# recorded as "software_version". Bump when keys, shapes, or units change, and
+# also when a stored array keeps its shape but changes meaning: an old release
+# would otherwise misread it without noticing, and only an unknown version
+# makes it refuse the bundle.
 # バンドル形式自体のバージョン。アプリのリリース ("software_version") とは
-# 別物。キー・形状・単位が変わるときのみ繰り上げる。
-BUNDLE_FORMAT_VERSION = "1.0"
+# 別物。キー・形状・単位が変わるとき、および保存配列の形状が同じまま意味が
+# 変わるときに繰り上げる。後者で上げないと旧リリースは気付かないまま誤読する。
+# 旧リリースにバンドルを拒否させられるのは未知のバージョンだけである。
+#
+# 1.1: `kp` and `ka` are judged on the half-maximum centerline of
+#      `lib.centerline` by the excess-turning rule of `lib.kink_detector`,
+#      instead of on the skeleton track by a polyline decomposition, and a
+#      reader draws and measures fibers along that line
+#      (`centerline_from_meta`). `ka` is the interior angle between the arms
+#      read beside each bend (`KinkDetector.judge_line`), and the optional
+#      `ke` holds the excess turning each kink was judged by, so the tested
+#      quantity travels with the geometry. `dp` keeps its shape but is
+#      written empty, since nothing is decomposed, and the optional `up`
+#      holds the bends not judged next to a track end. The line has one point
+#      per skeleton point, so kinks are still stored at skeleton pixels.
+#      (Bundles written by the unreleased development code before `ke`
+#      existed carry 1.1 with `ka` = pi minus the excess and no `ke`; they
+#      are told apart by the missing key and should be re-analyzed.)
+# 1.1: `kp`・`ka` は、スケルトントラック上の折れ線分解ではなく、
+#      `lib.centerline` の半値中点線上で `lib.kink_detector` の超過回転規則に
+#      より判定したものであり、読み取り側はその線に沿って繊維を描画・計測する
+#      （`centerline_from_meta`）。`ka` は各折れの脇で読んだ腕のなす内角
+#      （`KinkDetector.judge_line`）で、任意キー `ke` は各キンクを判定した
+#      超過回転を持ち、検定した量が幾何と一緒に運ばれる。`dp` は形状を保つが、
+#      何も分解しないため空で書く。任意キー `up` はトラック端のそばで判定
+#      しなかった折れを持つ。線はスケルトン点ごとに 1 点を持つため、キンクは
+#      引き続きスケルトン画素に保存する。（`ke` 導入前の未公開の開発版コードが
+#      書いたバンドルは 1.1 のまま `ka` = pi − 超過回転で `ke` を持たない。
+#      キーの欠落で見分けられ、再解析すべきである。）
+# 1.2: the line is chosen per analysis (`ProcParams.centerline_method`) and
+#      recorded in the required vlmeta entry `CENTERLINE_KEY`; `kp`, `ka`,
+#      `ke` and `up` were judged on that line, and a reader builds fibers on
+#      it. No array key or shape changes, but a 1.1 reader would build every
+#      bundle on the half-maximum line, so kinks judged on another line would
+#      be drawn and counted on a line that does not have them.
+# 1.2: 線は解析ごとに選ばれ（`ProcParams.centerline_method`）、必須の vlmeta
+#      エントリ `CENTERLINE_KEY` に記録される。`kp`・`ka`・`ke`・`up` はその線の
+#      上で判定されており、読み取り側はその線で繊維を組み立てる。配列のキーも
+#      形状も変わらないが、1.1 の読み取り側はどのバンドルも半値中点線で組み立てる
+#      ため、別の線で判定したキンクを、それを持たない線の上に描き数えてしまう。
+# 1.3: the line is placed, and `kp`, `ka`, `ke` and `up` are judged, in the
+#      physical geometry of the scan: Y is scaled by the pixel aspect
+#      (`pixel_aspect_from_meta`) taken from the recorded scan size, so on a
+#      scan whose X and Y pixel sizes differ the angles are the specimen's.
+#      Nothing changes for square pixels, but a 1.2 reader would place the
+#      line of a non-square scan in pixel geometry, beside kinks judged in
+#      physical geometry. `calibrated` is also never median filtered: with
+#      `apply_median` set, the filter reaches only the image segmentation and
+#      skeletonization read, so the stored heights are the unfiltered ones.
+# 1.3: 線を置き、`kp`・`ka`・`ke`・`up` を判定するのは走査の実空間の幾何である。
+#      Y は記録された走査範囲から求めた画素の縦横比（`pixel_aspect_from_meta`）で
+#      拡大するため、X と Y の画素サイズが違う走査でも角度は試料上のものになる。
+#      正方画素では何も変わらないが、1.2 の読み取り側は非正方画素の走査の線を画素
+#      座標の幾何で置き、実空間の幾何で判定したキンクの脇に描いてしまう。また
+#      `calibrated` には決してメディアンフィルタをかけない。`apply_median` を有効に
+#      してもフィルタはセグメンテーションと細線化が読む画像にしか届かず、保存される
+#      高さはフィルタ前のものである。
+BUNDLE_FORMAT_VERSION = "1.3"
 
 # Versions this code base can read. Readers reject unknown versions loudly so
 # a future format change cannot be silently misinterpreted by old releases.
 # 本コードベースが読める形式バージョン。未知のバージョンは明示的に拒否し、
 # 将来の形式変更を旧リリースが黙って誤解釈しないようにする。
-SUPPORTED_BUNDLE_VERSIONS = ("1.0",)
+SUPPORTED_BUNDLE_VERSIONS = ("1.0", "1.1", "1.2", "1.3")
+
+# Format versions whose kinks were judged on, and whose fibers are drawn and
+# measured along, the half-maximum centerline. A 1.0 bundle, or one recording
+# no version at all, keeps the skeleton track until it is re-analyzed.
+# キンクを半値中点線上で判定し、繊維をその線に沿って描画・計測する形式
+# バージョン。1.0 のバンドル、およびバージョンを記録していないバンドルは、
+# 再解析されるまでスケルトントラックを使い続ける。
+HALF_MAX_CENTERLINE_VERSIONS = ("1.1",)
+
+# Format versions that record their line in `CENTERLINE_KEY`.
+# 線を `CENTERLINE_KEY` に記録する形式バージョン。
+CENTERLINE_KEY_VERSIONS = ("1.2", "1.3")
+
+# Format versions whose line and kinks were computed in physical geometry,
+# with Y scaled by the pixel aspect. Older bundles were computed in pixel
+# geometry and are read in it, so their stored kinks and their line agree.
+# 線とキンクを、Y を画素の縦横比で拡大した実空間の幾何で計算した形式バージョン。
+# それより古いバンドルは画素座標の幾何で計算されており、そのまま画素座標で読む。
+# こうして保存済みのキンクと線が食い違わないようにする。
+PHYSICAL_GEOMETRY_VERSIONS = ("1.3",)
+
+# vlmeta key naming the line a bundle's kinks were judged on and its fibers
+# are measured along: one of `centerline.CENTERLINE_METHODS`. Required from
+# format 1.2, because nothing else in the bundle says which line it is; the
+# same value is also in the recorded `params` (`centerline_method`), which is
+# provenance and is not read for this.
+# バンドルのキンクを判定し、繊維を計測する線を示す vlmeta キー。
+# `centerline.CENTERLINE_METHODS` のいずれか。形式 1.2 からは必須とする。バンドルの
+# 他のどこにも、どの線かが書かれていないためである。同じ値は記録された `params`
+# （`centerline_method`）にもあるが、それは来歴情報であり、この目的では読まない。
+CENTERLINE_KEY = "centerline"
 
 # Bundle keys required to treat a file as analyzed.
 # One .b2z bundle is written per analyzed file; all keys below must exist.
@@ -84,7 +189,8 @@ SUPPORTED_BUNDLE_VERSIONS = ("1.0",)
 #   /bp           : Branch-point mask.
 #   /ep           : End-point mask.
 #   /kp           : Kink coordinates, shape (2, N), [0]=x, [1]=y.
-#   /dp           : Decomposed points used for kink detection, shape (2, N).
+#   /dp           : Polyline vertices kinks were judged at, shape (2, N);
+#                   empty from format 1.1, whose rule does not decompose.
 #   /ka           : Kink angles in radians, shape (N,).
 REQUIRED_BUNDLE_KEYS = [
     "calibrated", "binarized", "skeletonized",
@@ -94,7 +200,12 @@ REQUIRED_BUNDLE_KEYS = [
 
 # Optional keys must not affect the analyzed/not-analyzed decision for backward compatibility.
 # 後方互換のため、任意キーは解析済み判定に使わない。
-OPTIONAL_BUNDLE_KEYS = ["original"]
+#   /original     : Raw height image before the calibrator's one-pixel trim.
+#   /up           : Bends not judged next to a track end, shape (2, N);
+#                   written from format 1.1, so an older bundle lacks it.
+#   /ke           : Excess turning each kink was judged by, radians, shape
+#                   (N,) matching `kp`; written from format 1.1.
+OPTIONAL_BUNDLE_KEYS = ["original", "up", "ke"]
 
 # vlmeta key holding the physical spatial calibration (scan size). It is
 # optional provenance metadata, like "input_format": bundles written before
@@ -139,6 +250,97 @@ SCAN_SIZE_SOURCES = ("input_header", "manifest", "manual")
 # 表しているためである。
 SOURCE_REGION_KEY = "source_region"
 
+# vlmeta key holding the apparent widths the kink rule scaled its lengths by
+# (`centerline.measure_apparent_width`): `median_px`, the median over the
+# traced components; `component_count`; `fallback_count`, how many components
+# gave no usable width and were placed with `fallback_px`
+# (`centerline.FALLBACK_WIDTH_PX`) instead. The kink rule is expressed in
+# multiples of the width, so this entry is what says at which physical scale
+# a bundle's kinks were judged -- the width is the probe's broadening as much
+# as the fiber's, and changes with the tip. Optional provenance, like the
+# other keys above: older bundles lack it, and adding it does not bump
+# `BUNDLE_FORMAT_VERSION`, because a reader recomputes the per-fiber widths
+# from the arrays when it traces them.
+# キンク規則が長さを尺度付けした見かけ幅（`centerline.measure_apparent_width`）
+# を保持する vlmeta キー。`median_px` は追跡した成分にわたる中央値、
+# `component_count` は成分数、`fallback_count` は使える幅が得られず代わりに
+# `fallback_px`（`centerline.FALLBACK_WIDTH_PX`）で線を置いた成分数。キンク規則は
+# 幅の倍数で表されるため、この項目がバンドルのキンクをどの物理尺度で判定したかを
+# 示す。幅は繊維の幅であると同時に探針による広がりでもあり、探針が変われば
+# 変わる。上の各キーと同様の任意の来歴情報であり、旧バンドルには無い。追加しても
+# `BUNDLE_FORMAT_VERSION` は上げない。読み取り側は繊維を追跡するときに配列から
+# 繊維ごとの幅を再計算するためである。
+APPARENT_WIDTH_KEY = "apparent_width"
+
+# vlmeta key under which bundles written by 2.0.x record what the pixel-unit
+# settings amounted to in nanometres on that scan. The pipeline does not write
+# it: the values follow from `params` and `spatial_calibration`, and
+# nothing reads it. A bundle that has it still validates and loads; the entry
+# is ignored. The public name `PIXEL_LENGTHS_KEY` is deprecated (see
+# `_DEPRECATED_ALIASES` below).
+# 2.0.x が書いたバンドルが、画素単位の設定がその走査で何 nm にあたったかを
+# 記録している vlmeta キー。パイプラインはこれを書かない。値は `params` と
+# `spatial_calibration` から求まり、読む側も無いからである。この項目を持つ
+# バンドルも検証を通って読み込まれ、項目は無視される。公開名
+# `PIXEL_LENGTHS_KEY` は非推奨である（下の `_DEPRECATED_ALIASES`）。
+_PIXEL_LENGTHS_KEY = "pixel_lengths_nm"
+
+# Deprecated public names that stay importable, mapped to (the object they
+# resolve to, the release that removes them). `scripts/release.py prepare`
+# refuses a release at or above each `remove-in` version until the entry is
+# deleted.
+# import できるように残す非推奨の公開名と、(解決先, 削除するリリース) の対応。
+# `scripts/release.py prepare` は、各 `remove-in` 印の版以上のリリースを、
+# 項目が消されるまで拒む。
+_DEPRECATED_ALIASES = {
+    "PIXEL_LENGTHS_KEY": ("_PIXEL_LENGTHS_KEY", "3.0.0"),  # remove-in: 3.0.0
+}
+
+
+def __getattr__(name: str):
+    """
+    Resolve a deprecated name with a `DeprecationWarning` (PEP 562).
+    非推奨の名前を `DeprecationWarning` 付きで解決する（PEP 562）。
+
+    Raises
+    ------
+    AttributeError
+        If `name` is neither defined nor a deprecated name.
+    """
+    if name in _DEPRECATED_ALIASES:
+        import warnings
+        current, removed_in = _DEPRECATED_ALIASES[name]
+        warnings.warn(
+            f"lib.bundle_schema.{name} is deprecated and will be removed in "
+            f"{removed_in}; new bundles no longer record this entry",
+            DeprecationWarning, stacklevel=2,
+        )
+        return globals()[current]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+# vlmeta key holding the `ProcParams` dictionary the analysis ran with, the
+# same content as the `<input_stem>_param.json` sidecar. It is provenance for
+# every field but two: a reader that recomputes kink points on a track the
+# bundle does not contain — reconnected fibrils, height-band sub-fibers — has
+# to apply the same rule that produced `kp` / `ka`, and the bundle is the only
+# place that rule travels with the arrays it explains. The sidecar is the
+# analysis *input* and is editable afterwards, so reading the thresholds from
+# it would let an edit change a fibril's kinks with no re-analysis.
+# Optional like the other provenance keys: bundles from older releases lack it,
+# and `kink_params_from_meta` reports a missing field as "not recorded" so the
+# caller falls back to the detector defaults those runs used.
+# 解析実行時の `ProcParams` 辞書を保持する vlmeta キー。内容は
+# `<input_stem>_param.json` サイドカーと同一。ほとんどのフィールドは来歴情報
+# だが、バンドルに含まれないトラック上でキンクを再計算する読み取り側
+# （再結合フィブリル、高さ帯サブファイバー）は `kp` / `ka` を生んだ規則と
+# 同じものを適用する必要があり、その規則が説明対象の配列と一緒に運ばれる場所は
+# バンドルだけである。サイドカーは解析の*入力*であり事後編集が可能なので、
+# そこからしきい値を読むと、再解析なしにフィブリルのキンクが変わってしまう。
+# 他の来歴キーと同様に任意項目。旧リリースのバンドルには存在せず、
+# `kink_params_from_meta` は欠落フィールドを「未記録」として返すため、
+# 呼び出し側はその実行が使った検出器既定値へフォールバックする。
+PARAMS_KEY = "params"
+
 # Keys needed to rebuild a FiberTrackingImage (GUI04 / lib.measure contract).
 # Unlike REQUIRED_BUNDLE_KEYS, `binarized` is not needed for tracking.
 # FiberTrackingImage の再構築に必要なキー（GUI04 / lib.measure 契約）。
@@ -160,13 +362,26 @@ _BINARY_KEYS = ("binarized", "skeletonized", "bp", "ep")
 
 # Point-set keys stored as (2, N) coordinate arrays.
 # (2, N) 座標配列として格納される点群キー。
-_POINT_KEYS = ("kp", "dp")
+_POINT_KEYS = ("kp", "dp", "up")
 
 
 def _is_finite_array(a: np.ndarray) -> bool:
     """
     Return whether all array values are finite numeric values.
     配列の全値が有限の数値かどうかを返す。
+
+    Parameters
+    ----------
+    a
+        Array to check.
+        調べる配列。
+
+    Returns
+    -------
+    bool
+        True when every value is finite; False when one is not, or when the
+        array is not numeric.
+        全値が有限なら True。有限でない値があるか、数値の配列でなければ False。
     """
     try:
         return bool(np.isfinite(a).all())
@@ -216,6 +431,20 @@ def validate_bundle(
         Callers translate or wrap as needed, matching `validate_params`.
         固定英語の問題記述リスト。契約に適合していれば空。`validate_params`
         と同様、翻訳や文脈付けは呼び出し側で行う。
+
+    Examples
+    --------
+    >>> from lib.bundle_schema import validate_bundle
+    >>> calibrated = np.zeros((4, 4))
+    >>> validate_bundle({"calibrated": calibrated,
+    ...                  "skeletonized": np.zeros((4, 4), dtype=bool)})
+    []
+    >>> validate_bundle({"calibrated": calibrated,
+    ...                  "skeletonized": np.zeros((3, 3), dtype=bool)})
+    ['skeletonized: shape (3, 3) differs from calibrated shape (4, 4)']
+    >>> validate_bundle({"calibrated": calibrated},
+    ...                 require=["calibrated", "skeletonized"])
+    ['missing required keys: skeletonized']
     """
     problems: List[str] = []
 
@@ -226,7 +455,7 @@ def validate_bundle(
 
     # Reject non-array values early so the shape checks below cannot crash.
     # 後続の形状チェックが落ちないよう、配列でない値を先に弾く。
-    known = set(_IMAGE_KEYS) | set(_POINT_KEYS) | {"ka", "original"}
+    known = set(_IMAGE_KEYS) | set(_POINT_KEYS) | {"ka"} | set(OPTIONAL_BUNDLE_KEYS)
     bad_type = [
         k for k in arrays
         if k in known and not isinstance(arrays[k], np.ndarray)
@@ -325,6 +554,24 @@ def validate_bundle(
                     "ka: kink angles must be radians strictly inside (0, pi)"
                 )
 
+    # --- Kink excess: (N,) radians, one per kp column ------------------------
+    if "ke" in arrays:
+        ke = arrays["ke"]
+        if ke.ndim != 1:
+            problems.append(f"ke: expected shape (N,), got {ke.shape}")
+        else:
+            if not _is_finite_array(ke):
+                problems.append("ke: kink excess turnings must be finite numbers")
+            if "kp" in arrays and arrays["kp"].ndim == 2 \
+                    and arrays["kp"].shape[0] == 2 \
+                    and ke.shape[0] != arrays["kp"].shape[1]:
+                problems.append(
+                    f"ke: {ke.shape[0]} values but kp holds "
+                    f"{arrays['kp'].shape[1]} points"
+                )
+            if ke.size > 0 and not np.all(ke >= 0):
+                problems.append("ke: kink excess turnings must be non-negative radians")
+
     # --- Format version ------------------------------------------------------
     if meta is not None and "version" in meta:
         version = meta["version"]
@@ -333,6 +580,13 @@ def validate_bundle(
                 f"unsupported bundle format version {version!r} "
                 f"(supported: {', '.join(SUPPORTED_BUNDLE_VERSIONS)})"
             )
+        elif version in CENTERLINE_KEY_VERSIONS:
+            line = meta.get(CENTERLINE_KEY)
+            if line not in CENTERLINE_METHODS:
+                problems.append(
+                    f"{CENTERLINE_KEY}: format {version} must record one of "
+                    f"{', '.join(CENTERLINE_METHODS)}, got {line!r}"
+                )
 
     return problems
 
@@ -359,6 +613,11 @@ def make_spatial_calibration(
         msgpack-serializable mapping to store under `SPATIAL_CALIBRATION_KEY`.
         `SPATIAL_CALIBRATION_KEY` 配下に保存する msgpack 直列化可能な辞書。
 
+    Raises
+    ------
+    ValueError
+        If a size is not positive or `source` is not a known source.
+
     Notes
     -----
     Pixel size is intentionally not stored: it is a derived quantity
@@ -370,11 +629,6 @@ def make_spatial_calibration(
     ``走査範囲_um * 1000 / 画素数`` から導出される量で、計測層が保存済み画像形状
     から再計算する。保存すると実配列（およびモジュール冒頭に記載の 1 画素
     トリミング）と不整合になる恐れがあるため。
-
-    Raises
-    ------
-    ValueError
-        If a size is not positive or `source` is not a known source.
     """
     if not (x_um > 0 and y_um > 0):
         raise ValueError(
@@ -411,6 +665,18 @@ def scan_size_um_from_meta(
         Per-axis scan size in micrometers, or ``None`` when the bundle does
         not record a valid spatial calibration.
         軸ごとの走査範囲 (µm)。有効な空間較正が記録されていなければ ``None``。
+
+    Examples
+    --------
+    >>> from lib.bundle_schema import (SPATIAL_CALIBRATION_KEY,
+    ...                                make_spatial_calibration,
+    ...                                scan_size_um_from_meta)
+    >>> meta = {SPATIAL_CALIBRATION_KEY:
+    ...         make_spatial_calibration(3.75, 1.25, "manual")}
+    >>> scan_size_um_from_meta(meta)
+    (3.75, 1.25)
+    >>> scan_size_um_from_meta({}) is None
+    True
     """
     if not meta:
         return None
@@ -425,3 +691,286 @@ def scan_size_um_from_meta(
     if not (x_um > 0 and y_um > 0):
         return None
     return x_um, y_um
+
+
+def pixel_size_nm(scan_size_um: float, stored_pixels: int) -> float:
+    """
+    Return the pixel size along one axis of a bundle's stored arrays, in nm.
+    バンドルの保存配列の 1 軸方向の画素サイズ (nm) を返す。
+
+    Parameters
+    ----------
+    scan_size_um
+        Scan size recorded for that axis (`scan_size_um_from_meta`), in
+        micrometers.
+        その軸について記録された走査範囲 (µm)（`scan_size_um_from_meta`）。
+    stored_pixels
+        Number of pixels of the stored arrays along that axis (columns for X,
+        rows for Y).
+        その軸方向の保存配列の画素数（X なら列数、Y なら行数）。
+
+    Returns
+    -------
+    float
+        Physical size of one pixel along that axis, in nanometers.
+        その軸方向の 1 画素の物理サイズ (nm)。
+
+    Notes
+    -----
+    The recorded scan size spans the analyzed image before the background
+    calibrator's one-pixel trim, so the number of pixels it spans is the
+    stored count plus one. Every caller that converts between the recorded
+    scan size and a pixel size goes through this function, so the convention
+    exists in one place: when it was written out at each call site, code
+    added later copied the stored count without the trim and measured lengths
+    differently from `lib.measure`.
+    記録された走査範囲は、背景補正器が 1 画素削る前の解析画像の寸法であるため、
+    それがまたがる画素数は保存画素数に 1 を足したものになる。記録された走査範囲と
+    画素サイズを相互に換算する呼び出し側はすべてこの関数を通し、この約束事を
+    1 か所に置く。呼び出し側ごとに書き下していたときは、後から加えたコードが
+    トリミングを考えずに保存画素数で割り、`lib.measure` と異なる長さを測った。
+
+    Examples
+    --------
+    A 2 um scan of 256 lines is stored as 255 rows:
+
+    >>> from lib.bundle_schema import pixel_size_nm
+    >>> pixel_size_nm(2.0, 255)
+    7.8125
+    """
+    return float(scan_size_um) * 1000.0 / (int(stored_pixels) + 1)
+
+
+def pixel_aspect(
+    scan_size_um: Optional[Tuple[float, float]],
+    stored_shape: Tuple[int, int],
+) -> float:
+    """
+    Return the Y pixel size over the X pixel size of a bundle's stored arrays.
+    バンドルの保存配列の Y 画素サイズ ÷ X 画素サイズを返す。
+
+    Parameters
+    ----------
+    scan_size_um
+        Recorded ``(x_um, y_um)`` scan size, or ``None`` when none is known.
+        記録された走査範囲 ``(x_um, y_um)``。不明なら ``None``。
+    stored_shape
+        ``(rows, columns)`` of the stored arrays.
+        保存配列の ``(行数, 列数)``。
+
+    Returns
+    -------
+    float
+        The aspect, or 1.0 when the scan size is unknown, so that a scan with
+        no size is treated as having square pixels.
+        縦横比。走査範囲が不明なら 1.0 を返し、寸法の無い走査は正方画素として扱う。
+
+    Notes
+    -----
+    The centerline and the kink rule compute their geometry with Y scaled by
+    this value, so angles and widths are those on the specimen even when the
+    X and Y pixel sizes differ.
+    中心線とキンク規則は Y をこの値で拡大した幾何で計算するため、X と Y の画素
+    サイズが違っても、角度と幅は試料上のものになる。
+
+    Examples
+    --------
+    A 2 x 1 um scan stored as 255 x 255 pixels has pixels half as tall as
+    they are wide:
+
+    >>> from lib.bundle_schema import pixel_aspect
+    >>> pixel_aspect((2.0, 1.0), (255, 255))
+    0.5
+    >>> pixel_aspect(None, (255, 255))
+    1.0
+    """
+    if not scan_size_um:
+        return 1.0
+    rows, cols = int(stored_shape[0]), int(stored_shape[1])
+    return (pixel_size_nm(scan_size_um[1], rows)
+            / pixel_size_nm(scan_size_um[0], cols))
+
+
+def pixel_aspect_from_meta(
+    meta: Optional[Dict],
+    stored_shape: Tuple[int, int],
+) -> float:
+    """
+    Return the pixel aspect a bundle's line and kinks were computed with.
+    バンドルの線とキンクの計算に使われた画素の縦横比を返す。
+
+    Parameters
+    ----------
+    meta
+        Bundle vlmeta dictionary, or ``None``.
+        バンドルの vlmeta 辞書、または ``None``。
+    stored_shape
+        ``(rows, columns)`` of the stored arrays.
+        保存配列の ``(行数, 列数)``。
+
+    Returns
+    -------
+    float
+        `pixel_aspect` of the recorded scan size for a format listed in
+        `PHYSICAL_GEOMETRY_VERSIONS`; 1.0 for an older format, which was
+        computed in pixel geometry.
+        `PHYSICAL_GEOMETRY_VERSIONS` に含まれる形式なら記録された走査範囲の
+        `pixel_aspect`。それより古い形式は画素座標の幾何で計算されたため 1.0。
+
+    Notes
+    -----
+    The recorded scan size is read, not a size entered when the bundle is
+    measured: the line has to be placed in the geometry its stored kinks were
+    judged in.
+    計測時に入力された寸法ではなく、記録された走査範囲を読む。線は、保存済みの
+    キンクを判定したのと同じ幾何で置かなければならないためである。
+    """
+    version = (meta or {}).get("version")
+    if version not in PHYSICAL_GEOMETRY_VERSIONS:
+        return 1.0
+    return pixel_aspect(scan_size_um_from_meta(meta), stored_shape)
+
+
+def kink_params_from_meta(
+    meta: Optional[Dict],
+) -> Tuple[Optional[float], Optional[float]]:
+    """
+    Extract the kink-detection thresholds the analysis ran with, if recorded.
+    解析実行時のキンク検出しきい値を取り出す（記録があれば）。
+
+    Parameters
+    ----------
+    meta
+        Bundle vlmeta dictionary, or ``None``.
+        バンドルの vlmeta 辞書、または ``None``。
+
+    Returns
+    -------
+    tuple
+        ``(kinkangle_deg, kink_decompose_px)``, each ``None`` when the bundle
+        does not record a valid value for it. The angle is in degrees, as
+        stored; converting to the radians `KinkDetector` takes is the caller's
+        job, and is done in exactly one place (`lib.pipeline.build_stages`).
+        ``(kinkangle_deg, kink_decompose_px)``。有効な値が記録されていない項目は
+        ``None``。角度は保存形式どおり度で返す。`KinkDetector` が受け取る
+        ラジアンへの変換は呼び出し側の役割で、変換箇所は 1 つだけである
+        （`lib.pipeline.build_stages`）。
+
+    Notes
+    -----
+    The two are reported independently because they entered the parameter set
+    at different times: a bundle written before `kink_decompose_px` existed
+    records the angle and not the tolerance, and that run used the detector's
+    own default for the tolerance. Returning ``None`` for the missing one lets
+    the caller reproduce exactly that, where a single "all or nothing" result
+    would discard the angle the bundle does record.
+    2 つを独立に返すのは、パラメータ集合へ加わった時期が異なるためである。
+    `kink_decompose_px` 導入前に書かれたバンドルは角度のみを記録しており、その
+    実行は許容値に検出器自身の既定値を使っていた。欠落側を ``None`` で返せば
+    呼び出し側はその状態をそのまま再現できる。一括で「全部あるか無しか」にすると、
+    バンドルが実際に記録している角度まで捨てることになる。
+
+    Bounds match `lib.pipeline.validate_params`, so a value this function
+    accepts is one the pipeline would have accepted. An out-of-range or
+    non-numeric entry reads as "not recorded" rather than raising: it is
+    provenance written by an unknown release, and refusing to open the bundle
+    over it would block measurement that does not depend on it.
+    値域は `lib.pipeline.validate_params` と一致させてあり、本関数が受け入れる値は
+    パイプラインが受け入れたはずの値である。範囲外や非数値は例外ではなく
+    「未記録」として扱う。これは未知のリリースが書いた来歴情報であり、それを理由に
+    バンドルを開けなくすると、その値に依存しない計測まで止めてしまうためである。
+    """
+    if not meta:
+        return None, None
+    params = meta.get(PARAMS_KEY)
+    if not isinstance(params, dict):
+        return None, None
+
+    def _valid(
+        key: str, lo: float, hi: Optional[float], strict_lo: bool = False,
+    ) -> Optional[float]:
+        try:
+            value = float(params[key])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not np.isfinite(value):
+            return None
+        if value < lo or (strict_lo and value == lo):
+            return None
+        if hi is not None and value > hi:
+            return None
+        return value
+
+    return (
+        _valid("kinkangle_deg", 0.0, 180.0),
+        _valid("kink_decompose_px", 0.0, None, strict_lo=True),
+    )
+
+
+def centerline_from_meta(meta: Optional[Dict]) -> str:
+    """
+    Return which line a bundle's kinks were judged on and its fibers are measured along.
+    バンドルのキンクを判定した線、すなわち繊維を計測する線の種類を返す。
+
+    Parameters
+    ----------
+    meta
+        Bundle vlmeta dictionary, or ``None``.
+        バンドルの vlmeta 辞書、または ``None``。
+
+    Returns
+    -------
+    str
+        The recorded `CENTERLINE_KEY` for a format listed in
+        `CENTERLINE_KEY_VERSIONS`; `centerline.HALF_MAX_025W_CENTERLINE` for a
+        format listed in `HALF_MAX_CENTERLINE_VERSIONS`; otherwise
+        `centerline.SKELETON_TRACK`.
+        `CENTERLINE_KEY_VERSIONS` に含まれる形式なら記録された `CENTERLINE_KEY`、
+        `HALF_MAX_CENTERLINE_VERSIONS` に含まれる形式なら
+        `centerline.HALF_MAX_025W_CENTERLINE`、それ以外は `centerline.SKELETON_TRACK`。
+
+    Raises
+    ------
+    ValueError
+        If a format that records its line records none, or one this release
+        does not know: building the fibers on a guessed line would show kinks
+        on a line they were not judged on.
+
+    Notes
+    -----
+    The stored kinks and the line they are drawn on have to come from one
+    definition. Rebuilding a 1.0 bundle on the centerline would put kinks
+    judged on the skeleton onto a line that no longer has the bends they
+    marked, and would change its lengths and heights without a re-analysis.
+    An older bundle therefore keeps the skeleton track, and the caller tells
+    the user it can be re-analyzed. A missing version means an older release,
+    not an error.
+    保存済みのキンクと、それを描く線は 1 つの定義から来なければならない。1.0 の
+    バンドルを半値中点線で組み立て直すと、スケルトン上で判定したキンクを、それが
+    示した折れをもう持たない線の上に載せることになり、再解析なしに長さと高さも
+    変わってしまう。そのため古いバンドルはスケルトントラックを使い続け、呼び出し側が
+    再解析できることを利用者に伝える。バージョンの欠落は旧リリース製であることを
+    意味し、エラーではない。
+
+    Examples
+    --------
+    >>> from lib.bundle_schema import centerline_from_meta
+    >>> centerline_from_meta({"version": "1.2", "centerline": "crest"})
+    'crest'
+    >>> centerline_from_meta({"version": "1.1"})
+    'half_max_025w'
+    >>> centerline_from_meta(None)
+    'skeleton'
+    """
+    version = meta.get("version") if meta else None
+    if version in CENTERLINE_KEY_VERSIONS:
+        line = meta.get(CENTERLINE_KEY)
+        if line not in CENTERLINE_METHODS:
+            raise ValueError(
+                f"bundle format {version} must record its line in "
+                f"{CENTERLINE_KEY!r} as one of {CENTERLINE_METHODS}, got {line!r}"
+            )
+        return line
+    if version in HALF_MAX_CENTERLINE_VERSIONS:
+        return HALF_MAX_025W_CENTERLINE
+    return SKELETON_TRACK

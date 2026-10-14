@@ -10,14 +10,25 @@ GUI01 が生成した ``.b2z`` バンドルファイルを読み込み、``Fiber
 を再構築して、ナノファイバーの個別追跡・高さプロファイル・統計情報を
 対話的に確認する。
 
+The curation is saved beside the bundle by the save button, which writes
+``<stem>_excluded.json`` (manual exclusions) and ``<stem>_connect.json``
+(fiber connections) together. Through file dialogs the user also saves the
+per-fiber table as CSV, which GUI03 can read, the overview, detail, and
+profile figures, and the log.
+キュレーションは保存ボタンでバンドルの隣に保存し、``<stem>_excluded.json``
+（手動除外）と ``<stem>_connect.json``（ファイバー連結）を同時に書き出す。
+ファイルダイアログからは、GUI03 が読めるファイバー単位の表 (CSV)、全体像・
+個別表示・プロファイルの図、ログも保存できる。
+
 Notes
 -----
 Each analyzed dataset is represented by one ``*.b2z`` file in the GUI01 output
-folder. The bundle must contain ``calibrated``, ``skeletonized``, ``bp``,
-``ep``, ``kp``, ``dp``, and ``ka`` keys.
+folder. The bundle must contain the keys in
+`lib.bundle_schema.TRACKING_BUNDLE_KEYS`; the optional ``up`` and ``ke``
+are read when present.
 GUI01 の出力フォルダ内では、1 解析対象につき 1 つの ``*.b2z`` ファイルを
-使用する。バンドルには ``calibrated``、``skeletonized``、``bp``、``ep``、
-``kp``、``dp``、``ka`` キーが必要である。
+使用する。バンドルには `lib.bundle_schema.TRACKING_BUNDLE_KEYS` のキーが必要で、
+任意キー ``up``・``ke`` があれば読む。
 """
 
 # ===== Plugin metadata =====
@@ -34,7 +45,7 @@ PLUGIN_INFO = {
         "・AFM全体像とファイバー一覧の対応表示\n"
         "・ファイバーごとの高さプロファイル（キンク位置・端点・中央値/最大値線）\n"
         "・統計値（高さ中央値・最大値・長さ・端点数・キンク数・キンク角度）\n"
-        "・ファイバー連結（交差・分岐で分断された断片を1本のフィブリルへ再結合、ON/OFF・パラメータ設定可）\n"
+        "・ファイバー連結（交差・分岐で分断された断片を1本のフィブリルへ再結合、自動探索と手動選択）\n"
         "・高さ範囲フィルター（specific_height_fibers 相当）\n"
         "・高さプロファイル、ファイバー拡大像、およびAFM全体像の PNG 出力\n"
         "・全ファイバーの統計値 CSV エクスポート\n"
@@ -49,7 +60,7 @@ import math
 import traceback
 import queue
 import threading
-from typing import Optional, List
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 # ===== Numerical / scientific libraries =====
 import numpy as np
@@ -58,30 +69,65 @@ import numpy as np
 # ===== GUI libraries =====
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from tkinter import font as tkfont
 
 # ===== Plotting libraries =====
 import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.widgets import RectangleSelector
 
 # ===== Project libraries =====
 # Import the lib modules that provide the AFM image-processing core.
 # lib/ フォルダ内の各モジュールをインポートする。これらが AFM 画像処理の本体。
-from lib.fiber_tracking_image import FiberTrackingImage
-from lib.fiber import Fiber
-from lib.fiber_connector import ConnectParams, filter_fibers_by_height
-from lib.blosc2_io import bundle_has_keys, load_bundle, BUNDLE_EXT
-from lib.measure import (
-    TRACKING_BUNDLE_KEYS, compute_fiber_stats, isolated_fiber_flags,
-    measure_bundle, read_scan_size_from_bundle, write_fiber_csv,
+from lib.centerline import (
+    DEFAULT_CENTERLINE_METHOD, FALLBACK_WIDTH_PX, SKELETON_PIXEL_LINE,
+    SKELETON_TRACK,
 )
-from lib.translator import _
+# The column explanations (`fiber_column_help`) quote these private constants
+# so the numbers they state are the ones the computation uses.
+# 列の説明（`fiber_column_help`）はこれらの非公開定数を引用し、述べる数値が計算で
+# 使われる値と一致するようにする。
+from lib.centerline import (
+    _JUNCTION_WIDTHS as _CENTERLINE_JUNCTION_WIDTHS,
+    _MIN_CREST_AMPLITUDE_FRAC as _CENTERLINE_MIN_AMPLITUDE_FRAC,
+)
+from lib.imp_tools import _CHAIN_STEP_DIAGONAL, _CHAIN_STEP_ORTHOGONAL
+from lib.fiber_tracking_image import FiberTrackingImage
+from lib.fiber import Fiber, skeleton_track
+from lib.fiber_connector import (
+    ConnectParams, chain_for_manual_join, connection_candidates_by_index,
+    filter_fibers_by_height, plan_from_auto_connect,
+)
+from lib.blosc2_io import bundle_has_keys, load_bundle, BUNDLE_EXT
+from lib.connect_selection import (
+    CONNECT_SUFFIX, ChainMember, ConnectionPlan, connect_path_for,
+    load_connect_plan, plan_from_chains, plan_state_key, plan_with_chain,
+    plan_without_junctions, resolve_plan_chains, save_connect_plan,
+    skeleton_digest,
+)
+from lib.fiber_selection import (
+    EXCLUSION_SUFFIX, constituent_anchors, exclusion_path_for, excluded_flags,
+    fiber_anchor, load_exclusions, save_exclusions,
+)
+from lib.kink_detector import END_MARGIN_WIDTHS
+from lib.measure import (
+    CUT_END_EXCLUSION_WIDTHS,
+    DEFAULT_CURVATURE_WINDOW_NM, TRACKING_BUNDLE_KEYS, compute_fiber_stats,
+    FiberStats, MeasureResult,
+    curate_fibers, fiber_kink_density, fiber_mean_curvature,
+    height_sample_mask, isolated_fiber_flags, measure_bundle,
+    read_scan_size_from_bundle, write_fiber_csv,
+)
+from lib.translator import _, current_language
 from lib.ui_tools import (
     apply_window_size, setup_matplotlib_style, save_figure_with_dialog, ToolTip,
+    HeadingToolTip,
     setup_ttk_theme, rewrite_entries, mark_entry_state, replace_log_tail,
     save_text_widget_log, create_scrolled_text, create_scrolled_treeview,
-    drain_ui_queue, extent_scale_and_unit, save_csv_with_dialog,
+    drain_ui_queue, extent_scales_xy_and_unit,
+    save_csv_with_dialog, scale_xy_um, refresh_entry_placeholder,
     bind_mousewheel_scroll, build_pan_zoom_toolbar,
     UnconfirmedEntryMixin, LogMixin, localized_combobox_width,
     PLOT_FS_DEFAULTS, UNIT_MICROMETER,
@@ -222,6 +268,452 @@ def crop_with_margin(image: np.ndarray, bbox: tuple, pad: int) -> tuple:
     return image[y0:y1, x0:x1], x - x0, y - y0
 
 
+def blank_if_nan(value: float, fmt: str = "{0:.6g}") -> str:
+    """
+    Format a number for a table cell, leaving an undefined one blank.
+    表セル用に数値を整形し、未定義の値は空欄にする。
+
+    Parameters
+    ----------
+    value
+        Number to format; NaN means the quantity could not be computed.
+        整形する数値。NaN は計算できなかったことを意味する。
+    fmt
+        Format string applied to a finite value.
+        有限値に適用する書式文字列。
+
+    Returns
+    -------
+    str
+        Formatted number, or an empty string.
+        整形済みの数値、または空文字列。
+
+    Notes
+    -----
+    An empty cell reads as "not measured", whereas "nan" looks like a fault
+    and 0 would be taken for a measurement. A fiber shorter than the curvature
+    window is legitimately unmeasurable, not broken.
+    空欄は「未計測」として読まれるが、"nan" は不具合に見え、0 は計測値と取り違え
+    られる。曲率窓より短いファイバーは、壊れているのではなく正当に計測不能である。
+    """
+    return "" if not np.isfinite(value) else fmt.format(value)
+
+
+def table_row_values(result: MeasureResult) -> List[tuple]:
+    """
+    Precompute the per-fiber values the fiber table displays.
+    ファイバー一覧が表示する、ファイバーごとの値を事前計算する。
+
+    Parameters
+    ----------
+    result
+        Measurement whose `fibers`, `stats`, and `image` pixel sizes are read.
+        `fibers`・`stats` と `image` のピクセルサイズを読み取る計測結果。
+
+    Returns
+    -------
+    list of tuple
+        ``(median_nm, max_nm, straightness, curvature, kink_density, p90_nm,
+        width_nm, width_measured, reliable_fraction, unjudged_count,
+        length_is_lower_bound)`` per fiber, aligned with ``result.fibers`` by
+        index. The first five keep their positions because `_on_file_loaded`
+        reads the curvature by index.
+        ファイバーごとの ``(median_nm, max_nm, straightness, curvature,
+        kink_density, p90_nm, width_nm, width_measured, reliable_fraction,
+        unjudged_count, length_is_lower_bound)``。``result.fibers`` と
+        インデックスで対応する。`_on_file_loaded` が曲率をインデックスで読むため、
+        先頭 5 つの位置は変えない。
+
+    Notes
+    -----
+    Called off the Tk main thread so a table rebuild never has to measure.
+    Everything but the curvature comes from `result.stats`, which the
+    measurement already computed with the pixel size.
+    Tk メインスレッド外から呼び、テーブル再構築時に計測が走らないようにする。
+    曲率以外は、計測時にピクセルサイズ付きで算出済みの `result.stats` から取る。
+    """
+    return _table_values(result.stats, result.fibers,
+                         result.image.size_per_pixel,
+                         result.image.y_size_per_pixel)
+
+
+def length_is_lower_bound(stat: FiberStats) -> bool:
+    """
+    Report whether a fiber's measured length is only a lower bound.
+    ファイバーの計測長が下限値にすぎないかを返す。
+
+    Parameters
+    ----------
+    stat
+        Per-fiber statistics row from `lib.measure.compute_fiber_stats`.
+        `lib.measure.compute_fiber_stats` が返すファイバー単位の統計行。
+
+    Returns
+    -------
+    bool
+        True when the fiber reaches the frame or has an end that is a cut
+        (a crossing, or a height-filter cut), so it continues past what was
+        measured.
+        枠に達している、または切断である端（交差、または高さフィルターによる
+        切断）を持ち、計測した範囲の先へ続いている場合に True。
+    """
+    return bool(stat.touches_frame) or bool(stat.cut_end_count)
+
+
+def _table_values(stats, fibers, x_spp, y_spp) -> List[tuple]:
+    """
+    Pair each fiber's statistics row with its curvature, in table order.
+    各ファイバーの統計行に曲率を添えて、表の順に並べる。
+    """
+    return [
+        (s.height_median_nm, s.height_max_nm, s.straightness,
+         fiber_mean_curvature(
+             f, x_spp, y_spp, window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+         ),
+         fiber_kink_density(s),
+         s.height_p90_nm, s.width_nm, s.width_measured,
+         s.line_reliable_fraction, s.unjudged_count,
+         length_is_lower_bound(s))
+        for s, f in zip(stats, fibers)
+    ]
+
+
+def exclusion_state_key(records: Sequence[dict]) -> tuple:
+    """
+    Reduce an exclusion set to what distinguishes it from another one.
+    除外集合を、他の集合と区別される内容だけに還元する。
+
+    Parameters
+    ----------
+    records
+        Exclusion records with ``x`` / ``y`` and an optional ``note``.
+        ``x`` / ``y``（および任意の ``note``）を持つ除外レコード列。
+
+    Returns
+    -------
+    tuple
+        Comparable key; two sets with the same key exclude the same fibers.
+        比較可能なキー。同じキーの 2 つの集合は同じファイバーを除外する。
+
+    Notes
+    -----
+    Sorted, so the order the records happen to sit in does not count as a
+    difference: an anchor excludes a fiber whose track passes through it, so
+    re-excluding the same fibers in another order leaves the measured
+    population identical and there is nothing to write.
+    ソートするため、レコードの並び順の違いは差分として扱わない。アンカーは
+    「その点を通るファイバー」を除外するものであり、同じファイバーを別の順序で
+    除外し直しても計測対象は変わらず、書き出すものは何も無い。
+
+    The values are coerced the way `fiber_selection.save_exclusions` writes
+    them, so a set built in memory compares equal to the same set read back.
+    値は `fiber_selection.save_exclusions` が書き出すときと同じ型へ揃える。
+    メモリ上で作った集合と、それを読み戻した集合が等しく比較されるためである。
+    """
+    return tuple(sorted(
+        (int(r["x"]), int(r["y"]), str(r.get("note", "")))
+        for r in records
+    ))
+
+
+class ColumnHelp(NamedTuple):
+    """
+    Explanation of one fiber-table column shown inside GUI04.
+    GUI04 内に表示する、ファイバー一覧の 1 列の説明。
+
+    Attributes
+    ----------
+    meaning
+        What the value is, with its unit.
+        値が何を表すか（単位を含む）。
+    method
+        How the value is computed, or an empty string for a column that has
+        no formula (a row position, a count, or a summary statistic).
+        値の計算方法。計算式を持たない列（行位置・数・要約統計量）では空文字列。
+    formula
+        The computation as a formula, or an empty string. Fixed notation,
+        not translated.
+        計算を式で表したもの。無ければ空文字列。表記は固定で翻訳しない。
+    blank
+        When the cell is left blank, or an empty string if it never is.
+        セルが空欄になる条件。空欄にならない列では空文字列。
+    section
+        Subsection of ``docs/gui04_measurements.md`` that explains the
+        computation with its code.
+        計算方法をコード付きで説明している ``docs/gui04_measurements.md`` の小節。
+    """
+
+    meaning: str
+    method: str
+    formula: str
+    blank: str
+    section: str
+
+
+def fiber_column_help() -> Dict[str, ColumnHelp]:
+    """
+    Return the in-GUI explanation of every fiber-table column.
+    ファイバー一覧の各列について、GUI 内に表示する説明を返す。
+
+    Returns
+    -------
+    dict of str to ColumnHelp
+        Explanation keyed by the column identifier `App._build_fiber_table`
+        uses; the heading tooltips and `ColumnHelpWindow` both read it.
+        `App._build_fiber_table` の列識別子をキーとする説明。見出しのツール
+        チップと `ColumnHelpWindow` の両方がこれを読む。
+
+    Notes
+    -----
+    Each entry says what a value is and when the cell is blank, in plain
+    words. Only a value computed by a formula also carries its computation;
+    a count, a row position, or a summary statistic is described in its
+    meaning alone. ``docs/gui04_measurements.md`` §3 carries the full
+    derivation with the code it quotes. Every number in the text is read from
+    the constant the computation uses, so changing a constant changes the
+    explanation with it. Built on call rather than at import so every string
+    goes through the active translation.
+    各項目は、値が何か・いつ空欄になるかを平易に述べる。計算式で求める値だけに
+    計算方法を添え、数・行位置・要約統計量は意味の説明だけにする。導出の全体は
+    コードを引用した ``docs/gui04_measurements.md`` §3 にある。本文中の数値は
+    すべて計算が使う定数から読むため、定数を変えれば説明も一緒に変わる。すべての
+    文字列が有効な翻訳を通るよう、import 時ではなく呼び出し時に組み立てる。
+    """
+    um = UNIT_MICROMETER
+    window = f"{DEFAULT_CURVATURE_WINDOW_NM:g}"
+    half_window = f"{DEFAULT_CURVATURE_WINDOW_NM / 2:g}"
+    quarter_window = f"{DEFAULT_CURVATURE_WINDOW_NM / 4:g}"
+    margin = f"{END_MARGIN_WIDTHS:g}"
+    # Symbols shared by the formulas: L contour length, p_x / p_y pixel sizes.
+    # 式で共通の記号: L は輪郭長、p_x / p_y は画素サイズ。
+    return {
+        "#": ColumnHelp(
+            _("いま表示している一覧での行番号です。連結を切り替えたり高さフィルターを"
+              "掛けたりすると振り直されるので、ファイバーを固定で指す番号ではありません。"),
+            "", "", "", "3.1"),
+        "length (nm)": ColumnHelp(
+            _("ファイバーに沿って測った長さ（輪郭長, nm）です。連結したファイバーでは、"
+              "すき間をつなぐ直線部分も長さに含めます。値の前に「≥」が付いている"
+              "ファイバーは、画像の枠に達しているか、交差や高さフィルターで切れた端を"
+              "持っていて、測った範囲の先へ続いています。その値は本当の長さの下限です。"),
+            _("中心線の隣り合う点どうしの距離を、X・Y それぞれの画素サイズで nm に直して"
+              "足し合わせます（下の式）。ただし、中心線が画素を 1 つずつたどった列の場合"
+              "（形式 1.0 のバンドルのスケルトントラックと {pixels} 方式）は、式の値を"
+              "そのまま使わず、縦・横の 1 歩を {orthogonal:g} 画素、斜めの 1 歩を "
+              "{diagonal:g} 画素として数えます。画素の列は本来のなめらかな線のまわりを"
+              "階段状にたどるので、1 歩ごとの距離（縦・横は 1 画素、斜めは √2 画素）を"
+              "そのまま足すと、長さが最大で約 8 %、向きをならしても約 5.5 % 長く出て"
+              "しまうためです。この重みはその伸びを平均的に打ち消します。小数の座標で"
+              "置いた中心線には階段が無いので、式の値をそのまま使います。").format(
+                  pixels=SKELETON_PIXEL_LINE,
+                  orthogonal=_CHAIN_STEP_ORTHOGONAL,
+                  diagonal=_CHAIN_STEP_DIAGONAL),
+            "L = Σ √((Δx·p_x)² + (Δy·p_y)²)",
+            "", "3.2"),
+        "median (nm)": ColumnHelp(
+            _("ファイバーの高さの中央値 (nm) です。高さには、中心線の各点で断面の"
+              "いちばん高い所（頂点）の値を使います。連結でつないだ部分（測った値ではなく"
+              "補間した値）と、交差で切れた端から {w:g} W 以内（交差した相手のファイバー"
+              "のすそが重なる範囲）は除きます。").format(w=CUT_END_EXCLUSION_WIDTHS),
+            "", "", "", "3.3, 3.4"),
+        "max (nm)": ColumnHelp(
+            _("ファイバーの高さの最大値 (nm) です。{median} と同じ高さの値から求めます。"
+              "ノイズや付着したごみが 1 点あるだけでも、大きく変わることがあります。").format(
+                  median="median"),
+            "", "", "", "3.3, 3.4"),
+        "p90 (nm)": ColumnHelp(
+            _("ファイバーの高い部分の目安になる高さ (nm) です。{median} と同じ高さの値を"
+              "低い順に並べたとき、下から 90 % の位置にある値で、いちばん高い 1 割を除いた"
+              "残りの最大値にあたります。{max} と違って、ノイズが 1 点あっても大きくは"
+              "変わりません。").format(median="median", max="max"),
+            "", "", _("高さの値が 1 つも無いとき。"), "3.3, 3.4"),
+        "straightness": ColumnHelp(
+            _("ファイバーのまっすぐさです。1.0 なら直線で、曲がっているほど 0 に近づきます。"
+              "交差で切れたファイバーでは、追跡できた部分についての値です。"),
+            _("中心線の始点から終点までの直線距離を、輪郭長 L で割ります。中心線が画素の列"
+              "の場合（形式 1.0 のバンドルのスケルトントラックと {pixels} 方式）は、両端を"
+              "結ぶ直線も画素の列に置き換え、輪郭長と同じ重みで長さを測ってから割ります。"
+              "分子と分母を同じ方法で測ることで、まっすぐなファイバーがちょうど 1.0 に"
+              "なります。").format(pixels=SKELETON_PIXEL_LINE),
+            "straightness = √((Δx·p_x)² + (Δy·p_y)²) / L",
+            _("輪郭長が 0 のとき。"), "3.5"),
+        "curvature (rad/" + um + ")": ColumnHelp(
+            _("ファイバーの曲がり具合を、ファイバー全体で平均した値 ({unit}) です。値が"
+              "大きいほど強く曲がっています。").format(unit="rad/" + um),
+            _("中心線の各点 i について、中心線に沿って {half} nm 手前の点 j と {half} nm "
+              "先の点 k を取り、線分 j→i と線分 i→k の向きの差（角度の大きさ）を求めます。"
+              "この角度を、2 本の線分にまたがる長さの半分で割ったものが点 i の曲率です。"
+              "半分で割るのは、線分の向きはその線分の中点での向きに等しく、2 本の線分の"
+              "中点どうしは全体の半分しか離れていないためです。これを全部の点で平均します。"
+              "始点から {half} nm 以内の点は、手前側に {quarter} nm 以上あれば、短い線分で"
+              "測ります。").format(half=half_window, quarter=quarter_window),
+            "κ_i = |φ(i→k) − φ(j→i)| / ((s_k − s_j) / 2) × 1000   [rad/µm]",
+            _("ファイバーが {window} nm より短いとき。曲率 0（まっすぐ）と誤解されない"
+              "よう、0 ではなく空欄にします。").format(window=window),
+            "3.6"),
+        "EP count": ColumnHelp(
+            _("ファイバーの端のうち、交差で切れたのではなくファイバー自体がそこで終わって"
+              "いる端（スケルトンの端点）の数です。"
+              "両端とも自由なら 2、片方の端が他のファイバーとの交差で切れていれば 1、両端"
+              "とも交差で切れた断片なら 0 になります。画像の縁で終わる端も数えます。"),
+            "", "", "", "3.7"),
+        "Kink count": ColumnHelp(
+            _("キンク（鋭い折れ曲がり）と判定した箇所の数です。中心線の端から {margin} W "
+              "以内の折れは判定しないので、ここには数えず {unjudged} 列に数えます。判定の"
+              "仕組みは {doc} の §4.3 で説明しています。").format(
+                  margin=margin, unjudged="unjudged",
+                  doc=localized_doc_path("algorithms")),
+            "", "", "", "3.8"),
+        "kink density (1/" + um + ")": ColumnHelp(
+            _("長さ 1 µm あたりのキンクの数 ({unit}) です。キンクが 1 つも無いファイバー"
+              "は 0 になります。これは判定したうえで見つからなかったという意味の 0 です。").format(
+                  unit="1/" + um),
+            _("キンク数を、判定の対象になった長さで割ります。キンクは中心線の両端 {margin} W "
+              "ずつでは判定しないので、輪郭長からその分を除いた長さを使います。輪郭長全体で"
+              "割ると、短いファイバーほど密度が低めに出てしまうためです。形式 1.0 のバンドル"
+              "（W が無い）では、輪郭長全体で割ります。").format(margin=margin),
+            "density = N_kink / ((L − 2 × " + margin + " W) / 1000)",
+            _("ファイバーが {length} W より短く、判定の対象になる長さが残らないとき。").format(
+                length=f"{2 * END_MARGIN_WIDTHS:g}"),
+            "3.9"),
+        "unjudged": ColumnHelp(
+            _("中心線の端から {margin} W 以内にあるため、キンクかどうかを判定しなかった折れ"
+              "の数です。端の近くでは片側の腕が短く、また端の多くは交差で切れた所なので、"
+              "判定しません。灰色の白抜きの円で表示し、{kinks} にもキンク密度にも数え"
+              "ません。").format(margin=margin, kinks="Kink count"),
+            "", "", "", "3.8"),
+        "W (nm)": ColumnHelp(
+            _("ファイバーの見かけの幅 W (nm) です。高さの断面で、まわりの基準面と頂点の"
+              "ちょうど中間の高さでの幅（半値全幅）を測り、ファイバー全体での中央値を"
+              "取ったものです。キンクの判定などで、長さの物差しとして使います。探針の太さに"
+              "よる広がりを含むので、ファイバーの実際の太さではありません。X の画素サイズで"
+              "nm に直しているため、X と Y の画素サイズが違う画像では、Y 方向に伸びる"
+              "ファイバーでだけ正確です。"),
+            "", "",
+            _("幅を測れずに代わりの値を使ったとき、または形式 1.0 のバンドルのとき。"),
+            "3.10"),
+        "reliable": ColumnHelp(
+            _("中心線のうち、このファイバー自身の高さの断面から位置を決められた点の割合"
+              "（0〜1）です。値が低いほど、中心線の多くが前後の点を直線でつないだだけの"
+              "部分で、そこではキンクも曲率も検出できません。"),
+            _("中心線の各点のうち、次の条件をすべて満たす点を数え、全体の点の数で割ります。"
+              "高さの断面からこのファイバー 1 本の位置を決められること、断面の高さの振れ幅が"
+              "典型的な値の {amp:g} 倍以上あること、分岐点から {junction:g} W より離れて"
+              "いること。連結でつないだ部分の点は、条件を満たす点に含めません。").format(
+                  amp=_CENTERLINE_MIN_AMPLITUDE_FRAC,
+                  junction=_CENTERLINE_JUNCTION_WIDTHS),
+            "reliable = N_reliable / N_points",
+            _("形式 1.0 のバンドルのとき。"), "3.11"),
+    }
+
+
+def localized_doc_path(stem: str) -> str:
+    """
+    Return the repository path of a document in the UI language.
+    UI の言語に合った文書のリポジトリ内パスを返す。
+
+    Parameters
+    ----------
+    stem
+        Document name under ``docs/`` without the language suffix, such as
+        ``"algorithms"``.
+        言語接尾辞を除いた ``docs/`` 以下の文書名（例: ``"algorithms"``）。
+
+    Returns
+    -------
+    str
+        ``docs/<stem>.ja.md`` for the Japanese UI, ``docs/<stem>.md``
+        otherwise; both versions share one section numbering.
+        日本語 UI では ``docs/<stem>.ja.md``、それ以外では ``docs/<stem>.md``。
+        両版は節番号を共有する。
+    """
+    if current_language() == "Japanese":
+        return f"docs/{stem}.ja.md"
+    return f"docs/{stem}.md"
+
+
+def fit_columns_to_headings(tree: ttk.Treeview, margin_px: int = 8) -> None:
+    """
+    Widen each Treeview column so its whole heading text fits.
+    各 Treeview 列を、見出しの文字列全体が収まる幅まで広げる。
+
+    Parameters
+    ----------
+    tree
+        Treeview whose columns are widened; a column already wide enough is
+        left unchanged.
+        列を広げる Treeview。すでに十分な幅の列は変更しない。
+    margin_px
+        Extra pixels beyond the heading's own padding, for its border and
+        separator.
+        見出し自身のパディングに加える余白 (px)。枠と区切り線の分。
+
+    Notes
+    -----
+    Fixed pixel widths clip a heading once the display scaling enlarges the
+    heading font (at 133 % "median (nm)" needs 67 px of text in a 70 px
+    column), so the width is measured in the font the heading is drawn with.
+    The width is also set as the column's minimum so the user cannot drag a
+    heading narrower than its text.
+    固定の画素幅は、表示倍率で見出しのフォントが大きくなると見出しを切り詰める
+    （133 % では "median (nm)" の文字列が 70 px の列に 67 px を要する）。そのため、
+    見出しを描くフォントで幅を測る。その幅を列の最小幅にも設定し、ドラッグで見出し
+    より狭くできないようにする。
+    """
+    style = ttk.Style(tree)
+    font_name = style.lookup("Treeview.Heading", "font") or "TkHeadingFont"
+    try:
+        heading_font = tkfont.nametofont(font_name)
+    except tk.TclError:
+        heading_font = tkfont.Font(root=tree, font=font_name)
+    # ttk reports the padding as a tuple such as (3,) or as a space-separated
+    # string, depending on the theme.
+    padding = style.lookup("Treeview.Heading", "padding")
+    items = (padding if isinstance(padding, (tuple, list))
+             else str(padding).split())
+    try:
+        pads = [int(float(str(p))) for p in items] or [0]
+    except ValueError:
+        pads = [0]
+    # Tk padding lists read left, top, right, bottom, with missing sides
+    # repeating the ones given; only the horizontal pair matters here.
+    horizontal = pads[0] + (pads[2] if len(pads) > 2 else pads[0])
+    for column in tree.cget("columns"):
+        text = str(tree.heading(column, "text"))
+        needed = heading_font.measure(text) + horizontal + margin_px
+        if tree.column(column, "width") < needed:
+            tree.column(column, width=needed)
+        tree.column(column, minwidth=needed)
+
+
+def column_help_tooltip(help_entry: ColumnHelp) -> str:
+    """
+    Format one column's explanation for its heading tooltip.
+    1 列の説明を、見出しのツールチップ用に整形する。
+
+    Parameters
+    ----------
+    help_entry
+        Explanation of the column.
+        列の説明。
+
+    Returns
+    -------
+    str
+        The meaning, then the method, formula and blank-cell reason that the
+        entry has, one per line.
+        意味の後に、説明が持つ計算方法・式・空欄になる理由を 1 行ずつ並べた文字列。
+    """
+    parts = [help_entry.meaning]
+    if help_entry.method:
+        parts.append(_("計算方法: {method}").format(method=help_entry.method))
+    if help_entry.formula:
+        parts.append(help_entry.formula)
+    if help_entry.blank:
+        parts.append(_("空欄になる場合: {reason}").format(reason=help_entry.blank))
+    return "\n".join(parts)
+
+
 # ===== Main window =====
 
 class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
@@ -272,17 +764,35 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self.folder_path:    str = ""
         self.current_image:  Optional[FiberTrackingImage] = None
         self.current_fibers: List[Fiber] = []    # measure_bundle() の結果
+        # Traced fragments before exclusions and connection. Kept so changing
+        # an exclusion can rebuild the population without tracing again:
+        # tracing costs several seconds, reconnecting well under one.
+        # 除外・連結を適用する前の追跡済み断片。除外を変更したときに追跡をやり
+        # 直さず母集団を組み立て直せるよう保持する。追跡には数秒かかるが、
+        # 再結合は 1 秒未満で済むためである。
+        self.current_fragments: List[Fiber] = []
+        # Fingerprint of the loaded dataset's skeleton; empty until a load.
+        # 読み込み済みデータセットの骨格の指紋。読み込みまでは空。
+        self._skeleton_digest: str = ""
         self.current_stem:   str = ""
 
-        # Index of the selected fiber in the current table.
+        # Index of the focused fiber in the current table. The table allows a
+        # multi-row selection, and this is the single row the detail window,
+        # the zoom, and the export filenames refer to.
+        # 一覧テーブル内でフォーカス中のファイバーの番号。テーブルは複数行選択を
+        # 許すが、個別表示・ズーム・出力ファイル名が参照するのはこの 1 行である。
         self._sel_idx: Optional[int] = None
+
+        # Every selected row, focused one included, for batch actions.
+        # 一括操作用の、フォーカス行を含む選択中の全行。
+        self._sel_indices: List[int] = []
 
         # Height filter state.
         self._filter_active:   bool = False
         self._filtered_fibers: List[Fiber] = []
 
         # Cache the AFM overview background; only the highlight patch changes.
-        self._highlight_patch: Optional[object] = None
+        self._highlight_patches: List[object] = []
         self._overview_bg_drawn: bool = False
 
         # -- AFM overview pan/zoom view state --
@@ -308,7 +818,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._overview_boxes:  List[object] = []
 
         # Cache fiber statistics so table rebuilds do not recompute them.
-        self._fiber_stats: List[tuple] = []   # [(median, max), ...]
+        # [(median, max, straightness, curvature, kink density), ...]
+        self._fiber_stats: List[tuple] = []
 
         # Progress-bar state. The first update of a run appends a fresh log
         # line; later updates overwrite it in place via replace_log_tail.
@@ -383,35 +894,143 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # デフォルト OFF。即時反映で適用/リセット。
         self.filter_enabled_var   = tk.BooleanVar(value=False)
 
-        # -- Isolated-fiber-only checkbox --
-        # Default is off, so the fiber count stays comparable with earlier
-        # versions. When on, only fibers that touch no other fiber anywhere
-        # along their path are listed. A fiber cut where it crosses another one
-        # has a truncated length rather than a short one, and a fibril
-        # reconnected across a crossing has a length that depends on the
-        # connector's judgment; excluding both leaves only fibers whose full
-        # length is measured directly.
-        # ── 孤立ファイバーのみ表示 ──
-        # 既定 OFF（従来版とファイバー本数を比較可能に保つ）。ON のとき、経路上の
-        # どこでも他のファイバーに接していないファイバーのみを一覧する。交差部で
-        # 切断されたファイバーの長さは「短い」のではなく「切り詰められている」。
-        # また交差を越えて再結合されたフィブリルの長さは連結器の判断に依存する。
-        # 両者を除外することで、全長を直接計測できたファイバーだけが残る。
-        self.isolated_only_var    = tk.BooleanVar(value=False)
+        # -- Manually excluded fibers for the current dataset --
+        # Loaded from and written back to `<stem>_excluded.json` beside the
+        # bundle, so a judgement made by looking at the overview survives the
+        # session and travels with the data. Automatic filters cannot curate a
+        # dense network — nearly every fiber there touches a crossing — so this
+        # visual judgement is the only way to drop debris and artifacts.
+        # ── 現在のデータセットで手動除外されたファイバー ──
+        # バンドル横の `<stem>_excluded.json` から読み書きするため、全体像を見て
+        # 下した判断がセッションを越えて残り、データと共に持ち運べる。密な
+        # ネットワークでは自動フィルターがキュレーションに使えない（ほぼ全ての
+        # ファイバーが交差に接する）ため、ゴミやアーティファクトを落とすには
+        # この目視判断しかない。
+        self._excluded_records = []
+
+        # How many records each exclusion click appended, newest last, so undo
+        # can take back one action rather than one record. A single click on a
+        # connected fibril writes one anchor per constituent fragment, and
+        # undoing only the last of them would leave the fibril half excluded.
+        # The sidecar stores records with no grouping, so a set restored from
+        # disk starts as one group per record and undo then steps one at a
+        # time; grouping is a within-session convenience, not file content.
+        # 除外クリック 1 回で追加したレコード数を、新しいものを末尾にして保持する。
+        # 取り消しの単位をレコードではなく操作にするためである。連結済みフィブリル
+        # を 1 回クリックすると構成断片ごとにアンカーが書かれるため、末尾 1 件だけ
+        # を取り消すとフィブリルが中途半端に除外されたまま残る。サイドカーは
+        # グループ情報を持たないので、ディスクから復元した集合は 1 レコード 1
+        # グループから始まり、取り消しは 1 件ずつ進む。グループ化はセッション内の
+        # 利便性であって、ファイルの内容ではない。
+        self._exclusion_groups: List[int] = []
+
+        # Whether the exclusion set differs from what is on disk. Saving is a
+        # deliberate act rather than a side effect of clicking, because the
+        # sidecar is an analysis input: GUI03 aggregates over what it says, so
+        # a mis-click must not reach the file on its own. The cost of that
+        # choice is unsaved state, which the guards on dataset switch, folder
+        # change, and window close exist to keep from being lost silently.
+        # 除外集合がディスク上の内容と異なるかどうか。保存はクリックの副作用では
+        # なく意図的な操作とする。サイドカーは解析入力であり、GUI03 はその内容に
+        # 従って集計するため、誤クリックが独りでにファイルへ到達してはならない。
+        # その代償が未保存状態であり、データセット切替・フォルダ変更・ウインドウ
+        # 終了時のガードは、それを黙って失わせないために存在する。
+        self._exclusions_dirty = False
+
+        # The exclusion set as it stands on disk, kept as a comparison key so
+        # that "unsaved" is decided by content rather than by whether the set
+        # was touched. Excluding a fiber and undoing it leaves nothing to
+        # write, and a prompt raised when nothing is at stake teaches the user
+        # to dismiss the one that matters.
+        # ディスク上にある除外集合を比較キーとして保持する。「未保存」を、集合に
+        # 触ったかどうかではなく内容で判定するためである。除外して取り消せば書き
+        # 出すものは何も無く、失うものが無い場面で出る確認は、本当に必要な確認を
+        # 反射的に閉じる癖をユーザーに付けてしまう。
+        self._exclusions_saved_key: tuple = ()
+
+        # The rectangle selector while "範囲で選択" waits for a drag, else None.
+        # It lives only until one rectangle is drawn, so a left drag on the
+        # overview means something other than pan or zoom for one gesture only.
+        # 「範囲で選択」がドラッグを待っている間の矩形セレクタ。それ以外は None。
+        # 矩形を 1 つ描くまでしか存在しないため、全体像の左ドラッグがパン・ズーム
+        # 以外の意味を持つのは 1 回の操作の間だけである。
+        self._region_selector: Optional[RectangleSelector] = None
+        # Set while the table selection is being replaced by a region, so the
+        # overview does not pan away from the region the user just drew.
+        # 範囲選択で一覧の選択を置き換えている間だけ立てる。描いた直後の範囲から
+        # 全体像がパンして離れないようにするため。
+        self._keep_view_on_select = False
 
         # -- Fiber-connection (whole-fibril) toggle and its parameters --
-        # Default is off; toggling re-analyzes the current dataset. When on,
-        # GUI01 skeleton fragments split at crossings/branches are reconnected
-        # into whole fibrils before measurement (see lib.fiber_connector).
-        # ── ファイバー連結（フィブリル一本化）トグルとパラメータ ──
-        # 既定 OFF。切替で現在データを再解析する。ON のとき、GUI01 が交差・分岐で
-        # 分断した骨格断片を計測前に 1 本のフィブリルへ再結合する
-        # （lib.fiber_connector を参照）。
-        self.connect_enabled_var  = tk.BooleanVar(value=False)
+        # -- Fiber connection --
+        # ── ファイバー連結 ──
+        # The connection result for the loaded dataset: which fragments form
+        # one fibril. It is a record of decisions, not a mode, so nothing here
+        # re-runs a search — the automatic button produces a plan and every
+        # later read applies that plan. GUI01 fragments split at crossings and
+        # branches are measured as one fiber wherever a chain says so.
+        # 読み込み済みデータセットの連結結果。どの断片が 1 本のフィブリルを成すか
+        # を保持する。これはモードではなく決定の記録であるため、ここでは探索を
+        # 再実行しない。自動ボタンがプランを作り、以後の読み取りはそのプランを
+        # 適用するだけである。GUI01 が交差・分岐で分断した断片は、連鎖がそう述べる
+        # 箇所で 1 本のファイバーとして計測される。
+        self.connect_plan: ConnectionPlan = ConnectionPlan()
         self.connect_params: ConnectParams = ConnectParams()
-        # Keep at most one non-modal connection-settings window.
+
+        # Plans this session replaced, newest last, so one press of the undo
+        # button walks back one connection decision. The automatic button
+        # replaces the whole plan, and that counts as one step: it is a single
+        # act from the user's side and has to be reversible as one.
+        # 本セッションで置き換えたプランを新しい順に末尾へ積む。取消ボタン 1 回で
+        # 連結の判断を 1 つ戻すためである。自動ボタンはプラン全体を置き換えるが、
+        # それも 1 ステップとして数える。ユーザーから見れば 1 回の操作であり、
+        # 1 回で戻せなければならない。
+        # Each entry also names the act that replaced the plan, so the log can
+        # say what an undo took back rather than only that one happened.
+        # 各要素にはプランを置き換えた操作名も持たせ、何を元に戻したかをログに
+        # 示せるようにする。
+        self._connect_history: List[Tuple[ConnectionPlan, str]] = []
+
+        # The connection-settings window is modeless, and only one is kept.
         # 連結設定ウインドウは非モーダルで 1 つだけ保持する。
         self._connect_window: Optional["ConnectSettingsWindow"] = None
+        # The connection-candidate window is likewise kept as a single one.
+        # 連結候補ウインドウも同様に 1 つだけ保持する。
+        self._candidate_window: Optional["ConnectCandidateWindow"] = None
+        # The connection-list window is kept the same way, and the junctions it
+        # has selected are marked on the overview so the user sees which join
+        # a row names before cutting it.
+        # 連結一覧ウインドウも同様に 1 つだけ保持する。そこで選択中の連結部は全体像
+        # に印を付け、切る前にどの連結を指す行なのかを確認できるようにする。
+        self._connection_list_window: Optional["ConnectionListWindow"] = None
+        self._junction_marks: List[Tuple[float, float]] = []
+
+        # Connection candidates for the displayed population, computed once
+        # when it changes and read on every selection. The manual connection
+        # button is enabled from this, so it has to be ready before the user
+        # clicks a row rather than after.
+        # 表示中の母集団に対する連結候補。母集団が変わったときに 1 度計算し、選択の
+        # たびに読む。手動連結ボタンの有効・無効をここから決めるため、ユーザーが行を
+        # クリックした後ではなく、その前に用意できていなければならない。
+        self._candidate_cache: Dict[int, List[dict]] = {}
+
+        # The connection state as it stands in the loaded dataset's sidecar,
+        # kept as a comparison key so the save button reports whether the file
+        # and the screen still agree. ``None`` means no dataset is loaded and
+        # there is nothing to compare against.
+        # 読み込み済みデータセットのサイドカーにある連結状態を比較キーとして保持
+        # する。保存ボタンが「ファイルと画面の表示が一致しているか」を示せるように
+        # するためである。``None`` はデータセット未読込で比較対象が無いことを表す。
+        #
+        # This key and `_exclusions_saved_key` are one pending state, because
+        # one press writes both sidecars and `_confirm_unsaved_curation`
+        # guards both. Tracked separately, the pair on disk could record a
+        # combination that was never on screen.
+        # このキーと `_exclusions_saved_key` は 1 つの保留状態を成す。1 回の押下で
+        # 両サイドカーを書き、`_confirm_unsaved_curation` が両方を守るためである。
+        # 別々に追跡すると、ディスク上の 2 ファイルが画面に一度も存在しなかった
+        # 組み合わせを記録し得る。
+        self._connect_saved_key: Optional[str] = None
 
         # -- Profile element checkboxes --
         # ── プロファイル描画要素チェックボックス ──
@@ -465,6 +1084,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._build_topbar()
         self._build_main()
         self._init_figures()
+
+        # Closing the window is a way out of the current dataset, so it has to
+        # offer to save unsaved exclusions like the other exit paths do.
+        # ウインドウを閉じる操作も現在のデータセットから出る経路であるため、他の
+        # 離脱経路と同様に未保存の除外の保存を確認する必要がある。
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         # Poll UI queue for current worker-thread messages and future async extensions.
         # キューポーリング（将来の非同期拡張用）。
@@ -600,50 +1225,260 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._commit_filter_range,
         )
 
-        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
+        # The connection and exclusion controls get their own row. Six buttons
+        # do not fit beside the scale, unit, and filter controls in every
+        # language: measured in a real English run they overflowed the window
+        # and clipped the save button's label to "Save ". A second row costs
+        # one row of height.
+        # 連結・除外の操作部は独立した行に置く。ボタン 6 個は、全ての言語でスケール・
+        # 単位・フィルターの各操作と同じ行に収まらない。実際に英語で起動して計測
+        # したところ、ウインドウ幅を超えて保存ボタンのラベルが "Save " まで切れて
+        # いた。行を 1 つ増やす代償は高さ 1 行分だけである。
+        bar = ttk.Frame(self)
+        bar.pack(side="top", fill="x", padx=8, pady=(0, 5))
 
-        # -- Fiber connection: checkbox re-analyzes; button opens the settings window --
-        # ── ファイバー連結 ── チェックボックスで再解析、ボタンで設定ウインドウを開く。
-        chk_connect = ttk.Checkbutton(
-            bar, text=_("ファイバー連結"),
-            variable=self.connect_enabled_var,
-            command=self._on_connect_toggle,
+        ttk.Label(bar, text=_("連結")).pack(side="left", padx=(4, 6))
+
+        # -- Fiber connection: actions, not a mode --
+        # ── ファイバー連結 ── モードではなく操作。
+        #
+        # These are buttons rather than a checkbox because what they produce is
+        # a result that is kept: the automatic search runs once and its output
+        # becomes the connection, which the user then edits by hand. A checkbox
+        # would say the connection is re-derived whenever it is on, and that is
+        # exactly what stopped being true — a threshold edited afterwards
+        # cannot change a fiber, and excluding a fragment can no longer make
+        # the search invent a join nobody chose.
+        # チェックボックスではなくボタンにするのは、これらが生むのが「保持される
+        # 結果」だからである。自動探索は 1 度実行され、その出力が連結となり、
+        # ユーザーはそれを手で編集する。チェックボックスは「ON の間ずっと連結が
+        # 導出し直される」ことを意味するが、それはもう成り立たない。後からしきい値を
+        # 変えてもファイバーは変わらず、断片を除外しても探索が誰も選んでいない連結を
+        # 作り出すことはない。
+        self._btn_auto_connect = ttk.Button(
+            bar, text=_("自動連結"), command=self._on_auto_connect,
         )
-        chk_connect.pack(side="left", padx=(2, 2))
-        ToolTip(chk_connect, _(
-            "ON時: 交差・分岐で分断された骨格断片を 1 本のフィブリルへ再結合してから計測する。\n"
-            "OFF時: 各骨格断片を 1 本のファイバーとして扱う（従来動作）。\n"
-            "「孤立ファイバーのみ」とは排他で、一方を ON にすると他方は OFF になる。\n"
-            "切り替えると現在のデータセットを再解析する。"
+        self._btn_auto_connect.pack(side="left", padx=(2, 2))
+        ToolTip(self._btn_auto_connect, _(
+            "交差・分岐で分断された骨格断片のうち、位置・向き・高さが連続する"
+            "ものを探索し、1 本のフィブリルとして連結します。\n"
+            "結果は連結として保持され、しきい値を後から変えても変化しません。"
+            "条件を変えたいときは設定を変更してから再度実行してください。\n"
+            "既に連結がある場合は、破棄してよいか確認します。"
         ))
         ttk.Button(
-            bar, text=_("連結設定…"),
+            bar, text=_("自動連結の設定"),
             command=self._open_connect_settings,
         ).pack(side="left", padx=(0, 4))
 
-        # -- Isolated fibers only: pure view filter, no reanalysis --
-        # Placed next to the connection controls because the two answer the same
-        # problem in opposite ways: connection reconstructs a fiber through a
-        # crossing, this filter declines to trust any fiber that reaches one.
-        # ── 孤立ファイバーのみ ── 再解析を伴わない表示フィルター。
-        # 同じ問題に正反対の方針で答える機能なので連結操作の隣に配置する。連結は
-        # 交差を越えてファイバーを再構築し、本フィルターは交差に達したファイバー
-        # を信頼しない。
-        chk_isolated = ttk.Checkbutton(
-            bar, text=_("孤立ファイバーのみ"),
-            variable=self.isolated_only_var,
-            command=self._on_isolated_only_toggle,
+        self._btn_manual_connect = ttk.Button(
+            bar, text=_("手動で連結"), command=self._on_manual_connect,
+            state=tk.DISABLED,
         )
-        chk_isolated.pack(side="left", padx=(2, 2))
-        ToolTip(chk_isolated, _(
-            "ON時: 他のファイバーと交差・接触していないファイバーだけを一覧・表示・"
-            "CSV 出力の対象にする。\n"
-            "交差部で切断されたファイバーは全長が不明なため、長さ統計から除外される。\n"
-            "「ファイバー連結」とは排他で、一方を ON にすると他方は OFF になる。"
-            "連結は交差を越えてファイバーをつなぐため、孤立ファイバーが"
-            "ネットワークに取り込まれ、孤立と判定されなくなる。\n"
-            "再解析は行わず、表示の絞り込みのみを切り替える。"
+        self._btn_manual_connect.pack(side="left", padx=(0, 2))
+        ToolTip(self._btn_manual_connect, _(
+            "ファイバー一覧で 1 本を選び、その端の近くにある連結先の候補から"
+            "相手を選んで連結します。\n"
+            "候補は自動連結より広い範囲で探し、自動連結の条件を満たすかどうかを"
+            "一覧に表示します。自動連結が角度や高さで見送った連結を、"
+            "画像を見て判断して繋ぐための操作です。\n"
+            "候補が 1 つも無いファイバーを選んでいるときは押せません。"
         ))
+
+        self._btn_disconnect = ttk.Button(
+            bar, text=_("連結を解除"), command=self._on_open_connection_list,
+            state=tk.DISABLED,
+        )
+        self._btn_disconnect.pack(side="left", padx=(0, 2))
+        ToolTip(self._btn_disconnect, _(
+            "この画像の連結部を一覧するウインドウを開きます。\n"
+            "行を選ぶと全体像で連結部を示し、選んだ連結部だけを解除するか、"
+            "すべての連結を解除できます。\n"
+            "連結が 1 つも無いときは押せません。"
+        ))
+
+        # "元に戻す" rather than "連結を取消": beside "連結を解除" a label naming
+        # cancellation of a connection reads as a second way to disconnect, so
+        # undoing a disconnect -- which joins the fibril again -- would look
+        # like the button doing the opposite of its name.
+        # 「連結を取消」ではなく「元に戻す」とする。「連結を解除」の隣で連結の
+        # 取り消しを名乗るラベルは解除のもう 1 つの手段に読め、解除を元に戻す
+        # （フィブリルが再び繋がる）動作が、名前と逆のことをしているように見える。
+        self._btn_undo_connect = ttk.Button(
+            bar, text=_("元に戻す"), command=self._on_undo_connect,
+            state=tk.DISABLED,
+        )
+        self._btn_undo_connect.pack(side="left", padx=(0, 4))
+        ToolTip(self._btn_undo_connect, _(
+            "直前の連結操作（自動連結・手動連結・連結の解除）を 1 つ元に戻します。"
+            "自動連結 1 回分も 1 操作として戻せます。\n"
+            "連結の解除を元に戻すと、その連結は復活します。"
+            "何を元に戻したかはログに表示されます。"
+        ))
+
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
+
+        # -- Fiber exclusion --
+        # ── ファイバー除外 ──
+        # The exclusion controls share this row with the connection controls
+        # and with the save button that writes both, so the whole curation
+        # workflow sits in one place, in the order it is saved.
+        # 除外の操作部は、連結の操作部および両方を書き出す保存ボタンと同じ行に
+        # 置き、キュレーションの操作全体を 1 か所に保存の順序どおり並べる。
+        ttk.Label(bar, text=_("除外")).pack(side="left", padx=(4, 6))
+
+        btn_exclude = ttk.Button(
+            bar, text=_("選択を除外"), command=self._on_exclude_selected,
+        )
+        btn_exclude.pack(side="left", padx=(2, 2))
+        ToolTip(btn_exclude, _(
+            "選択中のファイバーを計測・CSV 出力の対象から外します。\n"
+            "Shift クリックで範囲、Ctrl クリックで 1 本ずつ、複数のファイバーを"
+            "選べます。「範囲で選択」を使うと、全体像上で囲んだファイバーを"
+            "まとめて選べます。選択中のファイバーは全体像に枠で示されるので、"
+            "押す前に対象を確認できます。\n"
+            "複数選択したまま押した場合、「直前を取消」の 1 回で全部が戻ります。\n"
+            "バンドル横の {suffix} への書き出しは「除外・連結を保存」を押したとき"
+            "だけ行われます。自動フィルターでは落とせないゴミや走査線アーティファクト"
+            "を、全体像で確認しながら除くための機能です。"
+        ).format(suffix=EXCLUSION_SUFFIX))
+
+        # Bulk counterpart of "選択を除外", and deliberately a button rather
+        # than a view filter. Isolation is a verdict about whether a fiber's
+        # whole length was measured, so it has to be decided on the fibers as
+        # traced. Re-evaluated at display time it was instead applied to
+        # whatever list the views held, including the sub-segments the height
+        # filter cuts out of a fibril, whose ends are cuts made by that filter
+        # rather than the fiber's own ends. Deciding it once, here, also lets
+        # the height filter run on the isolated population afterwards, which a
+        # mutually exclusive pair of filters would have made impossible.
+        # 「選択を除外」の一括版であり、表示フィルターではなくボタンとしたのは
+        # 意図的である。孤立とは「そのファイバーの全長を計測できたか」という判定
+        # であり、追跡された状態のファイバーに対して下さなければならない。表示
+        # のたびに再評価する方式では、各表示が保持する任意のリスト（高さフィルター
+        # がフィブリルから切り出した部分区間を含む）に適用されてしまう。その区間の
+        # 端はファイバー本来の端ではなくフィルターが入れた切断面である。ここで
+        # 一度だけ判定することにより、孤立ファイバーの母集団に対して高さフィルター
+        # を後からかけることもできる。排他の 2 フィルターでは不可能な操作である。
+        btn_non_isolated = ttk.Button(
+            bar, text=_("非孤立を除外"),
+            command=self._on_exclude_non_isolated,
+        )
+        btn_non_isolated.pack(side="left", padx=(0, 2))
+        ToolTip(btn_non_isolated, _(
+            "全長を計測できなかったファイバーをまとめて除外し、孤立ファイバー"
+            "だけを残します。\n"
+            "他のファイバーと交差・接触しているファイバーは、そこで切断されて"
+            "全長が不明なため除外されます。\n"
+            "画像の端に達しているファイバーも、枠の外へ続いており全長が不明な"
+            "ため除外されます。\n"
+            "連結器が連結相手を見つけるファイバーも、その先に続きがあるため"
+            "除外されます。判定には「自動連結の設定」の値を使います。\n"
+            "密な試料では残る本数が 0 に近くなることがあります。全長を計測できた"
+            "ファイバーが実際に存在しないという結果であり、不具合ではありません。\n"
+            "除外は「選択を除外」と同じ扱いで、「直前を取消」の 1 回で全部が"
+            "戻ります。判定は連結前の断片に対して定義されるため、連結済みの"
+            "フィブリルがあるときは先に「連結を解除」ですべての連結を解除して"
+            "ください。"
+        ))
+
+        self._btn_undo_exclusion = ttk.Button(
+            bar, text=_("直前を取消"),
+            command=self._on_undo_last_exclusion,
+        )
+        self._btn_undo_exclusion.pack(side="left", padx=(0, 2))
+        ToolTip(self._btn_undo_exclusion, _(
+            "最後に行った除外を取り消します。繰り返し押すと、追加した逆順に"
+            "さかのぼって取り消せます。"
+        ))
+
+        # Selects by region rather than excluding by region: the drag only
+        # fills the table selection, so the fibers it caught are framed in the
+        # overview and can be checked -- and trimmed with ctrl-click -- before
+        # "選択を除外" acts on them. Excluding on release would remove fibers
+        # nobody had looked at, including a long fibril that merely clips a
+        # corner of the rectangle.
+        # 範囲で除外するのではなく範囲で選択する。ドラッグは一覧の選択を埋める
+        # だけなので、捉えたファイバーは全体像に枠で示され、「選択を除外」が作用
+        # する前に確認でき、Ctrl クリックで外すこともできる。離した時点で除外する
+        # と、矩形の角をかすめただけの長いフィブリルを含め、誰も確認していない
+        # ファイバーまで取り除いてしまう。
+        self._btn_region_select = ttk.Button(
+            bar, text=_("範囲で選択"), command=self._on_region_select,
+        )
+        self._btn_region_select.pack(side="left", padx=(0, 2))
+        ToolTip(self._btn_region_select, _(
+            "押した後、AFM 全体像の上をドラッグして矩形を描くと、その矩形に一部"
+            "でもかかったファイバーを一覧で選択します。\n"
+            "Ctrl を押しながらドラッグすると、今の選択に追加します。\n"
+            "選択されたファイバーは全体像に枠で示されます。確認してから"
+            "「選択を除外」を押してください。\n"
+            "矩形を 1 つ描くと終わります。取りやめるには Esc キーを押すか、"
+            "このボタンをもう一度押してください。"
+        ))
+        # Esc is bound on the toplevel so it cancels wherever the focus is; the
+        # handler does nothing unless a region is being drawn.
+        # Esc はトップレベルに束縛し、フォーカスの位置によらず取りやめられるように
+        # する。範囲の指定中でなければハンドラは何もしない。
+        self.bind("<Escape>", self._on_region_escape, add="+")
+
+        # Named like the neighbouring "自動連結の設定" because it does the same
+        # kind of thing: open a window holding this feature's settings and
+        # actions. Its earlier name showed the exclusion count, which read as a
+        # status label and left users looking elsewhere for the controls it
+        # actually holds.
+        # 近くの「自動連結の設定」と同じ命名にする。この機能の設定と操作をまとめた
+        # ウインドウを開くという点で同種のボタンだからである。以前の名前は除外
+        # 件数を表示しており、状態表示のラベルに見えるため、実際にはこのボタンが
+        # 持っている操作をユーザーが別の場所に探しに行くことになっていた。
+        self._btn_manage_exclusions = ttk.Button(
+            bar, text=_("除外設定"),
+            command=self._on_manage_exclusions,
+        )
+        self._btn_manage_exclusions.pack(side="left", padx=(0, 4))
+        ToolTip(self._btn_manage_exclusions, _(
+            "このデータセットの除外を一覧し、任意の 1 件または全件を解除します。"
+            "解除もファイルへ書き出すには、「除外・連結を保存」が必要です。"
+        ))
+
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
+
+        # One button writes both sidecars, and there is deliberately no way to
+        # write only one. Saving them separately let the pair on disk record a
+        # combination that was never on screen -- save the connection, turn it
+        # off, curate as fragments, save the exclusions, and GUI03 then
+        # aggregated 29 whole fibrils where this window was showing 56
+        # fragments, with nothing to say so.
+        # 1 つのボタンが両方のサイドカーを書き、片方だけを書く手段は意図的に設け
+        # ない。別々に保存できると、ディスク上の 2 ファイルが画面上に一度も存在
+        # しなかった組み合わせを記録し得る。連結を保存し、OFF にして断片として
+        # キュレーションし、除外を保存すると、この画面が 56 本の断片を表示して
+        # いるのに GUI03 は 29 本のフィブリルを集計し、それを知らせるものが何も
+        # 無かった。
+        #
+        # It closes the row, after both groups, because it writes both kinds of
+        # curation; beside either group alone it would read as saving only
+        # that one.
+        # 両方のキュレーションを書き出すボタンであるため、2 つのグループの後ろ、
+        # 行の末尾に置く。どちらか一方のグループの隣では、その片方だけを保存する
+        # ボタンに読めてしまう。
+        self._btn_save_curation = ttk.Button(
+            bar, text=_("除外・連結を保存"),
+            command=self._on_save_curation,
+        )
+        self._btn_save_curation.pack(side="left", padx=(0, 4))
+        ToolTip(self._btn_save_curation, _(
+            "現在の除外と連結を、バンドル横の {excluded} と {connect} へ"
+            "まとめて書き出します。Fiber Morphology Statistics の「除外を適用」「連結を適用」"
+            "がこの 2 ファイルを読み、この画面と同じ母集団を集計します。連結は"
+            "どの断片が繋がっているかを書き出し、自動か手動かは区別しません。"
+            "除外が 1 件も無い状態で保存すると除外ファイルは削除されます。"
+            "未保存の変更があるときだけ押せます。"
+        ).format(excluded=EXCLUSION_SUFFIX, connect=CONNECT_SUFFIX))
+
+        # Every button this refresh configures now exists.
+        # この更新が設定するボタンはここで全て生成済みである。
+        self._refresh_curation_button()
 
     def _build_main(self) -> None:
         """
@@ -699,9 +1534,35 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         tbl_header.pack(side="top", fill="x", padx=2, pady=(2, 0))
         ttk.Label(tbl_header, text=_("ファイバー一覧"), font=("", 9, "bold")).pack(side="left", padx=4)
         ttk.Button(tbl_header, text=_("CSVで保存"), command=self._export_csv).pack(side="left", padx=4)
-        tbl_frame = ttk.Frame(tbl_outer)
+        btn_column_help = ttk.Button(tbl_header, text=_("計測値の説明"),
+                                     command=self._show_column_help)
+        btn_column_help.pack(side="left", padx=4)
+        ToolTip(btn_column_help, _(
+            "ファイバー一覧の各計測値が何を表すか、どう計算するか、空欄になるのはどんな"
+            "ときかを一覧で表示します。列見出しにマウスを乗せても、その値の説明が表示"
+            "されます。"
+        ))
+
+        # Stop the table's own width request from reaching the paned window.
+        # A Treeview asks for the sum of its column widths, which for this many
+        # columns is wider than the pane should be and would squeeze the AFM
+        # overview and the buttons above it out of the window. The table
+        # scrolls horizontally instead, so every column stays reachable and the
+        # user can still widen the pane by dragging the sash.
+        # テーブル自身の幅要求がペインドウィンドウへ伝わらないようにする。Treeview
+        # は列幅の合計を要求するが、この列数ではペインとして適切な幅を超え、AFM
+        # 全体像とその上のボタンをウインドウ外へ押し出してしまう。代わりに横
+        # スクロールさせることで全列に到達でき、サッシのドラッグで幅を広げることも
+        # できる。
+        tbl_frame = ttk.Frame(tbl_outer, width=560)
         tbl_frame.pack(fill="both", expand=True, padx=2, pady=2)
+        tbl_frame.pack_propagate(False)
         self._build_fiber_table(tbl_frame)
+        fit_columns_to_headings(self.fiber_tree)
+        HeadingToolTip(self.fiber_tree, {
+            column: column_help_tooltip(entry)
+            for column, entry in fiber_column_help().items()
+        })
 
         # -- Right side: AFM overview above log --
         right_outer = ttk.Frame(horiz)
@@ -777,16 +1638,19 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # its own width and leaves the rest of the row to the controls above.
         # ツールバーは最後に左寄せで配置し、自分の幅だけ占有して残りを上の
         # コントロールへ渡す。
-        toolbar_frame, _toolbar = build_pan_zoom_toolbar(
+        # Kept so "範囲で選択" can switch pan/zoom off: both claim a left drag.
+        # 「範囲で選択」がパン・ズームを解除できるよう保持する（どちらも左
+        # ドラッグを使うため）。
+        toolbar_frame, self._afm_toolbar = build_pan_zoom_toolbar(
             row, self._afm_canvas, clam_bg=self._clam_bg)
         toolbar_frame.pack(side="left")
 
     def _build_afm_controls(self, afm_outer: ttk.Frame) -> None:
         """
-        Build AFM overview row 1: title, auto mode, vmin/vmax, and action buttons.
-        AFM 全体像 行1（タイトル・自動・vmin/vmax・操作ボタン）を構築する。
+        Build AFM overview row 1: title, display mode, and action buttons.
+        AFM 全体像 行1（タイトル・表示モード・操作ボタン）を構築する。
         """
-        # Row 1: title, vmin/vmax, auto mode, and action buttons.
+        # Row 1: title, display mode, and action buttons.
         afm_header1 = ttk.Frame(afm_outer)
         afm_header1.pack(side="top", fill="x", padx=2, pady=(2, 0))
         ttk.Label(afm_header1, text=_("AFM 全体像"), font=("", 9, "bold")).pack(side="left", padx=4)
@@ -812,39 +1676,6 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             "どの骨格がひとつのフィブリルに繋がったかを一目で確認でき、\n"
             "ファイバー連結の結果検証に有効です。"
         ))
-        ttk.Separator(afm_header1, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
-
-        # Auto checkbox to the left of vmin.
-        chk_auto = ttk.Checkbutton(
-            afm_header1, text=_("自動"),
-            variable=self.auto_vrange_var,
-            command=self._on_auto_vrange_toggle,
-        )
-        chk_auto.pack(side="left", padx=(6, 2))
-        ToolTip(chk_auto, _(
-            "ON時: 画像ごとに vmin/vmax を自動計算。\n"
-            "  vmin = 画像最小値 を切り下げ\n"
-            "  vmax = 画像最大値 + 1 を切り上げ\n"
-            "OFF時: 入力欄の vmin / vmax を固定使用。"
-        ))
-
-        # vmin / vmax use Enter-to-commit entries.
-        ttk.Label(afm_header1, text=_("vmin")).pack(side="left", padx=(6, 1))
-        self.ent_vmin = ttk.Entry(afm_header1, width=6, textvariable=self.vmin_var)
-        self.ent_vmin.pack(side="left", padx=2)
-        self._register_unconfirmed_entry(
-            self.ent_vmin,
-            lambda: self._fmt_num(self.vmin),
-            self._commit_vrange,
-        )
-        ttk.Label(afm_header1, text=_("vmax")).pack(side="left", padx=(4, 1))
-        self.ent_vmax = ttk.Entry(afm_header1, width=6, textvariable=self.vmax_var)
-        self.ent_vmax.pack(side="left", padx=2)
-        self._register_unconfirmed_entry(
-            self.ent_vmax,
-            lambda: self._fmt_num(self.vmax),
-            self._commit_vrange,
-        )
 
         # Action buttons.
         ttk.Button(afm_header1, text=_("画像を保存"),
@@ -856,10 +1687,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     def _build_afm_font_row(self, afm_outer: ttk.Frame) -> None:
         """
-        Build AFM overview row 2: title, axis-label, tick, and colorbar font sizes.
-        AFM 全体像 行2（タイトル/軸ラベル/軸目盛/カラーバーのフォントサイズ）を構築する。
+        Build AFM overview row 2: font sizes, then the height color range.
+        AFM 全体像 行2（フォントサイズと、高さのカラー範囲）を構築する。
         """
-        # Row 2: four font sizes for title, axis label, ticks, and colorbar.
+        # Row 2: four font sizes for title, axis label, ticks, and colorbar,
+        # then auto mode and vmin/vmax.
         afm_header2 = ttk.Frame(afm_outer)
         afm_header2.pack(side="top", fill="x", padx=2, pady=(0, 2))
 
@@ -897,6 +1729,40 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self.ent_fs_cbar,
             lambda: self._fmt_num(self.fs_cbar),
             self._commit_afm_font_sizes,
+        )
+
+        ttk.Separator(afm_header2, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
+
+        # Auto checkbox to the left of vmin.
+        chk_auto = ttk.Checkbutton(
+            afm_header2, text=_("自動"),
+            variable=self.auto_vrange_var,
+            command=self._on_auto_vrange_toggle,
+        )
+        chk_auto.pack(side="left", padx=(6, 2))
+        ToolTip(chk_auto, _(
+            "ON時: 画像ごとに vmin/vmax を自動計算。\n"
+            "  vmin = 画像最小値 を切り下げ\n"
+            "  vmax = 画像最大値 + 1 を切り上げ\n"
+            "OFF時: 入力欄の vmin / vmax を固定使用。"
+        ))
+
+        # vmin / vmax use Enter-to-commit entries.
+        ttk.Label(afm_header2, text=_("vmin")).pack(side="left", padx=(6, 1))
+        self.ent_vmin = ttk.Entry(afm_header2, width=6, textvariable=self.vmin_var)
+        self.ent_vmin.pack(side="left", padx=2)
+        self._register_unconfirmed_entry(
+            self.ent_vmin,
+            lambda: self._fmt_num(self.vmin),
+            self._commit_vrange,
+        )
+        ttk.Label(afm_header2, text=_("vmax")).pack(side="left", padx=(4, 1))
+        self.ent_vmax = ttk.Entry(afm_header2, width=6, textvariable=self.vmax_var)
+        self.ent_vmax.pack(side="left", padx=2)
+        self._register_unconfirmed_entry(
+            self.ent_vmax,
+            lambda: self._fmt_num(self.vmax),
+            self._commit_vrange,
         )
 
     def _build_log_panel(self, parent: ttk.Frame) -> None:
@@ -944,11 +1810,48 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Build the fiber table used for selecting tracked fibers.
         追跡済みファイバーを選択するための一覧テーブルを構築する。
         """
-        cols = ("#", "length (nm)", "median (nm)", "max (nm)", "EP count", "Kink count")
+        # Straightness and curvature sit beside the fiber they describe so a
+        # user can check them against the rendered fiber; GUI03 only ever shows
+        # their pooled distribution, where a wrong value is invisible.
+        # 直線度と曲率は、対象のファイバーの隣に並べて表示する。描画されたファイバー
+        # と照合して確認できるようにするためである。GUI03 はこれらを集約した分布と
+        # してしか示さないため、値が誤っていても気付けない。
+        # W, the reliable fraction and the unjudged count say how much each
+        # number can be trusted: at what scale the kink rule ran, how much of
+        # the line was actually located on the fiber, and how many bends were
+        # measured but not judged. p90 is the upper height summary one spike
+        # cannot set.
+        # W・信頼割合・未判定数は各数値がどれだけ信用できるかを示す。キンク規則が
+        # どの尺度で走ったか、線のどれだけを実際に繊維上で位置決めできたか、測った
+        # が判定しなかった折れがいくつあるか。p90 は尖塔 1 つでは決まらない高さの
+        # 上側要約である。
+        cols = ("#", "length (nm)", "median (nm)", "max (nm)", "p90 (nm)",
+                "straightness", "curvature (rad/" + UNIT_MICROMETER + ")",
+                "EP count", "Kink count",
+                "kink density (1/" + UNIT_MICROMETER + ")",
+                "unjudged", "W (nm)", "reliable")
+        # "extended" gives the Explorer selection the user already knows: drag
+        # or shift-click for a range, ctrl-click to add or remove one row. It is
+        # what makes "選択を除外" usable on a scan whose debris comes in groups.
+        # "extended" は Explorer と同じ選択操作を与える。ドラッグまたは Shift
+        # クリックで範囲、Ctrl クリックで 1 行の追加・解除。ゴミがまとまって現れる
+        # 走査像で「選択を除外」を実用的にするのはこの操作である。
         self.fiber_tree, _fiber_vsb = create_scrolled_treeview(
-            parent, columns=cols, show="headings", selectmode="browse",
+            parent, columns=cols, show="headings", selectmode="extended",
+            hscroll=True,
         )
-        col_widths = {"#": 30, "length (nm)": 65, "median (nm)": 70, "max (nm)": 70, "EP count": 55, "Kink count": 65}
+        col_widths = {
+            "#": 30, "length (nm)": 65, "median (nm)": 70, "max (nm)": 70,
+            "p90 (nm)": 65,
+            # Wide enough for the whole heading: a clipped "curvature (rad/µ"
+            # reads as a broken widget rather than as a unit.
+            # 見出し全体が収まる幅にする。"curvature (rad/µ" と切れると、単位では
+            # なくウィジェットの不具合に見えるため。
+            "straightness": 75, "curvature (rad/" + UNIT_MICROMETER + ")": 118,
+            "EP count": 55, "Kink count": 65,
+            "kink density (1/" + UNIT_MICROMETER + ")": 118,
+            "unjudged": 60, "W (nm)": 60, "reliable": 60,
+        }
         for col in cols:
             self.fiber_tree.heading(col, text=col)
             self.fiber_tree.column(col, width=col_widths[col], anchor="center")
@@ -1097,33 +2000,21 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Show or hide the "= X" ghost on the Y (height) scale field.
         Y（高さ）スケール欄の "= X" ゴーストの表示/非表示を切り替える。
 
-        The ghost is shown only while the Y field is empty and unfocused, so it
-        reads as placeholder text hinting that a blank Y follows X (square
-        scan) without ever contributing to ``Entry.get()``.
-        ゴーストは Y 欄が空かつ非フォーカスのときだけ表示し、空の Y が X に従う
-        （正方スキャン）ことを示すプレースホルダとして読ませる。Entry.get() には
-        一切影響しない。
+        The ghost tells the user that a blank Y follows X (square scan, see
+        `lib.ui_tools.scale_xy_um`); when it is shown is decided by
+        `lib.ui_tools.refresh_entry_placeholder`.
+        ゴーストは、空の Y が X に従う（正方スキャン、`lib.ui_tools.scale_xy_um`
+        参照）ことを示す。表示する条件は `lib.ui_tools.refresh_entry_placeholder`
+        が決める。
         """
-        entry = self.ent_scale_y_um
-        try:
-            focused = entry.focus_get() is entry
-            empty = entry.get() == ""
-        except tk.TclError:
-            return
-        if empty and not focused:
-            # Overlay the ghost at the left inner edge of the field.
-            # フィールド左内側にゴーストを重ねる。
-            self._scale_y_ph.place(x=4, rely=0.5, anchor="w")
-        else:
-            self._scale_y_ph.place_forget()
+        refresh_entry_placeholder(self.ent_scale_y_um, self._scale_y_ph)
 
     def _scale_xy_um(self) -> tuple:
         """
         Return the (X, Y) scan size in micrometers; Y falls back to X when unset.
         走査範囲 (X, Y) を µm で返す。Y 未設定時は X にフォールバックする。
         """
-        y = self.scale_y_um if self.scale_y_um is not None else self.scale_um
-        return self.scale_um, y
+        return scale_xy_um(self.scale_um, self.scale_y_um)
 
     def _on_unit_changed(self) -> None:
         """
@@ -1181,11 +2072,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         X は幅スケール、Y は高さスケールを使い、矩形スキャンや非正方ピクセル格子
         を正しい物理アスペクトで描画する。入力欄は µm 固定で、nm 表示では 1000 倍する。
         """
-        x_um, y_um = self._scale_xy_um()
-        unit = self.unit_var.get()
-        x_scale, unit_label = extent_scale_and_unit(x_um, unit)
-        y_scale, _unit_label = extent_scale_and_unit(y_um, unit)
-        return x_scale, y_scale, unit_label
+        return extent_scales_xy_and_unit(*self._scale_xy_um(), self.unit_var.get())
 
     def _commit_vrange(self) -> bool:
         """
@@ -1282,12 +2169,29 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     def _reload_current_file(self) -> None:
         """
-        Reload the current file after committed settings such as scale change.
-        スケール変更などの確定済み設定に合わせて現在ファイルを再読み込みする。
+        Re-analyze the loaded dataset after a setting such as scale changed.
+        スケールなどの設定変更に合わせて、読み込み済みデータセットを再解析する。
+
+        Notes
+        -----
+        This is not a dataset switch, so it does not go through
+        `_on_file_select`: that path asks whether to save unsaved exclusions
+        before replacing them, which is right when leaving a dataset and wrong
+        here. The dataset stays loaded and its exclusions stay with it, so
+        turning fiber connection on, changing the scale, or editing the
+        connection parameters carries the curation through untouched.
+        これはデータセットの切替ではないため `_on_file_select` を経由しない。同
+        メソッドは未保存の除外を置き換える前に保存の可否を尋ねるが、それはデータ
+        セットから離れるときに正しい処理であり、ここでは誤りである。データセットは
+        読み込まれたままで除外もそれに付随するので、自動連結の実行、スケール
+        変更、連結パラメータの編集は、いずれもキュレーションをそのまま引き継ぐ。
         """
-        sel = self.file_tree.selection()
-        if sel:
-            self._on_file_select()
+        if not self.current_stem or self.current_image is None:
+            return
+        if self.is_running:
+            self._log(_("読み込み中です。しばらくお待ちください。"))
+            return
+        self._start_analysis(self.current_stem, reuse_exclusions=True)
 
     # =========================================================================
     # Automatic value helpers
@@ -1331,9 +2235,17 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Handle folder selection and reset dataset-dependent UI state.
         フォルダ選択時に、データセット依存の UI 状態を初期化する。
         """
+        # Changing folders drops the current dataset, so its unsaved exclusions
+        # are offered first, before the dialog replaces everything.
+        # フォルダ変更は現在のデータセットを破棄するため、ダイアログで全てが
+        # 置き換わる前に未保存の除外の扱いを確認する。
+        if not self._confirm_unsaved_curation():
+            return
+
         folder = filedialog.askdirectory(title=_("GUI01 の出力フォルダを選択"))
         if not folder:
             return
+        self._end_region_select()
         self.folder_path = folder
         self._log(_("フォルダ: {folder}").format(folder=folder))
 
@@ -1348,13 +2260,15 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._filter_active   = False
         self._filtered_fibers = []
         # Clear retained dataset objects.
-        self.current_image  = None
-        self.current_fibers = []
-        self.current_stem   = ""
-        self._fiber_stats   = []
-        self._sel_idx       = None
+        self.current_image     = None
+        self.current_fibers    = []
+        self.current_fragments = []
+        self.current_stem      = ""
+        self._fiber_stats      = []
+        self._sel_idx          = None
+        self._sel_indices      = []
         self._overview_bg_drawn = False
-        self._highlight_patch   = None
+        self._highlight_patches = []
         # Drop the pan/zoom view state with the dataset: the next dataset gets
         # its own full view, and stale limits must not be restored onto it.
         # パン/ズームの状態もデータセットと一緒に破棄する。次のデータセットは
@@ -1410,6 +2324,56 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._log(_("読み込み中です。しばらくお待ちください。"))
             return
 
+        # Exclusions belong to the dataset being left, so ask before the load
+        # replaces them. Cancelling restores the tree selection, otherwise the
+        # highlight would sit on a dataset that was never loaded.
+        # 除外はこれから離れるデータセットに属するため、読み込みが上書きする前に
+        # 確認する。中止した場合はツリーの選択を戻す。そうしないと、読み込まれて
+        # いないデータセットの上に選択表示だけが残る。
+        if not self._confirm_unsaved_curation():
+            if self.current_stem and self.file_tree.exists(self.current_stem):
+                self.file_tree.selection_set(self.current_stem)
+                self.file_tree.focus(self.current_stem)
+            return
+
+        # A region drawn for the dataset being left would select in the next.
+        # 離れるデータセットのために始めた範囲指定が次のデータセットで選択しない
+        # ようにする。
+        self._end_region_select()
+        self._start_analysis(stem, reuse_exclusions=False)
+
+    def _start_analysis(self, stem: str, reuse_exclusions: bool = False) -> None:
+        """
+        Run the analysis for one dataset in a worker thread.
+        1 つのデータセットの解析をワーカースレッドで実行する。
+
+        Parameters
+        ----------
+        stem
+            Dataset stem to analyze.
+            解析対象データセットの stem。
+        reuse_exclusions
+            Whether to carry the in-memory exclusion set through instead of
+            reading the sidecar. True when re-analyzing the dataset that is
+            already loaded.
+            サイドカーを読み直す代わりに、メモリ上の除外集合を引き継ぐかどうか。
+            既に読み込まれているデータセットを再解析する場合は True。
+
+        Notes
+        -----
+        Re-analyzing the loaded dataset must not touch its exclusions. They
+        belong to the dataset, which is not being left, and saving is a
+        deliberate act, so the set lives in memory until the user saves it.
+        Reading the sidecar here would replace that set with what is on disk —
+        nothing, for curation that has not been saved — and connecting or
+        changing the scale would silently undo the user's work.
+        読み込み済みデータセットの再解析は、その除外に手を触れてはならない。除外は
+        データセットに属し、そのデータセットから離れるわけではない。また保存は
+        意図的な操作であるため、集合はユーザーが保存するまでメモリ上に存在する。
+        ここでサイドカーを読むと、その集合がディスク上の内容（未保存のキュレーション
+        なら「何も無い」）で置き換えられ、連結やスケールの変更がユーザーの作業を
+        黙って取り消してしまう。
+        """
         self.is_running = True
 
         # Default the scale to the bundle's recorded scan size so fiber lengths
@@ -1468,27 +2432,66 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # None なら measure_bundle が Y に X スケールを流用する（正方スキャン）。
         worker_scale_y_um = self.scale_y_um
 
-        # Capture the connection state now so the worker is not affected by later
-        # UI toggles; ConnectParams is immutable, so sharing the reference is safe.
-        # 後続の UI 操作の影響を受けないよう連結状態をここで確定する。ConnectParams
-        # は不変なので参照共有で安全。
-        connect_fibers = bool(self.connect_enabled_var.get())
-        connect_params = self.connect_params
+        # A dataset switch adopts the incoming bundle's saved connection
+        # settings before the state is captured, so the analysis about to run
+        # is the one its sidecar describes. A re-analysis must not: it is
+        # started by the very toggle or parameter edit that would be undone.
+        # データセット切替では、状態を確定する前に読み込むバンドルの保存済み連結
+        # 設定を採用し、これから走る解析をサイドカーが記述するものと一致させる。
+        # 再解析では行わない。再解析はまさにその切替やパラメータ編集によって開始
+        # されるため、ここで読み直すとそれを取り消してしまう。
+        if not reuse_exclusions:
+            self._restore_connect_plan(stem)
+
+        # Capture the connection result now so the worker is not affected by
+        # later edits; `ConnectionPlan` is immutable, so sharing it is safe.
+        # 後続の編集の影響を受けないよう連結結果をここで確定する。
+        # `ConnectionPlan` は不変なので共有して安全である。
+        worker_plan = self.connect_plan
+
+        # Resolve the exclusions before starting the worker, so the anchors
+        # reach measure_bundle and are applied to the fragments before
+        # reconnection. Re-analyzing the loaded dataset carries the in-memory
+        # set through; only a dataset switch reads the sidecar. A broken
+        # sidecar is reported and treated as no exclusions for this session
+        # only; it is not overwritten until the user changes something, so a
+        # hand-edited file can still be repaired.
+        # 除外はワーカー開始前に確定させる。アンカーを measure_bundle へ渡し、
+        # 再結合より前に断片へ適用させるためである。読み込み済みデータセットの
+        # 再解析ではメモリ上の集合を引き継ぎ、サイドカーを読むのはデータセット
+        # 切替のときだけとする。壊れたサイドカーは報告した上で、このセッションに
+        # 限り除外なしとして扱う。ユーザーが何か変更するまで上書きしないため、
+        # 手編集したファイルを修復する余地を残す。
+        if reuse_exclusions:
+            loaded_records = list(self._excluded_records)
+        else:
+            loaded_records = []
+            try:
+                loaded_records = load_exclusions(
+                    exclusion_path_for(stem + BUNDLE_EXT)
+                )
+            except Exception as e:
+                self._log(_("除外ファイルを読めませんでした: {err}").format(err=e))
+        worker_anchors = [(r["x"], r["y"]) for r in loaded_records]
 
         self._log(
             (_("読み込み中: {name}  スケール={scale}") + " µm ...").format(
                 name=os.path.basename(stem), scale=self._fmt_num(scale_um)
             )
         )
-        if connect_fibers:
-            self._log(_("ファイバー連結が有効です（断片を再結合します）。"))
+        if worker_plan.chains:
+            self._log(_(
+                "保存済みの連結を適用します（フィブリル {n} 本）。"
+            ).format(n=len(worker_plan.chains)))
         self._set_ui_enabled(False)
         self._show_progress(_("ファイル読み込み中..."), 0)
 
         def _worker(stem=stem, scale_um=worker_scale_um,
                     scale_y_um=worker_scale_y_um,
-                    connect_fibers=connect_fibers,
-                    connect_params=connect_params):
+                    plan=worker_plan,
+                    exclude_anchors=worker_anchors,
+                    records=loaded_records,
+                    reuse_exclusions=reuse_exclusions):
             """
             Load one bundle and run fiber analysis off the Tk main thread.
             Tk メインスレッド外で 1 つのバンドル読み込みとファイバー解析を実行する。
@@ -1522,38 +2525,136 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                     scale_um=scale_um,
                     progress_cb=_progress,
                     scale_y_um=scale_y_um,
-                    connect_fibers=connect_fibers,
-                    connect_params=connect_params,
+                    plan=plan,
+                    exclude_anchors=exclude_anchors,
                 )
-                image, fibers = result.image, result.fibers
-
-                # Precompute (median, max) pairs for table rebuilds.
-                # テーブル再構築用に (中央値, 最大値) ペアを事前計算しておく。
-                stats = [
-                    (s.height_median_nm, s.height_max_nm) for s in result.stats
-                ]
-                self.ui_queue.put(("file_loaded", (stem, image, fibers, stats)))
+                if result.image.centerline == SKELETON_TRACK:
+                    # A bundle analyzed before format 1.1 keeps its skeleton
+                    # track, and its skeleton is traced as stored, so it can
+                    # still hold the loops and spurs the current analysis
+                    # removes. Say why its fibers look and measure as they
+                    # do, and that re-analysis is what changes that.
+                    # 形式 1.1 より前に解析したバンドルはスケルトントラックを
+                    # 使い続け、スケルトンも保存されたとおりに追跡するため、
+                    # 現在の解析が取り除く小ループや短い枝が残っていることが
+                    # ある。繊維の見え方と計測値がそうなる理由と、それを変える
+                    # には再解析が必要なことを伝える。
+                    self.ui_queue.put(("log", _(
+                        "このバンドルは旧版（形式 1.0）で解析されています。保存された"
+                        "スケルトンをそのまま追跡し、ファイバーをスケルトンに沿って"
+                        "描画・計測しています。旧版のスケルトンには、現在の解析が"
+                        "取り除く小ループや行き止まりの短い枝が残っていることがあり、"
+                        "そこでファイバーが分断されます。GUI01 で再解析してください。"
+                    )))
+                elif result.image.centerline != DEFAULT_CENTERLINE_METHOD:
+                    # The line was chosen at analysis time; name it, because
+                    # every value in the table and every kink on screen
+                    # depends on it and nothing else on screen says so.
+                    # 線は解析時に選ばれている。表のすべての値と画面上のすべての
+                    # キンクがそれに依存し、画面の他のどこにもそれが示されないため、
+                    # 線の名前を伝える。
+                    self.ui_queue.put(("log", _(
+                        "このバンドルは既定以外の中心線 {line} で解析されています。"
+                        "ファイバーはこの線に沿って描画・計測され、キンクもこの線上で"
+                        "判定されています。"
+                    ).format(line=result.image.centerline)))
+                stats = table_row_values(result)
+                # The skeleton is fingerprinted here, on the worker, so a plan
+                # this window saves later records the skeleton it was actually
+                # built against rather than one read back at save time.
+                # 骨格の指紋はワーカー側のここで取る。後でこのウインドウが保存する
+                # プランが、保存時に読み直した骨格ではなく、実際に構築の基になった
+                # 骨格を記録するようにするためである。
+                digest = skeleton_digest(
+                    load_bundle(stem + BUNDLE_EXT)["skeletonized"]
+                )
+                self.ui_queue.put((
+                    "file_loaded",
+                    (stem, result.image, result.fibers, stats,
+                     result.fragments, records, result.curated_count,
+                     reuse_exclusions, digest),
+                ))
             except Exception:
                 self.ui_queue.put(("file_error", (stem, traceback.format_exc())))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _on_file_loaded(self, stem: str, image, fibers: List[Fiber], stats: List[tuple]) -> None:
+    def _on_file_loaded(self, stem: str, image, fibers: List[Fiber],
+                        stats: List[tuple], fragments: List[Fiber],
+                        records: List[dict], curated_count: int,
+                        reuse_exclusions: bool = False,
+                        digest: str = "") -> None:
         """
         Apply worker-thread load results to the UI on the main thread.
         ワーカースレッドから受け取った読み込み結果をメインスレッドで UI に反映する。
+
+        Parameters
+        ----------
+        stem
+            Dataset stem the results belong to.
+            結果が属するデータセットの stem。
+        image
+            Rebuilt tracking container.
+            再構築済みの追跡コンテナ。
+        fibers
+            Measured population, with the dataset's exclusions already applied.
+            計測対象の母集団。データセットの除外は適用済み。
+        stats
+            Per-fiber table values aligned with `fibers`.
+            `fibers` と対応する、一覧テーブル用のファイバーごとの値。
+        fragments
+            Traced fragments before exclusion and connection.
+            除外・連結を適用する前の追跡済み断片。
+        records
+            Exclusion records the worker applied, read from the sidecar.
+            ワーカーが適用した除外レコード。サイドカーから読み出したもの。
+        curated_count
+            How many fibers entered reconnection, i.e. survived the
+            exclusions. Reported against `fibers` so the log can say how many
+            joins the connector made.
+            再結合へ入った本数、すなわち除外を通過した本数。連結器が行った連結の
+            件数をログに出せるよう、`fibers` と対比して報告する。
+        reuse_exclusions
+            Whether this was a re-analysis of the dataset already loaded, in
+            which case the exclusion set is carried through untouched: its
+            grouping and its unsaved flag both belong to work in progress.
+            既に読み込まれているデータセットの再解析かどうか。その場合、除外集合は
+            手を触れずに引き継ぐ。グループ情報も未保存フラグも、進行中の作業に
+            属するものだからである。
+        digest
+            `skeleton_digest` of the bundle's skeleton, computed by the worker
+            and kept so a connection plan built later records the skeleton it
+            describes without hashing it again.
+            ワーカーが計算したバンドル骨格の `skeleton_digest`。後で作る連結
+            プランが、骨格を再びハッシュせずに自身が記述する骨格を記録できるよう
+            保持する。
         """
-        self.current_image   = image
-        self.current_stem    = stem
-        self.current_fibers  = fibers
-        self._fiber_stats    = stats
-        self._sel_idx        = None
+        self.current_image     = image
+        self.current_stem      = stem
+        self.current_fibers    = fibers
+        self.current_fragments = fragments
+        self._fiber_stats      = stats
+        self._sel_idx          = None
+        self._sel_indices      = []
+        # The skeleton this dataset's fragments came from, fingerprinted so a
+        # plan saved for it records what it was built against.
+        # このデータセットの断片の由来である骨格の指紋。ここで保存されるプランが、
+        # 何を基に構築されたかを記録できるようにする。
+        self._skeleton_digest = digest
+        # A dataset switch starts a fresh undo history: the plans in it name
+        # fragments of the dataset being left, so applying one here would
+        # resolve its anchors against a different image.
+        # データセットの切替では取消履歴を作り直す。履歴中のプランは離れる側の
+        # データセットの断片を指しており、ここで適用するとアンカーが別の画像に
+        # 対して解決されてしまう。
+        if not reuse_exclusions:
+            self._connect_history = []
         # Filter activation follows the checkbox and is applied later if enabled.
         # フィルターはチェックボックスの状態を参照する（チェックONなら後で適用）。
         self._filter_active  = False
         self._filtered_fibers = []
-        self._overview_bg_drawn = False   # 背景キャッシュを無効化
-        self._highlight_patch   = None
+        self._overview_bg_drawn = False   # invalidate the background cache / 背景キャッシュを無効化
+        self._highlight_patches = []
         # Start every dataset at full view. Datasets in one folder usually share
         # a scan size and pixel count, so the extent signature would match and
         # the previous dataset's zoom would silently carry over onto a different
@@ -1562,6 +2663,52 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # スキャンサイズも画素数も揃っていることが多く、extent 識別子が一致して
         # 前のデータセットのズームが別の画像へそのまま持ち越されてしまう。
         self._afm_extent_key = None
+
+        # Exclusions belong to the dataset, so they arrive with it. The set was
+        # resolved before the worker started and its anchors were applied to
+        # the fragments there, so the records only need installing here.
+        # 除外はデータセットに属するため、データと共に届く。集合はワーカー開始前に
+        # 確定させ、アンカーはその中で断片へ適用済みなので、ここではレコードを
+        # 設定するだけでよい。
+        #
+        # A re-analysis of the dataset already loaded leaves all of this alone:
+        # the records are the same objects it was given, and the grouping and
+        # the unsaved flag describe work in progress that connecting or
+        # rescaling must not discard.
+        # 読み込み済みデータセットの再解析では、これらに一切手を触れない。レコード
+        # は渡したものと同一であり、グループ情報と未保存フラグは進行中の作業を
+        # 表すもので、連結やスケール変更がそれを捨ててはならない。
+        if not reuse_exclusions:
+            self._excluded_records = list(records)
+            # A set restored from disk carries no grouping, so undo steps
+            # through it one record at a time; see the _exclusion_groups
+            # comment.
+            # ディスクから復元した集合はグループ情報を持たないため、取り消しは 1
+            # レコードずつ進む。詳細は _exclusion_groups のコメントを参照。
+            self._exclusion_groups = [1] * len(self._excluded_records)
+            # Freshly loaded from disk, so nothing is pending and this set is
+            # the baseline every later edit is compared against. Any unsaved
+            # change from the previous dataset was already resolved by the
+            # guard in _on_file_select before this load was started.
+            # ディスクから読み直した直後なので保留中の変更は無く、この集合が以後
+            # の編集を比較する基準となる。前のデータセットの未保存の変更は、この
+            # 読み込みが始まる前に _on_file_select のガードで処理済みである。
+            #
+            # A sidecar that failed to load arrives here empty, so the baseline
+            # is "no exclusions" and the broken file is left untouched until
+            # the user excludes something, exactly as the read path intends.
+            # 読み込みに失敗したサイドカーは空で届くため、基準は「除外なし」と
+            # なり、壊れたファイルはユーザーが何か除外するまで手を付けられない。
+            # これは読み込み側が意図した通りの挙動である。
+            self._exclusions_dirty = False
+            self._exclusions_saved_key = exclusion_state_key(
+                self._excluded_records
+            )
+            if self._excluded_records:
+                self._log(_("除外を復元しました: {n} 件").format(
+                    n=len(self._excluded_records)
+                ))
+        self._refresh_curation_button()
 
         # -- Auto-update vmin/vmax only when auto mode is enabled --
         # The skeleton is passed as the fiber mask so the upper bound is a
@@ -1578,10 +2725,30 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._log(_("読み込み完了: {name}  ファイバー数: {count}").format(
             name=os.path.basename(stem), count=len(fibers)
         ))
-        # Read back through the accessor so a checked isolated-fiber filter
-        # survives a file switch, as the height filter already does below.
-        # アクセサ経由で読み直し、孤立ファイバーフィルターがファイル切替後も
-        # 維持されるようにする（下の高さフィルターと同じ扱い）。
+        self._report_connection_result(curated_count, len(fibers))
+        # A blank curvature cell is a fiber the window cannot span, not a
+        # failure; say so once, and name the window so the value can be matched
+        # against the one GUI03 histograms.
+        # 曲率欄が空なのは窓を張れないファイバーであり、失敗ではない。その旨を
+        # 一度だけ知らせ、GUI03 がヒストグラム化する値と照合できるよう窓の値も
+        # 併せて示す。
+        unmeasurable = sum(1 for s in stats if not np.isfinite(s[3]))
+        if unmeasurable:
+            self._log(_(
+                "曲率窓 {w} nm より短いファイバー {n} 本は曲率欄が空欄になります。"
+            ).format(
+                w=self._fmt_num(DEFAULT_CURVATURE_WINDOW_NM), n=unmeasurable,
+            ))
+        self._log_apparent_width(fibers)
+        # The manual connection button has to be right the moment the user
+        # clicks a row, so the candidates are ready before the table is filled.
+        # 手動連結ボタンは、ユーザーが行をクリックした瞬間に正しくなければならな
+        # いため、テーブルを埋める前に候補を用意しておく。
+        self._rebuild_candidate_cache()
+        # Read back through the accessor, which is the single source of the
+        # displayed population; the height filter below then re-applies itself.
+        # 表示対象母集団の唯一の供給元であるアクセサ経由で読み直す。下の高さ
+        # フィルターはその後で自らを適用し直す。
         self._populate_fiber_table(self._display_fibers())
         # Dispatch by display mode so the fiber view survives a file switch.
         # 表示モードで分岐し、ファイル切替後も色分け表示を維持する。
@@ -1602,13 +2769,73 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         if self.filter_enabled_var.get():
             self._apply_filter()
 
+    def _log_apparent_width(self, fibers: List[Fiber]) -> None:
+        """
+        Log the scale the kink rule ran at: the median apparent width W.
+        キンク規則が走った尺度、すなわち見かけ幅 W の中央値をログに出す。
+
+        Parameters
+        ----------
+        fibers
+            Measured population; fibers on the skeleton track carry no width
+            and are skipped.
+            計測対象の母集団。スケルトントラック上のファイバーは幅を持たず、
+            飛ばす。
+
+        Notes
+        -----
+        Every length of the kink rule is a multiple of W, and W is the probe's
+        broadening as much as the fiber's, so two datasets scanned with
+        different tips were judged at different physical scales even when
+        their pixel sizes agree. The log is where that becomes visible. Fibers
+        whose sections gave no width were placed with the fallback, a pixel
+        count, and their count is reported so a blank W cell in the table is
+        read as "not measured" rather than as a fault.
+        キンク規則の長さはすべて W の倍数であり、W は繊維の幅であると同時に
+        探針による広がりでもある。そのため探針の異なる 2 つのデータセットは、
+        ピクセルサイズが同じでも異なる物理尺度で判定されている。それが見える
+        場所がこのログである。断面から幅が得られなかったファイバーは画素数である
+        代替値で線を置いており、その本数を報告することで、表の空欄の W が不具合
+        ではなく「未計測」と読めるようにする。
+        """
+        widths = [
+            float(f.width_px) for f in fibers
+            if np.isfinite(getattr(f, "width_px", float("nan")))
+            and getattr(f, "width_measured", False)
+        ]
+        fallback = sum(
+            1 for f in fibers
+            if np.isfinite(getattr(f, "width_px", float("nan")))
+            and not getattr(f, "width_measured", False)
+        )
+        if not widths and not fallback:
+            return
+        spp = self.current_image.size_per_pixel if self.current_image else None
+        if widths:
+            median_px = float(np.median(widths))
+            if spp:
+                self._log(_(
+                    "見かけ幅 W の中央値: {w_nm} nm ({w_px} px)。"
+                    "キンク規則の長さはこの W の倍数です。"
+                ).format(w_nm=f"{median_px * spp:.1f}", w_px=f"{median_px:.1f}"))
+            else:
+                self._log(_(
+                    "見かけ幅 W の中央値: {w_px} px。"
+                    "キンク規則の長さはこの W の倍数です。"
+                ).format(w_px=f"{median_px:.1f}"))
+        if fallback:
+            self._log(_(
+                "幅を測れず既定の {fallback_px} px を使ったファイバー: {n} 本"
+                "（表の W 欄は空欄）"
+            ).format(fallback_px=self._fmt_num(FALLBACK_WIDTH_PX), n=fallback))
+
     def _set_ui_enabled(self, enabled: bool) -> None:
         """
         Enable or disable selection widgets during loading.
         読み込み中の誤操作を防ぐため、選択ウィジェットを有効化または無効化する。
         """
         self.file_tree.configure(selectmode="browse" if enabled else "none")
-        self.fiber_tree.configure(selectmode="browse" if enabled else "none")
+        self.fiber_tree.configure(selectmode="extended" if enabled else "none")
 
     # =========================================================================
     # Fiber table
@@ -1630,7 +2857,6 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # が有効ならその対応は無効になる。
         use_cache = (
             (not self._filter_active)
-            and (not self.isolated_only_var.get())
             and len(self._fiber_stats) == len(fibers)
         )
         if not use_cache:
@@ -1638,20 +2864,52 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # statistic definitions as the worker and the CSV export.
             # フィルター後の行もワーカー・CSV 出力と同じ統計定義になるよう、
             # lib.measure 経由で再計算する。
-            fresh = [
-                (s.height_median_nm, s.height_max_nm)
-                for s in compute_fiber_stats(fibers)
-            ]
+            x_spp = self.current_image.size_per_pixel
+            y_spp = self.current_image.y_size_per_pixel
+            fresh = _table_values(
+                compute_fiber_stats(
+                    fibers, x_spp, y_spp,
+                    frame_shape=np.shape(self.current_image.calibrated_image),
+                ),
+                fibers, x_spp, y_spp,
+            )
 
         for i, f in enumerate(fibers):
-            med, mx = self._fiber_stats[i] if use_cache else fresh[i]
+            (med, mx, straight, curv, kink_dens,
+             p90, width_nm, width_measured, reliable, unjudged,
+             lower_bound) = (
+                self._fiber_stats[i] if use_cache else fresh[i]
+            )
             self.fiber_tree.insert("", "end", iid=str(i), values=(
                 i,
-                f"{f.length:.0f}",
+                # "≥" marks a length cut short by the frame or at a cut end:
+                # the fiber continues past what was measured.
+                # 「≥」は枠または切断端で切り詰められた長さを示す。ファイバーは
+                # 計測した範囲の先へ続いている。
+                ("≥ " if lower_bound else "") + f"{f.length:.0f}",
                 f"{med:.2f}",
                 f"{mx:.2f}",
+                blank_if_nan(p90, "{0:.2f}"),
+                blank_if_nan(straight, "{0:.3f}"),
+                blank_if_nan(curv, "{0:.2f}"),
                 len(f.ep_indices),
                 len(f.kink_indices),
+                # Zero kinks over a judged length is a real density, so a
+                # kinkless fiber shows 0.00 here rather than a blank cell; a
+                # fiber too short for the rule to judge anything is blank.
+                # 判定済み長さに対するキンク 0 本は実在の密度であるため、キンクの
+                # 無いファイバーはここでは空欄ではなく 0.00 を表示する。規則が
+                # 何も判定できない短さのファイバーは空欄になる。
+                blank_if_nan(kink_dens, "{0:.2f}"),
+                int(unjudged),
+                # A width the fiber's own sections could not give is the
+                # fallback, shown blank so it is not read as a measurement;
+                # the load log says how many fibers used it.
+                # 繊維自身の断面から得られなかった幅は代替値であり、測定値と
+                # 読まれないよう空欄にする。使った本数は読み込みログに出る。
+                blank_if_nan(width_nm if width_measured else float("nan"),
+                             "{0:.1f}"),
+                blank_if_nan(reliable, "{0:.2f}"),
             ))
 
     # =========================================================================
@@ -1665,6 +2923,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Parameters
         ----------
+        _event
+            Tk event when called as a binding; not used.
+            バインドから呼ばれたときの Tk イベント。使わない。
         follow_view
             Whether a zoomed-in overview may pan to the selected fiber. Callers
             that re-select row 0 after repopulating the table pass ``False``.
@@ -1673,20 +2934,34 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Notes
         -----
-        Repopulating the fiber table (a file load, or the isolated-fiber
-        filter) re-selects the first row programmatically. That is not the user
-        choosing a fiber, so panning there would teleport a zoomed-in view to
-        fiber 0 on every filter toggle.
-        ファイバーテーブルの再構築（ファイル読み込みや孤立ファイバーフィルター）
-        はプログラム側で先頭行を選び直す。これはユーザーがファイバーを選んだ
-        わけではないため、ここでパンするとフィルター切替のたびにズーム中の視野が
+        Repopulating the fiber table (a file load, the height filter, or an
+        exclusion) re-selects the first row programmatically. That is not the
+        user choosing a fiber, so panning there would teleport a zoomed-in view
+        to fiber 0 on every such change.
+        ファイバーテーブルの再構築（ファイル読み込み・高さフィルター・除外）は
+        プログラム側で先頭行を選び直す。これはユーザーがファイバーを選んだ
+        わけではないため、ここでパンすると母集団が変わるたびにズーム中の視野が
         ファイバー 0 へ飛ばされてしまう。
         """
         sel = self.fiber_tree.selection()
         if not sel:
             return
-        idx = int(sel[0])
+        # The focused row is the one the user last clicked, and it is what the
+        # detail window, the zoom, and the exports act on. It is not always the
+        # first selected row: shift-clicking upwards focuses the top of the
+        # range while the anchor stays below it.
+        # フォーカス行はユーザーが最後にクリックした行であり、個別表示・ズーム・
+        # 出力の対象となる。選択の先頭行とは限らない。上方向へ Shift クリックした
+        # 場合、アンカーは下に残ったままフォーカスは範囲の先頭へ移る。
+        focus = self.fiber_tree.focus()
+        idx = int(focus) if focus in sel else int(sel[0])
         self._sel_idx = idx
+        self._sel_indices = sorted(int(iid) for iid in sel)
+        # The connection buttons describe what can be done to this selection,
+        # so they follow it rather than waiting for the next population change.
+        # 連結ボタンはこの選択に対して何ができるかを示すため、次の母集団変化を
+        # 待たず選択に追随させる。
+        self._refresh_connect_buttons()
 
         fiber = self._current_fiber()
         if fiber is None:
@@ -1697,7 +2972,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # Detail display always recomputes the profile y-limit for the selected fiber.
         # 個別表示では選択ファイバーごとにプロファイル y 上限を常に再計算する。
 
-        self._draw_overview(selected_fiber=fiber)   # Replace only the highlight.
+        # Frame every selected fiber, so a multi-row selection is visible in the
+        # overview before "選択を除外" acts on it.
+        # 選択中の全ファイバーを枠で示し、「選択を除外」を実行する前に対象を
+        # 全体像で確認できるようにする。
+        others = [f for f in self._selected_fibers() if f is not fiber]
+        self._draw_overview(selected_fiber=fiber, also_selected=others)
 
         # A user selection is the one event that may move the view: while
         # zoomed in, a highlight outside the visible limits would leave the
@@ -1706,7 +2986,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 視野を動かしてよいのはユーザーによる選択だけである。ズーム中に表示
         # 範囲外へハイライトを置いても画面は変わらず、操作が効いていないように
         # 見える。2 つの呼び出しは同じアイドル描画にまとめられる。
-        if follow_view:
+        # A region selection is also a user selection, but its fibers were
+        # picked from what is on screen, so moving the view would only pull
+        # the region the user just drew out of sight.
+        # 範囲選択もユーザーによる選択だが、そのファイバーは画面上から選ばれて
+        # いるため、視野を動かすと描いたばかりの範囲が見えなくなるだけである。
+        if follow_view and not self._keep_view_on_select:
             self._ensure_fiber_visible(fiber)
             self._afm_canvas.draw_idle()
 
@@ -1727,22 +3012,953 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         出力の対象がずれないようにする。テーブルの行 ID はこのリスト内の位置な
         ので、呼び出し側は生のリストではなく必ずこれを参照すること。
 
-        The height filter is applied first because it rebuilds fibers; the
-        isolation test then runs on the fibers as they are actually measured
-        and exported.
-        高さフィルターはファイバーを再構築するため先に適用し、孤立判定は実際に
-        計測・出力される状態のファイバーに対して行う。
+        The height filter is the only narrowing applied here, and it is the
+        only one that belongs here: it selects a height band *inside* the
+        fibers, so it has to be re-derived whenever the population changes.
+        ここで適用する絞り込みは高さフィルターだけであり、ここに置いてよいのも
+        これだけである。ファイバーの*内部*で高さ帯を選ぶ操作であるため、母集団が
+        変わるたびに導き直す必要がある。
+
+        Manual exclusions are not applied here — neither the ones picked in the
+        table nor the ones "非孤立を除外" records. They act on the fragments,
+        before reconnection, so `current_fibers` already excludes them; see
+        `lib.measure.curate_fibers` for why that order is required.
+        手動除外はここでは適用しない。一覧で選んだものも「非孤立を除外」が記録
+        したものも同様である。除外は再結合より前に断片へ作用するため、
+        `current_fibers` の時点で既に除かれている。その順序が必要な理由は
+        `lib.measure.curate_fibers` を参照。
         """
-        fibers = self._filtered_fibers if self._filter_active else self.current_fibers
-        if self.isolated_only_var.get() and self.current_image is not None:
-            flags = isolated_fiber_flags(self.current_image, fibers)
-            fibers = [f for f, keep in zip(fibers, flags) if keep]
-        return fibers
+        return self._filtered_fibers if self._filter_active else self.current_fibers
+
+    # =========================================================================
+    # Manual fiber exclusion
+    # =========================================================================
+
+    def _exclusion_path(self) -> str:
+        """
+        Return the exclusion sidecar path for the current dataset.
+        現在のデータセットに対応する除外サイドカーのパスを返す。
+        """
+        return exclusion_path_for(self.current_stem + BUNDLE_EXT)
+
+    def _curation_dirty(self) -> bool:
+        """
+        Report whether the sidecars still describe what this window shows.
+        サイドカーがこのウインドウの表示内容をなお記述しているかを判定する。
+
+        Returns
+        -------
+        bool
+            True when either the exclusion set or the connection state differs
+            from what was last written.
+            除外集合または連結状態のいずれかが、最後に書き出した内容と異なる
+            場合に True。
+
+        Notes
+        -----
+        The two are one pending state because they are saved by one press.
+        Tracked separately, the pair on disk could describe a combination that
+        was never on screen.
+        両者は 1 回の押下で保存されるため、保留状態も 1 つとして扱う。別々に
+        追跡すると、ディスク上の 2 ファイルが画面に一度も存在しなかった組み合わせを
+        記述し得る。
+
+        A dataset that is not loaded has nothing to compare, and reports clean.
+        読み込まれていないデータセットは比較対象を持たないため、未保存なしと
+        報告する。
+        """
+        if self.current_image is None:
+            return False
+        connect_dirty = (
+            self._connect_saved_key is not None
+            and self._current_connect_key() != self._connect_saved_key
+        )
+        return self._exclusions_dirty or connect_dirty
+
+    def _refresh_curation_button(self) -> None:
+        """
+        Enable the curation controls for the current exclusion and connection state.
+        現在の除外・連結状態に合わせてキュレーション関連の操作部を有効・無効にする。
+
+        Notes
+        -----
+        Undo and the settings window act on the exclusion set, so with an
+        empty one they can only report that there is nothing to do; their
+        enabled state doubles as the at-a-glance indicator that this dataset
+        has exclusions at all. Save follows the combined pending state
+        instead, so an enabled save button is the signal that the files beside
+        this bundle no longer describe what the window is showing.
+        取消と設定ウインドウは除外集合に対する操作であり、空のときは「対象が
+        無い」としか返せない。有効・無効の状態は、このデータセットに除外がある
+        かどうかを一目で示す指標も兼ねる。保存は統合された保留状態に従うため、
+        保存ボタンが有効であること自体が「このバンドル横のファイルがもう画面の
+        表示を記述していない」という合図になる。
+        """
+        state = tk.NORMAL if self._excluded_records else tk.DISABLED
+        for widget in (self._btn_undo_exclusion, self._btn_manage_exclusions):
+            widget.configure(state=state)
+        self._btn_save_curation.configure(
+            state=tk.NORMAL if self._curation_dirty() else tk.DISABLED
+        )
+        self._btn_undo_connect.configure(
+            state=tk.NORMAL if self._connect_history else tk.DISABLED
+        )
+        self._refresh_connect_buttons()
+
+    def _refresh_connect_buttons(self) -> None:
+        """
+        Enable the connection buttons for the current selection.
+        現在の選択状態に合わせて連結ボタンの有効・無効を切り替える。
+
+        Notes
+        -----
+        Manual connection needs one fiber that has somewhere to go, so its
+        button follows the candidate list rather than merely "a row is
+        selected". A button that opens an empty list would make "no candidate
+        here" look like a defect; a disabled one says it before the click.
+        手動連結には、行き先を持つファイバーが 1 本必要である。そのためボタンは
+        「行が選択されている」ことではなく候補一覧に従う。空の一覧を開くボタンは
+        「ここには候補が無い」を不具合のように見せるが、無効なボタンはクリックする
+        前にそれを伝える。
+        """
+        index = self._selected_display_index()
+        self._btn_manual_connect.configure(
+            state=tk.NORMAL if self._candidate_cache.get(index) else tk.DISABLED
+        )
+        # The list window covers every junction in the image, so it opens
+        # whenever anything is connected, whatever row is selected.
+        # 一覧ウインドウは画像内のすべての連結部を扱うため、選択行にかかわらず
+        # 何かが連結されていれば開ける。
+        connected = any(len(c) > 1 for c in self._display_chains())
+        self._btn_disconnect.configure(
+            state=tk.NORMAL if connected else tk.DISABLED
+        )
+
+    def _rebuild_candidate_cache(self) -> None:
+        """
+        Recompute the connection candidates for the measured population.
+        計測対象母集団に対する連結候補を計算し直す。
+
+        Notes
+        -----
+        Computed once per population change rather than once per selection,
+        because the manual connection button has to be right the moment a row
+        is clicked. `connection_candidates_by_index` builds the end geometry
+        and the median heights once for the whole population, which is the same
+        order of work the isolated-fiber test already pays; asking
+        `connection_candidates` per fiber instead rebuilt both `n` times over.
+        選択のたびではなく母集団の変化のたびに 1 度計算する。手動連結ボタンは行が
+        クリックされた瞬間に正しくなければならないためである。
+        `connection_candidates_by_index` は端の幾何と高さ中央値を母集団全体に対し
+        1 度だけ構築するため、孤立ファイバー判定が既に払っているのと同程度の計算量
+        で済む。ファイバーごとに `connection_candidates` を呼ぶと、両者を `n` 回
+        作り直すことになっていた。
+
+        Candidates are computed on `current_fibers`, never on the filtered
+        list: a filter cut is not a fiber's end, so a candidate found at one
+        would offer a connection between objects that exist only inside the
+        filter.
+        候補は `current_fibers` に対して計算し、フィルター後のリストに対しては
+        決して計算しない。フィルターの切断面はファイバーの端ではなく、そこで
+        見つかる候補はフィルターの中にしか存在しない対象どうしの連結を提示して
+        しまう。
+        """
+        if self.current_image is None or len(self.current_fibers) < 2:
+            self._candidate_cache = {}
+            return
+        self._candidate_cache = connection_candidates_by_index(
+            self.current_image, self.current_fibers, self.connect_params,
+        )
+
+    def _refresh_population_views(self) -> None:
+        """
+        Rebuild the table and overview after the measured population changed.
+        計測対象母集団が変化した後に、一覧と全体像を再構築する。
+
+        Notes
+        -----
+        No worker thread and no reanalysis: this is a selection over fibers
+        that are already measured, and the table, overview, detail window, and
+        CSV export all read `_display_fibers`.
+        ワーカースレッドも再解析も不要。既に計測済みのファイバーに対する絞り込み
+        であり、一覧・全体像・個別表示・CSV 出力はいずれも `_display_fibers` を
+        参照するため。
+        """
+        # Row ids are positions in the displayed list, so a stale selection can
+        # point past its end; clear it and let the table re-select.
+        # 行 ID は表示リスト内の位置なので、古い選択は末尾を超えることがある。
+        # いったん解除し、テーブル側で選び直させる。
+        self._sel_idx = None
+        self._sel_indices = []
+        self._rebuild_candidate_cache()
+        self._populate_fiber_table(self._display_fibers())
+        self._overview_bg_drawn = False
+        self._rebuild_overview_bg()
+        self._afm_canvas.draw_idle()
+
+        children = self.fiber_tree.get_children()
+        if children:
+            self.fiber_tree.selection_set(children[0])
+            self.fiber_tree.focus(children[0])
+            # Programmatic re-selection, so keep the current pan/zoom view.
+            # プログラムによる選び直しのため、現在のパン/ズームを維持する。
+            self._on_fiber_select(follow_view=False)
+
+    def _recurate_population(self) -> None:
+        """
+        Rebuild the measured population after the curation changed.
+        キュレーションが変化した後に、計測対象の母集団を組み立て直す。
+
+        Notes
+        -----
+        Exclusions act on the fragments before connection, so the population is
+        rebuilt from `current_fragments` instead of being filtered. Tracing is
+        not repeated — that is why the fragments are kept.
+        除外は連結より前に断片へ作用するため、母集団は絞り込みではなく
+        `current_fragments` から組み立て直す。追跡はやり直さない（断片を保持して
+        いるのはそのためである）。
+
+        This runs inline even with a connection applied, with no worker thread
+        or progress bar: no search is run here, and a recorded plan only has
+        to dock the chains it names, which costs what the kink detection over
+        those tracks costs.
+        連結が適用されている場合でも、この処理はワーカースレッドや進捗バーを使わず
+        その場で実行する。ここでは探索を行わず、記録済みプランは指定された連鎖を
+        繋ぐだけでよく、その費用はそれらのトラックに対する kink 検出と同程度で
+        ある。
+
+        A split is reported, because a chain that came apart is a fibril the
+        user connected and is no longer seeing.
+        分割は報告する。割れた連鎖は、ユーザーが連結したにもかかわらず今は見えて
+        いないフィブリルだからである。
+        """
+        if self.current_image is None or not self.current_fragments:
+            self._refresh_population_views()
+            return
+
+        anchors = [(r["x"], r["y"]) for r in self._excluded_records]
+        result = curate_fibers(
+            self.current_image, self.current_fragments,
+            exclude_anchors=anchors,
+            plan=self.connect_plan,
+        )
+        if result.plan_splits:
+            self._log(_(
+                "除外により、連結したフィブリル {n} 本が分割されました"
+                "（断片 {m} 本が除外対象）。"
+            ).format(n=result.plan_splits, m=result.plan_missing))
+        self._apply_curated(result)
+
+    def _apply_curated(self, result) -> None:
+        """
+        Install a rebuilt population and refresh everything that reads it.
+        組み立て直した母集団を反映し、それを参照する表示を更新する。
+
+        Parameters
+        ----------
+        result
+            Rebuilt measurement whose `fibers` replace the current population.
+            `fibers` が現在の母集団を置き換える、組み立て直した計測結果。
+        """
+        self.current_fibers = list(result.fibers)
+        self._fiber_stats = table_row_values(result)
+        self._install_population()
+
+    def _install_population(self) -> None:
+        """
+        Refresh the views after `current_fibers` was replaced.
+        `current_fibers` を差し替えた後に表示を更新する。
+
+        Notes
+        -----
+        A height filter holds a list derived from the previous population, so
+        it is re-applied rather than reused; it refreshes the views itself.
+        高さフィルターは差し替え前の母集団から導かれたリストを保持しているため、
+        再利用せず適用し直す。表示の更新はフィルター側が行う。
+
+        An open connection list is refilled last, because its rows name the
+        fibrils of the population just installed.
+        連結一覧ウインドウが開いていれば最後に作り直す。その行は、いま反映した
+        母集団のフィブリルを指すためである。
+        """
+        if self._filter_active:
+            self._apply_filter()
+        else:
+            self._refresh_population_views()
+        self._refresh_connection_list()
+
+    def _commit_exclusions(self) -> None:
+        """
+        Apply an exclusion-set change in memory and record whether it is saved.
+        除外集合の変更をメモリ上に反映し、保存済みかどうかを記録する。
+
+        Notes
+        -----
+        The change takes effect in the table, the overview, and the CSV export
+        immediately, so the result of a judgement is visible at once; only the
+        sidecar waits for an explicit save. Nothing reaches disk here.
+        変更は一覧・全体像・CSV 出力へ即座に反映されるため、判断の結果はすぐ
+        目に見える。明示的な保存を待つのはサイドカーだけである。ここでは
+        ディスクへの書き込みを一切行わない。
+
+        The unsaved flag is a comparison against the set on disk, not a mark
+        that something was touched: excluding and adding, undoing, restoring
+        and clearing all arrive here, so a set walked back to what was saved
+        has nothing left to write and must not be announced as pending.
+        未保存フラグは「触った」という印ではなく、ディスク上の集合との比較結果で
+        ある。除外の追加・取消・個別解除・全解除はいずれもここを通るため、保存
+        済みの状態まで戻した集合には書き出すものが残っておらず、保留中として
+        知らせてはならない。
+
+        Exclusions act on the fragments, before reconnection, so the measured
+        population has to be rebuilt rather than merely re-filtered.
+        除外は再結合より前に断片へ作用するため、計測対象の母集団は絞り直しでは
+        なく組み立て直す必要がある。
+        """
+        self._exclusions_dirty = (
+            exclusion_state_key(self._excluded_records)
+            != self._exclusions_saved_key
+        )
+        self._refresh_curation_button()
+        self._recurate_population()
+
+    def _on_save_curation(self) -> bool:
+        """
+        Write the exclusion set and the connection result in one action.
+        除外集合と連結結果を 1 回の操作で書き出す。
+
+        Returns
+        -------
+        bool
+            True when both files were written (or the exclusion file removed),
+            False when either write failed. The caller uses this to decide
+            whether it is safe to leave the dataset.
+            両ファイルの書き出し（または除外ファイルの削除）に成功した場合は
+            True、いずれかが失敗した場合は False。呼び出し側はこれを見て、
+            データセットを離れてよいか判断する。
+
+        Notes
+        -----
+        Both sidecars are written together and there is no way to write only
+        one, because they are read together: `lib.measure.curate_fibers`
+        applies the exclusions to the fragments and then connects the
+        survivors, so a pair recorded at different moments describes a
+        population that was never on screen. Saving them separately produced
+        exactly that -- 29 aggregated fibrils against 56 displayed fragments,
+        with nothing to say so.
+        2 つのサイドカーは常にまとめて書き出し、片方だけを書く手段は設けない。
+        読む側がまとめて読むためである。`lib.measure.curate_fibers` は除外を断片へ
+        適用してから残りを連結するので、別々の時点で記録された組は画面に一度も
+        存在しなかった母集団を記述する。実際、別々に保存できた時点では、表示中の
+        断片 56 本に対して集計側が 29 本のフィブリルを数え、それを知らせるものが
+        何も無かった。
+
+        An exclusion set that became empty removes its file rather than
+        writing an empty list, so "no sidecar" always means "nothing
+        excluded". The connection file is kept either way; see
+        `lib.connect_selection.save_connect_plan` for why the two differ.
+        空になった除外集合は空リストを書かずファイルを削除する。これにより
+        「サイドカーが無い」は常に「除外なし」を意味する。連結ファイルはどちらの
+        場合も残す。両者が異なる理由は
+        `lib.connect_selection.save_connect_plan` を参照。
+
+        The exclusion file is written first. If the connection write then
+        fails, the baselines are left untouched, so the button stays enabled
+        and the pending state still describes real work; a partial write is
+        reported rather than recorded as done.
+        除外ファイルを先に書く。続く連結の書き出しが失敗した場合は基準値を更新
+        しないため、ボタンは有効なままで保留状態は実際に残っている作業を示し
+        続ける。部分的な書き出しは、完了として記録せず報告する。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return False
+
+        bundle_name = os.path.basename(self.current_stem) + BUNDLE_EXT
+        try:
+            save_exclusions(
+                self._exclusion_path(), bundle_name, self._excluded_records,
+            )
+        except Exception as e:
+            messagebox.showerror(
+                _("保存失敗"),
+                _("除外ファイルを保存できませんでした:\n{err}").format(err=e),
+            )
+            return False
+
+        # The plan is written with the thresholds now in the settings window
+        # and the fingerprint of the skeleton it was built on, so a later read
+        # can tell a re-analyzed bundle from an untouched one.
+        # プランは、現在設定ウインドウにあるしきい値と、構築元となった骨格の指紋
+        # を添えて書き出す。後から読むときに、再解析されたバンドルと手つかずの
+        # バンドルを区別できるようにするためである。
+        plan = ConnectionPlan(
+            chains=self.connect_plan.chains,
+            params=self.connect_params,
+            skeleton_digest=self._skeleton_digest,
+            fragment_count=len(self.current_fragments),
+        )
+        try:
+            save_connect_plan(self._connect_path(), bundle_name, plan)
+        except Exception as e:
+            messagebox.showerror(
+                _("保存失敗"),
+                _("連結ファイルを保存できませんでした:\n{err}").format(err=e),
+            )
+            return False
+        self.connect_plan = plan
+
+        if self._excluded_records:
+            self._log(_("除外を保存しました（{n} 件）: {path}").format(
+                n=len(self._excluded_records),
+                path=os.path.basename(self._exclusion_path()),
+            ))
+        else:
+            self._log(_("除外が無くなったため、除外ファイルを削除しました: {path}").format(
+                path=os.path.basename(self._exclusion_path()),
+            ))
+        if plan.chains:
+            self._log(_(
+                "連結を保存しました（フィブリル {n} 本 / 断片 {m} 本）: {path}"
+            ).format(
+                n=len(plan.chains), m=plan.joined_fragment_count(),
+                path=os.path.basename(self._connect_path()),
+            ))
+        else:
+            self._log(_("連結を保存しました（連結なし）: {path}").format(
+                path=os.path.basename(self._connect_path()),
+            ))
+
+        # What was just written becomes the baseline for later comparisons.
+        # 今書き出した内容が、以後の比較の基準になる。
+        self._exclusions_dirty = False
+        self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
+        self._connect_saved_key = self._current_connect_key()
+        self._refresh_curation_button()
+        return True
+
+    def _confirm_unsaved_curation(self) -> bool:
+        """
+        Offer to save unsaved curation before leaving the current dataset.
+        現在のデータセットを離れる前に、未保存のキュレーションの保存可否を確認する。
+
+        Returns
+        -------
+        bool
+            True when it is safe to proceed, False when the user cancelled.
+            続行してよい場合は True、ユーザーが中止した場合は False。
+
+        Notes
+        -----
+        Manual saving is only safe if leaving cannot silently drop the work,
+        so every path out of a dataset — selecting another one, changing the
+        folder, closing the window — goes through here.
+        手動保存が成立するのは、離脱によって作業が黙って失われない場合に限る。
+        そのため、データセットから出る全ての経路（別データセットの選択、フォルダ
+        変更、ウインドウ終了）はここを通す。
+
+        The connection state is covered as well as the exclusion set, so a
+        dataset switch cannot drop an unsaved connection change without a word.
+        除外集合だけでなく連結状態も対象とする。未保存の連結変更が
+        データセット切替で黙って失われないようにするためである。
+
+        Nothing is asked when both match the sidecars, which is what an
+        exclusion followed by its undo leaves behind: there would be no
+        difference to save and none to discard.
+        両方がサイドカーと一致するときは何も尋ねない。除外してから取り消した後は
+        この状態であり、保存すべき差分も破棄すべき差分も存在しない。
+        """
+        if not self._curation_dirty():
+            return True
+
+        answer = messagebox.askyesnocancel(
+            _("未保存のキュレーション"),
+            _("除外・連結に未保存の変更があります（除外 {n} 件）。保存しますか？\n"
+              "「いいえ」で破棄、「キャンセル」で操作を中止します。").format(
+                n=len(self._excluded_records)
+            ),
+        )
+        if answer is None:
+            return False
+        if answer:
+            return self._on_save_curation()
+
+        self._log(_("未保存のキュレーションを破棄しました。"))
+        # The discarded state stays in memory until the next load replaces it,
+        # so it also becomes the baseline; otherwise the next edit would be
+        # compared against files the user has just declined to write.
+        # 破棄された状態は次の読み込みで置き換わるまでメモリ上に残るため、これも
+        # 基準として扱う。そうしなければ、次の編集を「ユーザーが今まさに書かない
+        # と決めたファイル」と比較することになる。
+        self._exclusions_dirty = False
+        self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
+        self._connect_saved_key = self._current_connect_key()
+        return True
+
+    def _on_close(self) -> None:
+        """
+        Close the window, offering to save unsaved curation first.
+        未保存のキュレーションの保存を確認したうえでウインドウを閉じる。
+        """
+        if not self._confirm_unsaved_curation():
+            return
+        self.destroy()
+
+    def _on_undo_last_exclusion(self) -> None:
+        """
+        Undo the most recent exclusion for the current dataset.
+        現在のデータセットで最後に行った除外を取り消す。
+
+        Notes
+        -----
+        Excluding is one click, so undoing must be too. Pressing this
+        repeatedly walks back through the exclusions in reverse order, because
+        the records keep the order they were added in and the sidecar
+        round-trips that order.
+        除外が 1 クリックである以上、取り消しも 1 クリックでなければならない。
+        繰り返し押すと追加した逆順にさかのぼる。レコードは追加順を保持し、
+        サイドカーもその順序を保って読み書きされるためである。
+
+        The unit is one exclusion click, not one record: excluding a connected
+        fibril writes an anchor per constituent fragment, and taking back only
+        the last of them would leave that fibril partly excluded.
+        取り消しの単位はレコード 1 件ではなく除外クリック 1 回である。連結済み
+        フィブリルの除外は構成断片ごとにアンカーを書くため、末尾 1 件だけを戻すと
+        そのフィブリルが部分的に除外されたまま残ってしまう。
+        """
+        if not self._excluded_records:
+            messagebox.showinfo(_("情報"), _("取り消せる除外がありません。"))
+            return
+        count = self._exclusion_groups.pop() if self._exclusion_groups else 1
+        count = max(1, min(count, len(self._excluded_records)))
+        removed = self._excluded_records[-count:]
+        del self._excluded_records[-count:]
+        if count == 1:
+            self._log(_("直前の除外を取り消しました: 位置 ({x}, {y})").format(
+                x=removed[0]["x"], y=removed[0]["y"],
+            ))
+        else:
+            self._log(_(
+                "直前の除外を取り消しました: {n} 件の記録"
+            ).format(n=count))
+        self._commit_exclusions()
+
+
+    def _on_exclude_selected(self) -> None:
+        """
+        Exclude every selected fiber from measurement and export.
+        選択中の全ファイバーを計測・出力の対象から除外する。
+
+        Notes
+        -----
+        One anchor is recorded per constituent fragment of each fiber, so that
+        excluding a connected fibril removes all of it; `lib.fiber_selection`
+        explains why the fibril's own midpoint is not enough.
+        各ファイバーの構成断片ごとに 1 つのアンカーを記録し、連結済みフィブリルを
+        除外したときにその全体が取り除かれるようにする。フィブリル自身の中点では
+        不十分な理由は `lib.fiber_selection` に記載している。
+
+        The whole selection becomes one undo step. Debris and scan-line
+        artifacts are judged in groups while looking at the overview, so
+        undoing a mis-click must take back the same act the user performed,
+        not the last anchor that act happened to write.
+        選択全体で 1 回分の取り消し単位とする。ゴミや走査線アーティファクトは
+        全体像を見ながらまとめて判断するものであり、誤クリックの取り消しは、
+        その操作がたまたま最後に書いたアンカー 1 件ではなく、ユーザーが行った
+        操作そのものを戻さなければならない。
+        """
+        fibers = self._selected_fibers()
+        if not fibers:
+            messagebox.showinfo(_("情報"), _("除外するファイバーを選択してください。"))
+            return
+
+        anchors = []
+        for fiber in fibers:
+            anchors.extend(constituent_anchors(fiber, self.current_fragments))
+        for x, y in anchors:
+            self._excluded_records.append({"x": x, "y": y, "note": ""})
+        self._exclusion_groups.append(len(anchors))
+
+        if len(fibers) == 1:
+            self._log(_(
+                "ファイバーを除外しました: 位置 ({x}, {y}) / 長さ {length:.0f} nm"
+            ).format(x=anchors[0][0], y=anchors[0][1], length=fibers[0].length))
+        else:
+            self._log(_(
+                "ファイバーを {n} 本除外しました（合計長さ {length:.0f} nm）"
+            ).format(n=len(fibers), length=sum(f.length for f in fibers)))
+        self._commit_exclusions()
+
+    def _on_exclude_non_isolated(self) -> None:
+        """
+        Exclude every fiber whose whole length could not be measured.
+        全長を計測できなかったファイバーをすべて除外する。
+
+        Notes
+        -----
+        The same act as "選択を除外", decided by `lib.measure.isolated_fiber_flags`
+        instead of by pointing at rows: a fiber cut where it crosses another
+        one, a fiber running off the scan, or one the connector can see a
+        continuation past has a truncated length rather than a short one.
+        Recording it as an exclusion is what makes the judgement auditable in
+        「除外設定」, undoable in one press, and persistent in the sidecar,
+        exactly like a hand-picked one.
+        「選択を除外」と同じ操作であり、対象を行で指す代わりに
+        `lib.measure.isolated_fiber_flags` が判定する。他のファイバーとの交差部で
+        切断されたファイバー、走査範囲の外へ出ていくファイバー、連結器から見て
+        続きのあるファイバーは、長さが「短い」のではなく「切り詰められている」。
+        これを除外として記録することで、手で選んだ除外と同じように「除外設定」
+        で監査でき、1 回の取消で戻せ、サイドカーに残る。
+
+        The verdict is taken on `current_fibers`, never on `_display_fibers`.
+        With a height filter active the latter holds sub-segments cut out of a
+        fibril, whose ends are the filter's cuts rather than the fiber's own,
+        and "was this measured over its whole length?" has no meaning for them.
+        Deciding on the measured population instead lets the height filter be
+        applied to the isolated fibers afterwards.
+        判定は `_display_fibers` ではなく必ず `current_fibers` に対して行う。高さ
+        フィルターが有効なとき前者はフィブリルから切り出された部分区間を保持して
+        おり、その端はファイバー本来の端ではなくフィルターの切断面であるため、
+        「全長を計測できたか」という問い自体が成立しない。計測対象の母集団に対して
+        判定することで、孤立ファイバーへ後から高さフィルターをかけられる。
+
+        Nothing may be connected yet. Isolation is defined on the fragments as
+        traced, and reconnection joins a fiber across a crossing into the
+        network so that it stops being isolated. So a plan holding any chain
+        makes this refuse and point at 「連結を解除」, rather than taking the
+        connection apart and re-analyzing behind the user's back: the chains
+        are a decision they made, and only they can say it should go.
+        連結が 1 件も無い状態でなければならない。孤立は追跡された状態の断片に対
+        して定義され、再結合は交差を越えてファイバーをネットワークへつなぐため、
+        そのファイバーは孤立でなくなる。したがって連鎖を 1 本でも持つプランがある
+        ときは実行を拒否し、「連結を解除」を案内する。ユーザーの知らないところで
+        連結を解いて再解析することはしない。連鎖はユーザーが下した決定であり、
+        それを取り消してよいと言えるのは本人だけだからである。
+        """
+        if self.current_image is None or not self.current_fibers:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+
+        if self.connect_plan.chains:
+            messagebox.showinfo(
+                _("情報"),
+                _("「連結を解除」ですべての連結を解除してから実行してください。\n"
+                  "孤立かどうかは連結前の断片に対して定義されます。連結は交差を"
+                  "越えてファイバーをつなぐため、孤立ファイバーがネットワークへ"
+                  "取り込まれ、孤立と判定されなくなります。\n"
+                  "連結と本操作は、断片化への対処として互いに排他的な方法です。"),
+            )
+            return
+
+        # Pass the connection settings the user actually has, so this and the
+        # connection feature agree on what counts as a continuation.
+        # ユーザーが実際に設定している連結パラメータを渡し、何を「続き」とみなすか
+        # について本判定と連結機能の判断を一致させる。
+        flags = isolated_fiber_flags(
+            self.current_image, self.current_fibers, self.connect_params,
+        )
+        targets = [f for f, keep in zip(self.current_fibers, flags) if not keep]
+        total = len(self.current_fibers)
+        if not targets:
+            messagebox.showinfo(_("情報"), _(
+                "除外対象がありません。{n} 本すべてが孤立と判定されました。"
+            ).format(n=total))
+            return
+
+        # Confirmed first because this is a committed edit, not a view toggle,
+        # and on a dense scan it removes nearly the whole population. The count
+        # is in the question so the size of the act is visible before it runs.
+        # 表示の切り替えではなく確定的な編集であり、密な走査像では母集団のほぼ
+        # 全部を取り除くため、先に確認する。操作の規模が実行前に見えるよう件数を
+        # 問い合わせ文に含める。
+        if not messagebox.askyesno(_("確認"), _(
+            "全長を計測できなかったファイバー {n} 本を除外します"
+            "（残り {rest} 本）。よろしいですか？"
+        ).format(n=len(targets), rest=total - len(targets))):
+            return
+
+        anchors = []
+        for fiber in targets:
+            anchors.extend(constituent_anchors(fiber, self.current_fragments))
+        # The note distinguishes these from fibers rejected by eye, so the
+        # exclusion window and the sidecar still say why each one went.
+        # このメモにより目視で棄却したファイバーと区別でき、除外ウインドウと
+        # サイドカーのどちらでも除外理由が分かる。
+        for x, y in anchors:
+            self._excluded_records.append({"x": x, "y": y, "note": "not isolated"})
+        # One press is one undo step, as for a multi-row "選択を除外".
+        # 1 回の押下を 1 回分の取り消し単位とする（複数行の「選択を除外」と同じ）。
+        self._exclusion_groups.append(len(anchors))
+
+        self._log(_(
+            "全長を計測できなかったファイバーを {n} 本除外しました"
+            "（残り {rest} / {total} 件）。"
+            "他のファイバーと交差・接触せず、画像の端にも達しておらず、"
+            "連結相手も見つからないファイバーだけが残ります。"
+        ).format(n=len(targets), rest=total - len(targets), total=total))
+        # In a dense network almost every fiber reaches a crossing, so a small
+        # remainder is the expected outcome, not a detection failure.
+        # 密なネットワーク像ではほぼ全ファイバーが交差に達するため、残る本数が
+        # 少ないのは想定どおりの結果であり、検出失敗ではない。
+        if (total - len(targets)) * 4 < total:
+            self._log(_(
+                "注意: 交差に達したファイバーを全て除外したため、"
+                "残った本数が少なくなっています。"
+            ))
+        self._commit_exclusions()
+
+    def _on_manage_exclusions(self) -> None:
+        """
+        Open the window listing this dataset's exclusions.
+        このデータセットの除外一覧ウィンドウを開く。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        if not self._excluded_records:
+            messagebox.showinfo(_("情報"), _("除外されたファイバーはありません。"))
+            return
+        ExclusionWindow(self)
+
+    def _show_column_help(self) -> None:
+        """
+        Open the fiber-table column explanations, or raise them if open.
+        ファイバー一覧の計測値の説明を開く。開いていれば前面に出す。
+        """
+        window = getattr(self, "_column_help_window", None)
+        if window is not None and window.winfo_exists():
+            window.deiconify()
+            window.lift()
+            window.focus_set()
+            return
+        self._column_help_window = ColumnHelpWindow(
+            self, tuple(self.fiber_tree.cget("columns")),
+        )
+
+    def _on_region_select(self) -> None:
+        """
+        Start, or cancel, selecting fibers by dragging a rectangle on the overview.
+        全体像上の矩形ドラッグによるファイバー選択を開始、または取りやめる。
+
+        Notes
+        -----
+        The mode ends after one rectangle, so a left drag on the overview goes
+        back to meaning pan or zoom without the user having to remember to
+        switch it off. Pan and zoom are switched off here because they take the
+        same drag: while either holds the canvas, the selector never sees it.
+        矩形を 1 つ描くとモードは終わる。ユーザーが解除を覚えておかなくても、
+        全体像の左ドラッグはパン・ズームの意味に戻る。パン・ズームをここで解除
+        するのは同じドラッグを使うためであり、どちらかがキャンバスを占有して
+        いる間はセレクタにドラッグが届かない。
+        """
+        if self._region_selector is not None:
+            self._end_region_select()
+            self._log(_("範囲選択を取りやめました。"))
+            return
+        if self.current_image is None or not self._display_fibers():
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        toolbar = self._afm_toolbar
+        if toolbar.mode == "pan/zoom":
+            toolbar.pan()
+        elif toolbar.mode == "zoom rect":
+            toolbar.zoom()
+        self._arm_region_selector()
+        self._log(_(
+            "AFM 全体像の上をドラッグして範囲を指定してください。"
+            "Esc キーで取りやめます。"
+        ))
+
+    def _arm_region_selector(self) -> None:
+        """
+        Attach a fresh rectangle selector to the overview axes.
+        全体像の軸に新しい矩形セレクタを取り付ける。
+
+        Notes
+        -----
+        Also called after every background rebuild while the mode is active:
+        the rebuild clears the axes, which removes the selector's rectangle
+        from them, so the old selector would draw nothing.
+        モード中は背景の再構築のたびにも呼ぶ。再構築は軸をクリアし、セレクタの
+        矩形も軸から取り除かれるため、古いセレクタでは何も描かれない。
+
+        The modifier keys the selector would otherwise interpret are disabled:
+        by default ctrl draws the rectangle centered on the press point, while
+        here ctrl means "add to the selection".
+        セレクタが本来解釈する修飾キーは無効にする。既定では Ctrl で押下点を
+        中心とする矩形になるが、ここでの Ctrl は「選択に追加」を意味する。
+        """
+        self._disconnect_region_selector()
+        self._region_selector = RectangleSelector(
+            self._afm_ax, self._on_region_selected,
+            useblit=True, button=[1], interactive=False,
+            minspanx=3, minspany=3, spancoords="pixels",
+            # "disabled" is a name no key event carries; an empty string would
+            # match an event whose key is unknown.
+            # "disabled" はどのキーイベントも持たない名前である。空文字列だと
+            # キー名不明のイベントに一致してしまう。
+            state_modifier_keys={state: "disabled" for state in
+                                 ("move", "clear", "square", "center", "rotate")},
+            props={"edgecolor": "cyan", "facecolor": "cyan", "alpha": 0.25,
+                   "fill": True, "linewidth": 1.5},
+        )
+        self._afm_canvas.get_tk_widget().configure(cursor="crosshair")
+
+    def _disconnect_region_selector(self) -> None:
+        """
+        Detach the current rectangle selector, if any, from the overview.
+        現在の矩形セレクタがあれば全体像から切り離す。
+        """
+        selector = self._region_selector
+        self._region_selector = None
+        if selector is None:
+            return
+        selector.set_active(False)
+        selector.disconnect_events()
+        for artist in selector.artists:
+            try:
+                artist.remove()
+            except (ValueError, NotImplementedError):
+                # Already gone with a cleared axes.
+                # 軸のクリアで既に取り除かれている。
+                pass
+
+    def _end_region_select(self) -> None:
+        """
+        Leave region-selection mode and restore the overview cursor.
+        範囲選択モードを抜け、全体像のカーソルを元に戻す。
+        """
+        was_active = self._region_selector is not None
+        self._disconnect_region_selector()
+        self._afm_canvas.get_tk_widget().configure(cursor="")
+        if was_active:
+            self._afm_canvas.draw_idle()
+
+    def _on_region_escape(self, _event=None) -> None:
+        """
+        Cancel region selection when Esc is pressed during it.
+        範囲の指定中に Esc が押されたら範囲選択を取りやめる。
+        """
+        if self._region_selector is None:
+            return
+        self._end_region_select()
+        self._log(_("範囲選択を取りやめました。"))
+
+    def _on_region_selected(self, press, release) -> None:
+        """
+        Select every displayed fiber that the drawn rectangle touches.
+        描いた矩形にかかる表示中の全ファイバーを選択する。
+
+        Parameters
+        ----------
+        press, release
+            Matplotlib mouse events at the two corners of the rectangle, in
+            the overview's display units.
+            矩形の 2 隅での matplotlib マウスイベント。座標は全体像の表示単位。
+        """
+        # Tear the selector down after it has finished handling this release;
+        # removing its artists from inside its own callback would leave it
+        # drawing artists that are no longer on the axes.
+        # セレクタがこの離上イベントの処理を終えてから取り外す。自身の
+        # コールバック内で矩形を取り除くと、軸に無い図形を描こうとしてしまう。
+        self.after_idle(self._end_region_select)
+        if None in (press.xdata, press.ydata, release.xdata, release.ydata):
+            return
+        x0, x1 = sorted((press.xdata, release.xdata))
+        y0, y1 = sorted((press.ydata, release.ydata))
+        gui_event = getattr(release, "guiEvent", None)
+        # Tk sets bit 0x0004 of the event state while ctrl is held.
+        # Tk は Ctrl 押下中にイベント状態のビット 0x0004 を立てる。
+        additive = bool(gui_event is not None and int(gui_event.state) & 0x0004)
+
+        hits = self._fibers_in_region(x0, x1, y0, y1)
+        if not hits:
+            self._log(_("範囲内にファイバーがありません。"))
+            return
+        iids = [str(i) for i in hits]
+        # The virtual select event is queued and handled before idle
+        # callbacks, so the flag covers exactly the one it causes.
+        # 選択の仮想イベントはキューに入り、アイドル処理より先に処理されるため、
+        # フラグが及ぶのはこの操作が起こすイベントだけである。
+        self._keep_view_on_select = True
+        self.after_idle(self._clear_keep_view_on_select)
+        if additive:
+            self.fiber_tree.selection_add(iids)
+        else:
+            self.fiber_tree.selection_set(iids)
+        self.fiber_tree.focus(iids[0])
+        self.fiber_tree.see(iids[0])
+        total = len(self.fiber_tree.selection())
+        self._log(_(
+            "範囲にかかるファイバー {n} 本を選択しました（選択中 {total} 本）。"
+            "全体像の枠で確認してから「選択を除外」を押してください。"
+        ).format(n=len(hits), total=total))
+
+    def _clear_keep_view_on_select(self) -> None:
+        """
+        Let the next fiber selection pan the overview again.
+        次のファイバー選択で全体像が再びパンできるようにする。
+        """
+        self._keep_view_on_select = False
+
+    def _fibers_in_region(
+        self, x0: float, x1: float, y0: float, y1: float,
+    ) -> List[int]:
+        """
+        Return the displayed fibers with any centerline point inside a rectangle.
+        矩形内に中心線の点が 1 つでもある表示中のファイバーを返す。
+
+        Parameters
+        ----------
+        x0, x1, y0, y1
+            Rectangle bounds in the overview's display units, ``x0 <= x1`` and
+            ``y0 <= y1``.
+            全体像の表示単位での矩形の範囲。``x0 <= x1``、``y0 <= y1``。
+
+        Returns
+        -------
+        list of int
+            Positions in `_display_fibers`, which are the fiber-table row ids.
+            `_display_fibers` 内の位置。ファイバー一覧の行 ID と同じである。
+
+        Notes
+        -----
+        The test is on the centerline the overview draws, with the same
+        pixel-center offset, because the user aims at what is on screen. It
+        only chooses rows: what gets recorded on exclusion is still the
+        skeleton-pixel anchors `constituent_anchors` derives.
+        判定には全体像が描く中心線を、同じ画素中心の補正付きで使う。ユーザーは
+        画面上に見えているものを狙うためである。ここで決まるのは行の選択だけで
+        あり、除外時に記録されるのは従来どおり `constituent_anchors` が導く
+        スケルトン画素のアンカーである。
+        """
+        x_scale, y_scale, _unit = self._get_extent_scale_xy_and_unit()
+        h_px, w_px = self.current_image.calibrated_image.shape[:2]
+        x_spp = x_scale / w_px
+        y_spp = y_scale / h_px
+        hits = []
+        for i, fiber in enumerate(self._display_fibers()):
+            x, y, _h, _w, _unused = fiber.data
+            fx = (np.asarray(fiber.xtrack, dtype=float) + x + 0.5) * x_spp
+            fy = (np.asarray(fiber.ytrack, dtype=float) + y + 0.5) * y_spp
+            inside = (fx >= x0) & (fx <= x1) & (fy >= y0) & (fy <= y1)
+            if np.any(inside):
+                hits.append(i)
+        return hits
 
     def _current_fiber(self) -> Optional[Fiber]:
         """
-        Return the currently selected fiber, or ``None`` if no fiber is selected.
-        現在選択中の Fiber を返し、未選択なら ``None`` を返す。
+        Return the focused fiber, or ``None`` if no fiber is focused.
+        フォーカス中の Fiber を返し、未選択なら ``None`` を返す。
+
+        Notes
+        -----
+        One fiber even while several rows are selected, because everything
+        that calls this shows or names a single object: the detail window, the
+        zoom, the export filename.
+        複数行が選択されていても 1 本を返す。本メソッドの呼び出し元（個別表示・
+        ズーム・出力ファイル名）はいずれも単一の対象を表示または命名するため
+        である。
         """
         if self._sel_idx is None:
             return None
@@ -1750,6 +3966,81 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         if self._sel_idx >= len(fibers):
             return None
         return fibers[self._sel_idx]
+
+    def _selected_fibers(self) -> List[Fiber]:
+        """
+        Return every fiber the table currently has selected, in table order.
+        一覧テーブルで現在選択中の全 Fiber を、テーブル順で返す。
+
+        Returns
+        -------
+        list of Fiber
+            Selected fibers; the focused fiber alone when nothing else is
+            selected, and empty when the selection is stale or empty.
+            選択中のファイバー列。他に選択が無ければフォーカス中の 1 本のみ、
+            選択が空または古い場合は空リスト。
+
+        Notes
+        -----
+        Row ids are positions in `_display_fibers`, so a selection recorded
+        before the population changed can point past its end; those entries are
+        dropped rather than raising, because the table re-selects on its own
+        after every rebuild.
+        行 ID は `_display_fibers` 内の位置なので、母集団が変わる前に記録された
+        選択は末尾を超えることがある。テーブルは再構築のたびに自ら選び直すため、
+        そうした項目は例外にせず取り除く。
+        """
+        fibers = self._display_fibers()
+        return [fibers[i] for i in self._sel_indices if 0 <= i < len(fibers)]
+
+    def _selected_display_indices(self) -> List[int]:
+        """
+        Return the selected rows as positions in the measured population.
+        選択中の行を、計測対象母集団での位置として返す。
+
+        Returns
+        -------
+        list of int
+            Positions in `current_fibers`, which is the list the connection
+            plan indexes into. Empty while a height filter is active, because
+            the rows then name sub-segments cut out of a fibril rather than
+            the fibril itself.
+            `current_fibers` 内の位置。連結プランがインデックスで参照するのは
+            このリストである。高さフィルターが有効な間は空を返す。そのとき行が
+            指すのはフィブリルそのものではなく、そこから切り出された部分区間で
+            あるためである。
+
+        Notes
+        -----
+        Connecting is an act on whole fibers, so it is refused rather than
+        approximated while the displayed rows are filter cuts. This is the
+        same reasoning that keeps "非孤立を除外" off the filtered list: a cut
+        end is not a fiber's end, and a connection made to one would record a
+        join between objects that do not exist outside the filter.
+        連結はファイバー全体に対する操作であるため、表示行がフィルターの切断片で
+        ある間は近似せず拒否する。「非孤立を除外」をフィルター後のリストに対して
+        行わないのと同じ理屈である。切断面はファイバーの端ではなく、そこへの連結
+        はフィルターの外では存在しない対象どうしの結合を記録してしまう。
+        """
+        if self._filter_active:
+            return []
+        n = len(self.current_fibers)
+        return [i for i in self._sel_indices if 0 <= i < n]
+
+    def _selected_display_index(self) -> Optional[int]:
+        """
+        Return the single selected fiber's position, or ``None``.
+        単一選択されたファイバーの位置を返す。該当しなければ ``None``。
+
+        Notes
+        -----
+        A manual connection needs exactly one fiber, because the second one is
+        chosen from its candidate list rather than from the table.
+        手動連結にはちょうど 1 本が必要である。相手はテーブルではなく候補一覧から
+        選ぶためである。
+        """
+        indices = self._selected_display_indices()
+        return indices[0] if len(indices) == 1 else None
 
     # =========================================================================
     # Drawing: AFM overview
@@ -1854,10 +4145,34 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._overview_boxes.append(box)
             self._overview_labels.append(label)
 
-        kp_x, kp_y = self.current_image.all_kink_coordinates
-        if len(kp_x) > 0:
-            ax.scatter(kp_x * x_spp, kp_y * y_spp,
+        # Kinks of the fibers drawn, at their points on each fiber's line and
+        # centered in their pixels as in the fiber view. The bundle's own copy
+        # sits at skeleton pixels and cannot show a reconnected fibril's
+        # kinks, so the overview would disagree with the fiber it frames.
+        # Bends not judged next to an end are hollow grey, as in the fiber view.
+        # 描画するファイバーのキンクを、各ファイバーの線上の点に、ファイバー表示と
+        # 同じ画素中心補正を掛けて描く。バンドル自身の写しはスケルトン画素にあり、
+        # 再結合フィブリルのキンクも示せないため、全体像が枠で囲んだファイバーと
+        # 食い違ってしまう。端のそばで判定しなかった折れは、ファイバー表示と同じく
+        # 灰色の中空で描く。
+        kink_points, unjudged_points = [], []
+        for _disp_i, f in labeled_fibers:
+            ox, oy = f.data[0] + 0.5, f.data[1] + 0.5
+            if len(f.kink_indices) > 0:
+                kink_points.append(np.column_stack([
+                    f.xtrack[f.kink_indices] + ox, f.ytrack[f.kink_indices] + oy]))
+            unjudged = getattr(f, "unjudged_indices", None)
+            if unjudged is not None and len(unjudged) > 0:
+                unjudged_points.append(np.column_stack([
+                    f.xtrack[unjudged] + ox, f.ytrack[unjudged] + oy]))
+        if kink_points:
+            pts = np.vstack(kink_points)
+            ax.scatter(pts[:, 0] * x_spp, pts[:, 1] * y_spp,
                        c="cyan", s=4, alpha=0.7, linewidths=0)
+        if unjudged_points:
+            pts = np.vstack(unjudged_points)
+            ax.scatter(pts[:, 0] * x_spp, pts[:, 1] * y_spp,
+                       s=6, facecolors="none", edgecolors="0.6", linewidths=0.6)
 
         # Use the four committed font-size settings.
         fs_title = self.fs_title
@@ -1886,7 +4201,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # tight_layout は背景描画時のみ（描画コストが高いため）。
         self._afm_fig.tight_layout(pad=0.5)
 
-        self._highlight_patch    = None
+        self._highlight_patches = []
         self._overview_bg_drawn  = True
         # Do not call draw_idle here; callers own the final canvas draw.
         # draw_idle はここでは呼ばない。
@@ -1952,6 +4267,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         ax.callbacks.connect("xlim_changed", self._on_overview_lims_changed)
         ax.callbacks.connect("ylim_changed", self._on_overview_lims_changed)
         self._cull_overview_labels()
+        # The clear above also took the waiting selector's rectangle off the
+        # axes, so a region selection in progress needs a fresh one.
+        # 上のクリアは待機中のセレクタの矩形も軸から外したため、範囲選択の
+        # 途中であれば新しいセレクタを付け直す。
+        if self._region_selector is not None:
+            self._arm_region_selector()
 
     def _overview_extent_key(self) -> Optional[tuple]:
         """
@@ -2205,13 +4526,27 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._draw_overview_fibers_bg()
             return
 
-        isolated_only = self.isolated_only_var.get()
-        if not self._filter_active and not isolated_only:
+        excluded = bool(self._excluded_records)
+        # The shortcut below draws every fiber with its position in
+        # `current_fibers`, which is only the right numbering while nothing
+        # narrows the population further. The height filter does, and renumbers
+        # the table over the surviving fibers, so the overview has to be
+        # numbered from the same list or its labels stop naming the same
+        # objects. Manual exclusions are already applied in `current_fibers`,
+        # so the numbering would hold without them; they take the long path
+        # only to have the count annotated in the title.
+        # 下のショートカットは全ファイバーを `current_fibers` 内の位置で描画する。
+        # この番号が正しいのは、母集団がそれ以上絞られていない場合だけである。
+        # 高さフィルターは母集団を絞り、一覧テーブルは残ったファイバーで採番し直す
+        # ため、全体像も同じリストから採番しないとラベルが同じ対象を指さなくなる。
+        # 手動除外は `current_fibers` の時点で適用済みなので採番だけなら分岐は
+        # 不要だが、件数をタイトルへ注記するためにこちらの経路を通す。
+        if not self._filter_active and not excluded:
             self._draw_overview_background()
             return
 
-        # Filter-active path (height filter, isolated-fiber filter, or both).
-        # フィルター有効時の経路（高さ・孤立ファイバー・両方のいずれか）。
+        # Narrowed-population path (height filter, manual exclusions, or both).
+        # 母集団が絞られている場合の経路（高さフィルター・手動除外・その併用）。
         filtered = self._display_fibers()
         # Compute per-axis pixel size in the selected tick-display unit.
         # 軸表示単位に合わせて軸別ピクセルサイズを計算（µm / nm）。
@@ -2230,8 +4565,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         parts = []
         if self._filter_active:
             parts.append("filter: {count} segments".format(count=len(filtered)))
-        if isolated_only:
-            parts.append("isolated fibers only")
+        if excluded:
+            parts.append("{n} excluded".format(n=len(self._excluded_records)))
         self._draw_overview_background(
             labeled_fibers=list(enumerate(filtered)),
             title_suffix="  [{parts}]".format(parts=", ".join(parts)),
@@ -2243,11 +4578,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 抽出された各区間の残存スケルトン画素を散布表示する。track 配列は BBox
         # ローカル座標（xtrack = グローバルx - x）なので、物理表示単位へスケール
         # する前に BBox 原点を加える。
-        # The magenta scatter marks pixels the height filter extracted. The
-        # isolated-fiber filter selects whole fibers instead of pixels, so on
-        # its own it leaves the boxes and numbers without this overlay.
-        # マゼンタ散布は高さフィルターが抽出した画素を示す。孤立ファイバー
-        # フィルターは画素ではなくファイバー単位で選ぶため、単独使用時はこの
+        # The magenta scatter marks pixels the height filter extracted.
+        # Exclusions remove whole fibers instead of pixels, so with only those
+        # applied the path above leaves the boxes and numbers without this
+        # overlay.
+        # マゼンタ散布は高さフィルターが抽出した画素を示す。除外は画素ではなく
+        # ファイバー単位で取り除くため、除外だけが適用されている場合は上の経路で
         # 重ね描きを行わず枠と番号のみとする。
         if not self._filter_active:
             return
@@ -2391,18 +4727,40 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         ax.set_title(self.current_image.name + suffix, fontsize=self.fs_title, pad=3)
         self._afm_fig.tight_layout(pad=0.5)
 
-        self._highlight_patch   = None
+        self._highlight_patches = []
         self._overview_bg_drawn = True
         # Do not call draw_idle here; the caller owns the final canvas draw.
         # draw_idle はここでは呼ばない。呼び出し元が最終描画を行う。
 
-    def _draw_overview(self, selected_fiber: Optional[Fiber] = None) -> None:
+    def _draw_overview(
+        self,
+        selected_fiber: Optional[Fiber] = None,
+        also_selected: Sequence[Fiber] = (),
+    ) -> None:
         """
-        Replace only the overview highlight patch.
-        全体像のハイライトパッチだけを差し替える。
+        Replace only the overview highlight patches.
+        全体像のハイライト枠だけを差し替える。
 
         The cached background is reused. If it is invalid, it is rebuilt first.
         背景は再描画せずキャッシュを使う。背景未描画の場合は先に再構築する。
+
+        Parameters
+        ----------
+        selected_fiber
+            Focused fiber, drawn with a solid frame. This is the one the detail
+            window and the export actions act on.
+            フォーカス中のファイバー。実線の枠で描く。個別表示や出力操作の対象と
+            なるのはこのファイバーである。
+        also_selected
+            The rest of a multi-row selection, drawn with dashed frames.
+            複数行選択の残り。破線の枠で描く。
+
+        Notes
+        -----
+        Every selected fiber is framed, not only the focused one, so a batch
+        exclusion can be checked against the image before it is applied.
+        フォーカス中のものだけでなく選択中の全ファイバーを枠で示す。一括除外を
+        実行する前に、その対象を画像上で確認できるようにするためである。
         """
         if self.current_image is None:
             return
@@ -2412,32 +4770,50 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         if not self._overview_bg_drawn:
             self._rebuild_overview_bg()
 
-        # Remove the previous highlight patch.
-        if self._highlight_patch is not None:
+        # Remove the previous highlight patches.
+        for patch in self._highlight_patches:
             try:
-                self._highlight_patch.remove()
+                patch.remove()
             except ValueError:
                 pass
-            self._highlight_patch = None
+        self._highlight_patches = []
 
-        # Add the new highlight patch.
+        # Convert pixels to the selected physical tick-display unit (per axis).
+        # 軸表示単位に合わせて px → 物理スケールへ軸別変換する。
+        x_scale, y_scale, _unit_label = self._get_extent_scale_xy_and_unit()
+        img = self.current_image.calibrated_image
+        h_px, w_px = img.shape[:2]
+        x_spp = x_scale / w_px
+        y_spp = y_scale / h_px
+
+        # Draw the co-selected fibers first so the focused frame stays on top.
+        # フォーカス枠が上に来るよう、同時選択されたファイバーを先に描く。
+        outlines = [(f, "--", 1.2) for f in also_selected]
         if selected_fiber is not None:
-            x, y, h, w, _unused = selected_fiber.data
-            # Convert pixels to the selected physical tick-display unit (per
-            # axis). `h` is the width (X extent), `w` the height (Y extent).
-            # 軸表示単位に合わせて px → 物理スケールへ軸別変換する。`h` は幅
-            # （X 方向）、`w` は高さ（Y 方向）。
-            x_scale, y_scale, _unit_label = self._get_extent_scale_xy_and_unit()
-            img = self.current_image.calibrated_image
-            h_px, w_px = img.shape[:2]
-            x_spp = x_scale / w_px
-            y_spp = y_scale / h_px
+            outlines.append((selected_fiber, "-", 2.0))
+        for fiber, style, width in outlines:
+            # `h` is the width (X extent), `w` the height (Y extent).
+            # `h` は幅（X 方向）、`w` は高さ（Y 方向）。
+            x, y, h, w, _unused = fiber.data
             patch = plt.Rectangle(
                 (x * x_spp, y * y_spp), h * x_spp, w * y_spp,
-                linewidth=2.0, linestyle="-", edgecolor="yellow", facecolor="none",
+                linewidth=width, linestyle=style, edgecolor="yellow",
+                facecolor="none",
             )
             self._afm_ax.add_patch(patch)
-            self._highlight_patch = patch
+            self._highlight_patches.append(patch)
+
+        # Junctions picked in the connection list; +0.5 puts the mark on the
+        # pixel center, which is where imshow's extent draws that pixel.
+        # 連結一覧で選んだ連結部。+0.5 で、imshow の extent がその画素を描く
+        # 画素中心に印を置く。
+        for jx, jy in self._junction_marks:
+            (mark,) = self._afm_ax.plot(
+                (jx + 0.5) * x_spp, (jy + 0.5) * y_spp,
+                marker="o", markersize=14, markerfacecolor="none",
+                markeredgecolor="cyan", markeredgewidth=2.0, linestyle="none",
+            )
+            self._highlight_patches.append(mark)
 
         # Panning to the selection belongs to _on_fiber_select, not here: this
         # method also runs for vmin/vmax, filter, and mode changes, and moving
@@ -2562,7 +4938,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # フィブリル（current_fibers）をフィルターする。これにより「連結してから
         # フィルター」の順序が保たれ、連結器がフィルターで除去した領域を橋渡しで
         # 埋め戻すことはない。
-        connect_fibers = bool(self.connect_enabled_var.get())
+        connect_fibers = bool(self.connect_plan.chains)
         connected_fibers = self.current_fibers
 
         def _worker():
@@ -2636,83 +5012,6 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
              + _("{count} 件")).format(lo=lo, hi=hi, count=len(filtered))
         )
 
-    def _on_isolated_only_toggle(self) -> None:
-        """
-        Handle isolated-fiber-only checkbox changes.
-        「孤立ファイバーのみ」チェックボックスの変更を処理する。
-
-        This is a selection over the fibers already measured, so it needs no
-        worker thread and no reanalysis: the table, overview, and export all
-        read `_display_fibers`, and redrawing is enough. The one exception is
-        switching off fiber connection, which does re-run the analysis.
-        既に計測済みのファイバーに対する絞り込みなので、ワーカースレッドも再解析
-        も不要。一覧・全体像・出力はいずれも `_display_fibers` を参照するため、
-        再描画のみでよい。唯一の例外はファイバー連結を OFF にする場合で、この
-        ときは解析が再実行される。
-        """
-        if self.isolated_only_var.get() and self.connect_enabled_var.get():
-            # Mutually exclusive: connection joins fibers across crossings, so
-            # an isolated fiber gets absorbed into the network and stops being
-            # isolated. Measuring isolated fibers means not reconnecting first.
-            # 排他。連結は交差を越えてファイバーをつなぐため、孤立ファイバーが
-            # ネットワークへ取り込まれ孤立でなくなる。孤立ファイバーを計測する
-            # とは、先に再結合しないということである。
-            self.connect_enabled_var.set(False)
-            self._log(_(
-                "「孤立ファイバーのみ」を ON にしたため、"
-                "「ファイバー連結」を OFF にしました。"
-            ))
-            # Re-analysis repopulates the table and overview through
-            # _display_fibers, so this handler has nothing further to do.
-            # 再解析が _display_fibers 経由で一覧と全体像を再構築するため、
-            # 本ハンドラでこれ以上行う処理はない。
-            self._on_connect_toggle()
-            return
-
-        if self.current_image is None:
-            # Keep only the checkbox state until a dataset is selected.
-            # データ未選択ならチェック状態だけ保持する（後で適用される）。
-            return
-
-        shown = self._display_fibers()
-        # Row ids are positions in the displayed list, so a stale selection can
-        # point past its end; clear it and let the table re-select.
-        # 行 ID は表示リスト内の位置なので、古い選択は末尾を超えることがある。
-        # いったん解除し、テーブル側で選び直させる。
-        self._sel_idx = None
-        self._populate_fiber_table(shown)
-        self._overview_bg_drawn = False
-        self._rebuild_overview_bg()
-        self._afm_canvas.draw_idle()
-
-        children = self.fiber_tree.get_children()
-        if children:
-            self.fiber_tree.selection_set(children[0])
-            self.fiber_tree.focus(children[0])
-            # Programmatic re-selection, so keep the current pan/zoom view.
-            # プログラムによる選び直しのため、現在のパン/ズームを維持する。
-            self._on_fiber_select(follow_view=False)
-
-        if self.isolated_only_var.get():
-            total = len(
-                self._filtered_fibers if self._filter_active else self.current_fibers
-            )
-            self._log(_(
-                "孤立ファイバーのみ表示: {count} / {total} 件"
-                "（他のファイバーと交差・接触していないもの）"
-            ).format(count=len(shown), total=total))
-            # In a dense network almost every fiber reaches a crossing, so a
-            # small count is the expected outcome, not a detection failure.
-            # 密なネットワーク像ではほぼ全ファイバーが交差に達するため、残る本数
-            # が少ないのは想定どおりの結果であり、検出失敗ではない。
-            if total and len(shown) * 4 < total:
-                self._log(_(
-                    "注意: 交差に達したファイバーを全て除外したため、"
-                    "残った本数が少なくなっています。"
-                ))
-        else:
-            self._log(_("孤立ファイバーのみ表示を解除しました。"))
-
     def _reset_filter(self) -> None:
         """
         Clear the height filter and restore the full fiber table.
@@ -2731,30 +5030,523 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
     # Fiber connection (whole-fibril)
     # =========================================================================
 
-    def _on_connect_toggle(self) -> None:
+    def _report_connection_result(self, before: int, after: int) -> None:
         """
-        Handle the fiber-connection checkbox by re-analyzing the dataset.
-        ファイバー連結チェックボックスの切替でデータセットを再解析する。
+        Log how many fibers the connector joined, and flag a run that joined none.
+        連結器が何本を連結したかをログに出し、1 件も連結しなかった実行を知らせる。
 
-        Connection changes how fibers are built from the skeleton, so the only
-        way to reflect it is to re-run the analysis. When no dataset is loaded,
-        the checkbox state is kept and applied on the next selection.
-        連結はスケルトンからのファイバー構築方法を変えるため、反映には解析の
-        再実行が必要。データ未読込ならチェック状態のみ保持し、次の選択で適用する。
+        Parameters
+        ----------
+        before
+            Fibers that entered reconnection.
+            再結合へ入った本数。
+        after
+            Fibers that came out of it.
+            再結合から出てきた本数。
+
+        Notes
+        -----
+        A log line saying only that connection is enabled cannot tell a run
+        that joined nothing from a run that joined everything, so the counts
+        are reported.
+        連結が有効であることだけを伝えるログでは、1 件も連結しなかった実行と
+        すべて連結した実行を見分けられないため、件数を報告する。
+
+        Joining nothing is a legitimate result, not an error — a well dispersed
+        specimen has no fragments to rejoin — so it is reported rather than
+        treated as a failure, and the checkbox is left as the user set it. The
+        dialog appears only when the user just pressed the checkbox: on a
+        dataset switch the same message would interrupt every load.
+        1 件も連結しないことは正当な結果でありエラーではない。よく分散した試料には
+        再結合すべき断片が存在しない。したがって失敗として扱わず報告にとどめ、
+        チェックボックスはユーザーが設定したままにする。ダイアログはユーザーが
+        チェックボックスを操作した直後にだけ出す。データセット切替のたびに同じ
+        メッセージを出せば、読み込みのたびに操作を遮ることになる。
         """
-        if self.connect_enabled_var.get() and self.isolated_only_var.get():
-            # Mutually exclusive; see _on_isolated_only_toggle for why.
-            # 排他。理由は _on_isolated_only_toggle を参照。
-            self.isolated_only_var.set(False)
-            self._log(_(
-                "「ファイバー連結」を ON にしたため、"
-                "「孤立ファイバーのみ」を OFF にしました。"
-            ))
+        if not self.connect_plan.chains:
+            return
 
-        state = _("有効") if self.connect_enabled_var.get() else _("無効")
-        self._log(_("ファイバー連結: {state}").format(state=state))
-        if self.current_stem and self.current_image is not None and not self.is_running:
-            self._reload_current_file()
+        joins = max(0, before - after)
+        self._log(_(
+            "ファイバー連結: 断片 {before} 本 → フィブリル {after} 本"
+            "（{joins} 件連結）"
+        ).format(before=before, after=after, joins=joins))
+
+    def _surviving_fragments(self) -> List[Fiber]:
+        """
+        Return the fragments the plan is applied to, after exclusions.
+        除外を適用した後の、プランの適用対象となる断片を返す。
+
+        Notes
+        -----
+        The same list `lib.measure.curate_fibers` builds the population from,
+        so a chain index here means the same fragment it does there. Deriving
+        it rather than caching it is what keeps the two from drifting when an
+        exclusion changes.
+        `lib.measure.curate_fibers` が母集団を組み立てる際に使うものと同じリスト
+        であり、ここでの連鎖インデックスは向こうと同じ断片を指す。保持せず毎回
+        導出することで、除外が変わったときに両者がずれない。
+        """
+        if not self.current_fragments:
+            return []
+        if not self._excluded_records:
+            return list(self.current_fragments)
+        anchors = [(r["x"], r["y"]) for r in self._excluded_records]
+        drop = excluded_flags(self.current_fragments, anchors)
+        return [f for f, d in zip(self.current_fragments, drop) if not d]
+
+    def _display_chains(self) -> List[List[tuple]]:
+        """
+        Return one chain per displayed fiber, in the displayed order.
+        表示中のファイバー 1 本につき 1 本の連鎖を、表示順で返す。
+
+        Returns
+        -------
+        list of list of tuple
+            ``(fragment_index, flip)`` per member, indexed into
+            `_surviving_fragments`. A fiber that is a bare fragment gets a
+            one-member chain, so a manual connection treats a fragment and a
+            fibril alike.
+            `_surviving_fragments` を参照する ``(断片インデックス, 反転)`` を
+            メンバーごとに持つ。素の断片であるファイバーは 1 メンバーの連鎖に
+            なるため、手動連結は断片とフィブリルを同じものとして扱える。
+
+        Notes
+        -----
+        Built to the same ordering rule
+        `lib.fiber_connector.build_connected_fibers` uses — a chain sits at its
+        lowest member index — so entry ``i`` here is the chain behind displayed
+        fiber ``i``. Any other rule would connect the wrong pair of fibers
+        while showing the right ones.
+        `lib.fiber_connector.build_connected_fibers` と同じ並び順の規則（連鎖は
+        その最小メンバーインデックスの位置に入る）で構築するため、ここでの要素
+        ``i`` は表示中のファイバー ``i`` の背後にある連鎖である。他の規則にすると、
+        正しいファイバーを表示しながら誤った組を連結することになる。
+        """
+        fragments = self._surviving_fragments()
+        if not fragments:
+            return []
+        chains, _missing, _splits = resolve_plan_chains(
+            fragments, self.connect_plan,
+        )
+        head = {min(int(i) for i, _f in c): c for c in chains}
+        claimed = {int(i) for c in chains for i, _f in c}
+        out: List[List[tuple]] = []
+        for i in range(len(fragments)):
+            if i in head:
+                out.append([(int(j), bool(f)) for j, f in head[i]])
+            elif i not in claimed:
+                out.append([(i, False)])
+        return out
+
+    def _set_connect_plan(
+        self, plan: ConnectionPlan, message: str, action: str,
+    ) -> None:
+        """
+        Adopt a new connection result and rebuild everything that reads it.
+        新しい連結結果を採用し、それを参照する表示を組み立て直す。
+
+        Parameters
+        ----------
+        plan
+            Result to adopt.
+            採用する結果。
+        message
+            Log line describing the act, already localized.
+            操作を説明するログ行。翻訳済みのものを渡す。
+        action
+            Short localized name of the act, recorded with the undo step so
+            the undo can say what it took back.
+            操作の短い名前（翻訳済み）。取り消し履歴に記録し、元に戻したときに
+            何を戻したかを示すために使う。
+
+        Notes
+        -----
+        The plan the window held is pushed onto the undo history first, so
+        every path that changes the connection is undoable by one press
+        without each caller having to remember to record it.
+        直前までウインドウが保持していたプランを先に取消履歴へ積む。これにより、
+        連結を変更するすべての経路が 1 回の押下で戻せるようになり、呼び出し側が
+        記録を忘れる余地が無くなる。
+        """
+        self._connect_history.append((self.connect_plan, action))
+        self.connect_plan = plan
+        self._log(message)
+        self._commit_connection()
+
+    def _commit_connection(self) -> None:
+        """
+        Apply a connection change in memory and record whether it is saved.
+        連結の変更をメモリ上に反映し、保存済みかどうかを記録する。
+
+        Notes
+        -----
+        The counterpart of `_commit_exclusions`, and deliberately its twin:
+        both compare against what is on disk rather than marking that
+        something was touched, so a change walked back to the saved state
+        leaves nothing pending.
+        `_commit_exclusions` の対応物であり、意図的にその双子としている。両者とも
+        「触った」という印ではなくディスク上の内容との比較を行うため、保存済みの
+        状態まで戻した変更には保留が残らない。
+        """
+        self._refresh_curation_button()
+        self._recurate_population()
+
+    def _on_auto_connect(self) -> None:
+        """
+        Search for continuations and adopt the result as the connection.
+        続きとなる断片を探索し、その結果を連結として採用する。
+
+        Notes
+        -----
+        The search runs over the traced fragments, not over the fibrils
+        currently on screen, so it produces a whole result rather than
+        extending one. That is why an existing connection is discarded rather
+        than added to: growing a fibril that is already the product of earlier
+        decisions would mix a fresh search with those decisions into something
+        the user could not take apart again.
+        探索は画面上のフィブリルではなく追跡済みの断片に対して実行されるため、
+        既存の連結を延長するのではなく結果全体を生む。既存の連結へ追加するのでは
+        なく破棄するのはそのためである。過去の判断の産物であるフィブリルをさらに
+        成長させると、新しい探索とそれらの判断が混ざり、ユーザーには二度と切り
+        分けられないものになる。
+        """
+        if self.current_image is None or not self.current_fragments:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        if self.is_running:
+            self._log(_("読み込み中です。しばらくお待ちください。"))
+            return
+
+        if self.connect_plan.chains:
+            if not messagebox.askyesno(_("確認"), _(
+                "現在の連結結果（フィブリル {n} 本）は破棄され、自動連結の結果に"
+                "置き換わります。手動で連結したものも含まれます。\n"
+                "よろしいですか？"
+            ).format(n=len(self.connect_plan.chains))):
+                return
+
+        fragments = self._surviving_fragments()
+        if not fragments:
+            messagebox.showinfo(_("情報"), _("連結できるファイバーがありません。"))
+            return
+
+        image = self.current_image
+        params = self.connect_params
+        stem = self.current_stem
+        digest = self._skeleton_digest
+        self.is_running = True
+        self._set_ui_enabled(False)
+        self._show_progress(_("自動連結中..."), 0)
+
+        def _worker():
+            """
+            Search for continuations off the Tk main thread.
+            Tk メインスレッド外で、続きとなる断片を探索する。
+            """
+            try:
+                def _progress(done: int, total: int) -> None:
+                    self.ui_queue.put(("progress", (done, total)))
+
+                chains = plan_from_auto_connect(
+                    image, fragments, params, progress_cb=_progress,
+                )
+                self.ui_queue.put((
+                    "auto_connected",
+                    plan_from_chains(
+                        fragments, chains, params, digest=digest or "",
+                    ),
+                ))
+            except Exception:
+                self.ui_queue.put(("file_error", (stem, traceback.format_exc())))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_auto_connected(self, plan: ConnectionPlan) -> None:
+        """
+        Adopt the plan the automatic search produced.
+        自動探索が生成したプランを採用する。
+
+        Parameters
+        ----------
+        plan
+            Search result.
+            探索の結果。
+
+        Notes
+        -----
+        Joining nothing is a legitimate outcome, not an error — a well
+        dispersed specimen has no fragments to rejoin — so it is reported and
+        the plan is adopted as it stands. Treating it as a failure would
+        invite tuning the thresholds until the number looked right.
+        1 件も連結しないことは正当な結果でありエラーではない。よく分散した試料には
+        再結合すべき断片が存在しない。したがって報告したうえでプランをそのまま採用
+        する。失敗として扱えば、数字が良く見えるまでしきい値を調整することを招く。
+        """
+        self.is_running = False
+        self._set_ui_enabled(True)
+        self._hide_progress()
+        if not plan.chains:
+            self._log(_("自動連結: 連結できる断片はありませんでした。"))
+            messagebox.showinfo(
+                _("情報"),
+                _("連結できる断片がありませんでした。\n"
+                  "この画像では、交差や隙間で分断された断片が見つからないという"
+                  "ことです。条件を変えたい場合は「自動連結の設定」のしきい値を"
+                  "変更してから、もう一度実行してください。"),
+            )
+            return
+        self._set_connect_plan(plan, _(
+            "自動連結を実行しました: フィブリル {n} 本（断片 {m} 本を連結）"
+        ).format(n=len(plan.chains), m=plan.joined_fragment_count()),
+            _("自動連結"))
+
+    def _on_manual_connect(self) -> None:
+        """
+        Offer the connection candidates for the selected fiber.
+        選択中のファイバーに対する連結候補を提示する。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        index = self._selected_display_index()
+        if index is None:
+            messagebox.showinfo(
+                _("情報"), _("連結するファイバーを 1 本だけ選択してください。"),
+            )
+            return
+        if not self._candidate_cache.get(index):
+            messagebox.showinfo(
+                _("情報"),
+                _("このファイバーの端の近くに、連結できる相手がありません。"),
+            )
+            return
+        if self._candidate_window is not None \
+                and self._candidate_window.winfo_exists():
+            self._candidate_window.destroy()
+        self._candidate_window = ConnectCandidateWindow(self, index)
+
+    def _apply_manual_connection(self, index: int, candidate: dict) -> None:
+        """
+        Join the selected fiber to a chosen candidate.
+        選択中のファイバーを、選ばれた候補へ連結する。
+
+        Parameters
+        ----------
+        index
+            Position in the displayed population of the fiber being extended.
+            延長する側のファイバーの、表示中の母集団での位置。
+        candidate
+            One entry from `lib.fiber_connector.connection_candidates`.
+            `lib.fiber_connector.connection_candidates` の要素 1 つ。
+        """
+        fragments = self._surviving_fragments()
+        chains = self._display_chains()
+        if index >= len(chains) or candidate["index"] >= len(chains):
+            self._log(_("連結対象が変化したため、連結を中止しました。"))
+            return
+
+        merged = chain_for_manual_join(
+            chains, index, candidate["self_end"],
+            candidate["index"], candidate["other_end"],
+        )
+        # The merged chain sits where the extended fiber was; take it back out
+        # so only the new fibril is recorded, leaving every other chain in the
+        # plan exactly as it was.
+        # 統合された連鎖は、延長した側のファイバーがあった位置に入る。そこから
+        # 取り出し、新しいフィブリルだけを記録することで、プラン内の他の連鎖は
+        # そのまま残る。
+        position = index if index < candidate["index"] else index - 1
+        members = [
+            ChainMember(anchor=fiber_anchor(fragments[i]), flip=bool(flip))
+            for i, flip in merged[position]
+        ]
+        self._set_connect_plan(
+            plan_with_chain(self.connect_plan, members),
+            _("手動で連結しました: 断片 {n} 本のフィブリル"
+              "（距離 {d:.1f} px / 角度 {a:.0f} 度{auto}）").format(
+                n=len(members), d=candidate["distance"], a=candidate["angle"],
+                auto="" if candidate["auto"] else _(" / 自動連結の条件外"),
+            ),
+            _("手動連結"),
+        )
+
+    def _junction_rows(self) -> List[dict]:
+        """
+        List every junction of the displayed fibrils.
+        表示中のフィブリルのすべての連結部を列挙する。
+
+        Returns
+        -------
+        list of dict
+            One entry per pair of adjacent chain members, with ``fiber`` (the
+            fibril's position in the displayed population), ``anchors`` (the
+            two members' anchor pixels, as `plan_without_junctions` takes
+            them), ``x`` / ``y`` (the midpoint of the two docked ends, in whole
+            image pixels) and ``gap`` (the distance between those ends, px).
+            隣接する連鎖メンバーの組ごとに 1 エントリ。``fiber``（表示中の母集団
+            でのフィブリルの位置）、``anchors``（2 メンバーのアンカー画素。
+            `plan_without_junctions` が受け取る形）、``x`` / ``y``（繋がれた
+            2 端の中点。全体像の画素座標）、``gap``（その 2 端の距離、px）を持つ。
+
+        Notes
+        -----
+        The position is taken from the skeleton pixels the chain docks, which
+        are what the connector joined, not from the drawn centerline.
+        位置は描画される中心線ではなく、連鎖が繋ぐスケルトン画素から取る。
+        連結器が繋いだのはそちらだからである。
+        """
+        def end_pixel(frag: Fiber, last: bool) -> Tuple[float, float]:
+            """Return one end of a fragment's skeleton track in image pixels."""
+            sx, sy = skeleton_track(frag)
+            k = -1 if last else 0
+            return float(sx[k] + frag.data[0]), float(sy[k] + frag.data[1])
+
+        fragments = self._surviving_fragments()
+        rows: List[dict] = []
+        for d, chain in enumerate(self._display_chains()):
+            for (a, flip_a), (b, flip_b) in zip(chain, chain[1:]):
+                # A member runs forward unless flipped, so the end that meets
+                # the next member is its last pixel, or its first if flipped.
+                # メンバーは反転していなければ順方向に進むため、次のメンバーと
+                # 接する端は最後の画素、反転していれば最初の画素である。
+                ax, ay = end_pixel(fragments[a], last=not flip_a)
+                bx, by = end_pixel(fragments[b], last=flip_b)
+                rows.append({
+                    "fiber": d,
+                    "anchors": (
+                        fiber_anchor(fragments[a]), fiber_anchor(fragments[b]),
+                    ),
+                    "x": (ax + bx) / 2.0,
+                    "y": (ay + by) / 2.0,
+                    "gap": float(np.hypot(ax - bx, ay - by)),
+                })
+        return rows
+
+    def _on_open_connection_list(self) -> None:
+        """
+        Open the non-modal connection list, reusing one instance.
+        非モーダルの連結一覧ウインドウを開く（インスタンスは 1 つを再利用）。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        window = self._connection_list_window
+        if window is not None and window.winfo_exists():
+            window.reload()
+            window.deiconify()
+            window.lift()
+            return
+        self._connection_list_window = ConnectionListWindow(self)
+
+    def _on_connection_list_closed(self) -> None:
+        """
+        Forget the connection list and remove its marks from the overview.
+        連結一覧ウインドウへの参照を捨て、全体像からその印を消す。
+        """
+        self._connection_list_window = None
+        self.set_junction_marks([])
+
+    def set_junction_marks(self, marks: Sequence[Tuple[float, float]]) -> None:
+        """
+        Mark junctions on the overview and redraw its highlight.
+        全体像に連結部の印を付け、ハイライトを描き直す。
+
+        Parameters
+        ----------
+        marks
+            ``(x, y)`` junction positions in whole-image pixels.
+            全体像の画素座標での連結部の位置 ``(x, y)``。
+        """
+        self._junction_marks = [(float(x), float(y)) for x, y in marks]
+        if self.current_image is None:
+            return
+        fiber = self._current_fiber()
+        others = [f for f in self._selected_fibers() if f is not fiber]
+        self._draw_overview(selected_fiber=fiber, also_selected=others)
+
+    def _refresh_connection_list(self) -> None:
+        """
+        Refill the connection list, if open, after the population changed.
+        母集団が変化した後、連結一覧ウインドウが開いていれば内容を作り直す。
+        """
+        window = self._connection_list_window
+        if window is not None and window.winfo_exists():
+            window.reload()
+
+    def disconnect_junctions(self, rows: Sequence[dict]) -> None:
+        """
+        Cut the given junctions and keep every other join.
+        指定した連結部を切り、他の連結はすべて保つ。
+
+        Parameters
+        ----------
+        rows
+            Entries from `_junction_rows`.
+            `_junction_rows` の要素。
+        """
+        if not rows:
+            return
+        fibrils = len({r["fiber"] for r in rows})
+        self._set_connect_plan(
+            plan_without_junctions(
+                self.connect_plan, [r["anchors"] for r in rows],
+            ),
+            _("連結を解除しました: {n} 箇所（フィブリル {m} 本）").format(
+                n=len(rows), m=fibrils,
+            ),
+            _("連結の解除"),
+        )
+
+    def disconnect_all(self) -> None:
+        """
+        Remove every connection of the current dataset.
+        現在のデータセットのすべての連結を解除する。
+
+        Notes
+        -----
+        The thresholds and the skeleton fingerprint are kept: this clears the
+        decision, not the settings it was searched with, and saving it records
+        that nothing is connected rather than deleting the file.
+        しきい値と骨格の指紋は保つ。消すのは決定であって、探索に使った設定では
+        ない。保存するとファイルは削除されず、「何も連結しない」ことが記録される。
+        """
+        plan = self.connect_plan
+        if not plan.chains:
+            return
+        self._set_connect_plan(
+            ConnectionPlan(
+                chains=(),
+                params=plan.params,
+                skeleton_digest=plan.skeleton_digest,
+                fragment_count=plan.fragment_count,
+            ),
+            _("すべての連結を解除しました: フィブリル {n} 本を断片へ戻しました。"
+              ).format(n=len(plan.chains)),
+            _("すべての連結の解除"),
+        )
+
+    def _on_undo_connect(self) -> None:
+        """
+        Undo the most recent connection change for the current dataset.
+        現在のデータセットで最後に行った連結の変更を元に戻す。
+
+        Notes
+        -----
+        Every change is undoable, a disconnection included, so undoing one
+        joins the fibril again. The log names the act that was taken back, so
+        a join reappearing is visibly the undo of a disconnection.
+        解除を含むすべての変更を元に戻せるため、解除を元に戻すとフィブリルは再び
+        繋がる。ログには元に戻した操作の名前を出し、再び繋がったのが解除の取り消し
+        によるものだと分かるようにする。
+        """
+        if not self._connect_history:
+            messagebox.showinfo(_("情報"), _("元に戻せる連結操作がありません。"))
+            return
+        previous, action = self._connect_history.pop()
+        self.connect_plan = previous
+        self._log(_("「{action}」を元に戻しました。").format(action=action))
+        self._commit_connection()
 
     def _open_connect_settings(self) -> None:
         """
@@ -2776,14 +5568,27 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     def _apply_connect_params(self, params: ConnectParams) -> None:
         """
-        Store new connection parameters and re-analyze if connection is active.
-        新しい連結パラメータを保存し、連結が有効なら再解析する。
+        Store the thresholds the next automatic search will use.
+        次回の自動連結が使うしきい値を保存する。
+
+        Notes
+        -----
+        Nothing is re-analyzed and no fiber changes. The thresholds are inputs
+        to the automatic search, and the search is an action the user takes;
+        they are not a mode the measured population is derived through, so
+        editing one never re-runs the analysis behind the user; the search runs
+        only when its button is pressed.
+        再解析は行わず、ファイバーも変化しない。しきい値は自動探索への入力であり、
+        探索はユーザーが起こす操作である。計測対象の母集団がそこを経由して導出
+        されるようなモードではないため、編集してもユーザーの背後で解析が走り直す
+        ことはなく、探索はそのボタンを押したときだけ実行する。
         """
         self.connect_params = params
-        self._log(_("連結パラメータを更新しました。"))
-        if self.connect_enabled_var.get() and self.current_stem \
-                and self.current_image is not None and not self.is_running:
-            self._reload_current_file()
+        self._log(_(
+            "自動連結のしきい値を更新しました。"
+            "「自動連結」を実行すると反映されます。"
+        ))
+        self._refresh_curation_button()
 
     def _on_connect_window_closed(self) -> None:
         """
@@ -2791,6 +5596,85 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         連結設定ウインドウのクローズ後に参照をクリアする。
         """
         self._connect_window = None
+
+    def _connect_path(self) -> str:
+        """
+        Return the connection-result sidecar path for the current dataset.
+        現在のデータセットに対応する連結結果サイドカーのパスを返す。
+        """
+        return connect_path_for(self.current_stem + BUNDLE_EXT)
+
+    def _current_connect_key(self) -> str:
+        """
+        Return the comparison key for the connection state now in the UI.
+        現在 UI 上にある連結状態の比較キーを返す。
+        """
+        return plan_state_key(self.connect_plan)
+
+    def _restore_connect_plan(self, stem: str) -> None:
+        """
+        Adopt a dataset's saved connection result before it is analyzed.
+        データセットの解析前に、保存済みの連結結果を採用する。
+
+        Parameters
+        ----------
+        stem
+            Dataset stem about to be analyzed.
+            これから解析するデータセットの stem。
+
+        Notes
+        -----
+        A bundle whose sidecar records a connection is shown connected that
+        way, so what this window displays and what GUI03 aggregates from the
+        same file cannot disagree. A bundle without a sidecar starts
+        unconnected — a result cannot carry over to another image, because its
+        chains name fragments of the image it was made on — while the
+        thresholds are kept, so working through a folder does not reset them at
+        every step. The save button then reports that this bundle has not been
+        recorded yet.
+        サイドカーが連結を記録しているバンドルは、その通りに連結した状態で表示
+        する。同じファイルについてこのウインドウの表示と GUI03 の集計が食い違わ
+        ないようにするためである。サイドカーの無いバンドルは未連結で始まる。結果は
+        別の画像へ持ち越せない。その連鎖は、作られた画像の断片を指しているためで
+        ある。一方でしきい値は保つため、フォルダを順に処理しても毎回リセットされ
+        ない。この場合、保存ボタンが「このバンドルはまだ記録されていない」ことを
+        示す。
+
+        A sidecar that cannot be read is reported and treated as absent for
+        this session, matching how a broken exclusion file is handled: it is
+        left on disk untouched so a hand-edited file can still be repaired.
+        読み込めないサイドカーは報告のうえ、このセッションに限り無いものとして
+        扱う。壊れた除外ファイルと同じ扱いであり、手編集したファイルを修復できる
+        よう、ディスク上のファイルには手を触れない。
+        """
+        plan = None
+        try:
+            plan = load_connect_plan(connect_path_for(stem + BUNDLE_EXT))
+        except Exception as e:
+            self._log(_("連結ファイルを読めませんでした: {err}").format(err=e))
+
+        if plan is None:
+            # No saved decision for this bundle. A missing file measures as
+            # "not connected", so it is compared as that: with nothing
+            # connected there is nothing to write and the save button stays
+            # quiet. This is not the ``None`` that means no dataset is loaded.
+            # このバンドルには保存済みの決定が無い。ファイルが無い状態は「連結
+            # なし」として計測されるため、比較でもそう扱う。何も連結されていなけ
+            # れば書き出すものは無く、保存ボタンは静かなままである。これはデータ
+            # セット未読込を意味する ``None`` とは別の状態である。
+            self.connect_plan = ConnectionPlan(params=self.connect_params)
+            self._connect_saved_key = plan_state_key(None)
+            return
+
+        self.connect_plan = plan
+        self.connect_params = plan.params
+        self._connect_saved_key = plan_state_key(plan)
+        if plan.chains:
+            self._log(_(
+                "連結を復元しました: フィブリル {n} 本（断片 {m} 本）"
+            ).format(n=len(plan.chains), m=plan.joined_fragment_count()))
+        else:
+            self._log(_("連結を復元しました: 連結なし"))
 
     # =========================================================================
     # Automatic vrange toggle
@@ -2952,15 +5836,30 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # Columns and formatting are owned by lib.measure. A complete,
             # unfiltered export is byte-identical to `cli.py measure`; an
             # active height filter intentionally writes only retained portions,
-            # and the isolated-fiber filter only fibers touching no other.
-            # Either way the rows are renumbered from the exported list, so the
-            # `index` column matches the fiber table.
+            # and any exclusion has already removed its fibers from the
+            # population. Either way the rows are renumbered from the exported
+            # list, so the `index` column matches the fiber table.
             # 列と書式は lib.measure が管理する。全件・フィルターなしなら
             # `cli.py measure` とバイト単位で一致し、高さフィルター有効時は
-            # 意図どおり残った部分だけを、孤立ファイバーフィルター有効時は
-            # 他に接していないファイバーだけを書き出す。いずれの場合も出力
-            # リストで採番し直すため、`index` 列は一覧テーブルと一致する。
-            write_fiber_csv(path, compute_fiber_stats(fibers))
+            # 意図どおり残った部分だけを書き出す。除外されたファイバーはこの時点
+            # で既に母集団から外れている。いずれの場合も出力リストで採番し直す
+            # ため、`index` 列は一覧テーブルと一致する。
+            # Pass the per-axis pixel size so the exported straightness is
+            # filled in; without it that column would be blank and GUI03 could
+            # not histogram straightness from a curated export.
+            # 軸別ピクセルサイズを渡し、出力される straightness を埋める。渡さ
+            # ないとその列は空になり、キュレーション済み出力から GUI03 が直線度
+            # のヒストグラムを作れなくなる。
+            # The image shape fills the frame columns in the same way, which
+            # GUI03 needs to exclude or weight lengths cut by the frame.
+            # 画像形状も同様に枠の列を埋める。GUI03 が枠で切れた長さを除外・
+            # 重み付けするのに必要である。
+            write_fiber_csv(path, compute_fiber_stats(
+                fibers,
+                self.current_image.size_per_pixel,
+                self.current_image.y_size_per_pixel,
+                frame_shape=np.shape(self.current_image.calibrated_image),
+            ))
 
         save_csv_with_dialog(
             self,
@@ -2996,11 +5895,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 replace_log_tail(self.log_text, bar_line)
 
         def _on_file_loaded(payload):
-            stem, image, fibers, stats = payload
+            (stem, image, fibers, stats, fragments, records, curated,
+             reuse, digest) = payload
             self.is_running = False
             self._hide_progress()
             self._set_ui_enabled(True)
-            self._on_file_loaded(stem, image, fibers, stats)
+            self._on_file_loaded(stem, image, fibers, stats, fragments,
+                                 records, curated, reuse, digest)
 
         def _on_file_error(payload):
             stem, tb = payload
@@ -3027,6 +5928,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             "log": lambda payload: self._log(str(payload)),
             "progress": _on_progress,
             "file_loaded": _on_file_loaded,
+            "auto_connected": self._on_auto_connected,
             "file_error": _on_file_error,
             "filter_done": _on_filter_done,
             "filter_error": _on_filter_error,
@@ -3094,9 +5996,9 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         self._prof_h:     int   = 600
 
         # Display-only margin around the tracked bounding box (see
-        # DEFAULT_FIBER_PAD_PX). Setting it to 0 restores the tight crop.
+        # DEFAULT_FIBER_PAD_PX). Setting it to 0 crops tightly to the box.
         # 追跡した外接矩形の周囲に付ける表示専用の余白（DEFAULT_FIBER_PAD_PX
-        # 参照）。0 にすると従来どおり外接矩形ぴったりの切り出しになる。
+        # 参照）。0 にすると外接矩形ぴったりの切り出しになる。
         self._fiber_pad:  int   = int(DEFAULT_FIBER_PAD_PX)
 
         # Use shared ui_tools font defaults.
@@ -3158,8 +6060,8 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         ]
         self._tick_dir_label_to_key = {label: key for key, label in self._tick_dir_choices}
         self._grid_label_to_key = {label: key for key, label in self._grid_choices}
-        self._tick_dir_var.set(self._tick_dir_choices[0][1])  # default: 外向き
-        self._grid_var.set(self._grid_choices[-1][1])         # default: 無し
+        self._tick_dir_var.set(self._tick_dir_choices[0][1])  # default: outward / 外向き
+        self._grid_var.set(self._grid_choices[-1][1])         # default: none / 無し
 
         # -- Legend location choices --
         # Use nine matplotlib loc strings, best, outside-right, and off.
@@ -3195,7 +6097,6 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         # -- Build UI --
         self._build_canvases_and_controls()
 
-        # Initial draw.
         self._redraw_fiber_image()
         self._redraw_profile()
 
@@ -3213,6 +6114,13 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         """
         Update this window to display a newly selected fiber.
         新しく選択されたファイバーを表示するように本ウインドウを更新する。
+
+        Parameters
+        ----------
+        fiber
+            Fiber to show. The profile's y-axis limit is recomputed for it.
+            表示するファイバー。プロファイルの y 軸上限はこのファイバーに合わせて
+            計算し直す。
         """
         self._fiber = fiber
         self._update_title()
@@ -3851,6 +6759,18 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
             ky = (fiber.ytrack[fiber.kink_indices] + off_y + 0.5) * y_spp
             ax.scatter(kx, ky, c="cyan", s=20, zorder=5)
 
+        # Bends the kink rule measured too close to an end of the fiber to
+        # judge. Hollow grey, so they read as "not judged" rather than as a
+        # kink or as nothing, and they are never counted.
+        # 繊維の端に近すぎてキンク規則が判定しなかった折れ。灰色の中空で描き、
+        # キンクとも「何もない」とも読めない「判定なし」として示す。数には入れない。
+        unjudged = getattr(fiber, "unjudged_indices", None)
+        if app.show_fiber_kink_var.get() and unjudged is not None and len(unjudged) > 0:
+            ux = (fiber.xtrack[unjudged] + off_x + 0.5) * x_spp
+            uy = (fiber.ytrack[unjudged] + off_y + 0.5) * y_spp
+            ax.scatter(ux, uy, s=20, facecolors="none", edgecolors="0.6",
+                       linewidths=1.0, zorder=5)
+
         ax.set_xlabel("({0})".format(unit_label), fontsize=fs_label)
         ax.set_ylabel("({0})".format(unit_label), fontsize=fs_label)
         ax.tick_params(labelsize=fs_tick)
@@ -3897,13 +6817,35 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         ax = self._prof_ax
         ax.clear()
         ax.axis("on")
-        ax.plot(fiber.horizon, fiber.height, color="dimgray", lw=1.5)
+        # The samples the height statistics use are drawn solid; the ones
+        # they leave out -- the last width at a cut end, the connector's
+        # interpolated bridges -- are drawn dashed and lighter, so the guide
+        # lines below visibly come from the solid part only. Each run is
+        # extended by one sample so the two styles meet instead of leaving
+        # a gap.
+        # 高さ統計が使う標本は実線で、外す標本（切断端の最後の 1 幅、連結器が
+        # 補間した橋渡し）は薄い破線で描く。下の補助線が実線部分だけから来ている
+        # ことが見て分かるようにするためである。各区間は 1 標本ずつ延ばし、2 つの
+        # 線種が途切れずに接するようにする。
+        horizon = np.asarray(fiber.horizon, dtype=float)
+        height = np.asarray(fiber.height, dtype=float)
+        used = height_sample_mask(fiber)
+        if used.all():
+            ax.plot(horizon, height, color="dimgray", lw=1.5)
+        else:
+            grown = used | np.roll(used, 1) | np.roll(used, -1)
+            ax.plot(horizon, np.where(grown, height, np.nan),
+                    color="dimgray", lw=1.5)
+            ax.plot(horizon, np.where(~used, height, np.nan),
+                    color="silver", lw=1.2, linestyle="--")
 
-        # Median and maximum guide lines follow the main-window checkbox.
-        # 中央値・最大値の水平線（メイン側のチェック状態を参照）。
+        # Median and maximum guide lines follow the main-window checkbox and
+        # read the same samples as the fiber table, so the two agree.
+        # 中央値・最大値の水平線（メイン側のチェック状態を参照）。一覧テーブルと
+        # 同じ標本を読むため、両者は一致する。
         if app.show_medmax_var.get():
-            med = float(np.median(fiber.height))
-            mx  = float(np.max(fiber.height))
+            med = float(np.median(height[used]))
+            mx  = float(np.max(height[used]))
             ax.axhline(y=med, color="blue",      linestyle="--", lw=1.5, alpha=0.85,
                        label=f"Median {med:.2f} nm")
             ax.axhline(y=mx,  color="red", linestyle="--", lw=1.5, alpha=0.85,
@@ -3942,7 +6884,6 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
             else:
                 ax.legend(fontsize=legend_fs, loc=legend_loc)
 
-        # Grid lines.
         ax.grid(False)
         if grid_mode == "x":
             ax.grid(True, axis="x")
@@ -4177,6 +7118,562 @@ class ConnectSettingsWindow(tk.Toplevel):
         except Exception:
             pass
         self.destroy()
+
+
+class ConnectCandidateWindow(tk.Toplevel):
+    """
+    Non-modal window listing what a selected fiber could be connected to.
+    選択中のファイバーの連結先候補を一覧する非モーダルウインドウ。
+
+    Attributes
+    ----------
+    _app
+        Main application window that owns the connection plan.
+        連結プランを保持するメインアプリケーションウインドウ。
+    _index
+        Position in the measured population of the fiber being extended.
+        延長する側のファイバーの、計測対象母集団での位置。
+
+    Notes
+    -----
+    The list is the whole point of the feature: the automatic search already
+    made its choice, and what a human adds is a decision about the candidates
+    it declined. Each row therefore reports the distance, the angle, and
+    whether the automatic gates accept it, so the user is choosing with the
+    same information the search had rather than against a hidden threshold.
+    この一覧こそが本機能の要点である。自動探索は既に選択を済ませており、人間が
+    付け加えるのは、探索が見送った候補についての判断である。したがって各行は距離・
+    角度と、自動連結の条件を満たすかどうかを示す。ユーザーが隠れたしきい値を相手に
+    するのではなく、探索と同じ情報を持って選べるようにするためである。
+    """
+
+    def __init__(self, parent: "App", index: int) -> None:
+        """
+        Build the candidate list for one fiber of the app's population.
+        アプリの母集団に属する 1 本のファイバーについて候補一覧を構築する。
+        """
+        super().__init__(parent)
+        self._app: "App" = parent
+        self._index = index
+        self._candidates = list(parent._candidate_cache.get(index, []))
+        self.title(_("連結先の候補"))
+        setup_ttk_theme(self)
+        apply_window_size(self, 560, 340, min_w=460, min_h=260)
+
+        ttk.Label(self, text=_(
+            "ファイバー #{n} の連結先を選んでください。距離は端どうしの画素距離、"
+            "角度は連結部の直線性です。「自動」が ✓ の候補は自動連結でも連結"
+            "される条件を満たしています。"
+        ).format(n=index), wraplength=530).pack(anchor="w", padx=8, pady=(8, 4))
+
+        list_frame = ttk.Frame(self)
+        list_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
+        # Coordinate and unit headings stay fixed English like every other
+        # scientific label in this project; only "自動" is a verdict word.
+        # 座標・単位の見出しは、本プロジェクトの他の科学ラベルと同様に固定英語と
+        # する。「自動」だけが判定を表す語である。
+        self._tree, _vsb = create_scrolled_treeview(
+            list_frame,
+            columns=("fiber", "distance", "angle", "height", "auto"),
+            show="headings",
+            selectmode="browse",
+            headings={
+                "fiber": "fiber #", "distance": "distance (px)",
+                "angle": "angle (degree)", "height": "height diff",
+                "auto": _("自動"),
+            },
+            column_options={
+                "fiber": {"width": 70, "anchor": "e", "stretch": False},
+                "distance": {"width": 100, "anchor": "e", "stretch": False},
+                "angle": {"width": 110, "anchor": "e", "stretch": False},
+                "height": {"width": 90, "anchor": "e", "stretch": False},
+                "auto": {"width": 60, "anchor": "center", "stretch": False},
+            },
+        )
+        for i, cand in enumerate(self._candidates):
+            self._tree.insert("", "end", iid=str(i), values=(
+                cand["index"],
+                f"{cand['distance']:.1f}",
+                f"{cand['angle']:.0f}",
+                f"{cand['height_ratio']:.2f}",
+                "✓" if cand["auto"] else "",
+            ))
+        self._tree.bind("<<TreeviewSelect>>", self._on_highlight)
+
+        btn_row = ttk.Frame(self)
+        btn_row.pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Button(btn_row, text=_("この候補と連結"),
+                   command=self._on_connect).pack(side="left")
+        ttk.Button(btn_row, text=_("閉じる"),
+                   command=self.destroy).pack(side="right")
+
+        children = self._tree.get_children()
+        if children:
+            self._tree.selection_set(children[0])
+            self._tree.focus(children[0])
+            self._on_highlight()
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _selected_candidate(self) -> Optional[dict]:
+        """
+        Return the highlighted candidate, or ``None`` when none is selected.
+        選択中の候補を返す。未選択なら ``None``。
+        """
+        selection = self._tree.selection()
+        if not selection:
+            return None
+        return self._candidates[int(selection[0])]
+
+    def _on_highlight(self, _event=None) -> None:
+        """
+        Show the highlighted candidate beside the fiber in the overview.
+        選択中の候補を、全体像上でファイバーと並べて示す。
+
+        Notes
+        -----
+        The user is judging whether two ends belong to one fibril, which is a
+        question about the image and not about the numbers in this list.
+        Selecting both fibers in the table puts them in the overview's
+        highlight, which is the view that answers it.
+        ユーザーが判断しているのは 2 つの端が 1 本のフィブリルに属するかであり、
+        これはこの一覧の数値ではなく画像についての問いである。テーブルで両方の
+        ファイバーを選択すると全体像のハイライトに入り、それが答えを与える表示に
+        なる。
+        """
+        candidate = self._selected_candidate()
+        if candidate is None:
+            return
+        tree = self._app.fiber_tree
+        rows = [str(self._index), str(candidate["index"])]
+        existing = set(tree.get_children())
+        rows = [r for r in rows if r in existing]
+        if len(rows) == 2:
+            tree.selection_set(rows)
+            tree.focus(rows[0])
+
+    def _on_connect(self) -> None:
+        """
+        Connect the fiber to the highlighted candidate and close.
+        選択中の候補とファイバーを連結し、ウインドウを閉じる。
+        """
+        candidate = self._selected_candidate()
+        if candidate is None:
+            messagebox.showinfo(_("情報"), _("連結する候補を選択してください。"),
+                                parent=self)
+            return
+        self._app._apply_manual_connection(self._index, candidate)
+        self.destroy()
+
+    def _on_close(self) -> None:
+        """
+        Clear the app's reference to this window and close it.
+        アプリ側の参照をクリアしてウインドウを閉じる。
+        """
+        self._app._candidate_window = None
+        self.destroy()
+
+
+class ConnectionListWindow(tk.Toplevel):
+    """
+    Non-modal window listing every junction and taking chosen ones apart.
+    すべての連結部を一覧し、選んだものを解除する非モーダルウインドウ。
+
+    Attributes
+    ----------
+    _app
+        Main application window that owns the connection plan.
+        連結プランを保持するメインアプリケーションウインドウ。
+    _rows
+        Junction entries from `App._junction_rows`, one per list row.
+        `App._junction_rows` の連結部エントリ。一覧の 1 行に 1 つ。
+
+    Notes
+    -----
+    A row is a junction, not a fibril, so one wrong join inside a long fibril
+    can be cut while the joins the user agreed with stay. Selecting a row
+    frames its fibril and circles the junction on the overview, because which
+    join a row names is a question about the image, not about coordinates.
+    行はフィブリルではなく連結部である。長いフィブリル内の誤った連結を 1 つだけ
+    切り、納得している連結は残せるようにするためである。行を選ぶと全体像で
+    そのフィブリルを枠で示し、連結部を丸で囲む。行がどの連結を指すかは座標では
+    なく画像についての問いだからである。
+    """
+
+    def __init__(self, parent: "App") -> None:
+        """
+        Build the junction list for the app's current dataset.
+        アプリの現在のデータセットについて連結部一覧を構築する。
+        """
+        super().__init__(parent)
+        self._app: "App" = parent
+        self._rows: List[dict] = []
+        self.title(_("連結の一覧"))
+        setup_ttk_theme(self)
+        apply_window_size(self, 460, 340, min_w=380, min_h=240)
+
+        ttk.Label(self, text=_(
+            "連結部の一覧です。行を選ぶと全体像で連結部を丸で示します。"
+            "位置は全体像の画素座標、gap は繋いだ 2 端の画素距離です。"
+            "複数行を選んでまとめて解除できます。"
+        ), wraplength=430).pack(anchor="w", padx=8, pady=(8, 4))
+
+        # The buttons are packed before the list so the list, not the buttons,
+        # gives up height when the user makes the window short.
+        # ボタンを一覧より先に配置し、ウインドウを低くしたときに高さを譲るのを
+        # ボタンではなく一覧にする。
+        btn_row = ttk.Frame(self)
+        btn_row.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        ttk.Button(btn_row, text=_("選択した連結を解除"),
+                   command=self._on_disconnect_selected).pack(side="left")
+        ttk.Button(btn_row, text=_("すべての連結を解除"),
+                   command=self._on_disconnect_all).pack(side="left", padx=(6, 0))
+        ttk.Button(btn_row, text=_("閉じる"),
+                   command=self._on_close).pack(side="right")
+
+        list_frame = ttk.Frame(self)
+        list_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
+        # Column headings name coordinates and units, so they stay fixed
+        # English like every other scientific label in this project.
+        # 見出しは座標・単位名のため、本プロジェクトの他の科学ラベルと同様に
+        # 固定英語とする。
+        self._tree, _vsb = create_scrolled_treeview(
+            list_frame,
+            columns=("fiber", "x", "y", "gap"),
+            show="headings",
+            selectmode="extended",
+            headings={
+                "fiber": "fiber #", "x": "x (px)", "y": "y (px)",
+                "gap": "gap (px)",
+            },
+            column_options={
+                "fiber": {"width": 70, "anchor": "e", "stretch": False},
+                "x": {"width": 80, "anchor": "e", "stretch": False},
+                "y": {"width": 80, "anchor": "e", "stretch": False},
+                "gap": {"width": 80, "anchor": "e", "stretch": False},
+            },
+        )
+        self._tree.bind("<<TreeviewSelect>>", self._on_highlight)
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.reload()
+
+    def reload(self) -> None:
+        """
+        Refill the list from the app's current connection.
+        アプリの現在の連結から一覧を作り直す。
+
+        Notes
+        -----
+        The selection is dropped rather than carried over: after a cut the
+        remaining rows name different chains, and a selection kept by row
+        position would point at junctions the user never picked.
+        選択は引き継がずに捨てる。切断後に残る行は別の連鎖を指しており、行位置で
+        選択を保つと、ユーザーが選んでいない連結部を指すことになる。
+        """
+        self._rows = self._app._junction_rows()
+        for iid in self._tree.get_children():
+            self._tree.delete(iid)
+        for i, row in enumerate(self._rows):
+            self._tree.insert("", "end", iid=str(i), values=(
+                row["fiber"], f"{row['x']:.0f}", f"{row['y']:.0f}",
+                f"{row['gap']:.1f}",
+            ))
+        self._app.set_junction_marks([])
+
+    def _selected_rows(self) -> List[dict]:
+        """
+        Return the junction entries of the selected list rows.
+        一覧で選択中の行の連結部エントリを返す。
+        """
+        return [self._rows[int(iid)] for iid in self._tree.selection()]
+
+    def _on_highlight(self, _event=None) -> None:
+        """
+        Frame the selected junctions' fibrils and circle the junctions.
+        選択中の連結部のフィブリルを枠で示し、連結部を丸で囲む。
+        """
+        rows = self._selected_rows()
+        if not rows:
+            self._app.set_junction_marks([])
+            return
+        tree = self._app.fiber_tree
+        existing = set(tree.get_children())
+        fibers = []
+        for r in rows:
+            iid = str(r["fiber"])
+            if iid in existing and iid not in fibers:
+                fibers.append(iid)
+        # The marks are set before the table selection so the redraw that
+        # selection triggers already carries them.
+        # 一覧の選択が引き起こす再描画に印が載るよう、選択より先に印を設定する。
+        self._app.set_junction_marks([(r["x"], r["y"]) for r in rows])
+        if fibers:
+            tree.selection_set(fibers)
+            tree.focus(fibers[0])
+            tree.see(fibers[0])
+
+    def _on_disconnect_selected(self) -> None:
+        """
+        Cut the selected junctions.
+        選択中の連結部を解除する。
+        """
+        rows = self._selected_rows()
+        if not rows:
+            messagebox.showinfo(_("情報"), _("解除する連結を選択してください。"),
+                                parent=self)
+            return
+        self._app.disconnect_junctions(rows)
+
+    def _on_disconnect_all(self) -> None:
+        """
+        Remove every connection after confirmation.
+        確認のうえ、すべての連結を解除する。
+        """
+        if not self._rows:
+            return
+        if not messagebox.askyesno(_("確認"), _(
+            "すべての連結（{n} 箇所）を解除します。\n"
+            "「元に戻す」で 1 回で元に戻せます。よろしいですか？"
+        ).format(n=len(self._rows)), parent=self):
+            return
+        self._app.disconnect_all()
+
+    def _on_close(self) -> None:
+        """
+        Clear the app's reference and marks, then close.
+        アプリ側の参照と印をクリアしてウインドウを閉じる。
+        """
+        self._app._on_connection_list_closed()
+        self.destroy()
+
+
+class ExclusionWindow(tk.Toplevel):
+    """
+    Non-modal window listing and restoring manually excluded fibers.
+    手動除外したファイバーを一覧・復帰させる非モーダルウインドウ。
+
+    Attributes
+    ----------
+    _app
+        Main application window that owns the exclusion records.
+        除外レコードを保持するメインアプリケーションウインドウ。
+
+    Notes
+    -----
+    Excluded fibers leave `App._display_fibers`, which is the single accessor
+    the table, overview, detail view, and CSV export all read. That keeps
+    those views in agreement, but it also means an excluded fiber can no
+    longer be selected in the table — so restoring one needs its own list.
+    除外されたファイバーは `App._display_fibers` から外れる。これは一覧・全体像・
+    個別表示・CSV 出力が共通して参照する唯一のアクセサであり、各表示の整合性は
+    保たれるが、除外したファイバーは一覧で選択できなくなる。そのため復帰には
+    専用の一覧が要る。
+    """
+
+    def __init__(self, parent: "App") -> None:
+        """
+        Build the exclusion list window for the app's current dataset.
+        アプリの現在のデータセットに対する除外一覧ウインドウを構築する。
+        """
+        super().__init__(parent)
+        self._app: "App" = parent
+        self.title(_("除外したファイバー"))
+        setup_ttk_theme(self)
+        apply_window_size(self, 460, 320, min_w=380, min_h=240)
+
+        ttk.Label(self, text=_(
+            "位置は全体像の画素座標です。除外はバンドル横の {suffix} に保存されます。"
+        ).format(suffix=EXCLUSION_SUFFIX), wraplength=430).pack(
+            anchor="w", padx=8, pady=(8, 4)
+        )
+
+        list_frame = ttk.Frame(self)
+        list_frame.pack(fill="both", expand=True, padx=8, pady=(0, 4))
+        # Column headings name coordinates, so they stay fixed English like
+        # every other exported or scientific label in this project.
+        # 見出しは座標名のため、本プロジェクトの他の出力・科学ラベルと同様に
+        # 固定英語とする。
+        self._tree, _vsb = create_scrolled_treeview(
+            list_frame,
+            columns=("x", "y", "note"),
+            show="headings",
+            selectmode="browse",
+            headings={"x": "x (px)", "y": "y (px)", "note": "note"},
+            column_options={
+                "x": {"width": 80, "anchor": "e", "stretch": False},
+                "y": {"width": 80, "anchor": "e", "stretch": False},
+                "note": {"width": 240, "anchor": "w", "stretch": True},
+            },
+        )
+
+        btn_row = ttk.Frame(self)
+        btn_row.pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Button(btn_row, text=_("選択を解除"),
+                   command=self._on_restore_selected).pack(side="left")
+        ttk.Button(btn_row, text=_("すべて解除"),
+                   command=self._on_restore_all).pack(side="left", padx=(6, 0))
+        ttk.Button(btn_row, text=_("閉じる"),
+                   command=self.destroy).pack(side="right")
+
+        self._reload()
+
+    def _reload(self) -> None:
+        """
+        Refill the list from the app's current exclusion records.
+        アプリの現在の除外レコードから一覧を再構築する。
+        """
+        for iid in self._tree.get_children():
+            self._tree.delete(iid)
+        for i, record in enumerate(self._app._excluded_records):
+            self._tree.insert("", "end", iid=str(i), values=(
+                record["x"], record["y"], record.get("note", ""),
+            ))
+        if not self._app._excluded_records:
+            self.destroy()
+
+    def _on_restore_selected(self) -> None:
+        """
+        Restore the selected fiber to the measured population.
+        選択中のファイバーを計測対象へ戻す。
+        """
+        selection = self._tree.selection()
+        if not selection:
+            messagebox.showinfo(_("情報"), _("解除する行を選択してください。"),
+                                parent=self)
+            return
+        index = int(selection[0])
+        record = self._app._excluded_records.pop(index)
+        # This window edits single records, so which records belonged to one
+        # exclusion click is no longer reconstructible; undo falls back to one
+        # record per press.
+        # 本ウインドウはレコード単位で編集するため、どのレコードが 1 回の除外
+        # クリックに属していたかは復元できない。取り消しは 1 回につき 1 レコード
+        # へ戻す。
+        self._app._exclusion_groups = [1] * len(self._app._excluded_records)
+        self._app._log(_("除外を解除しました: 位置 ({x}, {y})").format(
+            x=record["x"], y=record["y"]
+        ))
+        self._app._commit_exclusions()
+        self._reload()
+
+    def _on_restore_all(self) -> None:
+        """
+        Restore every excluded fiber for this dataset.
+        このデータセットの除外をすべて解除する。
+
+        Confirmed first because it discards curation work made one judgement
+        at a time, which the undo button walks back only one step per press.
+        1 件ずつの判断を積み重ねたキュレーション結果を破棄する操作であり、取消
+        ボタンは 1 回押すごとに 1 件しか戻せないため、先に確認する。
+        """
+        if not messagebox.askyesno(
+            _("確認"),
+            _("このデータセットの除外 {n} 件をすべて解除しますか？").format(
+                n=len(self._app._excluded_records)
+            ),
+            parent=self,
+        ):
+            return
+        count = len(self._app._excluded_records)
+        self._app._excluded_records = []
+        self._app._exclusion_groups = []
+        self._app._log(_("除外をすべて解除しました: {n} 件").format(n=count))
+        self._app._commit_exclusions()
+        self._reload()
+
+
+# ===== Dialog: fiber-table column explanations =====
+
+class ColumnHelpWindow(tk.Toplevel):
+    """
+    Non-modal window explaining every column of the fiber table.
+    ファイバー一覧の全列を説明する非モーダルウインドウ。
+
+    Notes
+    -----
+    The text comes from `fiber_column_help`, the same source as the heading
+    tooltips, so the two cannot disagree. Columns are listed in the order the
+    table shows them.
+    本文は見出しのツールチップと同じ `fiber_column_help` から取るため、両者が
+    食い違うことはない。列は一覧の表示順に並べる。
+    """
+
+    def __init__(self, parent: "App", columns: Sequence[str]) -> None:
+        """
+        Build the explanation window for the given table columns.
+        指定した一覧の列について説明ウインドウを構築する。
+
+        Parameters
+        ----------
+        parent
+            Main application window.
+            メインアプリケーションウインドウ。
+        columns
+            Column identifiers of the fiber table, in display order.
+            ファイバー一覧の列識別子（表示順）。
+        """
+        super().__init__(parent)
+        self.title(_("ファイバー一覧の計測値の説明"))
+        setup_ttk_theme(self)
+        apply_window_size(self, 640, 620, min_w=420, min_h=320)
+
+        ttk.Label(self, text=_(
+            "列見出しにマウスを乗せても、その値の説明が表示されます。"
+        ), wraplength=600).pack(anchor="w", padx=8, pady=(8, 4))
+
+        doc = localized_doc_path("gui04_measurements")
+        btn_row = ttk.Frame(self)
+        btn_row.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        ttk.Label(btn_row, text=_(
+            "計算方法とそのコードは、リポジトリの {doc} の各節（§）で説明しています。"
+        ).format(doc=doc), wraplength=520).pack(side="left", anchor="w")
+        ttk.Button(btn_row, text=_("閉じる"),
+                   command=self.destroy).pack(side="right")
+
+        text_frame = ttk.Frame(self)
+        text_frame.pack(fill="both", expand=True, padx=8, pady=(0, 6))
+        # Japanese and Chinese have no spaces between words, so "word"
+        # wrapping would push a whole sentence to the next line before
+        # breaking it.
+        wrap = "word" if current_language() == "English" else "char"
+        text, _vsb = create_scrolled_text(
+            text_frame, wrap=wrap, font=("", 10), padx=8, pady=6,
+            relief="flat", borderwidth=0,
+        )
+        text.tag_configure("name", font=("", 10, "bold"),
+                           spacing1=8, spacing3=2)
+        text.tag_configure("section", foreground="#666666")
+        # The computation is indented by one character so it reads as part
+        # of the column above it rather than as the next column.
+        indent = tkfont.Font(root=self, font=("", 10)).measure(
+            "M" if current_language() == "English" else "あ")
+        text.tag_configure("label", font=("", 10, "bold"), spacing1=3,
+                           lmargin1=indent, lmargin2=indent)
+        text.tag_configure("method", lmargin1=indent, lmargin2=indent)
+        text.tag_configure("formula", font=("Consolas", 10),
+                           lmargin1=2 * indent, lmargin2=2 * indent,
+                           spacing1=2, spacing3=2)
+        text.tag_configure("blank", foreground="#555555", spacing1=3)
+
+        help_entries = fiber_column_help()
+        for column in columns:
+            entry = help_entries.get(column)
+            if entry is None:
+                continue
+            text.insert("end", column, "name")
+            text.insert("end", f"    §{entry.section}\n", ("name", "section"))
+            text.insert("end", entry.meaning + "\n")
+            if entry.method:
+                text.insert("end", _("計算方法") + "\n", "label")
+                text.insert("end", entry.method + "\n", "method")
+            if entry.formula:
+                text.insert("end", entry.formula + "\n", "formula")
+            if entry.blank:
+                text.insert("end", _("空欄になる場合: {reason}").format(
+                    reason=entry.blank) + "\n", "blank")
+        text.configure(state="disabled")
+        self._text = text
 
 
 # ===== Entry point =====

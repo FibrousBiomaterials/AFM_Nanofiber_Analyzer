@@ -8,6 +8,23 @@ kink-related feature extraction, then saves the analysis outputs as a single
 Blosc2 TreeStore bundle per input file.
 バックグラウンド補正、二値化、細線化、キンク関連特徴抽出を実行し、
 入力ファイルごとに解析結果を 1 つの Blosc2 TreeStore バンドルへ保存する。
+
+The input is a folder of AFM scans: text/CSV exports (``.txt``) and native
+Gwyddion files (``.gwy``). Each file's scan size is read from its header or
+set in the window, also from a scale-table CSV.
+入力は AFM スキャンのフォルダで、テキスト/CSV エクスポート（``.txt``）と
+Gwyddion ネイティブファイル（``.gwy``）を扱う。各ファイルの走査範囲は
+ヘッダから読むか、画面で（スケール表 CSV からも）設定する。
+
+For each analyzed input, the bundle ``<stem>.b2z`` and the parameters it was
+analyzed with, ``<stem>_param.json``, are written next to the input. An
+analysis restricted to a scan-line range adds the range to both names
+(``<stem>_r<start>-<stop>.b2z``). The preview figure, the log, and the
+analysis settings (JSON) can also be saved through file dialogs.
+解析した入力ごとに、バンドル ``<stem>.b2z`` と、解析に使ったパラメータ
+``<stem>_param.json`` を入力の隣に書き出す。走査線範囲を限定した解析では
+両方の名前に範囲が付く（``<stem>_r<start>-<stop>.b2z``）。プレビュー図・ログ・
+解析設定 (JSON) もファイルダイアログから保存できる。
 """
 
 # ===== Plugin metadata =====
@@ -29,7 +46,7 @@ PLUGIN_INFO = {
         "\n"
         "Image Preprocessor では背景補正方式を 3 種類から選べます:\n"
         "  - 'trendfill'   : 勾配リッジ検出 + 2次トレンド除去 + 最近傍充填\n"
-        "  - 'tophat'      : 形態学的 opening (マスク不要、高速、一様性◎)\n"
+        "  - 'tophat'      : 形態学的 opening (マスク不要、高速)\n"
         "  - 'spline1d'    : 行/列ごとの 1D B-スプライン補間 (端はそのラインの水準を保持)。\n"
     )
 }
@@ -45,6 +62,7 @@ import threading
 import queue
 import subprocess
 from dataclasses import dataclass, asdict, fields
+from types import TracebackType
 from typing import Optional, Dict, Any, List, Tuple
 
 # ===== Numerical / scientific libraries =====
@@ -84,6 +102,7 @@ from lib.bundle_schema import (
     SCAN_SIZE_SOURCES, SPATIAL_CALIBRATION_KEY, scan_size_um_from_meta,
 )
 from lib.afm_io import load_afm_image, read_scan_size
+from lib.centerline import CENTERLINE_METHODS
 from lib.stripe_noise import (
     DEFAULT_STEP_THRESHOLD_NM, StripeNoise, evaluate_scan_lines,
     propose_clean_ranges,
@@ -94,7 +113,7 @@ from lib.ui_tools import (
     save_figure_with_dialog, PLOT_FS_DEFAULTS, setup_ttk_theme,
     save_text_widget_log,
     create_scrolled_text, drain_ui_queue, bind_mousewheel_scroll,
-    rewrite_entries, mark_entry_state,
+    rewrite_entries, mark_entry_state, refresh_entry_placeholder, scale_xy_um,
     UnconfirmedEntryMixin, LogMixin,
 )
 
@@ -137,12 +156,12 @@ STRIPE_WARN_FG = "#7a4a00"
 # Overlay marking glitch-affected scan lines on the Original preview panel.
 # Cyan is the complement of the afmhot colormap the panel uses, so the bands
 # read as an annotation over the data instead of as part of it. A red overlay
-# was tried first and was invisible: at 22% alpha over afmhot's orange the
-# bands could not be picked out from the scan's own banding at all.
+# at 22% alpha cannot be picked out from the scan's own banding over afmhot's
+# orange.
 # Original プレビューでグリッチの影響を受けた走査線を示す重ね色。パネルが使う
 # afmhot カラーマップの補色であるシアンを用い、帯がデータの一部ではなく注記と
-# して読めるようにする。最初に試した赤は不可視だった。afmhot のオレンジに
-# 透明度 22% では、走査自体の縞と帯をまったく区別できなかった。
+# して読めるようにする。透明度 22% の赤では、afmhot のオレンジの上で走査自体の
+# 縞と帯を区別できない。
 STRIPE_BAND_COLOR = "#00c8d7"
 STRIPE_BAND_ALPHA = 0.35
 
@@ -355,6 +374,14 @@ def load_ui_settings() -> Dict[str, Any]:
     Load UI-only settings from the settings file, falling back to defaults.
     設定ファイルから UI 専用設定を読み込み、無ければ既定値にフォールバックする。
 
+    Returns
+    -------
+    dict
+        Every key of `UI_DEFAULTS`, with the value stored in the file's `_ui`
+        section where it has one and the default otherwise.
+        `UI_DEFAULTS` の全キー。ファイルの `_ui` セクションに値があればその値、
+        無ければ既定値。
+
     Notes
     -----
     Read failures and missing sections are non-fatal: the function returns a
@@ -385,6 +412,14 @@ def save_ui_settings(ui: Dict[str, Any]) -> None:
     """
     Persist UI-only settings into the `_ui` section without touching parameters.
     パラメータ部に触れず、UI 専用設定を `_ui` セクションへ保存する。
+
+    Parameters
+    ----------
+    ui
+        UI settings to store. Only the keys of `UI_DEFAULTS` are written; a
+        missing one is written with its default.
+        保存する UI 設定。`UI_DEFAULTS` のキーだけを書き、欠けているキーは
+        既定値で書く。
 
     Notes
     -----
@@ -775,6 +810,13 @@ def open_folder_in_os(path: str) -> None:
     """
     Open a folder with the platform's file manager.
     OS 標準のファイルマネージャーでフォルダを開く。
+
+    Parameters
+    ----------
+    path
+        Folder to open. An empty path does nothing, and a file-manager failure
+        is ignored.
+        開くフォルダ。空のパスでは何もせず、ファイルマネージャーの失敗は無視する。
     """
     if not path:
         return
@@ -829,22 +871,19 @@ def feature_overlay_xy(
     last column on the right edge. With ``extent = [0, x_scale, 0, y_scale]``
     the y axis also runs upward while row indices run downward, so row 0 is
     drawn at ``y_scale``. Scaling row indices directly by ``y_scale / (h - 1)``
-    therefore mirrored every overlay vertically. Measured by rendering the
-    pre-change module on the bundled tunicate scan, none of the drawn endpoint
-    markers landed on a skeleton pixel; with this conversion all of them do.
-    That mirroring only appeared with the scale display enabled — with it off
-    ``extent`` is ``None``, panels are drawn in pixel coordinates, and the old
-    mapping was already correct.
+    would therefore mirror every overlay vertically, so rows are measured down
+    from the top edge of the extent. With the scale display off, ``extent`` is
+    ``None``, the panel is drawn in pixel coordinates, and the indices are
+    returned as they are.
     `imshow` は ``w`` 列の画像を extent の幅全体へ広げるため、列 ``c`` の中心は
     ``(c + 0.5) * x_scale / w`` になる（``c * x_scale / (w - 1)`` ではない。
     こちらは列 0 を左端、最終列を右端に置いてしまう）。さらに
     ``extent = [0, x_scale, 0, y_scale]`` では y 軸が上向きなのに対し行
     インデックスは下向きに増えるため、行 0 は ``y_scale`` の位置に描かれる。
     行インデックスを ``y_scale / (h - 1)`` でそのまま拡大すると重ね表示が上下
-    反転していた。変更前モジュールを同梱の tunicate スキャンで実描画して計測した
-    ところ、骨格画素に載った端点マーカーは皆無で、本変換では全点が載る。
-    ただしこの反転はスケール表示が有効なときにのみ現れる。無効時は ``extent``
-    が ``None`` となり画素座標で描画されるため、変更前の変換でも正しかった。
+    反転するため、行は extent の上端から下向きに測る。スケール表示が無効の
+    ときは ``extent`` が ``None`` となり画素座標で描画されるため、インデックスを
+    そのまま返す。
     """
     if extent is None:
         # Pixel coordinates: imshow indexes columns as x and rows as y, with
@@ -1207,12 +1246,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # Manual column-width resizing is intentionally NOT enabled. The
         # numeric columns have fixed semantic widths and the file-name column
         # auto-fills the remaining table width (see _fit_name_column), so a
-        # user drag has nothing useful to do and only fought the auto-fill
-        # (dragging one separator appeared to move the other columns).
+        # user drag has nothing useful to do and would fight the auto-fill
+        # (dragging one separator would appear to move the other columns).
         # 手動の列幅リサイズは意図的に有効化しない。数値系の列は意味的に固定幅で、
         # ファイル名列がテーブルの残り幅を自動で埋める（_fit_name_column を参照）
         # ため、ユーザーのドラッグに有用な役割はなく、自動フィットと競合する
-        # だけだった（ある境界をドラッグすると他の列が動いて見えた）。
+        # だけである（ある境界をドラッグすると他の列が動いて見える）。
         self.sheet.enable_bindings(
             "single_select", "row_select", "ctrl_select", "drag_select",
             "arrowkeys", "edit_cell", "copy", "paste", "delete", "undo",
@@ -2096,7 +2135,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
     # then all unconfirmed values in the same registry are committed together on Enter.
     # Shared behavior lives in ui_tools.UnconfirmedEntryMixin.
 
-    def validate_vrange(self):
+    def validate_vrange(self) -> bool:
         """
         Validate and commit the main preview vmin/vmax fields together.
         メインプレビューの vmin/vmax 入力欄をまとめて検証・確定する。
@@ -2117,7 +2156,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             on_success=self.on_redraw_preview,
         )
 
-    def validate_main_font_sizes(self):
+    def validate_main_font_sizes(self) -> bool:
         """
         Validate and commit the main preview font-size fields together.
         メインプレビューのフォントサイズ入力欄をまとめて検証・確定する。
@@ -2141,7 +2180,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             on_success=self.on_redraw_preview,
         )
 
-    def validate_scale_um(self):
+    def validate_scale_um(self) -> bool:
         """
         Validate and commit the physical image scale in micrometers.
         画像実寸スケール (µm) の入力欄を検証・確定する。
@@ -2220,8 +2259,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         プレビュー描画は `_preview_scale_xy_um` で表示スケールを解決し、
         本入力欄は最終フォールバックとしてのみ使う。
         """
-        y = self.scale_y_um if self.scale_y_um is not None else self.scale_um
-        return self.scale_um, y
+        return scale_xy_um(self.scale_um, self.scale_y_um)
 
     def _preview_scale_xy_um(self, it: FileItem) -> Tuple[float, float]:
         """
@@ -2268,25 +2306,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Show or hide the "= X" ghost on the Y (height) scale field.
         Y（高さ）スケール欄の "= X" ゴーストの表示/非表示を切り替える。
 
-        The ghost is shown only while the Y field is empty and unfocused, so it
-        reads as placeholder text hinting that a blank Y follows X (square
-        scan) without ever contributing to ``Entry.get()``.
-        ゴーストは Y 欄が空かつ非フォーカスのときだけ表示し、空の Y が X に従う
-        （正方スキャン）ことを示すプレースホルダとして読ませる。Entry.get() には
-        一切影響しない。
+        The ghost tells the user that a blank Y follows X (square scan, see
+        `lib.ui_tools.scale_xy_um`); when it is shown is decided by
+        `lib.ui_tools.refresh_entry_placeholder`.
+        ゴーストは、空の Y が X に従う（正方スキャン、`lib.ui_tools.scale_xy_um`
+        参照）ことを示す。表示する条件は `lib.ui_tools.refresh_entry_placeholder`
+        が決める。
         """
-        entry = self.ent_scale_y_um
-        try:
-            focused = entry.focus_get() is entry
-            empty = entry.get() == ""
-        except tk.TclError:
-            return
-        if empty and not focused:
-            # Overlay the ghost at the left inner edge of the field.
-            # フィールド左内側にゴーストを重ねる。
-            self._scale_y_ph.place(x=4, rely=0.5, anchor="w")
-        else:
-            self._scale_y_ph.place_forget()
+        refresh_entry_placeholder(self.ent_scale_y_um, self._scale_y_ph)
 
     def _bind_events(self) -> None:
         """
@@ -2313,6 +2340,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         """
         Return whether this GUI has an output folder available.
         この GUI で出力先フォルダが利用可能かを返す。
+
+        Returns
+        -------
+        bool
+            True once an input folder is selected; this GUI writes its
+            outputs there.
+            入力フォルダが選択済みなら True。この GUI は出力をそこへ書く。
         """
         # A selected input folder is also the output location for this GUI.
         return bool(self.folder_path)
@@ -2967,6 +3001,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         """
         Apply the scale entry value to selected or all files (manual source).
         スケール入力欄の値を選択ファイルまたは全ファイルへ適用する（手動ソース）。
+
+        Parameters
+        ----------
+        selected_only
+            Apply to the selected rows only; otherwise to every file.
+            選択中の行だけに適用する。偽ならすべてのファイルに適用する。
         """
         if self.is_running:
             return
@@ -3160,6 +3200,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Parameters
         ----------
+        targets
+            Files selected for the run.
+            実行対象として選ばれたファイル。
         overwrite
             Whether existing outputs are reprocessed; when False, files with
             existing outputs are skipped and excluded from the scale check.
@@ -3539,13 +3582,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             return
 
         # One collection rather than an `axhspan` per band. Each `axhspan` call
-        # requests an autoscale pass, which measured at +21 ms per preview
-        # redraw for the 11 bands of a typical flagged scan (88 -> 110 ms);
-        # a single collection added with `autolim=False` costs +0.6 ms.
+        # requests an autoscale pass, so the preview redraw would slow down
+        # with every band; one collection added with `autolim=False` replaces
+        # those calls.
         # 帯ごとに `axhspan` を呼ばず 1 つのコレクションにまとめる。`axhspan` は
-        # 呼び出しごとにオートスケールを要求し、警告付き走査で典型的な 11 帯では
-        # プレビュー再描画あたり +21 ms（88→110 ms）を実測した。`autolim=False`
-        # で追加する単一コレクションなら +0.6 ms で済む。
+        # 呼び出しごとにオートスケールを要求するため、帯の数だけプレビュー再描画が
+        # 遅くなる。`autolim=False` で追加する 1 つのコレクションでそれらを置き換える。
         ax.add_collection(
             PolyCollection(
                 verts,
@@ -3994,17 +4036,27 @@ class SettingsDialog(tk.Toplevel):
         解析パラメータ名をキーにした tkinter 変数。
     """
 
+    # Default and minimum dialog size (px); the width grows to fit the rows.
+    _DEFAULT_SIZE = (860, 720)
+    _MIN_SIZE = (700, 600)
+    # Padding around the scroll area inside the dialog (px).
+    _SCROLL_PAD = 10
+
     def __init__(self, parent: App, params: ProcParams) -> None:
         """
         Initialize the modal settings dialog and populate controls.
         モーダル設定ダイアログを初期化し、操作部に値を反映する。
         """
         super().__init__(parent)
+        # Built withdrawn so it can be sized to its rows before it first shows;
+        # see `_fit_width_to_rows`.
+        self.withdraw()
         self.parent = parent
         self.params_ref = params   # Reference to params_pending edited by this dialog.
 
         self.title(_("設定"))
-        apply_window_size(self, 860, 720, min_w=700, min_h=600)
+        apply_window_size(self, *self._DEFAULT_SIZE,
+                          min_w=self._MIN_SIZE[0], min_h=self._MIN_SIZE[1])
 
         # Match the parent clam theme background for a consistent dialog surface.
         try:
@@ -4035,6 +4087,64 @@ class SettingsDialog(tk.Toplevel):
         self._build_ui()
         self._populate_from_refs()
         self._on_bg_method_changed()
+        self._fit_width_to_rows()
+        self.deiconify()
+
+    def _fit_width_to_rows(self) -> None:
+        """
+        Widen the dialog, within the screen, so no row needs horizontal scrolling.
+        横スクロールが要らないよう、画面の範囲内でダイアログを広げる。
+
+        Notes
+        -----
+        The parameter descriptions are not wrapped. Wrapping them to the width
+        their row grants would need a layout pass to learn that width, and
+        each re-wrap of a long description costs Tk text measurement, so the
+        rows would shrink to the canvas one nesting level per pass after the
+        dialog appeared, re-wrapping and moving the descriptions as they go.
+        Unwrapped, a row's width is fixed by its text, so the dialog is given
+        that width before it is first shown and the rows are laid out once.
+        The dialog is sized to the rows rather than to the main window because
+        a canvas wider than the rows stretches them after the dialog appears,
+        which delays the dialog's completion. Where the screen is too narrow
+        for the rows, `_on_canvas_resize` shows a horizontal scrollbar instead.
+        パラメータの説明文は折り返さない。行が割り当てた幅で折り返すには、
+        その幅を知るためにレイアウトを 1 回経る必要があり、長い説明文を折り返し
+        直すたびに Tk の文字列計測の負荷がかかる。そのため行はダイアログの表示後に
+        入れ子 1 段ずつ Canvas 幅へ縮み、そのたびに説明文の折り返しと位置が
+        変わってしまう。折り返さなければ行の幅は文字列で決まるので、最初の表示前
+        にダイアログをその幅にし、行のレイアウトを 1 回で済ませる。メイン画面
+        の幅ではなく行の幅に合わせるのは、行より広い Canvas は表示後に行を
+        引き伸ばし、ダイアログの表示完了を遅らせるためである。画面が狭くて行が
+        収まらない場合は、`_on_canvas_resize` が横スクロールバーを表示する。
+        """
+        # A withdrawn dialog still lays its rows out at their requested width.
+        # withdraw 中のダイアログでも行は要求幅でレイアウトされる。
+        self.update_idletasks()
+        rows_w = (self.inner.winfo_reqwidth() + 2 * self._SCROLL_PAD
+                  + self._vsb.winfo_reqwidth())
+        apply_window_size(self, max(self._DEFAULT_SIZE[0], rows_w), self._DEFAULT_SIZE[1],
+                          min_w=self._MIN_SIZE[0], min_h=self._MIN_SIZE[1])
+
+    def _on_canvas_resize(self, event) -> None:
+        """
+        Keep the rows at least as wide as the canvas, and scroll them when wider.
+        行を Canvas 幅以上に保ち、Canvas より広いときは横スクロールさせる。
+        """
+        canvas = self._scroll_canvas
+        rows_w = self.inner.winfo_reqwidth()
+        # Stretch the rows to a wider canvas so widening the dialog does not
+        # expose blank canvas on the right.
+        # Canvas が広いときは行を引き伸ばし、横拡大時に右側へ空の Canvas が
+        # 露出しないようにする。
+        canvas.itemconfigure(self._inner_window, width=max(event.width, rows_w))
+        needs_scroll = rows_w > event.width
+        shown = self._hsb.winfo_manager() == "pack"
+        if needs_scroll and not shown:
+            self._hsb.pack(side="bottom", fill="x", before=canvas)
+        elif not needs_scroll and shown:
+            self._hsb.pack_forget()
+            canvas.xview_moveto(0)
 
     def _build_ui(self) -> None:
         """
@@ -4058,7 +4168,8 @@ class SettingsDialog(tk.Toplevel):
         スクロール可能な canvas 領域を構築し、解析条件フレームを返す。
         """
         container = ttk.Frame(self)
-        container.pack(fill="both", expand=True, padx=10, pady=10)
+        container.pack(fill="both", expand=True,
+                       padx=self._SCROLL_PAD, pady=self._SCROLL_PAD)
 
         # Use a Canvas-backed frame so the parameter list can scroll.
         # tk.Canvas is a non-ttk widget whose default background is white, which
@@ -4074,6 +4185,8 @@ class SettingsDialog(tk.Toplevel):
             canvas_kwargs["bg"] = canvas_bg
         canvas = tk.Canvas(container, **canvas_kwargs)
         vsb = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+        # Packed by `_on_canvas_resize` only while the rows are wider than the canvas.
+        hsb = ttk.Scrollbar(container, orient="horizontal", command=canvas.xview)
         self.inner = ttk.Frame(canvas)
 
         self.inner.bind(
@@ -4081,23 +4194,18 @@ class SettingsDialog(tk.Toplevel):
             # Recompute the scrollable region whenever child widgets resize.
             lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
         )
-        inner_window = canvas.create_window((0, 0), window=self.inner, anchor="nw")
-        canvas.configure(yscrollcommand=vsb.set)
-
-        # Stretch the inner window to the canvas width so widening the dialog does
-        # not expose blank canvas on the right; the content tracks the canvas size.
-        # Canvas 幅に内部ウィンドウを追従させ、横拡大時に右側へ空の Canvas が
-        # 露出しないようにする。
-        canvas.bind(
-            "<Configure>",
-            lambda e: canvas.itemconfigure(inner_window, width=e.width),
-        )
+        self._inner_window = canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        canvas.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        canvas.bind("<Configure>", self._on_canvas_resize)
 
         canvas.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
 
-        # Kept so `_build_ui` can bind wheel scrolling once the subtree is built.
+        # Kept so `_build_ui` can bind wheel scrolling once the subtree is built,
+        # and for `_fit_width_to_rows` / `_on_canvas_resize`.
         self._scroll_canvas = canvas
+        self._vsb = vsb
+        self._hsb = hsb
 
         # Parameters staged here apply only to the next analysis run.
         plf = ttk.LabelFrame(self.inner, text=_("解析条件（次回解析時にのみ反映）"))
@@ -4125,40 +4233,10 @@ class SettingsDialog(tk.Toplevel):
         Attach the trailing description label and register the row widgets.
         末尾の説明ラベルを付けて、行のウィジェットを登録する。
         """
+        # Not wrapped; the dialog is sized to fit it (see `_fit_width_to_rows`).
         dsc = ttk.Label(frm, text=desc, foreground="#444", justify="left")
         dsc.pack(side="left", padx=8, fill="x", expand=True)
-        # Same clipping problem as the background-method descriptions: with no
-        # wrap length the tail of the sentence is cut at the row edge and there
-        # is no tooltip to recover it from. The row leaves the label about
-        # 540 px, which the translations exceed - 13 of the 28 English rows
-        # overflow - so wrap to the width the row actually grants.
-        # 背景推定方式の説明と同じ切り落とし問題が起きる。折り返し幅を指定
-        # しないと文末が行の右端で切れ、しかもツールチップが無いので復元でき
-        # ない。行がラベルに与える幅は約 540 px で、翻訳はこれを超える（英語は
-        # 28 行中 13 行が超過）。よって行が実際に割り当てた幅で折り返す。
-        dsc._wrap_at = 0
-        dsc.bind("<Configure>", self._on_row_desc_resize)
         self._param_rows[key] = {"label": lbl, "input": input_widget, "desc": dsc}
-
-    def _on_row_desc_resize(self, event) -> None:
-        """
-        Re-wrap one parameter row's description to the width the row grants it.
-        パラメータ行の説明を、行が割り当てた幅に合わせて折り返し直す。
-
-        Notes
-        -----
-        Guarded on an actual width change for the same reason as
-        `_on_bg_desc_resize`: setting `wraplength` changes the label's height,
-        which relays out the row and re-fires `<Configure>`.
-        `_on_bg_desc_resize` と同じ理由で、幅が実際に変化したときだけ再設定
-        する。`wraplength` を変えるとラベルの高さが変わって行が再配置され、
-        `<Configure>` が再発火するためである。
-        """
-        label = event.widget
-        if event.width <= 1 or getattr(label, "_wrap_at", 0) == event.width:
-            return
-        label._wrap_at = event.width
-        label.configure(wraplength=event.width)
 
     def _add_field(self, parent_lf: ttk.LabelFrame, key: str, label: str,
                    desc: str, width: int = 12) -> None:
@@ -4246,16 +4324,16 @@ class SettingsDialog(tk.Toplevel):
         # Dim parameters that do not apply to the selected background method.
         #   trendfill   : gradient-ridge detection, trend removal, nearest-background fill.
         #   trendfill   : 勾配リッジ検出 + 2次トレンド除去 + 最近傍充填
-        #   tophat      : morphological opening; no mask, fast, and spatially uniform.
-        #   tophat      : 形態学的opening (マスク不要、高速、一様性◎)
+        #   tophat      : morphological opening; no mask, fast.
+        #   tophat      : 形態学的opening (マスク不要、高速)
         #   spline1d    : row/column 1D B-spline; the ends hold that line's level.
         #   spline1d    : 行/列ごとの 1D B-スプライン (端はそのラインの水準を保持)
-        # "trendfill" was named "inpaint" up to 1.0.0. Parameter files still
-        # holding the old value are translated on load by
-        # `lib.pipeline.canonical_bg_method`, so only the current name is offered here.
-        # "trendfill" は 1.0.0 までは "inpaint" という名前だった。旧値を持つ
-        # パラメータファイルは読み込み時に `lib.pipeline.canonical_bg_method` が
-        # 変換するため、ここでは現行名のみを提示する。
+        # A parameter file holding the retired spelling "inpaint" is translated
+        # to "trendfill" on load by `lib.pipeline.canonical_bg_method`, so only
+        # the canonical names are offered here.
+        # 廃止済みの綴り "inpaint" を持つパラメータファイルは、読み込み時に
+        # `lib.pipeline.canonical_bg_method` が "trendfill" へ変換するため、
+        # ここでは正規の名前のみを提示する。
         self._add_choice(lf_bg, "bg_method", _("bg_method"),
                          _("背景推定方式（下の説明参照）。選択に応じて使うパラメータのみ有効化されます"),
                          choices=["trendfill", "tophat", "spline1d"],
@@ -4264,29 +4342,15 @@ class SettingsDialog(tk.Toplevel):
         # Method descriptions are keyed by bg_method and displayed in menu order.
         self._bg_method_descs = {
             "trendfill": _("trendfill : 勾配リッジ検出 + 2次トレンド除去 + 最近傍充填。勾配で繊維マスクを作り、試料傾斜を2次曲面で除いてから穴を埋める。汎用だがリッジ検出パラメータの調整が必要（1.0.0 では 'inpaint' という名前）"),
-            "tophat":   _("tophat : 形態学的opening。tophat_se_size より細い明るい構造を前景として除去。マスク不要・高速・一様性に優れる"),
-            "spline1d": _("spline1d : 2次トレンド除去 + 行/列ごとの1D B-スプライン補間。縞ノイズに有効。ライン端は外挿せず自ラインの水準を保持。spline1d_axis で縞の向きを選択"),
+            "tophat":   _("tophat : 形態学的opening。tophat_se_size より細い明るい構造を前景として除去。マスク不要・高速"),
+            "spline1d": _("spline1d : 2次トレンド除去 + 行/列ごとの1D B-スプライン補間。ライン端は外挿せず自ラインの水準を保持。spline1d_axis で補間の向きを選択。'x'(既定)では、画像の行が走査ラインのとき走査ラインごとの上下のずれ(横縞)も除去"),
         }
         bg_desc_frame = ttk.Frame(lf_bg)
         bg_desc_frame.pack(fill="x", padx=6, pady=(0, 6))
-        # A ttk.Label without `wraplength` is clipped at the frame edge and the
-        # tail of the sentence is lost with no indication. These descriptions
-        # are long, and the translations are longer still - the English ones
-        # need up to twice the width of the Japanese source - so the wrap
-        # length has to follow the frame rather than be a fixed constant.
-        # `wraplength` を指定しない ttk.Label は枠の右端で切り落とされ、文の
-        # 末尾が何の表示もなく失われる。この説明文は長いうえ、翻訳はさらに
-        # 長い（英語は日本語原文の最大 2 倍の幅を要する）。したがって折り返し
-        # 幅は固定値ではなく枠幅に追随させる。
-        self._bg_desc_labels = [
+        # Not wrapped; the dialog is sized to fit them (see `_fit_width_to_rows`).
+        for _m in ["trendfill", "tophat", "spline1d"]:
             ttk.Label(bg_desc_frame, text=self._bg_method_descs[_m],
-                      foreground="#555", justify="left")
-            for _m in ["trendfill", "tophat", "spline1d"]
-        ]
-        for _lb in self._bg_desc_labels:
-            _lb.pack(anchor="w", fill="x")
-        self._bg_desc_wrap = 0
-        bg_desc_frame.bind("<Configure>", self._on_bg_desc_resize)
+                      foreground="#555", justify="left").pack(anchor="w", fill="x")
 
         # --- Parameters are ordered by method: trendfill, tophat, spline1d. ---
         self._add_fields(lf_bg, [
@@ -4296,8 +4360,8 @@ class SettingsDialog(tk.Toplevel):
              + _("最大ファイバー幅の2〜3倍。奇数(偶数は+1)"), {"width": 10}),
             # spline1d-specific.
             ("choice", "spline1d_axis", "spline1d_axis",
-             _("[spline1d時のみ] 除去する縞の向き。'y'=横縞(各走査ラインが上下にずれるノイズ)を除去/各列を縦に補間。'x'=縦縞を除去/各行を横に補間(良好な結果が多い)"),
-             {"choices": ["y", "x"]}),
+             _("[spline1d時のみ] 補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"),
+             {"choices": ["x", "y"]}),
             ("field", "spline1d_degree", "spline1d_degree",
              _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"), {"width": 10}),
             # Mask and threshold parameters shared by trendfill and spline1d.
@@ -4322,27 +4386,6 @@ class SettingsDialog(tk.Toplevel):
              _("[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積") + " (px^2)。"
              + _("1でフィルタ無効"), {"width": 10}),
         ])
-
-    def _on_bg_desc_resize(self, event) -> None:
-        """
-        Re-wrap the background-method descriptions to the frame width.
-        背景推定方式の説明文を枠幅に合わせて折り返し直す。
-
-        Notes
-        -----
-        Only an actual width change triggers a reconfigure. Setting
-        `wraplength` changes each label's height, which resizes the frame and
-        fires `<Configure>` again; without the guard that feedback keeps the
-        dialog busy re-laying out at a constant width.
-        幅が実際に変化したときだけ再設定する。`wraplength` を変えると各ラベル
-        の高さが変わって枠が再配置され、`<Configure>` が再発火する。ガードが
-        ないと、幅が変わっていないのにこの連鎖が続いてしまう。
-        """
-        if event.width == self._bg_desc_wrap or event.width <= 1:
-            return
-        self._bg_desc_wrap = event.width
-        for label in self._bg_desc_labels:
-            label.configure(wraplength=event.width)
 
     def _build_param_sections(self, plf: ttk.LabelFrame) -> None:
         """
@@ -4388,6 +4431,26 @@ class SettingsDialog(tk.Toplevel):
             ]),
             (_("Kinkdetector"), [
                 ("field", "kinkangle_deg", "kinkangle_deg", _("折れ線近似の3点のなす角がこの値以下ならkink判定") + " (degree)", {}),
+                # The line is the only line of the analysis: kinks are judged
+                # on it and every measurement reads it, so it belongs with the
+                # kink settings and is saved in _param.json and the bundle.
+                # 線は解析の唯一の線であり、キンクはその上で判定され、すべての計測が
+                # それを読む。そのためキンク設定の並びに置き、_param.json と
+                # バンドルに保存する。
+                ("choice", "centerline_method", "centerline_method",
+                 # One option per line: the breaks separate list items, so a
+                 # translation keeps them rather than wrapping them away.
+                 # 選択肢ごとに 1 行とする。改行は項目の区切りなので、翻訳でも
+                 # 折り返しで消さずに保つ。
+                 _("キンク判定と、長さ・高さ・曲率などすべての計測に使う中心線（W は繊維の見かけ幅）\n"
+                   "half_max_025w：高さ断面の半値中点、W/4 で平滑化（既定）\n"
+                   "half_max_05w：半値中点、0.5W で平滑化\n"
+                   "skeleton_pixels：スケルトン画素そのもの\n"
+                   "smoothed_skeleton_05w / 1w：スケルトンを 0.5W / 1W で平滑化\n"
+                   "quarter_max：1/4 高さの中点\n"
+                   "centroid：高さの重心\n"
+                   "crest：断面の頂点（ねじれた繊維では軸から最も外れる）"),
+                 {"choices": list(CENTERLINE_METHODS), "width": 22}),
             ]),
         ]
         for title, specs in sections:
@@ -4418,39 +4481,20 @@ class SettingsDialog(tk.Toplevel):
         ttk.Entry(frm_sq, textvariable=self.stripe_step_var, width=8).pack(
             side="left", padx=6,
         )
-        # The description goes on its own full-width row with a wraplength that
-        # follows the frame. Packed beside the entry it is clipped at the frame
-        # edge and the tail of the sentence is lost with no indication, and the
-        # English translation of this sentence is about twice the width of the
-        # Japanese source, so a fixed wrap width would not hold either.
-        # 説明文は枠幅に追随する wraplength を与えて全幅の別行に置く。入力欄の
-        # 横に並べると枠の右端で切り落とされ、文末が何の表示もなく失われる。
-        # またこの文の英訳は日本語原文の約 2 倍の幅を要するため、固定の折り返し
-        # 幅でも収まらない。
-        self._stripe_desc = ttk.Label(
+        # The description goes on its own row below the entry, so this long
+        # sentence does not set the width of the entry's row; like the other
+        # descriptions it is not wrapped (see `_fit_width_to_rows`).
+        # 説明文は入力欄の下の別行に置き、この長い文が入力欄の行の幅を決め
+        # ないようにする。ほかの説明文と同様に折り返さない
+        # （`_fit_width_to_rows` 参照）。
+        stripe_desc = ttk.Label(
             lf_sq,
             text=_("隣接走査線間の高さ段差がこの値を超える箇所を走査の乱れとして数え、"
                    "影響を受けた走査線の割合を一覧の「縞ノイズ率」列に表示します"
                    "（解析条件には含まれません）"),
             foreground="#444", justify="left",
         )
-        self._stripe_desc.pack(fill="x", padx=12, pady=(0, 6))
-        self._stripe_desc_wrap = 0
-        lf_sq.bind("<Configure>", self._on_stripe_desc_resize)
-
-    def _on_stripe_desc_resize(self, event) -> None:
-        """
-        Keep the stripe-noise description wrapped to the current frame width.
-        縞ノイズの説明文を現在の枠幅に合わせて折り返し続ける。
-        """
-        wrap = max(int(event.width) - 30, 120)
-        # Reconfiguring on every pixel of a drag would re-layout the dialog
-        # continuously, so only act on a change worth re-wrapping for.
-        # ドラッグ中に 1 画素ごと再設定するとダイアログの再レイアウトが続くため、
-        # 折り返し直しに値する変化のときだけ反映する。
-        if abs(wrap - self._stripe_desc_wrap) > 8:
-            self._stripe_desc_wrap = wrap
-            self._stripe_desc.configure(wraplength=wrap)
+        stripe_desc.pack(fill="x", padx=12, pady=(0, 6))
 
     def _build_save_options(self) -> None:
         """
@@ -4778,10 +4822,18 @@ class SettingsDialog(tk.Toplevel):
         except Exception as e:
             messagebox.showerror(_("エラー"), _("読み込みに失敗しました。\n%s") % e)
             
-    def report_callback_exception(self, exc, val, tb):
+    def report_callback_exception(self, exc: type[BaseException],
+                                  val: BaseException,
+                                  tb: Optional[TracebackType]) -> None:
         """
         Show and log tkinter callback exceptions raised by this dialog.
         本ダイアログの tkinter コールバック例外を表示し、ログへ記録する。
+
+        Parameters
+        ----------
+        exc, val, tb
+            Exception type, instance and traceback, as Tk passes them.
+            Tk が渡すとおりの例外の型・インスタンス・トレースバック。
         """
         msg = "".join(traceback.format_exception(exc, val, tb))
         try:
@@ -5047,7 +5099,7 @@ class SingleViewDialog(tk.Toplevel, UnconfirmedEntryMixin):
 
         ttk.Button(bottom, text=_("画像を保存"), command=self._export).pack(side="left", padx=(16, 4))
 
-    def validate_dialog_font_sizes(self):
+    def validate_dialog_font_sizes(self) -> bool:
         """
         Validate and commit all single-view font-size fields together.
         個別表示ダイアログのフォントサイズ入力欄をまとめて検証・確定する。
@@ -5072,7 +5124,7 @@ class SingleViewDialog(tk.Toplevel, UnconfirmedEntryMixin):
             on_success=self._draw,
         )
 
-    def validate_dialog_vrange(self):
+    def validate_dialog_vrange(self) -> bool:
         """
         Validate and commit the single-view vmin/vmax fields together.
         個別表示ダイアログの vmin/vmax 入力欄をまとめて検証・確定する。
@@ -5250,8 +5302,8 @@ class SingleViewDialog(tk.Toplevel, UnconfirmedEntryMixin):
         if mode in ("original", "calibrated"):
             self._cbar = self.fig.colorbar(im, ax=self.ax, fraction=0.046, pad=0.04)
             self._cbar.ax.tick_params(labelsize=cfs)
-            # Keep the historical colorbar unit label for compatibility.
-            self._cbar.set_label("(µm)", fontsize=cfs)
+            # Heights are stored in nanometers (`lib.afm_io.load_afm_text`).
+            self._cbar.set_label("(nm)", fontsize=cfs)
 
         if self.show_title_var.get():
             self.ax.set_title(f"{self.item.basename_stem}_{mode}", fontsize=tfs)

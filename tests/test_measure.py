@@ -20,6 +20,7 @@ CSV 同一性テストは、`cli.py measure` と GUI04 のエクスポート経�
 
 import csv
 import os
+import shutil
 
 import numpy as np
 import pytest
@@ -27,15 +28,40 @@ import pytest
 import cli
 from lib import imp_tools
 from lib.blosc2_io import load_bundle, save_bundle
-from lib.bundle_schema import BUNDLE_FORMAT_VERSION
+from lib.bundle_schema import BUNDLE_FORMAT_VERSION, CENTERLINE_KEY
+from lib.centerline import DEFAULT_CENTERLINE_METHOD
 from lib.fiber import Fiber
 from lib.fiber_tracking_image import FiberTrackingImage
+from lib.connect_selection import (
+    ConnectionPlan,
+    connect_path_for,
+    plan_from_chains,
+    save_connect_plan,
+)
+from lib.fiber_connector import ConnectParams
+from lib.fiber_selection import (
+    exclusion_path_for, fiber_anchor, fiber_track_pixels, save_exclusions,
+)
 from lib.measure import (
     FIBER_CSV_COLUMNS,
+    FiberStats,
+    FIBER_CSV_COLUMNS_V1,
+    collect_fiber_curvature,
+    collect_fiber_stats,
+    collect_fiber_stats_from_csv,
+    collect_skeleton_height_profiles,
     compute_fiber_stats,
+    contour_length_weights,
+    fiber_curvature_profile,
+    fiber_kink_angle,
+    fiber_kink_density,
+    fiber_mean_curvature,
+    fiber_straightness,
     isolated_fiber_flags,
     load_tracking_image,
     measure_bundle,
+    read_fiber_csv,
+    read_scan_size_from_bundle,
     skeleton_height_values,
     write_fiber_csv,
     write_heights_csv,
@@ -45,7 +71,16 @@ from tests.conftest import write_synthetic_fiber_txt
 
 # tophat keeps the test fast; physical assertions do not depend on bg_method.
 # 高速な tophat を使う。物理的な検証内容は bg_method に依存しない。
-FAST_PARAMS = ProcParams(bg_method="tophat")
+# The kink threshold is 155 degrees rather than the default 150 because the
+# rule reads the drawn 146.5 degree bend as a 29 degree turn (151 degrees
+# interior), just outside the default; see `test_detects_the_drawn_kink` in
+# test_pipeline.py. These tests check measurement and export, which need the
+# one drawn kink to be present.
+# キンクしきい値を既定の 150 度ではなく 155 度にするのは、規則が描いた 146.5 度の
+# 折れを 29 度の回転（内角 151 度）と読み、既定のすぐ外側になるためである
+# （test_pipeline.py の `test_detects_the_drawn_kink` 参照）。これらのテストは
+# 計測と出力を検査するもので、描いたキンク 1 つが存在する必要がある。
+FAST_PARAMS = ProcParams(bg_method="tophat", kinkangle_deg=155.0)
 
 # The scan size refers to the raw 192x192 scan; the calibrator trims the
 # analysis arrays to 191x191 and measure_bundle divides by the raw pixel
@@ -81,6 +116,23 @@ def measured(tmp_path_factory):
     pipeline_result = process_file(txt, FAST_PARAMS, output_dir=out_dir)
     result = measure_bundle(pipeline_result.bundle_path, scale_um=SCALE_UM)
     return pipeline_result.bundle_path, result
+
+
+def _auto_plan(bundle_path: str, params: ConnectParams = ConnectParams()):
+    """
+    Record the connection result the automatic search finds for a bundle.
+    バンドルについて自動探索が見つける連結結果を記録する。
+
+    The sidecar stores a result, so a test that wants a connected population
+    has to produce one first, exactly as the fiber tracker does before saving.
+    サイドカーは結果を保存するため、連結済みの母集団を使うテストはまずそれを作る
+    必要がある。保存前のファイバートラッカーと同じ手順である。
+    """
+    from lib.fiber_connector import plan_from_auto_connect
+
+    result = measure_bundle(bundle_path, scale_um=SCALE_UM)
+    chains = plan_from_auto_connect(result.image, result.fragments, params)
+    return plan_from_chains(result.fragments, chains, params)
 
 
 def test_pixel_size_follows_gui04_convention(measured):
@@ -121,7 +173,19 @@ def test_single_fiber_with_drawn_geometry(measured):
 def test_stats_match_recomputation_from_fibers(measured):
     """compute_fiber_stats on the returned fibers reproduces result.stats."""
     _bundle_path, result = measured
-    assert compute_fiber_stats(result.fibers) == result.stats
+    # The pixel size is passed because straightness needs it; measure_bundle
+    # supplies the same values, so the recomputation must too. The same holds
+    # for the image shape, which the frame test and the Miles-Lantuejoul weight
+    # need.
+    # 直線度がピクセルサイズを必要とするため引き渡す。measure_bundle も同じ値を
+    # 与えているので、再計算側も渡さなければ一致しない。画像形状も同様で、枠の
+    # 判定と Miles-Lantuejoul 重みがそれを必要とする。
+    assert compute_fiber_stats(
+        result.fibers,
+        result.image.size_per_pixel,
+        result.image.y_size_per_pixel,
+        frame_shape=result.image.calibrated_image.shape,
+    ) == result.stats
 
 
 def test_load_tracking_image_matches_measure_bundle(measured):
@@ -150,12 +214,9 @@ def test_tracking_image_skips_untraceable_components():
     """One untraceable component does not discard traceable fibers."""
     skeleton = np.zeros((24, 24), dtype=np.uint8)
     skeleton[2, 2:16] = 1
-    # The ring must enclose more than DEFAULT_MAX_LOOP_AREA (100 px) so the
-    # load-time loop collapsing keeps it intact and it still reaches tracking
-    # as an endpoint-free, untraceable component.
-    # リングの囲み面積は DEFAULT_MAX_LOOP_AREA (100 px) を超える必要がある。
-    # 読み込み時のループ潰しで温存され、端点なしの追跡不能成分のまま
-    # tracking に到達させるためである。
+    # A closed ring has no endpoints, so it reaches tracking as an
+    # untraceable component.
+    # 閉じたリングには端点が無いため、追跡不能な成分として tracking に届く。
     skeleton[5, 5:20] = 1
     skeleton[19, 5:20] = 1
     skeleton[5:20, 5] = 1
@@ -180,6 +241,97 @@ def test_tracking_image_skips_untraceable_components():
     assert len(fibers) == 1
     assert len(image.skipped_fiber_labels) == 1
     assert "exactly 2 endpoints" in image.skipped_fiber_labels[0][1]
+
+
+def _spur_and_loop_skeleton():
+    """
+    Draw a fiber with a short spur and a fiber split around a small enclosure.
+    短いスパーを持つ繊維と、小さな囲みの周りで二股に分かれる繊維を描く。
+
+    Both lie inside the pipeline's cleanup defaults: the spur (11 px) is
+    shorter than `skeletonizer.DEFAULT_SPUR_LENGTH` and the enclosure (45 px)
+    smaller than `skeletonizer.DEFAULT_MAX_LOOP_AREA`, so cleaning the skeleton
+    again would remove both. The spur keeps 10 px once `imp_tools.remove_bp`
+    has cleared its junction, enough to stay a component of its own.
+    どちらもパイプラインのクリーニングの既定値の内側にある。スパー（11 px）は
+    `skeletonizer.DEFAULT_SPUR_LENGTH` より短く、囲み（45 px）は
+    `skeletonizer.DEFAULT_MAX_LOOP_AREA` より小さいので、骨格をもう一度
+    クリーニングすると両方とも消える。スパーは `imp_tools.remove_bp` が分岐点を
+    除いた後も 10 px 残り、単独の成分として残るのに足りる。
+    """
+    skel = np.zeros((50, 60), np.uint8)
+    skel[10, 5:25] = 1
+    skel[10, 36:55] = 1
+    skel[7, 25:36] = 1
+    skel[13, 25:36] = 1
+    skel[7:14, 25] = 1
+    skel[7:14, 35] = 1
+    skel[28, 5:55] = 1
+    skel[29:40, 30] = 1
+    return skel
+
+
+def _write_skeleton_bundle(path, skel, version=BUNDLE_FORMAT_VERSION):
+    """
+    Save a minimal valid bundle around a hand-drawn skeleton.
+    手で描いた骨格を持つ最小の有効バンドルを保存する。
+    """
+    arrays = {
+        "calibrated":   np.ones(skel.shape, np.float64),
+        "binarized":    skel.astype(bool),
+        "skeletonized": skel,
+        "bp":           (imp_tools.branchedPoints(skel) > 0).astype(np.uint8),
+        "ep":           (imp_tools.endPoints(skel) > 0).astype(np.uint8),
+        "kp":           np.zeros((2, 0), np.int64),
+        "dp":           np.zeros((2, 0), np.int64),
+        "ka":           np.zeros((0,), np.float64),
+    }
+    meta = {"version": version}
+    if version == BUNDLE_FORMAT_VERSION:
+        meta[CENTERLINE_KEY] = DEFAULT_CENTERLINE_METHOD
+    save_bundle(path, arrays, vlmeta=meta)
+
+
+def test_measurement_traces_the_stored_skeleton(tmp_path):
+    """
+    Measuring a bundle traces its skeleton as stored, loops and spurs included.
+    バンドルの計測は、ループやスパーも含めて骨格を保存されたとおりに追跡する。
+
+    Loop collapsing and spur pruning belong to the analysis, which applies the
+    settings it ran with (``ProcParams.max_loop_area`` and
+    ``ProcParams.spur_length``, where 0 disables each). Repeating them when a
+    bundle is measured would override those settings and trace pixels the
+    stored skeleton does not hold.
+    ループの潰しとスパーの除去は解析の側にあり、解析時の設定
+    （``ProcParams.max_loop_area`` と ``ProcParams.spur_length``、0 でそれぞれ
+    無効）に従う。計測時に繰り返すと、その設定を上書きし、保存された骨格に
+    無い画素を追跡してしまう。
+    """
+    skel = _spur_and_loop_skeleton()
+    bundle = os.path.join(tmp_path, "stored.b2z")
+    _write_skeleton_bundle(bundle, skel)
+
+    result = measure_bundle(bundle, scale_um=0.61)
+    traced = set().union(*(fiber_track_pixels(f) for f in result.fibers))
+    stored = {(int(x), int(y)) for y, x in zip(*np.nonzero(skel))}
+    assert traced <= stored
+    # The spur's tip and both sides of the enclosure are measured.
+    # スパーの先端と、囲みの両側が計測される。
+    assert {(30, 39), (30, 7), (30, 13)} <= traced
+
+
+def test_cli_measure_asks_to_reanalyze_a_format_1_0_bundle(tmp_path, capsys):
+    """
+    `cli.py measure` asks for a format 1.0 bundle to be re-analyzed.
+    `cli.py measure` は形式 1.0 のバンドルに再解析を求める。
+    """
+    bundle = os.path.join(tmp_path, "old.b2z")
+    _write_skeleton_bundle(bundle, _spur_and_loop_skeleton(), version="1.0")
+    rc = cli.main([
+        "measure", bundle, "--scale-um", "0.61", "--output-dir", str(tmp_path),
+    ])
+    assert rc == 0
+    assert "re-analyze" in capsys.readouterr().err
 
 
 def test_measure_bundle_rejects_invalid_scale(measured):
@@ -261,14 +413,18 @@ def _write_straight_line_bundle(path, shape, orientation):
     まっすぐな骨格ファイバー 1 本を持つ最小の有効バンドルを保存する。
 
     The fiber is a single 15-pixel line (``LINE_STEPS`` unit steps) along one
-    axis, so its physical length is a closed-form ``LINE_STEPS *
-    STEP_ORTHOGONAL * per_axis_pixel_size`` (orthogonal chain-code weight) —
-    ideal for asserting per-axis pixel-size derivation on non-square arrays
-    without pipeline noise.
-    ファイバーは単一軸方向の 15 画素直線（``LINE_STEPS`` ステップ）で、物理長は
-    ``LINE_STEPS * STEP_ORTHOGONAL * 軸別ピクセルサイズ``（直交チェーンコード
-    重み）の閉形式になる。パイプライン由来のばらつき無しに非正方配列での
-    軸別ピクセルサイズ導出を検証するのに適する。
+    axis on a flat height image, so its centerline stays on the pixel row or
+    column and its physical length is a closed-form ``LINE_STEPS *
+    per_axis_pixel_size`` — ideal for asserting per-axis pixel-size
+    derivation on non-square arrays without pipeline noise. The bundle is
+    written at the current format, so the fiber is measured along the
+    centerline, whose length is the plain Euclidean one.
+    ファイバーは平坦な高さ画像上の単一軸方向の 15 画素直線（``LINE_STEPS``
+    ステップ）で、中心線は画素の行または列の上に留まり、物理長は
+    ``LINE_STEPS * 軸別ピクセルサイズ`` の閉形式になる。パイプライン由来の
+    ばらつき無しに非正方配列での軸別ピクセルサイズ導出を検証するのに適する。
+    バンドルは現行形式で書くため、ファイバーは中心線に沿って計測され、その長さは
+    単純なユークリッド長である。
     """
     skel = np.zeros(shape, np.uint8)
     ep = np.zeros(shape, np.uint8)
@@ -288,7 +444,9 @@ def _write_straight_line_bundle(path, shape, orientation):
         "dp":           np.zeros((2, 0), np.int64),
         "ka":           np.zeros((0,), np.float64),
     }
-    save_bundle(path, arrays, vlmeta={"version": BUNDLE_FORMAT_VERSION})
+    save_bundle(path, arrays, vlmeta={
+        "version": BUNDLE_FORMAT_VERSION, CENTERLINE_KEY: DEFAULT_CENTERLINE_METHOD,
+    })
 
 
 def test_measure_bundle_non_square_horizontal_uses_width_scale(tmp_path):
@@ -301,11 +459,9 @@ def test_measure_bundle_non_square_horizontal_uses_width_scale(tmp_path):
     assert result.image.calibrated_image.shape == (40, 30)
     assert len(result.fibers) == 1
     # x_px = 3.1 um * 1000 / (30 + 1) raw cols = 100 nm/px;
-    # 14 orthogonal steps -> 0.948 * 1400 nm.
+    # 14 unit steps along the centerline -> 1400 nm.
     # The Y scale (5.0) must not affect a purely horizontal fiber.
-    assert result.stats[0].length_nm == pytest.approx(
-        STEP_ORTHOGONAL * 100.0 * LINE_STEPS
-    )
+    assert result.stats[0].length_nm == pytest.approx(100.0 * LINE_STEPS)
 
 
 def test_measure_bundle_non_square_vertical_uses_height_scale(tmp_path):
@@ -317,11 +473,9 @@ def test_measure_bundle_non_square_vertical_uses_height_scale(tmp_path):
     assert result.image.calibrated_image.shape == (30, 40)
     assert len(result.fibers) == 1
     # y_px = 3.1 um * 1000 / (30 + 1) raw rows = 100 nm/px;
-    # 14 orthogonal steps -> 0.948 * 1400 nm.
+    # 14 unit steps along the centerline -> 1400 nm.
     # The X scale (5.0) must not affect a purely vertical fiber.
-    assert result.stats[0].length_nm == pytest.approx(
-        STEP_ORTHOGONAL * 100.0 * LINE_STEPS
-    )
+    assert result.stats[0].length_nm == pytest.approx(100.0 * LINE_STEPS)
 
 
 def test_fiber_csv_schema_and_values(measured, tmp_path):
@@ -370,14 +524,152 @@ def test_cli_measure_writes_identical_csv(measured, tmp_path):
 
 
 def test_skeleton_height_values_counts_and_range(measured):
-    """Collected heights cover every skeleton pixel and sit near 3 nm."""
-    bundle_path, _result = measured
+    """
+    Collected heights come from the traced fibers and sit near 3 nm.
+    収集される高さは追跡済みファイバー由来で、3 nm 付近に分布する。
+
+    The population is the tracked points, not the skeleton mask: only a traced
+    fiber can be excluded or reconnected. On this synthetic image the two
+    coincide because it has no branch points for `imp_tools.remove_bp` to
+    clear, which is what makes the comparison below exact.
+    母集団は骨格マスクではなく追跡点である。除外や再結合の対象になり得るのは
+    追跡済みファイバーだけであるため。この合成画像では `imp_tools.remove_bp` が
+    消去する分岐点が無いため両者が一致し、それが下の比較を厳密にしている。
+    """
+    bundle_path, result = measured
     heights, errors = skeleton_height_values([bundle_path])
     assert errors == []
 
+    assert heights.size == sum(len(f.height) for f in result.fibers)
     skeleton = load_bundle(bundle_path, keys=["skeletonized"])["skeletonized"]
     assert heights.size == int((skeleton > 0).sum())
     assert float(np.median(heights)) == pytest.approx(3.0, abs=0.7)
+
+
+def test_skeleton_height_values_applies_the_exclusion_sidecar(measured, tmp_path):
+    """
+    Excluding the only fiber empties the pixel-unit height population.
+    唯一のファイバーを除外すると、画素単位の高さ母集団が空になる。
+    """
+    bundle_path, result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+
+    anchor = fiber_anchor(result.fibers[0])
+    save_exclusions(
+        exclusion_path_for(copied), "copy.b2z",
+        [{"x": anchor[0], "y": anchor[1], "note": "debris"}],
+    )
+
+    plain, _errors = skeleton_height_values([copied])
+    curated, _errors2 = skeleton_height_values([copied], apply_exclusions=True)
+    assert plain.size > 0
+    assert curated.size == 0
+
+
+def test_skeleton_height_values_honors_the_connection_sidecar(measured, tmp_path):
+    """
+    The saved connection settings reach the pixel-unit population too.
+    保存済みの連結設定は、画素単位の母集団にも反映される。
+
+    Reconnection adds interpolated bridge points that exist in no mask, so a
+    result identical to the directly connected measurement is the evidence
+    that the sidecar was read and applied rather than ignored.
+    再結合はどのマスクにも存在しない補間点を追加するため、直接連結を指定した
+    計測と一致することが、サイドカーが無視されず読まれ適用された証拠になる。
+    """
+    bundle_path, _result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+    plan = _auto_plan(copied)
+    save_connect_plan(connect_path_for(copied), "copy.b2z", plan)
+
+    from_sidecar, errors = skeleton_height_values([copied], apply_connection=True)
+    assert errors == []
+
+    direct = measure_bundle(copied, scale_um=SCALE_UM, plan=plan)
+    expected = np.concatenate([np.asarray(f.height, dtype=float)
+                               for f in direct.fibers])
+    assert from_sidecar.size == expected.size
+    assert np.allclose(np.sort(from_sidecar), np.sort(expected))
+
+
+def test_skeleton_height_values_needs_no_recorded_scan_size(measured, tmp_path):
+    """
+    Heights are measurable on a bundle that records no scan size.
+    走査範囲を記録していないバンドルでも高さは計測できる。
+
+    Heights do not depend on the pixel size, so tracing such a bundle with the
+    placeholder scale is exact for this quantity. This keeps working the one
+    combination that GUI03 offers for bundles predating the scan-size
+    contract.
+    高さはピクセルサイズに依存しないため、代替スケールで追跡してもこの量に
+    関しては厳密である。これにより、走査範囲契約より前のバンドルに対して GUI03
+    が提供する唯一の組み合わせが動き続ける。
+    """
+    bundle_path, _result = measured
+    stripped = os.path.join(tmp_path, "no_scan_size.b2z")
+    save_bundle(
+        stripped, load_bundle(bundle_path),
+        vlmeta={"version": BUNDLE_FORMAT_VERSION,
+                CENTERLINE_KEY: DEFAULT_CENTERLINE_METHOD},
+    )
+    assert read_scan_size_from_bundle(stripped) is None
+
+    heights, errors = skeleton_height_values([stripped])
+    assert errors == []
+    reference, _errors = skeleton_height_values([bundle_path])
+    assert np.allclose(np.sort(heights), np.sort(reference))
+
+
+def test_collect_fiber_stats_honors_the_connection_sidecar(measured, tmp_path):
+    """
+    `apply_connection` reproduces a direct `connect_fibers=True` measurement.
+    `apply_connection` は `connect_fibers=True` を直接指定した計測を再現する。
+
+    Without a sidecar nothing changes, so an existing file is the only thing
+    that can alter what `cli.py measure` reports.
+    サイドカーが無ければ何も変わらない。`cli.py measure` の報告内容を変え得るのは
+    既存のファイルだけである。
+    """
+    bundle_path, _result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+
+    no_sidecar, _e1 = collect_fiber_stats(
+        [copied], scale_um=SCALE_UM, apply_connection=True,
+    )
+    plain, _e2 = collect_fiber_stats([copied], scale_um=SCALE_UM)
+    assert [s.length_nm for s in no_sidecar[0][1]] == \
+        [s.length_nm for s in plain[0][1]]
+
+    plan = _auto_plan(copied)
+    save_connect_plan(connect_path_for(copied), "copy.b2z", plan)
+    connected, _e3 = collect_fiber_stats(
+        [copied], scale_um=SCALE_UM, apply_connection=True,
+    )
+    direct = measure_bundle(copied, scale_um=SCALE_UM, plan=plan)
+    assert [s.length_nm for s in connected[0][1]] == \
+        [s.length_nm for s in direct.stats]
+
+
+def test_a_sidecar_connecting_nothing_measures_fragments(measured, tmp_path):
+    """
+    A sidecar recording "nothing connects" measures as no sidecar does.
+    「何も繋がらない」と記録したサイドカーは、サイドカー無しと同じ計測結果になる。
+    """
+    bundle_path, _result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+    save_connect_plan(
+        connect_path_for(copied), "copy.b2z", ConnectionPlan(),
+    )
+
+    off, _e1 = collect_fiber_stats(
+        [copied], scale_um=SCALE_UM, apply_connection=True,
+    )
+    plain, _e2 = collect_fiber_stats([copied], scale_um=SCALE_UM)
+    assert [s.length_nm for s in off[0][1]] == [s.length_nm for s in plain[0][1]]
 
 
 def test_skeleton_height_values_reports_missing_bundle(measured, tmp_path):
@@ -396,6 +688,454 @@ def test_partial_failure_keeps_other_bundles(measured, tmp_path):
     heights, errors = skeleton_height_values([missing, bundle_path])
     assert heights.size > 0
     assert len(errors) == 1
+
+
+def test_collect_fiber_stats_matches_measure_bundle(measured):
+    """Collecting one bundle reproduces the statistics measure_bundle returns."""
+    bundle_path, result = measured
+    per_bundle, errors = collect_fiber_stats([bundle_path], scale_um=SCALE_UM)
+    assert errors == []
+    assert len(per_bundle) == 1
+    path, stats = per_bundle[0]
+    assert path == bundle_path
+    assert stats == result.stats
+
+
+def test_collect_fiber_stats_keeps_bundles_separate(measured):
+    """Each input path yields its own entry, so per-image aggregation is possible."""
+    bundle_path, _result = measured
+    per_bundle, errors = collect_fiber_stats(
+        [bundle_path, bundle_path], scale_um=SCALE_UM,
+    )
+    assert errors == []
+    assert len(per_bundle) == 2
+    assert [len(stats) for _p, stats in per_bundle] == [1, 1]
+
+
+def test_collect_fiber_stats_reports_bundle_without_scan_size(measured):
+    """A bundle with no recorded scan size errors instead of raising."""
+    bundle_path, _result = measured
+    # The synthetic fixture is processed from a header-less text file, so the
+    # bundle stores no scan size and the length scale cannot be resolved.
+    # 合成データはヘッダの無いテキストから処理されるためバンドルに走査範囲が
+    # 無く、長さのスケールを解決できない。
+    per_bundle, errors = collect_fiber_stats([bundle_path])
+    assert per_bundle == []
+    assert len(errors) == 1
+    assert errors[0][0] == bundle_path
+    assert "scale_um" in errors[0][1]
+
+
+def test_collect_fiber_stats_partial_failure(measured, tmp_path):
+    """One unreadable bundle does not discard statistics from readable ones."""
+    bundle_path, _result = measured
+    missing = os.path.join(tmp_path, "missing.b2z")
+    per_bundle, errors = collect_fiber_stats(
+        [missing, bundle_path], scale_um=SCALE_UM,
+    )
+    assert len(per_bundle) == 1
+    assert per_bundle[0][0] == bundle_path
+    assert len(errors) == 1
+    assert errors[0][0] == missing
+
+
+def test_contour_length_weights_sum_to_fiber_length(measured):
+    """Per-point weights add up to exactly the fiber's contour length."""
+    _bundle_path, result = measured
+    fiber = result.fibers[0]
+    weights = contour_length_weights(fiber.horizon)
+    assert weights.shape == fiber.height.shape
+    assert float(weights.sum()) == pytest.approx(float(fiber.length))
+    # Diagonal skeleton steps are longer than orthogonal ones, so equal
+    # weights would be wrong; the spread is what length weighting corrects.
+    # 斜めの骨格ステップは直交ステップより長いため、重みが一様では誤りになる。
+    # このばらつきこそ長さ重み付けが補正する対象である。
+    assert weights.max() > weights.min()
+
+
+def test_contour_length_weights_single_point_fiber():
+    """A one-point track represents no contour length and weighs zero."""
+    assert contour_length_weights(np.array([0.0])).tolist() == [0.0]
+
+
+def test_collect_skeleton_height_profiles_totals_match_fiber_lengths(measured):
+    """Collected weights total the summed contour length of the bundle."""
+    bundle_path, result = measured
+    per_bundle, errors = collect_skeleton_height_profiles(
+        [bundle_path], scale_um=SCALE_UM,
+    )
+    assert errors == []
+    assert len(per_bundle) == 1
+    path, heights, weights = per_bundle[0]
+    assert path == bundle_path
+    assert heights.shape == weights.shape
+    assert float(weights.sum()) == pytest.approx(
+        sum(s.length_nm for s in result.stats)
+    )
+
+
+def test_collect_skeleton_height_profiles_reports_bundle_without_scan_size(measured):
+    """A bundle with no recorded scan size errors instead of raising."""
+    bundle_path, _result = measured
+    per_bundle, errors = collect_skeleton_height_profiles([bundle_path])
+    assert per_bundle == []
+    assert len(errors) == 1
+    assert errors[0][0] == bundle_path
+
+
+class _StraightTrack:
+    """Minimal stand-in exposing the track and length straightness reads."""
+
+    def __init__(self, xs, ys, length):
+        self.xtrack = np.asarray(xs)
+        self.ytrack = np.asarray(ys)
+        self.length = length
+
+
+def _chain_code_length(xs, ys, spp):
+    return float(imp_tools.convert_track_to_distance(xs, ys, spp, spp)[-1])
+
+
+@pytest.mark.parametrize("name,xs,ys", [
+    ("horizontal", np.arange(51), np.zeros(51, dtype=int)),
+    ("vertical", np.zeros(51, dtype=int), np.arange(51)),
+    ("diagonal", np.arange(51), np.arange(51)),
+])
+def test_straight_tracks_have_straightness_one(name, xs, ys):
+    """
+    A perfectly straight track reads exactly 1.0 in any direction.
+    完全な直線トラックは、どの向きでもちょうど 1.0 になる。
+
+    The Euclidean chord over the corrected chain-code length would give about
+    1.055 instead, because that metric reports a straight digitised path as
+    roughly 5% shorter than its chord. Measuring the reference line the same
+    way is what puts straightness on a readable scale.
+    ユークリッド弦を補正済みチェーンコード長で割ると約 1.055 になる。この尺度は
+    離散化された直線経路を弦より約 5% 短く報告するためである。基準線を同じ方法で
+    測ることが、直線度を読める尺度に載せている。
+    """
+    spp = 10.0
+    length = _chain_code_length(xs, ys, spp)
+    assert fiber_straightness(
+        _StraightTrack(xs, ys, length), spp
+    ) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_curved_track_is_less_straight_than_a_line():
+    """A digitised semicircle falls well below a straight track."""
+    theta = np.linspace(0.0, np.pi, 200)
+    xs = np.rint(50 + 40 * np.cos(theta)).astype(int)
+    ys = np.rint(50 + 40 * np.sin(theta)).astype(int)
+    keep = np.concatenate([[True], (np.abs(np.diff(xs)) + np.abs(np.diff(ys))) > 0])
+    xs, ys = xs[keep], ys[keep]
+    value = fiber_straightness(_StraightTrack(xs, ys, _chain_code_length(xs, ys, 10.0)), 10.0)
+    assert 0.4 < value < 0.8
+
+
+def test_closed_track_has_zero_straightness():
+    """A track returning to its start has no straight-line extent."""
+    xs = np.array([10, 11, 12, 11, 10])
+    ys = np.array([10, 11, 10, 9, 10])
+    assert fiber_straightness(_StraightTrack(xs, ys, 100.0), 10.0) == 0.0
+
+
+def test_straightness_is_bounded_on_a_real_bundle(measured):
+    """Every measured fiber lands in [0, 1]."""
+    _bundle_path, result = measured
+    values = [s.straightness for s in result.stats]
+    assert values
+    assert all(0.0 <= v <= 1.0 + 1e-9 for v in values)
+
+
+def test_straightness_is_undefined_without_a_pixel_size(measured):
+    """Omitting the scale leaves straightness undefined, not zero."""
+    _bundle_path, result = measured
+    stats = compute_fiber_stats(result.fibers)
+    assert all(np.isnan(s.straightness) for s in stats)
+    # Every other statistic is unaffected by the missing scale.
+    # 他の統計値はスケールが無くても影響を受けない。
+    assert [s.length_nm for s in stats] == [s.length_nm for s in result.stats]
+
+
+def test_read_fiber_csv_accepts_the_released_column_set(measured, tmp_path):
+    """
+    A CSV written before straightness existed still reads.
+    straightness 追加前に書かれた CSV も引き続き読める。
+
+    That file is how a curated fiber population travels from GUI04 to GUI03,
+    so rejecting an older export would strand work that is still valid for
+    every other column.
+    このファイルはキュレーション済みのファイバー母集団が GUI04 から GUI03 へ
+    渡る経路であり、古い出力を拒否すると、他の全列については依然として有効な
+    作業を無駄にしてしまう。
+    """
+    _bundle_path, result = measured
+    path = os.path.join(tmp_path, "legacy_fibers.csv")
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(FIBER_CSV_COLUMNS_V1))
+        for s in result.stats:
+            writer.writerow([
+                s.index, f"{s.length_nm:.1f}", f"{s.height_median_nm:.3f}",
+                f"{s.height_max_nm:.3f}", s.ep_count, s.kink_count,
+                ";".join(f"{a:.1f}" for a in s.kink_angles_deg),
+            ])
+
+    restored = read_fiber_csv(path)
+    assert len(restored) == len(result.stats)
+    assert all(np.isnan(s.straightness) for s in restored)
+    assert restored[0].length_nm == pytest.approx(result.stats[0].length_nm, abs=0.05)
+
+
+def _digitised_arc(radius_px, spp):
+    """Digitise a quarter circle the way a skeleton would."""
+    span = np.pi / 2.0
+    theta = np.linspace(0.0, span, int(radius_px * span * 4) + 2)
+    xs = np.rint(radius_px * np.cos(theta)).astype(int) + radius_px + 2
+    ys = np.rint(radius_px * np.sin(theta)).astype(int) + 2
+    keep = np.concatenate([[True], (np.abs(np.diff(xs)) + np.abs(np.diff(ys))) > 0])
+    return _ArcTrack(xs[keep].astype(float), ys[keep].astype(float), spp)
+
+
+class _ArcTrack:
+    """Minimal stand-in exposing the track and horizon curvature reads."""
+
+    def __init__(self, xs, ys, spp):
+        self.xtrack = xs
+        self.ytrack = ys
+        self.horizon = imp_tools.convert_track_to_distance(xs, ys, spp, spp)
+
+
+def test_curvature_of_a_straight_track_is_zero():
+    """A digitised straight line has no curvature at any window."""
+    spp = 2.0
+    track = _ArcTrack(np.arange(400.0), np.zeros(400), spp)
+    for window in (50.0, 100.0, 200.0):
+        profile = fiber_curvature_profile(track, spp, spp, window_nm=window)
+        assert profile.size > 0
+        assert float(np.max(profile)) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_curvature_recovers_a_known_radius():
+    """
+    A digitised arc of radius R measures close to 1/R.
+    半径 R の離散化円弧は 1/R に近い値として測られる。
+
+    The residual is the contour-length metric over-measuring a strongly
+    curved digitised path, not the turning angle, which is exact. The
+    tolerance is wide enough to accept that documented bias and narrow enough
+    to fail if the estimator loses its factor of two again: dividing by the
+    whole window instead of the half-window separating the two chord
+    midpoints reported half the true curvature.
+    残差は、回転角ではなく、輪郭長の尺度が強く曲がった離散化経路を過大に測ること
+    に由来する。回転角は厳密である。許容幅は、その文書化された偏りを受け入れつつ、
+    推定量が再び 2 倍の係数を失えば失敗する程度に狭くしてある。2 つの弦の中点を
+    隔てる半窓ではなく窓全体で割ると、真の曲率の半分を報告してしまう。
+    """
+    spp = 1.953
+    for radius_px in (100, 250):
+        radius_um = radius_px * spp / 1000.0
+        expected = 1.0 / radius_um
+        arc = _digitised_arc(radius_px, spp)
+        measured = float(np.median(
+            fiber_curvature_profile(arc, spp, spp, window_nm=100.0)
+        ))
+        assert measured == pytest.approx(expected, rel=0.30)
+
+
+def test_curvature_window_below_the_pixel_scale_is_noise():
+    """
+    A window of a few pixels reports the same value whatever the true curvature.
+    数画素の窓は、真の曲率によらず同じ値を返す。
+
+    Skeleton steps are orthogonal or diagonal only, so the turn between
+    consecutive steps is quantised to multiples of 45 degrees. This is why the
+    estimator takes a window at all, and why the default is not smaller.
+    骨格のステップは直交か斜めのみであり、連続するステップ間の回転は 45 度の
+    倍数に量子化される。推定量が窓を取る理由であり、既定値をこれ以上小さく
+    しない理由でもある。
+    """
+    spp = 1.953
+    tight = float(np.median(fiber_curvature_profile(
+        _digitised_arc(100, spp), spp, spp, window_nm=20.0)))
+    gentle = float(np.median(fiber_curvature_profile(
+        _digitised_arc(250, spp), spp, spp, window_nm=20.0)))
+    # The true curvatures differ by a factor of 2.5; the noise floor does not.
+    # 真の曲率は 2.5 倍違うが、ノイズ下限は違わない。
+    assert tight == pytest.approx(gentle, rel=0.05)
+
+
+def test_curvature_is_empty_for_a_fiber_shorter_than_the_window():
+    """A fiber that cannot span the window yields no curvature at all."""
+    spp = 2.0
+    short = _ArcTrack(np.arange(10.0), np.zeros(10), spp)
+    assert fiber_curvature_profile(short, spp, spp, window_nm=500.0).size == 0
+
+
+def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
+    """
+    A fiber with no kink has no angle but a real density of zero.
+    キンクの無いファイバーは角度を持たないが、密度は 0 という実在の値を持つ。
+
+    The asymmetry is the point: an undetected kink is not a measured angle of
+    zero, so averaging one in would pull the population toward a value no
+    fiber has; zero kinks over a measured contour length, on the other hand,
+    is a density that was genuinely measured.
+    この非対称性が要点である。キンクが検出されなかったことは「0 度のキンクを
+    計測した」ことではなく、平均に混ぜればどのファイバーも持たない値へ母集団を
+    引っ張る。一方、計測済みの輪郭長に対するキンク 0 本は、実際に計測された密度
+    である。
+    """
+    kinkless = FiberStats(
+        index=0, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=0, kink_angles_deg=(), straightness=1.0,
+    )
+    assert np.isnan(fiber_kink_angle(kinkless))
+    assert fiber_kink_density(kinkless) == 0.0
+
+    kinked = FiberStats(
+        index=1, length_nm=2000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=3, kink_angles_deg=(100.0, 120.0, 170.0),
+        straightness=0.8,
+    )
+    # The median, not the mean, so one extreme kink does not represent the fiber.
+    # 平均ではなく中央値。極端なキンク 1 つがファイバーを代表しないようにする。
+    assert fiber_kink_angle(kinked) == pytest.approx(120.0)
+    assert fiber_kink_density(kinked) == pytest.approx(3.0 / 2.0)
+
+
+def test_kink_density_normalises_by_length():
+    """The same kink count over twice the contour is half the density."""
+    short = FiberStats(
+        index=0, length_nm=500.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=4, kink_angles_deg=(90.0,) * 4, straightness=0.9,
+    )
+    long = FiberStats(
+        index=1, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=4, kink_angles_deg=(90.0,) * 4, straightness=0.9,
+    )
+    assert fiber_kink_density(short) == pytest.approx(8.0)
+    assert fiber_kink_density(long) == pytest.approx(4.0)
+    # A zero-length fiber cannot yield a density and must not divide by zero.
+    # 長さ 0 のファイバーは密度を出せず、0 除算も起こしてはならない。
+    zero = FiberStats(
+        index=2, length_nm=0.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=1, kink_angles_deg=(90.0,), straightness=1.0,
+    )
+    assert np.isnan(fiber_kink_density(zero))
+
+
+def test_mean_curvature_is_nan_for_a_fiber_shorter_than_the_window():
+    """
+    An unmeasurable fiber gives NaN, and a measurable one gives the profile mean.
+    計測不能なファイバーは NaN を返し、計測可能なものはプロファイルの平均を返す。
+
+    NaN rather than 0.0 because 0.0 means "perfectly straight", which a caller
+    would then average into a population that never measured the fiber at all.
+    0.0 は「完全な直線」を意味し、そもそも計測していないファイバーを母集団に
+    平均として混ぜてしまうため、0.0 ではなく NaN とする。
+    """
+    spp = 2.0
+    short = _ArcTrack(np.arange(10.0), np.zeros(10), spp)
+    assert np.isnan(fiber_mean_curvature(short, spp, spp, window_nm=500.0))
+
+    long_track = _ArcTrack(np.arange(400.0), np.zeros(400), spp)
+    profile = fiber_curvature_profile(long_track, spp, spp, window_nm=100.0)
+    assert fiber_mean_curvature(
+        long_track, spp, spp, window_nm=100.0
+    ) == pytest.approx(float(np.mean(profile)))
+
+
+def test_collect_fiber_curvature_reports_unmeasurable_fibers(measured):
+    """A window longer than a fiber leaves its curvature undefined, not zero."""
+    bundle_path, result = measured
+    per_bundle, errors = collect_fiber_curvature(
+        [bundle_path], scale_um=SCALE_UM, curvature_window_nm=100000.0,
+    )
+    assert errors == []
+    _path, curvature = per_bundle[0]
+    # One entry per fiber survives, so the caller can count what it lost.
+    # ファイバー 1 本につき 1 要素が残るため、呼び出し側は失われた本数を数えられる。
+    assert curvature.size == len(result.fibers)
+    assert np.all(np.isnan(curvature))
+
+
+def test_fiber_csv_round_trip(measured, tmp_path):
+    """Reading back an exported CSV reproduces the statistics that wrote it."""
+    _bundle_path, result = measured
+    path = os.path.join(tmp_path, "sample_fibers.csv")
+    write_fiber_csv(path, result.stats)
+    back = read_fiber_csv(path)
+
+    assert len(back) == len(result.stats)
+    for original, restored in zip(result.stats, back):
+        assert restored.index == original.index
+        # write_fiber_csv formats length to 0.1 nm and heights to 0.001 nm.
+        # write_fiber_csv は長さを 0.1 nm、高さを 0.001 nm に丸めて出力する。
+        assert restored.length_nm == pytest.approx(original.length_nm, abs=0.05)
+        assert restored.height_median_nm == pytest.approx(
+            original.height_median_nm, abs=0.0005
+        )
+        assert restored.ep_count == original.ep_count
+        assert restored.kink_count == original.kink_count
+        assert len(restored.kink_angles_deg) == len(original.kink_angles_deg)
+
+
+def test_read_fiber_csv_rejects_a_foreign_csv(tmp_path):
+    """A CSV with different columns is reported, not partially read."""
+    path = os.path.join(tmp_path, "other.csv")
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        f.write("bundle,height_nm\na,1.0\n")
+    with pytest.raises(ValueError):
+        read_fiber_csv(path)
+
+
+def test_collect_fiber_stats_from_csv_keeps_files_separate(measured, tmp_path):
+    """Each CSV becomes its own entry, so per-image aggregation is possible."""
+    _bundle_path, result = measured
+    paths = []
+    for name in ("a_fibers.csv", "b_fibers.csv"):
+        path = os.path.join(tmp_path, name)
+        write_fiber_csv(path, result.stats)
+        paths.append(path)
+    missing = os.path.join(tmp_path, "missing_fibers.csv")
+
+    per_file, errors = collect_fiber_stats_from_csv(paths + [missing])
+    assert [p for p, _s in per_file] == paths
+    assert len(errors) == 1
+    assert errors[0][0] == missing
+
+
+def test_collect_fiber_stats_applies_the_exclusion_sidecar(measured, tmp_path):
+    """
+    An exclusion sidecar drops its fibers only when asked.
+    除外サイドカーは、要求されたときにのみ対象ファイバーを取り除く。
+
+    The default stays off so an existing sidecar cannot silently change what
+    `cli.py measure` reports for a bundle nobody asked to curate.
+    既定を OFF に保つことで、キュレーションを指示されていないバンドルについて
+    既存のサイドカーが `cli.py measure` の報告内容を黙って変えないようにする。
+    """
+    bundle_path, result = measured
+    # Copy the bundle so the shipped test data never gains a sidecar.
+    # 同梱テストデータにサイドカーを作らないよう、バンドルを複製して使う。
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+
+    anchor = fiber_anchor(result.fibers[0])
+    save_exclusions(
+        exclusion_path_for(copied), "copy.b2z",
+        [{"x": anchor[0], "y": anchor[1], "note": "debris"}],
+    )
+
+    plain, _errors = collect_fiber_stats([copied], scale_um=SCALE_UM)
+    curated, _errors2 = collect_fiber_stats(
+        [copied], scale_um=SCALE_UM, apply_exclusions=True,
+    )
+    assert len(curated[0][1]) == len(plain[0][1]) - 1
+    # Retained fibers are renumbered, matching GUI04's export.
+    # 残ったファイバーは採番し直され、GUI04 の出力と一致する。
+    assert [s.index for s in curated[0][1]] == list(range(len(curated[0][1])))
 
 
 def test_cli_heights_writes_long_format_csv(measured, tmp_path):
@@ -455,10 +1195,10 @@ def test_isolated_fiber_flags_exclude_fibers_reaching_a_crossing():
     A fiber whose track reaches a branch point is not isolated.
     トラックが分岐点に達するファイバーは孤立ではない。
 
-    This is the test behind GUI04's "孤立ファイバーのみ" filter. Fibers cut at a
+    This is the test behind GUI04's "非孤立を除外" button. Fibers cut at a
     crossing have a truncated length, so excluding them is what keeps the
     length statistics free of partial measurements.
-    GUI04 の「孤立ファイバーのみ」フィルターの判定である。交差部で切断された
+    GUI04 の「非孤立を除外」ボタンの判定である。交差部で切断された
     ファイバーは長さが切り詰められているため、除外することで長さ統計に部分
     計測が混ざらないようにする。
     """
@@ -474,6 +1214,88 @@ def test_isolated_fiber_flags_exclude_fibers_reaching_a_crossing():
     ending_at = _straight_fiber(x0=8, x1=18, y=20)  # terminal 2 px from (20, 20)
 
     assert isolated_fiber_flags(image, [far, through, ending_at]) == [True, False, False]
+
+
+def test_isolated_fiber_flags_exclude_fibers_reaching_the_frame():
+    """
+    A fiber touching the outermost row or column is not isolated.
+    最外周の行または列に接するファイバーは孤立ではない。
+
+    Such a fiber continues outside the scan, so its measured length is the part
+    that happened to fall inside the frame. The branch-point test cannot catch
+    this on its own — there are no branch points beyond the frame, which makes
+    a fiber leaving the scan look *more* isolated, not less.
+    このようなファイバーは走査範囲の外へ続いており、計測された長さは、たまたま
+    枠内に入った部分でしかない。分岐点の判定だけではこれを捉えられない。枠の外
+    に分岐点は無いため、走査範囲から出ていくファイバーほど、かえって孤立して
+    見えてしまう。
+    """
+    image = FiberTrackingImage(
+        original_AFM=np.zeros((40, 40)), name="synthetic", size_per_pixel=10.0,
+    )
+    image.bp = np.zeros((40, 40), dtype=np.uint8)
+    image.bp[35, 35] = 1
+
+    inside = _straight_fiber(x0=5, x1=15, y=5)
+    left_edge = _straight_fiber(x0=0, x1=15, y=10)
+    right_edge = _straight_fiber(x0=25, x1=39, y=15)
+
+    assert isolated_fiber_flags(
+        image, [inside, left_edge, right_edge]
+    ) == [True, False, False]
+
+
+def test_isolated_fiber_flags_exclude_fibers_the_connector_could_extend():
+    """
+    A fiber with a connectable neighbour is not measured over its whole length.
+    連結相手を持つファイバーは、全長を計測できたファイバーではない。
+
+    The branch-point test misses this case whenever the crossing sits just
+    outside its 2 px touch radius, while the connector plainly sees the fiber
+    continue past the gap.
+    交差が 2 画素の接触半径のわずかに外側にあると、分岐点の判定はこの場合を取り
+    逃がす。一方で連結器からは、隙間の先へファイバーが続いているのが明らかに
+    見えている。
+    """
+    image = FiberTrackingImage(
+        original_AFM=np.zeros((60, 60)), name="synthetic", size_per_pixel=10.0,
+    )
+    # A flat height field keeps the connector's height gate satisfied, so the
+    # test turns on the distance and angle gates alone.
+    # 高さを一定にして連結器の高さ判定を常に満たし、距離と角度の判定だけを
+    # 切り分けて検証する。
+    image.calibrated_image = np.full((60, 60), 5.0, dtype=float)
+    image.bp = np.zeros((60, 60), dtype=np.uint8)
+    image.bp[55, 55] = 1
+
+    # Two collinear fibers a short gap apart: each is the other's continuation.
+    # 短い隙間を挟んで一直線に並ぶ 2 本。互いが互いの続きである。
+    left = _straight_fiber(x0=5, x1=20, y=30)
+    right = _straight_fiber(x0=26, x1=41, y=30)
+    # A third fiber far away, with nothing to join to.
+    # 遠く離れた 3 本目。連結相手を持たない。
+    lone = _straight_fiber(x0=5, x1=20, y=10)
+
+    assert isolated_fiber_flags(image, [left, right, lone]) == [False, False, True]
+
+
+def test_isolated_fiber_flags_apply_the_frame_test_without_a_branch_mask():
+    """
+    The frame test still runs when no `bp` mask is available.
+    `bp` マスクが無い場合でも枠の判定は行われる。
+
+    Entanglement is unknowable without the mask, but the frame is not: it needs
+    only the image shape, so a fiber leaving the scan is still rejected.
+    マスクが無ければ絡まりは判定できないが、枠は判定できる。必要なのは画像の形状
+    だけなので、走査範囲から出ていくファイバーはこの場合も除外される。
+    """
+    image = FiberTrackingImage(
+        original_AFM=np.zeros((40, 40)), name="synthetic", size_per_pixel=10.0,
+    )
+    inside = _straight_fiber(x0=5, x1=15, y=5)
+    at_edge = _straight_fiber(x0=20, x1=39, y=10)
+
+    assert isolated_fiber_flags(image, [inside, at_edge]) == [True, False]
 
 
 def test_isolated_fiber_flags_without_branch_mask_keep_every_fiber():
@@ -500,7 +1322,336 @@ def test_isolated_fiber_flags_match_endpoint_count_without_connection(measured):
     追跡前に `remove_bp` が交差部で全ファイバーを切断するため、断片が元の端点を
     2 つとも保つのは交差に達しなかった場合に限られる。このモードでは両基準が
     等価であり、フィルターは端点数が示していた内容を再現する。
+
+    The equivalence holds only away from the frame: a fiber running off the
+    scan edge keeps two endpoints but is not isolated. No fiber in this
+    fixture reaches the frame, which is what lets the assertion stand.
+    この等価性が成り立つのは枠から離れている場合に限る。走査範囲の外へ出ていく
+    ファイバーは端点を 2 つ保つが孤立ではない。本フィクスチャのファイバーはいず
+    れも枠に達しないため、この表明が成立する。
     """
     _bundle_path, result = measured
     flags = isolated_fiber_flags(result.image, result.fibers)
     assert flags == [s.ep_count == 2 for s in result.stats]
+
+
+def _flagged_fiber(n=40, width_px=4.0, ends=(0, 39), bridge=()):
+    """
+    Straight fiber along x with the fields `height_sample_mask` reads.
+    `height_sample_mask` が読むフィールドを持つ、x 方向の直線ファイバー。
+    """
+    measured = np.ones(n, dtype=bool)
+    for i in bridge:
+        measured[i] = False
+    return Fiber(
+        fiber_image=np.zeros((1, n)), data=(0, 0, n, 1, n),
+        xtrack=np.arange(n, dtype=float), ytrack=np.zeros(n),
+        horizon=np.arange(n, dtype=float) * 10.0,
+        height=np.linspace(1.0, 2.0, n),
+        kink_indices=np.array([], dtype=int),
+        ep_indices=np.array(ends, dtype=int),
+        kink_angles=np.array([]), decomposed_point_indices=np.array([]),
+        width_px=width_px, width_measured=True,
+        height_measured=measured,
+    )
+
+
+def test_height_sample_mask_excludes_cut_ends_and_bridges():
+    """
+    The last width at a cut end and the connector's bridges do not count.
+    切断端の最後の 1 幅と連結器の橋渡しは数えない。
+
+    A cut end is one whose point is not a skeleton endpoint: the skeleton went
+    on into a crossing there, where the height is partly the other fiber's.
+    A real end keeps its samples, because the fiber genuinely ends there.
+    切断端とは、その点がスケルトンの端点でない端である。スケルトンはそこで交差へ
+    続いており、高さは一部が相手の繊維のものである。本物の端は標本を残す。繊維は
+    実際にそこで終わっている。
+    """
+    from lib.measure import height_sample_mask
+
+    mask = height_sample_mask(_flagged_fiber(ends=(39,), bridge=(20, 21, 22)))
+    assert not mask[:4].any(), "the last width at the cut head is excluded"
+    assert mask[4:20].all()
+    assert not mask[20:23].any(), "bridge samples are not measurements"
+    assert mask[23:].all(), "a real end keeps its samples"
+
+    both_real = height_sample_mask(_flagged_fiber(ends=(0, 39)))
+    assert both_real.all()
+
+    both_cut = height_sample_mask(_flagged_fiber(ends=()))
+    assert not both_cut[:4].any() and not both_cut[36:].any()
+    assert both_cut[4:36].all()
+
+
+def test_height_sample_mask_keeps_a_short_fragment_measurable():
+    """
+    A fragment shorter than its exclusion zones still reports a height.
+    除外域より短い断片も高さを報告する。
+
+    Dropping the cut-end exclusion is the fallback; the bridge exclusion
+    stays, because a bridge is not a measurement at any length.
+    切断端の除外をやめるのが退避である。橋渡しの除外は残る。橋渡しはどの長さでも
+    測定値ではないからである。
+    """
+    from lib.measure import height_sample_mask
+
+    short = _flagged_fiber(n=6, ends=(), bridge=(2,))
+    mask = height_sample_mask(short)
+    assert mask.sum() == 5 and not mask[2]
+
+
+def test_kink_density_uses_the_judged_length():
+    """
+    Kinks are counted per micrometer of judged contour, not of contour.
+    キンク数は輪郭ではなく判定した輪郭 1 µm あたりで数える。
+
+    The rule judges nothing within 1.5 W of an end, so a 2000 nm fiber of
+    W = 100 nm was judged over 1700 nm; a fiber shorter than 3 W was judged
+    nowhere and has no density, not a density of zero.
+    規則は端から 1.5 W 以内を判定しないので、W = 100 nm の 2000 nm のファイバーは
+    1700 nm について判定されている。3 W より短いファイバーはどこも判定されて
+    おらず、密度は 0 ではなく無い。
+    """
+    judged = FiberStats(
+        index=0, length_nm=2000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=3, kink_angles_deg=(100.0,) * 3,
+        straightness=0.9, width_nm=100.0, width_measured=True,
+    )
+    assert fiber_kink_density(judged) == pytest.approx(3.0 / 1.7)
+
+    too_short = FiberStats(
+        index=1, length_nm=250.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=0, kink_angles_deg=(),
+        straightness=1.0, width_nm=100.0, width_measured=True,
+    )
+    assert np.isnan(fiber_kink_density(too_short))
+
+    # Without a width -- the skeleton track, or an older CSV -- the whole
+    # contour is the judged length.
+    # 幅が無ければ（スケルトントラック、古い CSV）輪郭全体が判定長。
+    unknown = FiberStats(
+        index=2, length_nm=250.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=1, kink_angles_deg=(100.0,), straightness=1.0,
+    )
+    assert fiber_kink_density(unknown) == pytest.approx(4.0)
+
+
+def test_stats_carry_width_reliability_and_percentile(measured):
+    """
+    A measured fiber reports its W, how much of it was located, and a p90
+    that cannot exceed its maximum.
+    計測したファイバーは、自身の W、位置決めできた割合、最大値を超えない p90 を
+    報告する。
+    """
+    _bundle_path, result = measured
+    for stat in result.stats:
+        assert stat.width_measured
+        assert stat.width_nm > 0.0
+        assert 0.0 < stat.line_reliable_fraction <= 1.0
+        assert stat.height_p90_nm <= stat.height_max_nm + 1e-9
+        assert stat.height_median_nm <= stat.height_p90_nm + 1e-9
+        assert stat.unjudged_count >= 0
+
+
+def test_fiber_height_is_the_crest_of_the_cross_section(measured):
+    """
+    A fiber's height never falls below the image interpolated at its line.
+    ファイバーの高さが、線の位置で補間した画像値を下回ることはない。
+
+    The line sits at the half-maximum midpoint, beside the top of an
+    asymmetric section; the height reported is the top.
+    線は半値中点にあり、非対称な断面では頂部の脇にある。報告する高さは頂部である。
+    """
+    from lib.centerline import sample_height
+
+    _bundle_path, result = measured
+    cal = result.image.calibrated_image
+    for fiber in result.fibers:
+        at_line = sample_height(
+            cal, fiber.xtrack + fiber.data[0], fiber.ytrack + fiber.data[1])
+        assert np.all(fiber.height >= at_line - 1e-6)
+        assert fiber.line_reliable is not None
+        assert fiber.line_reliable.shape == fiber.xtrack.shape
+
+
+def test_fiber_csv_round_trips_the_provenance_columns(measured, tmp_path):
+    """The new columns survive a write and a read."""
+    _bundle_path, result = measured
+    path = os.path.join(tmp_path, "sample_fibers.csv")
+    write_fiber_csv(path, result.stats)
+    for original, restored in zip(result.stats, read_fiber_csv(path)):
+        assert restored.height_p90_nm == pytest.approx(original.height_p90_nm, abs=0.0005)
+        assert restored.width_nm == pytest.approx(original.width_nm, abs=0.005)
+        assert restored.width_measured == original.width_measured
+        assert restored.line_reliable_fraction == pytest.approx(
+            original.line_reliable_fraction, abs=0.0005)
+        assert restored.unjudged_count == original.unjudged_count
+
+
+def test_read_fiber_csv_accepts_the_development_column_set(measured, tmp_path):
+    """
+    A CSV with the straightness column but none of the later ones still reads.
+    straightness 列はあるが後の列が無い CSV も読める。
+    """
+    from lib.measure import FIBER_CSV_COLUMNS_V2
+
+    _bundle_path, result = measured
+    path = os.path.join(tmp_path, "v2_fibers.csv")
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(FIBER_CSV_COLUMNS_V2))
+        for s in result.stats:
+            writer.writerow([
+                s.index, f"{s.length_nm:.1f}", f"{s.height_median_nm:.3f}",
+                f"{s.height_max_nm:.3f}", s.ep_count, s.kink_count,
+                ";".join(f"{a:.1f}" for a in s.kink_angles_deg),
+                f"{s.straightness:.4f}",
+            ])
+    restored = read_fiber_csv(path)
+    assert len(restored) == len(result.stats)
+    assert all(np.isfinite(s.straightness) for s in restored)
+    assert all(np.isnan(s.width_nm) and not s.width_measured for s in restored)
+    assert all(np.isnan(s.height_p90_nm) for s in restored)
+    assert all(s.unjudged_count == 0 for s in restored)
+
+
+def test_frame_columns_mark_the_frame_and_cut_ends():
+    """
+    The frame test, the cut-end count and the frame weight, per fiber.
+    ファイバーごとの枠の判定・切断端の数・枠の重み。
+
+    A fiber reaching the frame gets no weight; one that stays inside is
+    weighted by (W - 2)(H - 2) / ((W - 1 - w)(H - 1 - h)); a fiber whose end is
+    not a skeleton endpoint has a cut end, which the frame test does not see.
+    枠に達するファイバーは重みを持たず、内側に収まるものは
+    (W - 2)(H - 2) / ((W - 1 - w)(H - 1 - h)) で重み付けされる。端がスケルトンの
+    端点でないファイバーは切断端を持ち、それは枠の判定には現れない。
+    """
+    import dataclasses
+
+    inside = _straight_fiber(x0=5, x1=15, y=5)
+    at_edge = _straight_fiber(x0=20, x1=39, y=10)
+    cut = dataclasses.replace(
+        _straight_fiber(x0=5, x1=15, y=20), ep_indices=np.array([0]),
+    )
+    stats = compute_fiber_stats([inside, at_edge, cut], 10.0,
+                                frame_shape=(40, 40))
+
+    assert [s.touches_frame for s in stats] == [False, True, False]
+    assert [s.cut_end_count for s in stats] == [0, 0, 1]
+    # An 11 x 1 box in a 40 x 40 frame.
+    # 40 x 40 の枠の中の 11 x 1 の矩形。
+    assert stats[0].frame_weight == pytest.approx(38 * 38 / (28 * 38))
+    assert np.isnan(stats[1].frame_weight)
+    assert stats[2].frame_weight == pytest.approx(stats[0].frame_weight)
+
+
+def test_frame_columns_are_unrecorded_without_an_image_shape():
+    """
+    Without the image shape the frame test reads as "not recorded", not False.
+    画像形状が無ければ枠の判定は False ではなく「記録なし」になる。
+    """
+    stats = compute_fiber_stats([_straight_fiber(x0=5, x1=15, y=5)], 10.0)
+    assert stats[0].touches_frame is None
+    assert np.isnan(stats[0].frame_weight)
+    # The cut-end count needs no frame, so it is still recorded.
+    # 切断端の数は枠を必要としないため、引き続き記録される。
+    assert stats[0].cut_end_count == 0
+
+
+def test_frame_weight_recovers_the_length_distribution():
+    """
+    Weighting the fibers inside the frame undoes the bias against long ones.
+    枠内のファイバーを重み付けすると、長いファイバーに対する偏りが解消される。
+
+    Horizontal fibers of 10 and 60 px are laid down at the same density over a
+    region larger than a 100 x 100 frame, and each is clipped to the frame.
+    Of the fibers that do not touch the frame, only about 30 % are the long
+    ones, because a long fiber is less likely to fit; the Miles-Lantuejoul
+    weight has to bring that back to the true 50 %.
+    10 px と 60 px の水平なファイバーを、100 x 100 の枠より広い領域に同じ密度で
+    置き、それぞれを枠で切り取る。枠に触れないファイバーのうち長いものは約 30 %
+    しかない。長いファイバーほど収まりにくいためである。Miles-Lantuejoul 重みは
+    それを真の 50 % へ戻さなければならない。
+    """
+    from lib.measure import _frame_weight, _reaches_frame
+
+    rng = np.random.default_rng(0)
+    size = 100
+    frame = (size, size)
+    per_length = {}
+    for length in (10, 60):
+        # Equal density: the count is proportional to the area the left ends
+        # can occupy while the fiber still overlaps the frame.
+        # 同じ密度にするため、ファイバーが枠に重なり得る左端の範囲の面積に比例
+        # した本数を置く。
+        n = (size - 1 + length) * size // 2
+        x0 = rng.integers(-(length - 1), size, n)
+        y = rng.integers(0, size, n)
+        kept = []
+        for a, row in zip(x0.tolist(), y.tolist()):
+            fiber = _straight_fiber(max(a, 0), min(a + length - 1, size - 1), row)
+            if not _reaches_frame(fiber, frame):
+                kept.append(_frame_weight(fiber, frame))
+        per_length[length] = np.asarray(kept)
+
+    counts = {k: v.size for k, v in per_length.items()}
+    weights = {k: float(v.sum()) for k, v in per_length.items()}
+    unweighted = counts[60] / (counts[10] + counts[60])
+    weighted = weights[60] / (weights[10] + weights[60])
+    assert unweighted == pytest.approx(0.30, abs=0.03)
+    assert weighted == pytest.approx(0.50, abs=0.03)
+
+
+def test_fiber_csv_round_trips_the_frame_columns(tmp_path):
+    """The frame and cut-end columns survive a write and a read."""
+    import dataclasses
+
+    fibers = [
+        _straight_fiber(x0=5, x1=15, y=5),
+        _straight_fiber(x0=20, x1=39, y=10),
+        dataclasses.replace(_straight_fiber(x0=5, x1=15, y=20),
+                            ep_indices=np.array([], dtype=int)),
+    ]
+    stats = compute_fiber_stats(fibers, 10.0, frame_shape=(40, 40))
+    path = os.path.join(tmp_path, "frame_fibers.csv")
+    write_fiber_csv(path, stats)
+    back = read_fiber_csv(path)
+
+    assert [s.touches_frame for s in back] == [False, True, False]
+    assert [s.cut_end_count for s in back] == [0, 0, 2]
+    assert back[0].frame_weight == pytest.approx(stats[0].frame_weight, rel=1e-5)
+    assert np.isnan(back[1].frame_weight)
+
+
+def test_read_fiber_csv_leaves_the_frame_unrecorded_in_an_older_csv(
+        measured, tmp_path):
+    """
+    A CSV written before the frame columns reads them as not recorded.
+    枠の列の追加前に書かれた CSV では、それらは「記録なし」として読まれる。
+
+    "Not recorded" must stay distinguishable from "does not touch the frame",
+    or GUI03 would keep every fiber of an old export as if it had been judged.
+    「記録なし」は「枠に触れない」と区別できなければならない。さもないと GUI03
+    は古い出力の全ファイバーを、判定済みであるかのように残してしまう。
+    """
+    from lib.measure import FIBER_CSV_COLUMNS_V3
+
+    _bundle_path, result = measured
+    full = os.path.join(tmp_path, "full_fibers.csv")
+    write_fiber_csv(full, result.stats)
+    with open(full, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.reader(f))
+    old = os.path.join(tmp_path, "v3_fibers.csv")
+    with open(old, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(FIBER_CSV_COLUMNS_V3))
+        for row in rows[1:]:
+            writer.writerow(row[:len(FIBER_CSV_COLUMNS_V3)])
+
+    restored = read_fiber_csv(old)
+    assert len(restored) == len(result.stats)
+    assert all(s.touches_frame is None for s in restored)
+    assert all(s.cut_end_count is None for s in restored)
+    assert all(np.isnan(s.frame_weight) for s in restored)

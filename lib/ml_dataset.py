@@ -1124,6 +1124,96 @@ def _build_segmenter_from_bundle(path: str):
     return build_stages(params).segmenter
 
 
+def segmenter_component_filters(
+    segmenter,
+    mask: np.ndarray,
+    height_image: np.ndarray,
+    nm_per_px: Optional[float] = None,
+    pixel_aspect: float = 1.0,
+) -> np.ndarray:
+    """
+    Apply a Segmenter's post-thresholding steps to an external mask.
+    Segmenter のしきい値後の工程を、外部から与えた二値マスクに適用する。
+
+    Runs the same small-area, linearity, weak-connection, and maximum-height
+    filters -- plus ridge recovery and the final morphological closing -- that
+    `Segmenter.__call__` applies after `Segmenter._binaryzation`, but starting
+    from ``mask`` instead of the Segmenter's own thresholding output. This lets
+    a mask produced elsewhere -- such as a machine-learning binarization
+    model's prediction -- be carried through the same pipeline stage, so it can
+    be compared against the stored ``binarized`` result at that stage rather
+    than as a raw prediction.
+    `Segmenter.__call__` が `Segmenter._binaryzation` の後に適用するのと同じ
+    成分フィルタ（微小面積・線形性・弱接続・最大高さ）、リッジ回収、最終の
+    モルフォロジー closing を、Segmenter 自身のしきい値出力ではなく ``mask`` を
+    起点に適用する。これにより、別途生成したマスク（例：機械学習の二値化モデルの
+    予測）を同じパイプライン段まで通し、保存済み ``binarized`` 結果と同じ段で
+    比較できる。
+
+    Parameters
+    ----------
+    segmenter
+        Configured `lib.segmenter.Segmenter` whose settings and filter methods
+        are used.
+        設定とフィルタメソッドを用いる、構成済みの `lib.segmenter.Segmenter`。
+    mask
+        Binary fiber mask to filter; nonzero marks fiber.
+        フィルタ対象の二値繊維マスク。非ゼロが繊維。
+    height_image
+        Height map the low-height filter and ridge recovery read;
+        `Segmenter.__call__` reads the detection image. Must match ``mask`` in
+        shape.
+        低高さフィルタとリッジ回収が読む高さマップ。`Segmenter.__call__` は検出用
+        画像を読む。``mask`` と同形状であること。
+    nm_per_px
+        X pixel size in nanometres, required only by ridge recovery. Omitting
+        it skips that step, so a caller comparing against a stored
+        ``binarized`` mask must pass the value the pipeline used.
+        X 画素サイズ (nm)。リッジ回収でのみ必要。省略すると回収段を行わないため、
+        保存済み ``binarized`` マスクと比較する呼び出し側はパイプラインが使った値を
+        渡すこと。
+    pixel_aspect
+        Y pixel size over X pixel size, read only by ridge recovery.
+        Y 画素サイズ ÷ X 画素サイズ。リッジ回収だけが読む。
+
+    Returns
+    -------
+    ndarray
+        Boolean mask after all component filters and the final closing.
+        全成分フィルタと最終 closing を適用した後の真偽マスク。
+
+    Notes
+    -----
+    This is a deliberate copy of the steps inside `Segmenter.__call__`, kept
+    outside the Segmenter so exposing them cannot change the binarization
+    result, as `lib.bg_mask_filter` does for the background stage.
+    ``tests/test_ml_dataset_corrections.py`` runs the Segmenter and checks that
+    this function reproduces its mask from the Segmenter's own thresholding
+    output, so the two cannot drift apart silently.
+    これは `Segmenter.__call__` 内の工程の意図的な複製であり、公開のために二値化の
+    結果が変わらないよう Segmenter の外に置く（背景段に対する `lib.bg_mask_filter`
+    と同じ関係）。``tests/test_ml_dataset_corrections.py`` が Segmenter を実行し、
+    その自身のしきい値出力からこの関数が同じマスクを再現することを確かめるため、
+    両者が黙って乖離することはない。
+    """
+    from skimage.morphology import closing
+
+    binary = np.asarray(mask).astype(bool)
+    no_small = segmenter._remove_small_fragments(binary, segmenter.area_min)
+    no_linear = segmenter._remove_nonlinear_objects(
+        no_small, segmenter.h_length, segmenter.h_sratio
+    )
+    if segmenter.apply_no_connecting:
+        no_connecting = segmenter._remove_connecting_fragments(no_linear)
+    else:
+        no_connecting = no_linear
+    no_low = segmenter.remove_low_component(height_image, no_connecting)
+    recovered = segmenter._recover_missed_ridges(
+        height_image, no_low, nm_per_px, pixel_aspect,
+    )
+    return closing(no_low | recovered).astype(bool)
+
+
 def apply_pipeline_component_filters(
     path: str, mask: np.ndarray, calibrated: np.ndarray
 ) -> np.ndarray:
@@ -1133,13 +1223,13 @@ def apply_pipeline_component_filters(
 
     Builds the Segmenter from the bundle's stored parameters and applies its
     post-thresholding component filters to ``mask`` (see
-    `Segmenter.apply_component_filters`). A binarize model reproduces only the
+    `segmenter_component_filters`). A binarize model reproduces only the
     per-pixel thresholding decision; running its prediction through the same
     filters brings it to the same pipeline stage as the stored ``binarized``
     mask, so the two compare like-for-like (fair end-to-end) instead of
     raw-prediction-vs-filtered-result.
     バンドルに保存されたパラメータから Segmenter を構築し、しきい値後の成分
-    フィルタを ``mask`` に適用する（`Segmenter.apply_component_filters` 参照）。
+    フィルタを ``mask`` に適用する（`segmenter_component_filters` 参照）。
     binarize モデルが再現するのは画素単位のしきい値判断だけなので、その予測を同じ
     フィルタに通すことで保存済み ``binarized`` マスクと同じ段にそろえ、生の予測 対
     フィルタ後結果ではなく同条件（統合後の end-to-end）で比較できる。
@@ -1170,8 +1260,8 @@ def apply_pipeline_component_filters(
         Segmenter を再構築する解析パラメータがバンドルに無い場合。
     """
     segmenter = _build_segmenter_from_bundle(path)
-    return segmenter.apply_component_filters(
-        np.asarray(mask, dtype=bool), calibrated
+    return segmenter_component_filters(
+        segmenter, np.asarray(mask, dtype=bool), calibrated
     )
 
 
