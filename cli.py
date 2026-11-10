@@ -34,6 +34,14 @@ Usage examples
     python cli.py measure out/*.b2z --scale-um 2.0
     python cli.py heights out/ --output heights.csv
     python cli.py validate out/*.b2z
+    python cli.py convert raw_data/
+
+``convert`` turns vendor files this software cannot read into ``.gwy`` files
+through Gwyddion's file modules (`lib.gwy_convert`, the same code GUI00 runs);
+it needs the optional ``convert`` dependency.
+``convert`` は、本ソフトが読めない各社のファイルを Gwyddion のファイル
+モジュールで ``.gwy`` へ変換する（GUI00 と同じ `lib.gwy_convert` を使う）。
+任意依存の ``convert`` が必要。
 
 Output messages are fixed English strings; this interface is intended for
 scripting and JOSS-reviewer use, so it does not load gettext catalogs.
@@ -69,7 +77,9 @@ from lib.bundle_schema import (
     validate_bundle,
 )
 from lib.centerline import CENTERLINE_METHODS, SKELETON_TRACK
+from lib import gwy_convert
 from lib.measure import (
+    length_floor_nm,
     measure_bundle,
     read_centerline_from_bundle,
     skeleton_height_values,
@@ -77,6 +87,9 @@ from lib.measure import (
     write_heights_csv,
 )
 from lib.pipeline import (
+    BACKGROUND_CHECKED_MAX_WIDTH_PX,
+    MIN_FIBER_SNR,
+    MIN_FLANK_STEP_RATIO,
     ProcParams,
     build_stages,
     existing_min_set,
@@ -136,6 +149,53 @@ def _load_params(path: str, strict: bool = False) -> ProcParams:
     if obsolete:
         print(f"[params] unknown keys ignored: {', '.join(obsolete)}")
     return params
+
+
+def _background_warning_text(warning) -> str:
+    """
+    One line for a `lib.pipeline.BackgroundWarning`, with what to rerun with.
+    `lib.pipeline.BackgroundWarning` 1 件を、解析し直す設定とともに 1 行にする。
+    """
+    if warning.suggest_method == "tophat":
+        advice = (f'rerun with "bg_method": "tophat", "tophat_se_size": '
+                  f"{warning.suggest_tophat_se_size} in the --params file "
+                  f"(tophat removes less of the height steps between scan lines than "
+                  f"trendfill, so horizontal stripes may remain)")
+    elif warning.suggest_method:
+        advice = (f'rerun with "bg_method": "{warning.suggest_method}" '
+                  f"in the --params file")
+    else:
+        advice = "check on the calibrated image that the fibers are still there"
+    if warning.reason == "width_unmeasured":
+        return ("warning: no apparent width could be measured for most fibers, so the "
+                "background could not be checked; a calibration that removed the fibers "
+                f"also leaves this; {advice}")
+    if warning.reason == "relief_absorbed":
+        why = (f"{warning.absorbed_fraction:.0%} of the fibers' relief was subtracted as "
+               f"background standing above the background beside them")
+        return f"warning: {why}; fiber heights read low; {advice}"
+    if warning.reason == "element_small":
+        why = (f"tophat_se_size is small for the fibers' apparent width "
+               f"(median {warning.width_px:.1f} px)")
+    elif warning.reason == "flank_step_low":
+        why = (f"fiber flanks step little against the noise (flank-step ratio "
+               f"{warning.flank_step_ratio:.2f}, {warning.bg_method} needs "
+               f"{MIN_FLANK_STEP_RATIO[warning.bg_method]:g} or more)")
+    else:
+        why = (f"apparent width (median {warning.width_px:.1f} px) is above the "
+               f"{BACKGROUND_CHECKED_MAX_WIDTH_PX:g} px {warning.bg_method} was checked to")
+    return f"warning: {why}; fiber heights may read low; {advice}"
+
+
+def _noise_warning_text(warning) -> str:
+    """
+    One line for a `lib.pipeline.NoiseWarning`.
+    `lib.pipeline.NoiseWarning` 1 件を 1 行にする。
+    """
+    return (f"warning: the typical fiber height ({warning.height_nm:.2f} nm) is only "
+            f"{warning.snr:.1f} times the pixel noise ({warning.noise_nm:.3f} nm), below "
+            f"{MIN_FIBER_SNR:g}; fiber heights may read high and the apparent width of "
+            f"wide fibers low; analyze scans with less noise against the fibers")
 
 
 def _output_stem(txt_path: str, output_dir: str, row_range=None) -> str:
@@ -330,6 +390,10 @@ def cmd_process(args: argparse.Namespace) -> int:
             failures.append(name)
             continue
         print(f"done ({result.elapsed_s:.2f}s) -> {result.bundle_path}")
+        for w in result.background_warnings:
+            print("    " + _background_warning_text(w), file=sys.stderr)
+        for w in result.noise_warnings:
+            print("    " + _noise_warning_text(w), file=sys.stderr)
         n_done += 1
 
     print(
@@ -514,6 +578,33 @@ def cmd_measure(args: argparse.Namespace) -> int:
         )
         return 2
 
+    if args.kink_threshold_deg is not None and not (0 <= args.kink_threshold_deg <= 180):
+        print("error: --kink-threshold-deg must be in [0, 180] degrees", file=sys.stderr)
+        return 2
+    # "common" cuts every bundle at the largest of their own floors, so the
+    # CSVs of differently sized scans describe the same range of lengths.
+    # "common" は全バンドルを各自の下限の最大値で切りそろえ、走査範囲の違う
+    # スキャンの CSV が同じ長さの範囲を表すようにする。
+    min_length_nm = None
+    if args.length_floor is not None:
+        if args.length_floor == "common":
+            floors = [f for f in (length_floor_nm(p) for p in inputs) if f is not None]
+            if not floors:
+                print("error: --length-floor common: no bundle records a scan size, "
+                      "its analysis settings and an apparent width", file=sys.stderr)
+                return 2
+            min_length_nm = max(floors)
+        else:
+            try:
+                min_length_nm = float(args.length_floor)
+            except ValueError:
+                min_length_nm = float("nan")
+            if not (min_length_nm >= 0):
+                print("error: --length-floor must be 'common' or a length in nm "
+                      "of at least 0", file=sys.stderr)
+                return 2
+        print(f"length floor: fibers shorter than {min_length_nm:.1f} nm are left out")
+
     if args.output_dir:
         os.makedirs(args.output_dir, exist_ok=True)
 
@@ -525,6 +616,8 @@ def cmd_measure(args: argparse.Namespace) -> int:
         try:
             result = measure_bundle(
                 bundle_path, scale_um=args.scale_um, scale_y_um=args.scale_y_um,
+                kink_threshold_deg=args.kink_threshold_deg,
+                min_length_nm=min_length_nm,
             )
             csv_path = stem + "_fibers.csv"
             write_fiber_csv(csv_path, result.stats)
@@ -533,7 +626,9 @@ def cmd_measure(args: argparse.Namespace) -> int:
             print(f"    {type(e).__name__}: {e}", file=sys.stderr)
             failures.append(name)
             continue
-        print(f"{len(result.stats)} fibers -> {os.path.basename(csv_path)}")
+        dropped = (f" ({result.short_dropped} shorter than the floor left out)"
+                   if min_length_nm is not None else "")
+        print(f"{len(result.stats)} fibers{dropped} -> {os.path.basename(csv_path)}")
         if result.image.centerline == SKELETON_TRACK:
             print(
                 "    note: analyzed before bundle format 1.1, so fibers are "
@@ -1171,6 +1266,81 @@ def _build_union_mask(bundle_paths: list):
     return union, None
 
 
+def cmd_convert(args: argparse.Namespace) -> int:
+    """
+    Convert files this software cannot read into ``.gwy`` files beside them.
+    本ソフトが読めないファイルを、同じフォルダの ``.gwy`` ファイルへ変換する。
+
+    A folder argument takes every conversion candidate directly inside it
+    (`lib.gwy_convert.list_conversion_candidates`); a file argument whose
+    extension the software already reads, or writes, is reported and skipped.
+    An input whose ``.gwy`` already exists is skipped, so a folder can be
+    converted again after new files are added.
+    フォルダ引数は直下の変換対象をすべて取る
+    （`lib.gwy_convert.list_conversion_candidates`）。本ソフトが既に読める、
+    または書き出す拡張子のファイル引数は報告して飛ばす。``.gwy`` が既にある
+    入力は飛ばすため、新しいファイルを追加した後に同じフォルダを再変換できる。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
+
+    Returns
+    -------
+    int
+        0 when no conversion failed, 1 when any did, 2 when no input file was
+        found or the converter is not installed.
+        変換の失敗がなければ 0、1 件でもあれば 1、入力ファイルが無いか変換
+        プログラムが入っていなければ 2。
+    """
+    inputs = []
+    for p in _expand_inputs(args.inputs):
+        if os.path.isdir(p):
+            inputs.extend(gwy_convert.list_conversion_candidates(p))
+        elif not os.path.isfile(p):
+            print(f"warning: no such file: {p}", file=sys.stderr)
+        elif not gwy_convert.is_conversion_candidate(p):
+            print(f"skipped (readable directly or written by this software): "
+                  f"{os.path.basename(p)}")
+        else:
+            inputs.append(p)
+    inputs = list(dict.fromkeys(inputs))
+    if not inputs:
+        print("error: no input files to convert", file=sys.stderr)
+        return 2
+    try:
+        converter = gwy_convert.find_converter()
+    except gwy_convert.ConverterNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+    counts = {gwy_convert.STATUS_CONVERTED: 0, gwy_convert.STATUS_EXISTS: 0,
+              gwy_convert.STATUS_FAILED: 0}
+    for i, path in enumerate(inputs, 1):
+        name = os.path.basename(path)
+        result = gwy_convert.convert_file(path, converter=converter,
+                                          timeout=args.timeout)
+        counts[result.status] += 1
+        if result.status == gwy_convert.STATUS_CONVERTED:
+            print(f"[{i}/{len(inputs)}] {name}: converted "
+                  f"(Gwyddion module {result.module or 'unknown'}) -> "
+                  f"{os.path.basename(result.output)}")
+        elif result.status == gwy_convert.STATUS_EXISTS:
+            print(f"[{i}/{len(inputs)}] {name}: skipped "
+                  f"({os.path.basename(result.output)} already exists)")
+        else:
+            read_by = f" (read by Gwyddion module {result.module})" if result.module else ""
+            print(f"[{i}/{len(inputs)}] {name}: FAILED{read_by}")
+            print(f"    {result.message}", file=sys.stderr)
+
+    print(f"finished: {counts[gwy_convert.STATUS_CONVERTED]} converted, "
+          f"{counts[gwy_convert.STATUS_EXISTS]} skipped (already converted), "
+          f"{counts[gwy_convert.STATUS_FAILED]} failed")
+    return 1 if counts[gwy_convert.STATUS_FAILED] else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """
     Build the argument parser for the CLI entry point.
@@ -1329,6 +1499,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory for <stem>_fibers.csv outputs "
              "(default: next to each bundle)",
     )
+    p_measure.add_argument(
+        "--kink-threshold-deg", type=float, default=None, metavar="DEG",
+        help="select every bundle's kinks again at this interior-angle "
+             "threshold instead of the one it was analyzed with; needs bundle "
+             "format 1.6, which stores the bends below the threshold, and fails "
+             "for a threshold asking for bends below the floor they were stored "
+             "down to",
+    )
+    p_measure.add_argument(
+        "--length-floor", default=None, metavar="common|NM",
+        help="leave out fibers shorter than this length in nm; 'common' takes "
+             "the largest of the input bundles' own floors (the shortest length "
+             "each analysis keeps at any angle), so scans of different pixel "
+             "sizes are compared over the same lengths",
+    )
     p_measure.set_defaults(func=cmd_measure)
 
     p_heights = sub.add_parser(
@@ -1410,6 +1595,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="write one row per bundle and condition to a comparison CSV",
     )
     p_compare.set_defaults(func=cmd_bgquality_compare)
+
+    p_convert = sub.add_parser(
+        "convert",
+        help="convert AFM files this software cannot read into .gwy files "
+             "through Gwyddion (needs the optional 'convert' dependency)",
+    )
+    p_convert.add_argument(
+        "inputs", nargs="+",
+        help="input files or folders (glob patterns are expanded; folders "
+             "take every file inside except .txt/.csv/.gwy/.b2z/.json/.npy)",
+    )
+    p_convert.add_argument(
+        "--timeout", type=float, metavar="SECONDS",
+        default=gwy_convert.DEFAULT_TIMEOUT_S,
+        help="stop a single conversion after this many seconds "
+             f"(default: {gwy_convert.DEFAULT_TIMEOUT_S:g})",
+    )
+    p_convert.set_defaults(func=cmd_convert)
 
     return parser
 

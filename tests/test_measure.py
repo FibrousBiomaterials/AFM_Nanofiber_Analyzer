@@ -27,8 +27,8 @@ import pytest
 
 import cli
 from lib import imp_tools
-from lib.blosc2_io import load_bundle, save_bundle
-from lib.bundle_schema import BUNDLE_FORMAT_VERSION, CENTERLINE_KEY
+from lib.blosc2_io import load_bundle, load_bundle_meta, save_bundle
+from lib.bundle_schema import BUNDLE_FORMAT_VERSION, CENTERLINE_KEY, make_spatial_calibration
 from lib.centerline import DEFAULT_CENTERLINE_METHOD
 from lib.fiber import Fiber
 from lib.fiber_tracking_image import FiberTrackingImage
@@ -53,11 +53,13 @@ from lib.measure import (
     compute_fiber_stats,
     contour_length_weights,
     fiber_curvature_profile,
-    fiber_kink_angle,
+    _fiber_kink_angle,
+    fiber_judged_length_um,
     fiber_kink_density,
     fiber_mean_curvature,
     fiber_straightness,
     isolated_fiber_flags,
+    length_floor_nm,
     load_tracking_image,
     measure_bundle,
     read_fiber_csv,
@@ -945,8 +947,8 @@ def test_curvature_recovers_a_known_radius():
 
 def test_curvature_window_below_the_pixel_scale_is_noise():
     """
-    A window of a few pixels reports the same value whatever the true curvature.
-    数画素の窓は、真の曲率によらず同じ値を返す。
+    A window of a few pixels reads the quantisation, not the true curvature.
+    数画素の窓は、真の曲率ではなく量子化を読む。
 
     Skeleton steps are orthogonal or diagonal only, so the turn between
     consecutive steps is quantised to multiples of 45 degrees. This is why the
@@ -960,9 +962,13 @@ def test_curvature_window_below_the_pixel_scale_is_noise():
         _digitised_arc(100, spp), spp, spp, window_nm=20.0)))
     gentle = float(np.median(fiber_curvature_profile(
         _digitised_arc(250, spp), spp, spp, window_nm=20.0)))
-    # The true curvatures differ by a factor of 2.5; the noise floor does not.
-    # 真の曲率は 2.5 倍違うが、ノイズ下限は違わない。
-    assert tight == pytest.approx(gentle, rel=0.05)
+    # The true curvatures differ by a factor of 2.5; the readings differ by far
+    # less, and the gentler arc reads several times too curved.
+    # 真の曲率は 2.5 倍違うが、読みの違いははるかに小さく、緩い円弧は何倍も
+    # 曲がって読まれる。
+    true_gentle = 1000.0 / (250 * spp)
+    assert tight / gentle < 1.5
+    assert gentle > 3.0 * true_gentle
 
 
 def test_curvature_is_empty_for_a_fiber_shorter_than_the_window():
@@ -970,6 +976,31 @@ def test_curvature_is_empty_for_a_fiber_shorter_than_the_window():
     spp = 2.0
     short = _ArcTrack(np.arange(10.0), np.zeros(10), spp)
     assert fiber_curvature_profile(short, spp, spp, window_nm=500.0).size == 0
+
+
+def test_curvature_leaves_out_windows_that_reach_a_bridge():
+    """
+    The corners a connector bridge makes do not enter the curvature.
+    連結の橋渡し部が作る角は曲率に入らない。
+
+    Two straight fragments on one line, joined by a bridge that steps sideways,
+    turn only at the bridge's ends; every window that reaches the bridge is left
+    out, so what remains reads straight.
+    同じ直線上の 2 つの断片を、横にずれる橋渡し部でつなぐと、回転は橋渡し部の
+    両端にしかない。橋渡し部にかかる窓はすべて除くので、残りはまっすぐと読む。
+    """
+    spp = 2.0
+    xs = np.arange(300.0)
+    ys = np.where(xs < 140, 0.0, 6.0)
+    ys[140:160] = np.linspace(0.0, 6.0, 20)
+    track = _ArcTrack(xs, ys, spp)
+    assert float(np.max(fiber_curvature_profile(track, spp, spp))) > 1.0
+    observed = np.ones(xs.size, dtype=bool)
+    observed[140:160] = False
+    track.height_measured = observed
+    profile = fiber_curvature_profile(track, spp, spp)
+    assert profile.size > 0
+    assert float(np.max(profile)) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
@@ -990,7 +1021,7 @@ def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
         index=0, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
         ep_count=2, kink_count=0, kink_angles_deg=(), straightness=1.0,
     )
-    assert np.isnan(fiber_kink_angle(kinkless))
+    assert np.isnan(_fiber_kink_angle(kinkless))
     assert fiber_kink_density(kinkless) == 0.0
 
     kinked = FiberStats(
@@ -998,10 +1029,59 @@ def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
         ep_count=2, kink_count=3, kink_angles_deg=(100.0, 120.0, 170.0),
         straightness=0.8,
     )
-    # The median, not the mean, so one extreme kink does not represent the fiber.
-    # 平均ではなく中央値。極端なキンク 1 つがファイバーを代表しないようにする。
-    assert fiber_kink_angle(kinked) == pytest.approx(120.0)
+    assert _fiber_kink_angle(kinked) == pytest.approx(120.0)
     assert fiber_kink_density(kinked) == pytest.approx(3.0 / 2.0)
+
+
+def test_fiber_kink_angle_is_a_deprecated_alias():
+    """
+    The public name still resolves, with a warning, to the private function.
+    公開名は警告付きで非公開の関数に解決される。
+
+    A per-fiber median of kink angles describes no property of the fiber, so
+    nothing in the analysis calls it; the name stays importable until 3.0.0
+    so that a script written against 2.x keeps running.
+    ファイバーごとのキンク角の中央値はファイバーの性質を表さないため、解析からは
+    呼ばない。2.x 向けに書かれたスクリプトが動き続けるよう、3.0.0 まで名前は
+    import できる。
+    """
+    import lib.measure as measure
+
+    with pytest.warns(DeprecationWarning, match="removed in 3.0.0"):
+        alias = measure.fiber_kink_angle
+    assert alias is _fiber_kink_angle
+    with pytest.raises(AttributeError):
+        measure.no_such_name  # noqa: B018
+
+
+def test_kink_density_divides_by_the_judged_length():
+    """
+    `fiber_kink_density` and the length GUI03 pools are one definition.
+    `fiber_kink_density` と GUI03 がまとめる長さは 1 つの定義である。
+
+    GUI03 divides an image's total kink count by the summed judged length, so
+    the per-fiber density must be the kink count over exactly that length, or
+    a one-fiber image would read a different density in the two windows.
+    GUI03 は画像の総キンク数を判定長の合計で割る。ファイバー単位の密度もちょうど
+    その長さで割っていなければ、ファイバー 1 本の画像が 2 つのウインドウで異なる
+    密度を示してしまう。
+    """
+    stat = FiberStats(
+        index=0, length_nm=2000.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=2, kink_angles_deg=(150.0, 150.0),
+        width_nm=50.0, bridge_excluded_nm=100.0,
+    )
+    # 2 um less 1.5 widths at each end (0.15 um) and the 0.1 um of bridges.
+    # 2 µm から両端の 1.5 幅 (0.15 µm) と橋渡し部 0.1 µm を引く。
+    assert fiber_judged_length_um(stat) == pytest.approx(1.75)
+    assert fiber_kink_density(stat) == pytest.approx(
+        2 / fiber_judged_length_um(stat))
+    too_short = FiberStats(
+        index=1, length_nm=100.0, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=0, kink_angles_deg=(), width_nm=50.0,
+    )
+    assert np.isnan(fiber_judged_length_um(too_short))
+    assert np.isnan(fiber_kink_density(too_short))
 
 
 def test_kink_density_normalises_by_length():
@@ -1136,6 +1216,53 @@ def test_collect_fiber_stats_applies_the_exclusion_sidecar(measured, tmp_path):
     # Retained fibers are renumbered, matching GUI04's export.
     # 残ったファイバーは採番し直され、GUI04 の出力と一致する。
     assert [s.index for s in curated[0][1]] == list(range(len(curated[0][1])))
+
+
+def test_collectors_report_how_many_fibers_the_exclusions_removed(
+        measured, tmp_path):
+    """
+    Every collector reports traced, after-exclusion and measured counts.
+    どのコレクタも、追跡数・除外後の数・計測数を報告する。
+
+    The collectors return only the surviving population, so this report is
+    the only place a caller can read how much a manual curation removed.
+    コレクタは残った母集団しか返さないため、手動キュレーションが何本取り除いたか
+    を呼び出し側が読めるのはこの報告だけである。
+    """
+    bundle_path, result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+    anchor = fiber_anchor(result.fibers[0])
+    save_exclusions(
+        exclusion_path_for(copied), "copy.b2z",
+        [{"x": anchor[0], "y": anchor[1], "note": "debris"}],
+    )
+    traced = len(result.fragments)
+
+    calls = (
+        lambda report: collect_fiber_stats(
+            [copied], scale_um=SCALE_UM, apply_exclusions=True,
+            curation_report=report),
+        lambda report: collect_skeleton_height_profiles(
+            [copied], scale_um=SCALE_UM, apply_exclusions=True,
+            curation_report=report),
+        lambda report: collect_fiber_curvature(
+            [copied], scale_um=SCALE_UM, apply_exclusions=True,
+            curation_report=report),
+        lambda report: skeleton_height_values(
+            [copied], apply_exclusions=True, curation_report=report),
+    )
+    for call in calls:
+        report = []
+        call(report)
+        assert report == [(copied, traced, traced - 1, traced - 1)]
+
+    # Without exclusions nothing is removed, and no list means no report.
+    # 除外しなければ何も外れず、リストを渡さなければ報告もしない。
+    report = []
+    collect_fiber_stats([copied], scale_um=SCALE_UM, curation_report=report)
+    assert report == [(copied, traced, traced, traced)]
+    collect_fiber_stats([copied], scale_um=SCALE_UM)
 
 
 def test_cli_heights_writes_long_format_csv(measured, tmp_path):
@@ -1358,23 +1485,26 @@ def _flagged_fiber(n=40, width_px=4.0, ends=(0, 39), bridge=()):
 
 def test_height_sample_mask_excludes_cut_ends_and_bridges():
     """
-    The last width at a cut end and the connector's bridges do not count.
-    切断端の最後の 1 幅と連結器の橋渡しは数えない。
+    The last width at a cut end, the connector's bridges and a width beside them do not count.
+    切断端の最後の 1 幅、連結器の橋渡しとその脇の 1 幅は数えない。
 
     A cut end is one whose point is not a skeleton endpoint: the skeleton went
     on into a crossing there, where the height is partly the other fiber's.
-    A real end keeps its samples, because the fiber genuinely ends there.
+    A bridge spans such a crossing, so the width beside it is left out for the
+    same reason. A real end keeps its samples, because the fiber genuinely
+    ends there.
     切断端とは、その点がスケルトンの端点でない端である。スケルトンはそこで交差へ
-    続いており、高さは一部が相手の繊維のものである。本物の端は標本を残す。繊維は
-    実際にそこで終わっている。
+    続いており、高さは一部が相手の繊維のものである。橋渡しはそうした交差をまたぐ
+    ため、その脇の 1 幅も同じ理由で外す。本物の端は標本を残す。繊維は実際にそこで
+    終わっている。
     """
     from lib.measure import height_sample_mask
 
     mask = height_sample_mask(_flagged_fiber(ends=(39,), bridge=(20, 21, 22)))
     assert not mask[:4].any(), "the last width at the cut head is excluded"
-    assert mask[4:20].all()
-    assert not mask[20:23].any(), "bridge samples are not measurements"
-    assert mask[23:].all(), "a real end keeps its samples"
+    assert mask[4:17].all()
+    assert not mask[17:26].any(), "the bridge and a width either side are excluded"
+    assert mask[26:].all(), "a real end keeps its samples"
 
     both_real = height_sample_mask(_flagged_fiber(ends=(0, 39)))
     assert both_real.all()
@@ -1389,16 +1519,36 @@ def test_height_sample_mask_keeps_a_short_fragment_measurable():
     A fragment shorter than its exclusion zones still reports a height.
     除外域より短い断片も高さを報告する。
 
-    Dropping the cut-end exclusion is the fallback; the bridge exclusion
-    stays, because a bridge is not a measurement at any length.
-    切断端の除外をやめるのが退避である。橋渡しの除外は残る。橋渡しはどの長さでも
-    測定値ではないからである。
+    Dropping the cut-end and bridge-neighbourhood exclusions is the fallback;
+    the bridge itself stays excluded, because a bridge is not a measurement at
+    any length.
+    切断端と橋渡しの周囲の除外をやめるのが退避である。橋渡しそのものの除外は残る。
+    橋渡しはどの長さでも測定値ではないからである。
     """
     from lib.measure import height_sample_mask
 
     short = _flagged_fiber(n=6, ends=(), bridge=(2,))
     mask = height_sample_mask(short)
     assert mask.sum() == 5 and not mask[2]
+
+
+def test_height_sample_mask_gives_up_the_bridge_neighbourhood_first():
+    """
+    Too few samples away from the bridges restores the bridge neighbourhood, not the cut ends.
+    橋渡しから離れた標本が少なすぎるときは、切断端ではなく橋渡しの周囲を戻す。
+
+    Twelve points with cut ends and a bridge in the middle: the cut ends take
+    the outer 4 px on each side and the bridge neighbourhood the rest, so the
+    bridge neighbourhood is given back and the cut ends stay excluded.
+    切断端を持ち中央に橋渡しのある 12 点。切断端が両側の外側 4 px を、橋渡しの
+    周囲が残りを取るため、橋渡しの周囲を戻し、切断端は外したままにする。
+    """
+    from lib.measure import height_sample_mask
+
+    mask = height_sample_mask(_flagged_fiber(n=12, ends=(), bridge=(6,)))
+    assert not mask[:4].any() and not mask[8:].any(), "cut ends stay excluded"
+    assert not mask[6], "the bridge is never a measurement"
+    assert mask[4:6].all() and mask[7:8].all()
 
 
 def test_kink_density_uses_the_judged_length():
@@ -1547,6 +1697,81 @@ def test_frame_columns_mark_the_frame_and_cut_ends():
     assert stats[2].frame_weight == pytest.approx(stats[0].frame_weight)
 
 
+def test_frame_end_count_tells_the_frame_from_a_fiber_end():
+    """
+    An endpoint on the frame is counted; a cut end is not, even on the frame.
+    枠上の端点は数え、切断端は枠上でも数えない。
+
+    The fiber's own ends are what is left, and a fiber touching the frame
+    away from its ends keeps at most one.
+    残りがファイバー自身の端であり、端以外で枠に触れるファイバーは多くても
+    1 つしか持たない。
+    """
+    import dataclasses
+    from lib.measure import fiber_real_end_count
+
+    inside = _straight_fiber(x0=5, x1=15, y=5)
+    one_on_frame = _straight_fiber(x0=20, x1=39, y=10)
+    both_on_frame = _straight_fiber(x0=0, x1=39, y=12)
+    cut_on_frame = dataclasses.replace(
+        _straight_fiber(x0=20, x1=39, y=14), ep_indices=np.array([0]),
+    )
+    stats = compute_fiber_stats(
+        [inside, one_on_frame, both_on_frame, cut_on_frame], 10.0,
+        frame_shape=(40, 40),
+    )
+    assert [s.frame_end_count for s in stats] == [0, 1, 2, 0]
+    assert [s.cut_end_count for s in stats] == [0, 0, 0, 1]
+    assert [fiber_real_end_count(s) for s in stats] == [2, 1, 0, 1]
+
+    grazing = dataclasses.replace(stats[0], touches_frame=True)
+    assert fiber_real_end_count(grazing) == 1
+    unrecorded = dataclasses.replace(stats[0], frame_end_count=None)
+    assert fiber_real_end_count(unrecorded) is None
+
+
+def test_kaplan_meier_weights_recover_lengths_cut_at_crossings():
+    """
+    Kaplan-Meier on end-start observations undoes the bias of cut fibers.
+    端から始まる観測に対する Kaplan-Meier は、切れたファイバーの偏りを解消する。
+
+    Each fiber of log-normal length is cut where crossings fall along it, at
+    the same rate per unit length on every fiber. The pieces run short, the
+    fibers seen whole run short too, and the weighted median of the fibers
+    seen whole has to come back to the true median.
+    対数正規の長さの各ファイバーを、その上に交差が落ちる位置で切る。交差は
+    どのファイバーでも単位長さあたり同じ率で落ちる。断片も、全長を見たファイバーも
+    短く出るが、全長を見たファイバーの重み付き中央値は真の中央値へ戻らなければ
+    ならない。
+    """
+    from lib.measure import kaplan_meier_length_weights
+
+    rng = np.random.default_rng(0)
+    true = 100.0 * np.exp(rng.normal(0.0, 0.6, 20000))
+    lengths, own = [], []
+    for t in true:
+        cuts = np.sort(rng.uniform(0.0, t, rng.poisson(t / 100.0)))
+        bounds = np.concatenate([[0.0], cuts, [t]])
+        for k in range(bounds.size - 1):
+            lengths.append(bounds[k + 1] - bounds[k])
+            own.append(int(k == 0) + int(k == bounds.size - 2))
+    lengths, own = np.asarray(lengths), np.asarray(own)
+
+    weights, rest = kaplan_meier_length_weights(lengths, own)
+    whole = own == 2
+    order = np.argsort(lengths[whole])
+    cdf = np.cumsum(weights[whole][order]) / np.sum(weights)
+    km_median = lengths[whole][order][np.searchsorted(cdf, 0.5)]
+
+    assert np.median(lengths) < 0.6 * np.median(true)
+    assert np.median(lengths[whole]) < 0.8 * np.median(true)
+    assert km_median == pytest.approx(np.median(true), rel=0.03)
+    assert rest < 0.01
+    # The weights count fibers: they add up to the fibers the ends stand for.
+    # 重みはファイバーの本数を数え、端が代表する本数に合計が一致する。
+    assert np.sum(weights) == pytest.approx(own.sum() / 2.0 * (1.0 - rest))
+
+
 def test_frame_columns_are_unrecorded_without_an_image_shape():
     """
     Without the image shape the frame test reads as "not recorded", not False.
@@ -1655,3 +1880,174 @@ def test_read_fiber_csv_leaves_the_frame_unrecorded_in_an_older_csv(
     assert all(s.touches_frame is None for s in restored)
     assert all(s.cut_end_count is None for s in restored)
     assert all(np.isnan(s.frame_weight) for s in restored)
+
+
+def test_kink_density_leaves_the_bridges_out_of_its_divisor():
+    """
+    A connected fibril's bridges were not observed, so the kink density divides by the length without them.
+    連結フィブリルの橋渡し部は観測していないため、キンク密度はそれを除いた長さで割る。
+    """
+    from lib.measure import FiberStats, fiber_kink_density
+    row = dict(index=0, length_nm=2000.0, height_median_nm=2.0, height_max_nm=3.0,
+               ep_count=2, kink_count=2, kink_angles_deg=(150.0, 150.0), width_nm=50.0)
+    plain = fiber_kink_density(FiberStats(**row))
+    bridged = fiber_kink_density(FiberStats(**row, bridge_excluded_nm=150.0))
+    assert plain == pytest.approx(2 / 1.85)
+    assert bridged == pytest.approx(2 / 1.70)
+
+
+def test_kink_density_is_blank_when_bridges_take_the_whole_judged_span():
+    """
+    Bridges covering the whole judged span leave only a rounding residue, which reads as nothing judged.
+    判定範囲全体を覆う橋渡し部は丸め誤差しか残さないため、何も判定していないとして空欄にする。
+    """
+    from lib.measure import FiberStats, fiber_kink_density
+    # 200 nm less 2 x 1.5 x 50 nm leaves 50 nm judged; 50 nm of bridges take all of
+    # it, and 0.2 - 0.15 - 0.05 is not exactly 0 in floating point.
+    row = dict(index=0, length_nm=200.0, height_median_nm=2.0, height_max_nm=3.0,
+               ep_count=2, kink_count=0, kink_angles_deg=(), width_nm=50.0,
+               bridge_excluded_nm=50.0)
+    assert np.isnan(fiber_kink_density(FiberStats(**row)))
+
+
+def test_the_bridge_columns_round_trip_through_the_csv(tmp_path):
+    """The bridge columns are written and read back, and an older CSV reads as having no bridge."""
+    from lib.measure import (FIBER_CSV_COLUMNS, FIBER_CSV_COLUMNS_V4, FiberStats,
+                             read_fiber_csv, write_fiber_csv)
+    row = FiberStats(index=0, length_nm=812.3, height_median_nm=2.5, height_max_nm=3.1,
+                     ep_count=2, kink_count=1, kink_angles_deg=(121.0,),
+                     unjudged_count=2, unjudged_bridge_count=1, bridge_excluded_nm=37.25)
+    path = str(tmp_path / "fibers.csv")
+    write_fiber_csv(path, [row])
+    back = read_fiber_csv(path)[0]
+    assert back.unjudged_bridge_count == 1
+    assert back.bridge_excluded_nm == pytest.approx(37.25)
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.reader(handle))
+    width = len(FIBER_CSV_COLUMNS_V4)
+    assert rows[0] == list(FIBER_CSV_COLUMNS)
+    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        for r in rows:
+            writer.writerow(r[:width])
+    older = read_fiber_csv(path)[0]
+    assert older.unjudged_bridge_count == 0 and older.bridge_excluded_nm == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Another kink threshold, and the common length floor
+# 別のキンクしきい値と、共通の下限長
+# ---------------------------------------------------------------------------
+
+def _kink_record(result):
+    """Each fiber's kink and unjudged skeleton pixels and kink angles."""
+    out = []
+    for f in result.fibers:
+        def pixels(indices):
+            idx = np.asarray(indices, dtype=int)
+            return tuple(zip((np.asarray(f.skeleton_xtrack)[idx] + int(f.data[0])).tolist(),
+                             (np.asarray(f.skeleton_ytrack)[idx] + int(f.data[1])).tolist()))
+        out.append((pixels(f.kink_indices), pixels(f.unjudged_indices),
+                    np.round(np.asarray(f.kink_angles, float), 12).tolist()))
+    return out
+
+
+@pytest.mark.parametrize("threshold", [140.0, 170.0])
+def test_another_threshold_applied_to_a_bundle_matches_an_analysis_at_it(tmp_path, threshold):
+    """
+    Kinks, their angles and the unjudged bends equal those of an analysis at that threshold.
+    キンク・その角度・判定しなかった折れは、そのしきい値で解析した結果と一致する。
+    """
+    txt = write_synthetic_fiber_txt(tmp_path)
+    bundles = {}
+    for t in (FAST_PARAMS.kinkangle_deg, threshold):
+        out = tmp_path / f"t{t:g}"
+        out.mkdir()
+        params = ProcParams(**{**FAST_PARAMS.__dict__, "kinkangle_deg": t})
+        bundles[t] = process_file(txt, params, output_dir=str(out)).bundle_path
+    direct = measure_bundle(bundles[threshold], scale_um=SCALE_UM)
+    again = measure_bundle(bundles[FAST_PARAMS.kinkangle_deg], scale_um=SCALE_UM,
+                           kink_threshold_deg=threshold)
+    assert _kink_record(again) == _kink_record(direct)
+
+
+def test_a_threshold_below_the_stored_floor_is_refused(measured):
+    """A threshold asking for bends below the search floor cannot be met from the stored bends."""
+    bundle_path, _ = measured
+    with pytest.raises(ValueError, match="stores them down to 10"):
+        measure_bundle(bundle_path, scale_um=SCALE_UM, kink_threshold_deg=175.0)
+
+
+def test_a_bundle_storing_no_weak_bends_refuses_another_threshold(measured, tmp_path):
+    """A bundle of format 1.5 searched at its threshold, so no other one can be applied."""
+    bundle_path, _ = measured
+    arrays = load_bundle(bundle_path)
+    meta = load_bundle_meta(bundle_path)
+    for key in ("wp", "wa", "we"):
+        arrays.pop(key, None)
+    meta["version"] = "1.5"
+    older = str(tmp_path / "older.b2z")
+    save_bundle(older, arrays, vlmeta=meta)
+    with pytest.raises(ValueError, match="stores no bends below its kink threshold"):
+        measure_bundle(older, scale_um=SCALE_UM, kink_threshold_deg=140.0)
+    # Without a threshold it is measured as stored.
+    # しきい値を与えなければ、保存どおりに計測する。
+    assert len(measure_bundle(older, scale_um=SCALE_UM).fibers) >= 1
+
+
+def test_the_length_floor_is_read_from_the_recorded_settings(measured):
+    """
+    The floor is max(h_length, area_min / W) pixels at the larger pixel size.
+    下限は max(h_length, area_min / W) 画素に、大きい方の画素サイズを掛けたもの。
+    """
+    bundle_path, _ = measured
+    assert length_floor_nm(bundle_path) is None  # no scan size recorded
+    meta = load_bundle_meta(bundle_path)
+    arrays = load_bundle(bundle_path)
+    meta["spatial_calibration"] = make_spatial_calibration(SCALE_UM, SCALE_UM, "manual")
+    calibrated = os.path.join(os.path.dirname(bundle_path), "calibrated_copy.b2z")
+    save_bundle(calibrated, arrays, vlmeta=meta)
+    width = meta["apparent_width"]["median_px"]
+    expected = max(FAST_PARAMS.h_length, FAST_PARAMS.area_min / width) * EXPECTED_SIZE_PER_PIXEL
+    assert length_floor_nm(calibrated) == pytest.approx(expected)
+
+
+def test_fibers_shorter_than_the_floor_are_left_out_and_counted(measured):
+    """
+    A floor above every fiber leaves none, and the report says how many it removed.
+    すべての繊維より長い下限では何も残らず、報告が外した本数を示す。
+    """
+    bundle_path, result = measured
+    longest = max(s.length_nm for s in result.stats)
+    kept = measure_bundle(bundle_path, scale_um=SCALE_UM, min_length_nm=longest)
+    assert len(kept.stats) >= 1 and all(s.length_nm >= longest for s in kept.stats)
+    report = []
+    per_bundle, errors = collect_fiber_stats(
+        [bundle_path], scale_um=SCALE_UM, min_length_nm=longest + 1.0, floor_report=report)
+    assert errors == [] and per_bundle[0][1] == []
+    assert report == [(bundle_path, len(result.stats), 0)]
+
+
+def test_cli_measure_applies_a_length_floor_and_another_threshold(measured, tmp_path):
+    """
+    `--length-floor` leaves out shorter fibers, `--kink-threshold-deg` re-selects kinks, and an unmeetable threshold fails.
+    `--length-floor` は短い繊維を外し、`--kink-threshold-deg` はキンクを選び直し、満たせないしきい値は失敗する。
+    """
+    bundle_path, result = measured
+    stem = os.path.splitext(os.path.basename(bundle_path))[0]
+    longest = max(s.length_nm for s in result.stats)
+    out_dir = str(tmp_path / "floor")
+    rc = cli.main(["measure", bundle_path, "--scale-um", str(SCALE_UM),
+                   "--output-dir", out_dir, "--length-floor", f"{longest + 1.0}"])
+    assert rc == 0
+    assert read_fiber_csv(os.path.join(out_dir, stem + "_fibers.csv")) == []
+    out_dir = str(tmp_path / "threshold")
+    rc = cli.main(["measure", bundle_path, "--scale-um", str(SCALE_UM),
+                   "--output-dir", out_dir, "--kink-threshold-deg", "140"])
+    assert rc == 0
+    again = measure_bundle(bundle_path, scale_um=SCALE_UM, kink_threshold_deg=140.0)
+    rows = read_fiber_csv(os.path.join(out_dir, stem + "_fibers.csv"))
+    assert [r.kink_count for r in rows] == [s.kink_count for s in again.stats]
+    assert cli.main(["measure", bundle_path, "--scale-um", str(SCALE_UM),
+                     "--output-dir", out_dir, "--kink-threshold-deg", "175"]) == 1
+    assert cli.main(["measure", bundle_path, "--length-floor", "common"]) == 2

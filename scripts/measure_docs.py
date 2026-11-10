@@ -26,15 +26,13 @@ Intermediate files go under ``.tmp/measure_docs``. Bundles that experiments
 reuse go under ``.tmp/measure_docs/cache/<fingerprint>``, named by the code and
 libraries that made them (`bundle_cache`), so a change to the analysis code is
 analyzed afresh rather than measured on bundles the old code made; folders of
-other fingerprints go to the recycle bin when a run starts. The visual reference of
-``kink_reference`` lives in ``private_docs/`` and is not part of the public
-repository; without it that experiment cannot run.
+other fingerprints go to the recycle bin when a run starts. The kink marks the
+``kink_reference`` experiments score against are in ``docs/data/``.
 中間ファイルは ``.tmp/measure_docs`` に置く。実験が使い回すバンドルは、それを作った
 コードとライブラリの指紋の名前を付けた ``.tmp/measure_docs/cache/<指紋>`` に置く
 （`bundle_cache`）。解析コードが変われば、古いコードが作ったバンドルで測るのでは
-なく解析し直す。実行を始めると、他の指紋のフォルダはごみ箱へ送る。``kink_reference`` の目視基準は
-``private_docs/`` にあり公開リポジトリには含まれないため、それが無い環境ではその
-実験は実行できない。
+なく解析し直す。実行を始めると、他の指紋のフォルダはごみ箱へ送る。``kink_reference`` の
+実験が採点に使うキンクの印は ``docs/data/`` にある。
 """
 
 from __future__ import annotations
@@ -128,7 +126,7 @@ def patched(module, **values):
     "kink_reference",
     ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
     "Score the kink rule, its variants and the earlier polyline rule against the "
-    "visual reference of 64 clear kinks on the five bundled scans "
+    "visual reference of clear kinks on the three bundled scans "
     "(scripts/kink_reference_score.py procedure).",
 )
 def kink_reference() -> dict:
@@ -140,8 +138,8 @@ def kink_reference() -> dict:
     from lib.pipeline import ProcParams
 
     refs = krs.load_reference()
-    keys = ("ref", "found", "displaced", "merged", "missed", "false", "unjudged",
-            "unjudged_on_clear")
+    keys = ("ref", "found", "displaced", "merged", "missed", "false", "exempt",
+            "unjudged", "unjudged_on_clear")
 
     def load(method):
         cache = str(cache_dir("kink_reference_" + method))
@@ -151,12 +149,9 @@ def kink_reference() -> dict:
     def total(scans, detector, old_rule=False):
         out = dict.fromkeys(keys, 0)
         for name, (_image, fibers) in scans.items():
-            skip = krs.EXCLUDED_FIBERS.get(name, set())
             if old_rule:
                 kinks = []
                 for i, f in enumerate(fibers):
-                    if i in skip:
-                        continue
                     x = np.asarray(f.skeleton_xtrack, float) + float(f.data[0])
                     y = np.asarray(f.skeleton_ytrack, float) + float(f.data[1])
                     idx, _a, _d = detector.kinks_and_decomposed_from_track(x, y)
@@ -164,7 +159,7 @@ def kink_reference() -> dict:
                               for k in idx]
                 res = krs.score(refs[name], kinks, [])
             else:
-                kinks, unjudged = krs.detect(fibers, detector, skip)
+                kinks, unjudged = krs.detect(fibers, detector)
                 res = krs.score(refs[name], kinks, unjudged)
             for k in keys:
                 out[k] += res[k]
@@ -213,8 +208,15 @@ def kink_reference() -> dict:
     # 読むとしきい値より浅いものの数。
     false_items = []
     for name, (_image, fibers) in default.items():
-        kinks, unjudged = krs.detect(fibers, base, krs.EXCLUDED_FIBERS.get(name, set()))
-        false_items += krs.score(refs[name], kinks, unjudged)["false_list"]
+        kinks, unjudged = krs.detect(fibers, base)
+        res = krs.score(refs[name], kinks, unjudged)
+        false_items += res["false_list"]
+        # The default rule per scan, so a total is not read as one scan's behaviour.
+        # 合計を 1 つの走査の振る舞いと読まないよう、既定の規則を走査ごとにも記録する。
+        for k in ("ref", "found", "displaced", "missed", "false", "exempt"):
+            values[f"default.{name}.{k}"] = res[k]
+        values[f"default.{name}.detections"] = len(kinks)
+    values["default.detections"] = sum(values[f"default.{name}.detections"] for name in default)
     threshold = 180.0 - ProcParams().kinkangle_deg
     values["default.false_excess_30_40"] = sum(threshold <= k["excess_deg"] <= threshold + 10
                                                for k in false_items)
@@ -372,7 +374,7 @@ def thinning_example() -> dict:
     "border_padding",
     ["lib/pipeline.py", "lib/skeletonizer.py"],
     "Thinning with and without the replicated border, compared outside the "
-    "border band, on the binarized masks of the five bundled scans.",
+    "border band, on the binarized masks of the three bundled scans.",
 )
 def border_padding() -> dict:
     import numpy as np
@@ -469,6 +471,47 @@ def bg_stats() -> dict:
         values[f"{name}.drop_across_hole_nm"] = slope * width
         values[f"{name}.quadratic_p2p_nm"] = float(quad.max() - quad.min())
         values[f"{name}.skeleton_height_median_nm"] = float(np.median(cal[skel]))
+    return values
+
+
+@experiment(
+    "line_steps",
+    ["lib/pipeline.py", "lib/bg_calibrator.py"],
+    "Per bundled scan: the median absolute step between the median heights of "
+    "adjacent rows (scan lines), each row's median taken over its lowest 60 % of "
+    "pixels so that fibers stay out of it, after a least-squares plane is removed, "
+    "for the raw scan and for the image calibrated by trendfill and by tophat at "
+    "their defaults.",
+)
+def line_steps() -> dict:
+    import numpy as np
+    import kink_reference_score as krs
+    from lib.pipeline import ProcParams, build_stages
+    from lib.processed_image import ProcessedImage
+
+    def step(img):
+        h, w = img.shape
+        yy, xx = np.mgrid[0:h, 0:w].astype(float)
+        design = np.column_stack([xx.ravel(), yy.ravel(), np.ones(h * w)])
+        coef, *_ = np.linalg.lstsq(design, img.ravel(), rcond=None)
+        flat = img - (design @ coef).reshape(h, w)
+        top = np.quantile(flat, 0.6, axis=1)
+        rows = np.array([np.median(r[r <= t]) for r, t in zip(flat, top)])
+        return float(np.median(np.abs(np.diff(rows))))
+
+    values: dict = {}
+    for name, rel in krs.SCANS.items():
+        arr = np.asarray(_raw_scan(rel), float)
+        values[f"{name}.raw_nm"] = step(arr[1:, 1:])
+        for method in ("trendfill", "tophat"):
+            image = ProcessedImage(arr.copy(), name, None)
+            build_stages(ProcParams(bg_method=method)).bg_calibrator(image)
+            values[f"{name}.{method}_nm"] = step(np.asarray(image.calibrated_image, float))
+    for method in ("trendfill", "tophat"):
+        ratios = [values[f"{n}.{method}_nm"] / values[f"{n}.raw_nm"] for n in krs.SCANS]
+        values[f"{method}.over_raw_range"] = [min(ratios), max(ratios)]
+    over = [values[f"{n}.tophat_nm"] / values[f"{n}.trendfill_nm"] for n in krs.SCANS]
+    values["tophat_over_trendfill_range"] = [min(over), max(over)]
     return values
 
 
@@ -637,16 +680,16 @@ def bg_legacy_halo() -> dict:
 
 # Visual labels of the loop candidates, keyed by (scan, x, y) of the enclosed
 # region's bounding-box centre. Every candidate was rendered over the calibrated
-# height image and judged by eye (2026-09-30, 2026-10-07, 2026-10-13): "fiber" when the loop lies
+# height image and judged by eye (2026-09-30, 2026-10-07, 2026-10-13, 2026-10-26, 2026-10-28): "fiber" when the loop lies
 # inside one fiber body, "crossing" when it lies where fibers cross or branch, "gap"
 # when two separate fibers enclose the region between them, whether or not its floor
-# reaches the background. A candidate without a label fails the experiment, so a
+# reaches the background, and "particle" when it lies inside the body of a particle. A candidate without a label fails the experiment, so a
 # change in what the skeletonizer produces forces a new look.
 # ループ候補の目視ラベル。囲まれた領域の外接矩形の中心 (scan, x, y) をキーとする。
-# 各候補を較正済み高さ画像に重ねて描画し、目視で判断した（2026-09-30、2026-10-07、2026-10-13）。
-# 1 本の繊維本体の内側なら "fiber"、繊維の交差・分岐の場所なら "crossing"、別々の
-# 繊維がその間の領域を囲んでいるなら、その底が背景まで下がるかどうかによらず
-# "gap"。ラベルの無い候補があると実験は失敗するため、細線化の結果が変われば
+# 各候補を較正済み高さ画像に重ねて描画し、目視で判断した（2026-09-30、2026-10-07、2026-10-13、
+# 2026-10-26、2026-10-28）。1 本の繊維本体の内側なら "fiber"、繊維の交差・分岐の場所なら "crossing"、
+# 別々の繊維がその間の領域を囲んでいるなら、その底が背景まで下がるかどうかによらず
+# "gap"、粒子の本体の内側なら "particle"。ラベルの無い候補があると実験は失敗するため、細線化の結果が変われば
 # 見直しが強制される。
 LOOP_LABELS = {
     ("hplantTOC", 923, 554): "fiber", ("tunicate", 1001, 367): "fiber",
@@ -662,8 +705,13 @@ LOOP_LABELS = {
     ("NDTOC", 371, 482): "crossing", ("NDTOC", 953, 500): "crossing",
     ("NDTOC", 912, 505): "crossing", ("NDTOC", 645, 595): "crossing",
     ("NDTOC", 816, 684): "fiber", ("NDTOC", 810, 906): "crossing",
-    ("NDTOC", 888, 347): "crossing",
+    ("NDTOC", 888, 347): "crossing", ("NDTOC", 1006, 604): "crossing",
     ("NDTOC", 262, 915): "fiber", ("NDTOC", 151, 947): "fiber",
+    # A bright particle at the end of a faint strand, which the linearity filter
+    # keeps since its change of 2026-10-26; the loop lies inside the particle.
+    # 淡い筋の端にある明るい粒子。2026-10-26 の直線性フィルタの変更から残る。
+    # 輪は粒子の中にある。
+    ("NDTOC", 939, 24): "particle",
 }
 
 
@@ -727,7 +775,7 @@ def loop_candidates() -> dict:
     if unlabeled:
         raise SystemExit(f"loop candidates without a visual label: {unlabeled}")
     values: dict = {"candidates": len(found)}
-    for label in ("fiber", "crossing", "gap"):
+    for label in ("fiber", "crossing", "gap", "particle"):
         group = [c for c in found if LOOP_LABELS[c["key"]] == label]
         values[f"{label}.count"] = len(group)
         if group:
@@ -874,16 +922,18 @@ def branch_pruning() -> dict:
 # The distinct test inputs of the repository: the bundled scans. The files in
 # testdata_Gwyddion_gwy and testdata_Gwyddion_txt are Gwyddion exports of the
 # higher-plant scan; after background correction they give the same image, so
-# they are left out rather than counted as further specimens.
+# they are left out rather than counted as further specimens. The two samples in
+# testdata_artificial are exact crops of the tunicate scan and are left out too.
 # リポジトリの互いに異なるテスト入力、すなわち同梱スキャン。testdata_Gwyddion_gwy と
 # testdata_Gwyddion_txt のファイルは高等植物のスキャンを Gwyddion で書き出したもので、
-# 背景補正の後は同じ画像になるため、別の試料として数えずに除く。
+# 背景補正の後は同じ画像になるため、別の試料として数えずに除く。testdata_artificial の
+# 2 つの試料は tunicate スキャンをそのまま切り抜いたものなので、これも除く。
 def _all_test_inputs() -> Dict[str, str]:
     import kink_reference_score as krs
     return dict(krs.SCANS)
 
 
-# Components the linearity filter removes whose bounding box reaches h_length,
+# Components the linearity filter removes whose largest extent reaches h_length,
 # per test input, as counted when every one of them was rendered over the
 # calibrated height image and judged by eye (2026-10-06). LINEARITY_FIBER_PIECES
 # lists, by the centre of the bounding box, the ones judged to be pieces of real
@@ -894,8 +944,17 @@ def _all_test_inputs() -> Dict[str, str]:
 # after the background stage's noise histogram changed, by rendering and
 # judging every component not removed before: one is a low fiber piece cut by
 # the glitch band of the higher-plant scan, the others particles, background
-# texture and a scan-line glitch.
-# 直線性フィルタが消すかたまりのうち、囲む長方形が h_length に届くものの数
+# texture and a scan-line glitch. They were taken again on 2026-10-26, after the
+# filter began padding its crop, reading Hough votes as a length at each line's
+# angle and testing the largest extent instead of the bounding box: every
+# component counted for the first time was rendered and judged (24 on the
+# Bruker scan, background texture and particles; 1 on the higher-plant scan, a
+# short bright piece that could not be told apart), and the fiber pieces no
+# longer removed were dropped from LINEARITY_FIBER_PIECES. On 2026-10-28, after
+# the background fiber mask began keeping short ridge marks that line up into a
+# longer object, the one component counted for the first time (higher-plant
+# scan, a round particle on the scan-line glitch) was rendered and judged.
+# 直線性フィルタが消すかたまりのうち、最大の差し渡しが h_length に届くものの数
 # （テスト入力ごと）。すべてを補正後の高さ画像に重ねて描き、目視で判断したときの
 # 数である（2026-10-06）。LINEARITY_FIBER_PIECES は、そのうち本物の繊維の片
 # （曲がった繊維片と、画像の端で切れた繊維の端）と判断したものを、囲む長方形の
@@ -904,14 +963,20 @@ def _all_test_inputs() -> Dict[str, str]:
 # 見直しが強制される。背景段のノイズのヒストグラムが変わった後の 2026-10-13 に、
 # 以前は消されていなかったかたまりをすべて描いて判断し、数を取り直した。1 つは
 # 高等植物スキャンのグリッチの帯で切れた低い繊維の片で、ほかは粒子、背景の凹凸、
-# 走査線のグリッチであった。
+# 走査線のグリッチであった。フィルタが切り出しに余白を付け、Hough の得票を
+# 各直線の角度で長さに直し、外接矩形ではなく最大の差し渡しで判定するように
+# なった後の 2026-10-26 に、数を取り直した。初めて数えに入ったかたまりをすべて
+# 描いて判断し（Bruker スキャンの 24 個は背景の凹凸と粒子、高等植物スキャンの
+# 1 個は見分けられない短く明るい片）、消されなくなった繊維の片を
+# LINEARITY_FIBER_PIECES から除いた。背景の繊維マスクが、つながって長い物体を
+# なす短い尾根の印を残すようになった後の 2026-10-28 に、初めて数えに入った
+# かたまり 1 個（高等植物スキャンの、走査線のグリッチにかかった丸い粒子）を描いて
+# 判断した。
 LINEARITY_REMOVED_INSPECTED = {
-    "hplantTOC": 9, "tunicate": 5, "NDTOC": 237, "art_iso": 0, "art_aniso": 1,
+    "hplantTOC": 3, "tunicate": 2, "NDTOC": 156,
 }
 LINEARITY_FIBER_PIECES = {
-    ("tunicate", 17, 688), ("tunicate", 10, 843), ("tunicate", 613, 922),
-    ("tunicate", 557, 934), ("art_aniso", 739, 246), ("hplantTOC", 106, 1012),
-    ("hplantTOC", 839, 797), ("NDTOC", 591, 1010),
+    ("tunicate", 10, 843), ("NDTOC", 591, 1010),
 }
 
 
@@ -920,11 +985,12 @@ LINEARITY_FIBER_PIECES = {
     ["lib/pipeline.py", "lib/segmenter.py"],
     "The linearity filter of Segmenter (_remove_nonlinear_objects) at the defaults: on "
     "every test input, the largest s_ratio and how many components score above 1, and "
-    "the components it removes whose bounding box reaches h_length, against the visual "
+    "the components it removes whose largest extent reaches h_length, against the visual "
     "labels in LINEARITY_REMOVED_INSPECTED and LINEARITY_FIBER_PIECES; on synthetic bands "
     "(a line about 120 px long, horizontal or at 45 degrees, dilated three times with the "
     "4-connected element), the Canny edge pixels found "
-    "in the bounding-box crop, the s_ratio and whether the band is kept.",
+    "in the bounding-box crop with and without the filter's one-pixel margin, the s_ratio "
+    "and whether the band is kept.",
 )
 def linearity_filter() -> dict:
     import numpy as np
@@ -933,6 +999,7 @@ def linearity_filter() -> dict:
     from lib.afm_io import load_afm_image
     from lib.pipeline import ProcParams, build_stages
     from lib.processed_image import ProcessedImage
+    from lib.segmenter import _max_extent_px
 
     params = ProcParams()
     values: dict = {}
@@ -950,8 +1017,8 @@ def linearity_filter() -> dict:
         removed = seg.no_small_binary_image.astype(bool) & ~seg.no_linear_binary_image.astype(bool)
         lab, _ = ndi.label(removed, structure=np.ones((3, 3)))
         centres = []
-        for sl in ndi.find_objects(lab):
-            if max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) >= params.h_length:
+        for k, sl in enumerate(ndi.find_objects(lab)):
+            if _max_extent_px(lab[sl] == k + 1) >= params.h_length:
                 centres.append(((sl[1].start + sl[1].stop) // 2, (sl[0].start + sl[0].stop) // 2))
         if len(centres) != LINEARITY_REMOVED_INSPECTED[name]:
             raise SystemExit(f"{name}: the linearity filter removes {len(centres)} components "
@@ -980,10 +1047,173 @@ def linearity_filter() -> dict:
         seg.h_sratio_list = []
         kept = seg._remove_nonlinear_objects(mask, params.h_length, params.h_sratio)
         values[f"band.{tag}.area"] = int(mask.sum())
-        values[f"band.{tag}.edge_pixels"] = int(canny(crop, sigma=0, low_threshold=0,
+        values[f"band.{tag}.edge_pixels_unpadded"] = int(canny(crop, sigma=0, low_threshold=0,
+                                                               high_threshold=1).sum())
+        values[f"band.{tag}.edge_pixels"] = int(canny(np.pad(crop, 1), sigma=0, low_threshold=0,
                                                       high_threshold=1).sum())
         values[f"band.{tag}.s_ratio"] = float(seg.h_sratio_list[-1])
         values[f"band.{tag}.kept"] = int(bool(np.asarray(kept).any()))
+    return values
+
+
+# Straight, clearly visible fibers under 1000 px on the Bruker scan, as the
+# centre of their component on the raw grid, chosen on 2026-10-22 by rendering
+# every component under 1000 px and 30 px or longer over the calibrated height
+# image; they are the two straightest of those that are not scan-line patches.
+# Bruker スキャン上の、1000 px 未満でまっすぐで明瞭な繊維。生画像の格子での成分の
+# 中心。2026-10-22 に、1000 px 未満かつ 30 px 以上の成分をすべて補正後の高さ画像に
+# 重ねて描いて選んだ。走査線上の明るい部分を除いて最もまっすぐな 2 本である。
+LINEARITY_AXIS_FIBERS = {"a": ("NDTOC", (961, 925)), "b": ("NDTOC", (891, 462))}
+
+
+@experiment(
+    "linearity_axis_fibers",
+    ["lib/pipeline.py", "lib/segmenter.py"],
+    "The fibers of LINEARITY_AXIS_FIBERS in their original orientation and with the "
+    "whole raw scan rotated (cubic interpolation, edges extended) so the principal "
+    "axis of the fiber's component runs along the columns and, after a further exact "
+    "90 degree turn, along the rows. Per view, after background calibration and "
+    "segmentation at the defaults: the component's area before the linearity filter, "
+    "whether the filter tests it (area under 1000 px), the s_ratio the filter computed "
+    "for it, its Canny outline pixels in the bounding box padded by one pixel and how "
+    "many of them lie on the box's sides (the part of the outline that the filter's "
+    "one-pixel margin lets Canny find), and whether more than half of it is in the final binarized mask.",
+)
+def linearity_axis_fibers() -> dict:
+    import math
+    import numpy as np
+    from scipy import ndimage as ndi
+    from skimage.feature import canny
+    from lib.afm_io import load_afm_image
+    from lib.pipeline import ProcParams, build_stages
+    from lib.processed_image import ProcessedImage
+
+    params = ProcParams()
+
+    def segment(raw):
+        stages = build_stages(params)
+        image = ProcessedImage(raw, "rotated")
+        stages.bg_calibrator(image)
+        stages.segmenter(image)
+        return stages.segmenter, np.asarray(image.binarized_image) > 0
+
+    def rotate(raw, angle, quarter, point):
+        # Track the fiber's centre through the same rotation with a marker.
+        # 同じ回転を印にも掛けて、繊維の中心を追う。
+        marker = np.zeros(raw.shape)
+        marker[point[1] - 1:point[1] + 2, point[0] - 1:point[0] + 2] = 1.0
+        if angle:
+            raw = ndi.rotate(raw, angle, reshape=False, order=3, mode="nearest")
+            marker = ndi.rotate(marker, angle, reshape=False, order=1, mode="constant")
+        if quarter:
+            raw, marker = np.rot90(raw).copy(), np.rot90(marker).copy()
+        cy, cx = ndi.center_of_mass(marker)
+        return raw, (int(round(cx)), int(round(cy)))
+
+    def component(mask, point):
+        lab, _n = ndi.label(mask, structure=np.ones((3, 3)))
+        x, y = point[0] - 1, point[1] - 1   # the calibrated grid drops a row and column
+        ids = lab[y - 4:y + 5, x - 4:x + 5]
+        ids = ids[ids > 0]
+        return lab == np.bincount(ids).argmax() if ids.size else None
+
+    def axis_deg(comp):
+        ys, xs = np.nonzero(comp)
+        pts = np.column_stack([xs, ys]).astype(float)
+        pts -= pts.mean(0)
+        _ev, evec = np.linalg.eigh(np.cov(pts.T))
+        return math.degrees(math.atan2(evec[1, 1], evec[0, 1])) % 180.0
+
+    values: dict = {}
+    for key, (scan, point) in LINEARITY_AXIS_FIBERS.items():
+        raw0 = np.asarray(load_afm_image(str(ROOT / _all_test_inputs()[scan])), float)
+        seg0, _fin0 = segment(raw0)
+        angle0 = axis_deg(component(seg0.no_small_binary_image > 0, point))
+        values[f"{key}.original_axis_deg"] = angle0
+        # The sign of a rotation that brings the axis to 90 degrees is taken as the
+        # one whose result reads nearer 90.
+        # 軸を 90 度へ回す向きは、結果が 90 度に近く読める方を採る。
+        best = None
+        for sign in (1.0, -1.0):
+            turn = sign * (90.0 - angle0)
+            raw, p = rotate(raw0, turn, False, point)
+            comp = component(segment(raw)[0].no_small_binary_image > 0, p)
+            if comp is not None:
+                err = abs(axis_deg(comp) - 90.0)
+                if best is None or err < best[0]:
+                    best = (err, turn)
+        values[f"{key}.rotation_deg"] = best[1]
+        for view, turn, quarter in (("original", 0.0, False), ("columns", best[1], False),
+                                    ("rows", best[1], True)):
+            raw, p = rotate(raw0, turn, quarter, point) if (turn or quarter) else (raw0, point)
+            seg, final = segment(raw)
+            comp = component(seg.no_small_binary_image > 0, p)
+            area = int(comp.sum())
+            tested = area < 1000
+            seg.h_sratio_list = []
+            seg._remove_nonlinear_objects(comp, params.h_length, params.h_sratio)
+            ys, xs = np.nonzero(comp)
+            crop = comp[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            padded = canny(np.pad(crop, 1), sigma=0, low_threshold=0, high_threshold=1)
+            inner = canny(crop, sigma=0, low_threshold=0, high_threshold=1)
+            prefix = f"{key}.{view}"
+            values[f"{prefix}.area"] = area
+            values[f"{prefix}.tested"] = int(tested)
+            values[f"{prefix}.s_ratio"] = float(seg.h_sratio_list[-1]) if tested else None
+            values[f"{prefix}.outline_px"] = int(padded.sum())
+            values[f"{prefix}.outline_on_box_sides_px"] = int(padded.sum() - inner.sum())
+            values[f"{prefix}.kept"] = int((final & comp).sum() > 0.5 * area)
+    return values
+
+
+# Lengths and widths (px) of the synthetic rods of linearity_rotated_rods, the
+# angles they are drawn at, and how many sub-pixel placements each angle gets.
+# linearity_rotated_rods の合成の棒の長さと幅（画素）、描く角度、各角度で
+# 試す画素以下のずらしの数。
+ROD_LENGTHS = (16, 20, 22, 24, 26, 28, 32, 40)
+ROD_WIDTHS = (3, 5, 7, 9)
+ROD_ANGLES = tuple(range(0, 91, 5))
+ROD_OFFSETS = 3
+
+
+@experiment(
+    "linearity_rotated_rods",
+    ["lib/pipeline.py", "lib/segmenter.py"],
+    "Synthetic rods with round ends (stadium shapes) of each length in ROD_LENGTHS and "
+    "width in ROD_WIDTHS, drawn at every angle in ROD_ANGLES with ROD_OFFSETS random "
+    "sub-pixel placements (seeded), each passed alone through the linearity filter at "
+    "the defaults: how many of the placements it keeps.",
+)
+def linearity_rotated_rods() -> dict:
+    import numpy as np
+    from lib.pipeline import ProcParams, build_stages
+
+    params = ProcParams()
+    seg = build_stages(params).segmenter
+    rng = np.random.default_rng(0)
+
+    def rod(length, width, angle, offset):
+        n = int(length + width + 12)
+        yy, xx = np.mgrid[0:n, 0:n].astype(float)
+        ux, uy = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+        px, py = xx - (n / 2 + offset[0]), yy - (n / 2 + offset[1])
+        t = np.clip(px * ux + py * uy, -(length - width) / 2, (length - width) / 2)
+        return np.hypot(px - t * ux, py - t * uy) <= width / 2
+
+    values: dict = {"placements": len(ROD_ANGLES) * ROD_OFFSETS}
+    for width in ROD_WIDTHS:
+        for length in ROD_LENGTHS:
+            kept = 0
+            for angle in ROD_ANGLES:
+                for _ in range(ROD_OFFSETS):
+                    mask = rod(length, width, angle, rng.uniform(-0.5, 0.5, 2))
+                    kept += int(seg._remove_nonlinear_objects(
+                        mask, params.h_length, params.h_sratio).any())
+            values[f"w{width}.l{length}.kept"] = kept
+        always = [l for l in ROD_LENGTHS if values[f"w{width}.l{l}.kept"] == values["placements"]]
+        never = [l for l in ROD_LENGTHS if values[f"w{width}.l{l}.kept"] == 0]
+        values[f"w{width}.shortest_always_kept"] = min(always) if always else None
+        values[f"w{width}.longest_never_kept"] = max(never) if never else None
     return values
 
 
@@ -1655,7 +1885,6 @@ def synthetic_centerline() -> dict:
 def ribbon_tip_swing() -> dict:
     import math
     import numpy as np
-    from scipy.ndimage import grey_dilation
     import synthetic_fibers as sf
     import synthetic_suite as ss
     from lib import centerline as cl
@@ -1664,10 +1893,9 @@ def ribbon_tip_swing() -> dict:
     line = sf.straight_centerline(length, angle_deg=20.0, shape=shape, nm_per_px=ss.NMPX)
     x0, y0 = line.x[0], line.y[0]
     th = math.atan2(line.y[-1] - y0, line.x[-1] - x0)
+    coords = ss.ribbon_axis_coords(line)
     gy, gx = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
-    dx, dy = gx + 0.5 - x0, gy + 0.5 - y0
-    s = (dx * math.cos(th) + dy * math.sin(th)) * ss.NMPX
-    u = (-dx * math.sin(th) + dy * math.cos(th)) * ss.NMPX
+    s, u = coords(gx + 0.5, gy + 0.5)
     # Pixel track of the true axis, which lies at line coordinate - 0.5 in pixels.
     # 真の軸の画素トラック。軸は画素座標で、線の座標 - 0.5 にある。
     t = np.arange(60.0, length - 60.0, 0.5) / ss.NMPX
@@ -1681,13 +1909,17 @@ def ribbon_tip_swing() -> dict:
     values: dict = {}
     ratios: dict = {}
     for a, b in ((16, 3), (10, 3), (6, 2)):
-        surf = ss._ribbon_height(u, 2 * np.pi * s / 300.0 + 0.3, a, b)
-        surf[(s < 0) | (s > length)] = 0.0
+        def surface(x, y, a=a, b=b):
+            sx, ux = coords(x, y)
+            surf = ss._ribbon_height(ux, 2 * np.pi * sx / 300.0 + 0.3, a, b)
+            return np.where((sx < 0) | (sx > length), 0.0, surf)
+        tallest = float(np.hypot(a, b))
         for radius in (0, 10, 40):
-            img = surf if radius == 0 else grey_dilation(
-                surf, structure=sf.spherical_tip_structure(float(radius), ss.NMPX,
-                                                           float(surf.max())),
-                mode="nearest")
+            reach = radius + tallest + 2 * ss.NMPX
+            near = (np.abs(u) <= reach) & (s >= -reach) & (s <= length + reach)
+            img = sf.dilate_analytic(surface, shape=shape, nm_per_px=ss.NMPX,
+                                     tip_radius_nm=float(radius), max_height_nm=tallest,
+                                     near=near)
             rms = {}
             for method in height_lines + (cl.CREST_CENTERLINE,):
                 res = cl.place_centerline(img, px, py, None, method=method)
@@ -1889,8 +2121,8 @@ def ridge_hysteresis() -> dict:
     "turn_maxima",
     ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
     "The visual reference of kink_reference scored with the rule as it is and with its "
-    "second kind of candidate (maxima of |T| away from any accepted curvature maximum) "
-    "disabled: the clear kinks found and the unmatched bends of each.",
+    "second kind of candidate (maxima of |T| away from any accepted curvature maximum at "
+    "least as strong) disabled: the clear kinks found and the unmatched bends of each.",
 )
 def turn_maxima() -> dict:
     import inspect
@@ -1908,7 +2140,7 @@ def turn_maxima() -> dict:
         out = dict(found=0, false=0)
         detector = KinkDetector()
         for name, (_image, fibers) in scans.items():
-            kinks, unjudged = krs.detect(fibers, detector, krs.EXCLUDED_FIBERS.get(name, set()))
+            kinks, unjudged = krs.detect(fibers, detector)
             res = krs.score(refs[name], kinks, unjudged)
             out["found"] += res["found"]
             out["false"] += res["false"]
@@ -1969,6 +2201,643 @@ def y_branch_kink() -> dict:
     return {"old_rule_angle_deg": best[1], "current_kinks_within_one_width": int(best[2])}
 
 
+# Background warnings that measure the calibrated image rather than predict from
+# the apparent width; the others compare the width with checked limits.
+# 見かけ幅から予測するのではなく補正後の画像を測る背景の警告。それ以外は幅を確かめた
+# 限界と比べる。
+MEASURED_REASONS = ("relief_absorbed", "width_unmeasured")
+
+
+def _warning_tally(values: dict, prefix: str, runs) -> None:
+    """
+    Record how each kind of warning fared on runs labelled by their height loss.
+    高さの損失で分けた実行に対し、警告の種類ごとの結果を記録する。
+
+    `runs` are ``(loss, predicted, measured)``: a run losing more than 0.1 of
+    the height should be warned on, one losing less than 0.03 should not.
+    `runs` は ``(損失, 予測の警告, 実測の警告)``。高さの 0.1 より多くを失った実行は
+    警告されるべきで、0.03 未満しか失っていない実行は警告されるべきでない。
+    """
+    lossy = [r for r in runs if r[0] > 0.1]
+    sound = [r for r in runs if r[0] < 0.03]
+    values[f"{prefix}runs"] = len(runs)
+    values[f"{prefix}lossy"] = len(lossy)
+    values[f"{prefix}sound"] = len(sound)
+    for kind, pick in (("predicted", lambda r: r[1]), ("measured", lambda r: r[2]),
+                       ("any", lambda r: r[1] or r[2])):
+        values[f"{prefix}{kind}.caught"] = sum(bool(pick(r)) for r in lossy)
+        values[f"{prefix}{kind}.false"] = sum(bool(pick(r)) for r in sound)
+
+
+SYNTH_HEIGHT_PX_NM = (1.0, 2.0, 5.0, 10.0)
+SYNTH_HEIGHT_DIAM_NM = (2.0, 4.0, 8.0)
+SYNTH_HEIGHT_NOISE_NM = (0.05, 0.2)
+SYNTH_HEIGHT_METHODS = ("trendfill", "tophat", "spline1d")
+SYNTH_HEIGHT_SHAPE = (320, 320)
+SYNTH_HEIGHT_LENGTH_PX = 220.0
+SYNTH_HEIGHT_OFFSETS_PX = (-80.0, 0.0, 80.0)
+
+
+def _synthetic_height_scan(nmpx: float, diam: float, noise: float, seed: int = 0,
+                           angle_deg: float = 23.0):
+    """
+    Three straight fibers point-sampled from the analytic tip-dilated surface.
+    解析的に探針で膨張させた表面から点標本化した、3 本の直線繊維。
+
+    Returns
+    -------
+    tuple
+        ``(clean, image, segments)``: the fibers alone, the scan with the
+        synthetic suite's tilt, roughness, line noise and the given pixel
+        noise added, and each fiber's end points in pixel coordinates (pixel
+        ``(i, j)`` centred at ``(j + 0.5, i + 0.5)``).
+        ``(clean, image, segments)``。繊維だけの画像、合成スイートの傾斜・粗さ・
+        走査線ノイズと指定の画素ノイズを加えた走査、画素座標での各繊維の端点
+        （画素 ``(i, j)`` の中心が ``(j + 0.5, i + 0.5)``）。
+
+    Notes
+    -----
+    A cylinder of radius r on the substrate, dilated by a spherical apex of
+    radius R, has the cross-section r + sqrt((r + R)^2 - d^2) - R, floored at
+    the substrate. It is evaluated at each pixel centre, as a scan samples the
+    surface, rather than dilating a pixelated cylinder: a cylinder narrower
+    than a pixel is missed by the pixel grid before the dilation, which would
+    put a rendering loss into a measurement of the analysis.
+    基板上の半径 r の円柱を半径 R の球状先端で膨張させた断面は
+    r + sqrt((r + R)^2 - d^2) - R（基板で下限）である。画素化した円柱を膨張させる
+    のではなく、走査が表面を標本化するのと同じく各画素中心で評価する。画素より
+    細い円柱は膨張の前に画素格子から抜け落ち、描画の損失が解析の測定に入り込む
+    ためである。
+    """
+    import math
+    import numpy as np
+    import synthetic_fibers as sf
+    import synthetic_suite as ss
+
+    h, w = SYNTH_HEIGHT_SHAPE
+    angle = math.radians(angle_deg)
+    along = (math.cos(angle), math.sin(angle))
+    perp = (-math.sin(angle), math.cos(angle))
+    half = SYNTH_HEIGHT_LENGTH_PX / 2.0
+    segments = []
+    for o in SYNTH_HEIGHT_OFFSETS_PX:
+        cx, cy = w / 2.0 + o * perp[0], h / 2.0 + o * perp[1]
+        segments.append(((cx - half * along[0], cy - half * along[1]),
+                         (cx + half * along[0], cy + half * along[1])))
+    gy, gx = np.mgrid[0:h, 0:w].astype(float)
+    px, py = gx + 0.5, gy + 0.5
+    dist = np.full((h, w), np.inf)
+    for (x0, y0), (x1, y1) in segments:
+        vx, vy = x1 - x0, y1 - y0
+        t = np.clip(((px - x0) * vx + (py - y0) * vy) / (vx * vx + vy * vy), 0.0, 1.0)
+        dist = np.minimum(dist, np.hypot(px - x0 - t * vx, py - y0 - t * vy))
+    d_nm = dist * nmpx
+    r, tip = diam / 2.0, ss.TIP
+    clean = np.maximum(r + np.sqrt(np.maximum((r + tip) ** 2 - d_nm ** 2, 0.0)) - tip, 0.0)
+    clean[d_nm >= r + tip] = 0.0
+
+    rng = np.random.default_rng(seed)
+    yy, xx = gy, gx
+    image = clean + ss.REND["tilt_nm"] * (0.66 * xx / (w - 1) + 0.34 * yy / (h - 1))
+    image = image + ss.REND["roughness_nm"] * sf.self_affine_field(
+        (h, w), nmpx, ss.REND["roughness_corr_nm"], 0.5, rng)
+    image = image + rng.normal(0.0, ss.REND["line_noise_nm"], (h, 1))
+    image = image + rng.normal(0.0, noise, (h, w))
+    return clean, image, segments
+
+
+def _synthetic_height_runs(out, tag: str, nmpx: float, diam: float, noise: float,
+                           angle_deg: float = 23.0) -> dict:
+    """
+    Analyze one synthetic_height scene with every background method.
+    synthetic_height の 1 場面を、各背景補正方式で解析する。
+
+    Returns
+    -------
+    dict
+        ``"peak"``, what the pixel grid shows on the axes over the true height,
+        and per method ``{"bg_loss", "height", "traced", "warned"}``: what
+        calibration removed there and the traced fibers' median height, both
+        over the true height, the traced length over the true length, and the
+        number of background warnings.
+        ``"peak"``（軸上で画素格子が示す高さ ÷ 真の高さ）と、方式ごとの
+        ``{"bg_loss", "height", "traced", "warned"}``（そこで補正が取り除いた
+        高さと追跡した繊維の高さの中央値をそれぞれ真の高さで割った値、追跡した
+        長さ ÷ 真の長さ、背景の警告の数）。
+    """
+    import math
+    import shutil
+    import numpy as np
+    from scipy.spatial import cKDTree
+    import synthetic_suite as ss
+    from lib import measure
+    from lib.pipeline import ProcParams, process_file
+
+    h, w = SYNTH_HEIGHT_SHAPE
+    size = (w * nmpx / 1000.0, h * nmpx / 1000.0)
+    w_px = 2.0 * math.sqrt((diam / 2) ** 2 + 2 * ss.TIP * diam / 2) / nmpx
+    limit = max(3.0, 0.5 * w_px)
+    clean, image, segments = _synthetic_height_scan(nmpx, diam, noise, angle_deg=angle_deg)
+    # Pixels nearest the middle 80 % of each true axis, and the truth in bundle
+    # coordinates (pixel centres at integers, one pixel trimmed).
+    # 各真の軸の中央 80 % に最も近い画素と、バンドル座標での真値（画素中心が整数で、
+    # 1 画素がトリムされている）。
+    rows, cols, dense = [], [], []
+    for (x0, y0), (x1, y1) in segments:
+        t = np.linspace(0.0, 1.0, int(4 * SYNTH_HEIGHT_LENGTH_PX) + 1)
+        x, y = x0 + t * (x1 - x0), y0 + t * (y1 - y0)
+        dense.append(np.column_stack([x - ss.SHIFT, y - ss.SHIFT]))
+        mid = (t >= 0.1) & (t <= 0.9)
+        rows.append(np.floor(y[mid]).astype(int))
+        cols.append(np.floor(x[mid]).astype(int))
+    pix = np.unique(np.column_stack([np.concatenate(rows), np.concatenate(cols)]), axis=0)
+    tree = cKDTree(np.vstack(dense))
+    true_len = len(segments) * SYNTH_HEIGHT_LENGTH_PX * nmpx
+    peak = clean[pix[:, 0], pix[:, 1]]
+    runs: dict = {"peak": float(np.median(peak)) / diam}
+    txt = out / f"{tag}.txt"
+    if not txt.is_file():
+        np.savetxt(txt, image, delimiter=",", fmt="%.4f")
+    for method in SYNTH_HEIGHT_METHODS:
+        stem = f"{tag}_{method}"
+        bundle = out / f"{stem}.b2z"
+        warned = out / f"{stem}_warnings.json"
+        if not bundle.is_file() or not warned.is_file():
+            shutil.copyfile(txt, out / f"{stem}.txt")
+            run = process_file(str(out / f"{stem}.txt"), ProcParams(bg_method=method),
+                               scan_size_um=size, scan_size_source="manual",
+                               output_dir=str(out))
+            warned.write_text(json.dumps(
+                [wn.reason for wn in run.background_warnings]), encoding="utf-8")
+        result = measure.measure_bundle(str(bundle))
+        cal = np.asarray(result.image.calibrated_image, float)
+        calibrated = cal[pix[:, 0] - 1, pix[:, 1] - 1]
+        samples, traced = [], 0.0
+        for f, s in zip(result.fibers, result.stats):
+            x = np.asarray(f.xtrack, float) + float(f.data[0])
+            y = np.asarray(f.ytrack, float) + float(f.data[1])
+            if x.size < 5 or np.median(tree.query(np.column_stack([x, y]))[0]) > limit:
+                continue
+            heights = np.asarray(f.height, float)
+            samples.append(heights[measure.height_sample_mask(f)])
+            traced += float(s.length_nm)
+        runs[method] = {
+            "bg_loss": float(np.median(peak - calibrated)) / diam,
+            "height": (float(np.median(np.concatenate(samples))) / diam
+                       if samples else None),
+            "traced": traced / true_len,
+            "warned": len(reasons := json.loads(warned.read_text(encoding="utf-8"))),
+            "measured": any(r in MEASURED_REASONS for r in reasons),
+            "predicted": any(r not in MEASURED_REASONS for r in reasons),
+        }
+    return runs
+
+
+END_LOSS_PX_NM = (1.0, 2.0, 4.0)
+END_LOSS_TAPERS_NM = (0.0, 20.0)
+END_LOSS_SEEDS = (0, 1, 2)
+END_LOSS_LENGTH_NM = 600.0
+END_LOSS_FIELD_NM = 900.0
+
+
+@experiment(
+    "end_loss",
+    ["lib/pipeline.py", "lib/measure.py", "lib/centerline.py"],
+    "One straight fiber 600 nm long (a cylinder of diameter 3 nm under a 10 nm "
+    "spherical apex, with square ends or ends tapering to 0.3 of the diameter over "
+    "20 nm) in the middle of a 900 nm scan at 1, 2 and 4 nm pixels, with the "
+    "background of scripts/kink_rule_sweep.py and 0.05 nm pixel noise, 3 seeds each, "
+    "analyzed at the defaults. Each end of the traced fiber is projected onto the true "
+    "axis; its deficit is the distance from there to the true end, positive when the "
+    "measured centerline stops short and negative when it runs past. Reported per "
+    "pixel size and end shape: the range of the end deficits in nm and in apparent "
+    "widths, and the range of the contour length error.",
+)
+def end_loss() -> dict:
+    import itertools
+    import numpy as np
+    import kink_rule_sweep as sweep
+    import synthetic_fibers as sf
+    from lib import measure
+    from lib.pipeline import ProcParams, process_file
+
+    out = cache_dir("end_loss")
+    out.mkdir(parents=True, exist_ok=True)
+    values: dict = {}
+    runs = single = 0
+    for nmpx, taper in itertools.product(END_LOSS_PX_NM, END_LOSS_TAPERS_NM):
+        ends_nm, ends_w, errors = [], [], []
+        for seed in END_LOSS_SEEDS:
+            n = int(round(END_LOSS_FIELD_NM / nmpx))
+            line = sf.straight_centerline(END_LOSS_LENGTH_NM, shape=(n, n), nm_per_px=nmpx,
+                                          angle_deg=23.0)
+            tag = f"px{nmpx:g}_t{taper:g}_s{seed}"
+            bundle = out / f"{tag}.b2z"
+            if not bundle.is_file():
+                scan = sf.render_scan([line], shape=(n, n), nm_per_px=nmpx,
+                                      fiber_diameter_nm=3.0, taper_nm=taper,
+                                      taper_end_ratio=0.3, tip_radius_nm=10.0,
+                                      noise_nm=0.05, seed=seed, **sweep.BACKGROUND)
+                txt = sf.write_afm_text(scan, str(out / f"{tag}.txt"))
+                process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                             scan_size_source="manual", output_dir=str(out))
+            result = measure.measure_bundle(str(bundle))
+            # The true axis on the bundle grid: synthetic coordinates less 0.5 for
+            # the pixel centre and 1 for the calibrator's [1:, 1:] crop.
+            # バンドル格子上の真の軸。合成座標から画素中心の 0.5 と較正の [1:, 1:] の 1 を引く。
+            x0, y0 = line.x[0] - 1.5, line.y[0] - 1.5
+            ux, uy = line.x[-1] - line.x[0], line.y[-1] - line.y[0]
+            true_px = float(np.hypot(ux, uy))
+            ux, uy = ux / true_px, uy / true_px
+            on_axis = []
+            for f, s in zip(result.fibers, result.stats):
+                x = np.asarray(f.xtrack, float) + float(f.data[0])
+                y = np.asarray(f.ytrack, float) + float(f.data[1])
+                if x.size >= 5 and np.median(np.abs(-(x - x0) * uy + (y - y0) * ux)) < 3.0:
+                    on_axis.append((s, (x - x0) * ux + (y - y0) * uy))
+            runs += 1
+            if len(on_axis) != 1:
+                continue
+            single += 1
+            s, t = on_axis[0]
+            for deficit_px in (min(t[0], t[-1]), true_px - max(t[0], t[-1])):
+                ends_nm.append(deficit_px * nmpx)
+                ends_w.append(deficit_px * nmpx / s.width_nm)
+            errors.append(100.0 * (s.length_nm / (true_px * nmpx) - 1.0))
+        key = f"px{nmpx:g}.taper{taper:g}"
+        values[f"{key}.end_deficit_nm_range"] = [min(ends_nm), max(ends_nm)]
+        values[f"{key}.end_deficit_w_range"] = [min(ends_w), max(ends_w)]
+        values[f"{key}.length_error_percent_range"] = [min(errors), max(errors)]
+    values["runs"] = runs
+    values["single_fiber_runs"] = single
+    return values
+
+
+@experiment(
+    "synthetic_height",
+    ["lib/pipeline.py", "lib/measure.py", "lib/centerline.py"],
+    "Three parallel straight fibers of known height (cylinders of diameter 2, 4 and 8 "
+    "nm under the synthetic suite's 15 nm spherical apex, point-sampled from the "
+    "analytic dilated surface, with the suite's tilt, roughness and line noise) in "
+    "320 x 320 px scans at 1, 2, 5 and 10 nm pixels and 0.05 and 0.2 nm pixel noise, "
+    "analyzed with each background method at its defaults. Per condition: the median "
+    "height of the pixels nearest the true axes in the fiber-only image (what the pixel "
+    "grid can show), the median of that minus the calibrated height at the same pixels "
+    "(what background calibration removed), the median of the traced fibers' height "
+    "samples (measure.height_sample_mask), each over the true height, and the traced "
+    "length over the true length. Axes are read on their middle 80 %.",
+)
+def synthetic_height() -> dict:
+    import math
+    import synthetic_suite as ss
+
+    out = cache_dir("synthetic_height")
+    out.mkdir(parents=True, exist_ok=True)
+    values: dict = {}
+    for nmpx in SYNTH_HEIGHT_PX_NM:
+        for diam in SYNTH_HEIGHT_DIAM_NM:
+            values[f"px{nmpx:g}.d{diam:g}.w_px"] = (
+                2.0 * math.sqrt((diam / 2) ** 2 + 2 * ss.TIP * diam / 2) / nmpx)
+            for noise in SYNTH_HEIGHT_NOISE_NM:
+                tag = f"px{nmpx:g}_d{diam:g}_n{noise:g}"
+                runs = _synthetic_height_runs(out, tag, nmpx, diam, noise)
+                values[f"px{nmpx:g}.d{diam:g}.n{noise:g}.peak"] = runs["peak"]
+                for method in SYNTH_HEIGHT_METHODS:
+                    key = f"{method}.px{nmpx:g}.d{diam:g}.n{noise:g}"
+                    for name, value in runs[method].items():
+                        values[f"{key}.{name}"] = value
+
+    def over(name, pxs, methods=SYNTH_HEIGHT_METHODS, noises=SYNTH_HEIGHT_NOISE_NM,
+             diams=SYNTH_HEIGHT_DIAM_NM):
+        return [values[f"{m}.px{p:g}.d{d:g}.n{n:g}.{name}"]
+                for m in methods for p in pxs for d in diams for n in noises]
+
+    values["px2.removed_range"] = [min(over("bg_loss", (2.0,))), max(over("bg_loss", (2.0,)))]
+    values["px2.height_range"] = [min(over("height", (2.0,))), max(over("height", (2.0,)))]
+    values["coarse.removed_max"] = max(over("bg_loss", (5.0, 10.0)))
+    for p in (5.0, 10.0):
+        peaks = [values[f"px{p:g}.d{d:g}.n0.05.peak"] for d in SYNTH_HEIGHT_DIAM_NM]
+        values[f"px{p:g}.peak_range"] = [min(peaks), max(peaks)]
+    for m in SYNTH_HEIGHT_METHODS:
+        for n in SYNTH_HEIGHT_NOISE_NM:
+            lost = over("bg_loss", (1.0,), methods=(m,), noises=(n,))
+            values[f"px1.{m}.n{n:g}.removed_range"] = [min(lost), max(lost)]
+    # Runs that lost more than a tenth of the height, and how many the background
+    # warning missed; runs warned on although they lost almost nothing.
+    # 高さの 1 割より多くを失った実行と、そのうち背景の警告が出なかった数。ほとんど
+    # 失っていないのに警告が出た実行。
+    _warning_tally(values, "", list(zip(over("bg_loss", SYNTH_HEIGHT_PX_NM),
+                                         over("predicted", SYNTH_HEIGHT_PX_NM),
+                                         over("measured", SYNTH_HEIGHT_PX_NM))))
+    return values
+
+
+SYNTH_HEIGHT_ANGLES_DEG = (0.0, 23.0, 45.0, 90.0)
+
+
+@experiment(
+    "synthetic_height_orientation",
+    ["lib/pipeline.py", "lib/measure.py", "lib/centerline.py"],
+    "The scenes of synthetic_height at 0.05 nm pixel noise, drawn with the fibers "
+    "running at 0, 23, 45 and 90 degrees to the scan lines (23 is synthetic_height "
+    "itself): per orientation, method, pixel size and diameter, what background "
+    "calibration removed on the axes, the traced fibers' median height (both over the "
+    "true height), the traced length over the true length and the number of background "
+    "warnings; and per orientation and method the largest removal at 2, 5 and 10 nm "
+    "pixels and the range of removals at 1 nm pixels.",
+)
+def synthetic_height_orientation() -> dict:
+    out = cache_dir("synthetic_height")
+    out.mkdir(parents=True, exist_ok=True)
+    values: dict = {}
+    for angle in SYNTH_HEIGHT_ANGLES_DEG:
+        for nmpx in SYNTH_HEIGHT_PX_NM:
+            for diam in SYNTH_HEIGHT_DIAM_NM:
+                tag = f"px{nmpx:g}_d{diam:g}_n0.05"
+                if angle != 23.0:
+                    tag += f"_a{angle:g}"
+                runs = _synthetic_height_runs(out, tag, nmpx, diam, 0.05, angle_deg=angle)
+                values[f"a{angle:g}.px{nmpx:g}.d{diam:g}.peak"] = runs["peak"]
+                for method in SYNTH_HEIGHT_METHODS:
+                    key = f"a{angle:g}.{method}.px{nmpx:g}.d{diam:g}"
+                    for name, value in runs[method].items():
+                        values[f"{key}.{name}"] = value
+    for angle in SYNTH_HEIGHT_ANGLES_DEG:
+        for method in SYNTH_HEIGHT_METHODS:
+            def lost(pxs):
+                return [values[f"a{angle:g}.{method}.px{p:g}.d{d:g}.bg_loss"]
+                        for p in pxs for d in SYNTH_HEIGHT_DIAM_NM]
+            values[f"a{angle:g}.{method}.fine_coarse.removed_max"] = max(lost((2.0, 5.0, 10.0)))
+            values[f"a{angle:g}.{method}.px1.removed_range"] = [min(lost((1.0,))),
+                                                                max(lost((1.0,)))]
+    _warning_tally(values, "", [
+        (values[f"{k}.bg_loss"], values[f"{k}.predicted"], values[f"{k}.measured"])
+        for k in (f"a{a:g}.{m}.px{p:g}.d{d:g}" for a in SYNTH_HEIGHT_ANGLES_DEG
+                  for m in SYNTH_HEIGHT_METHODS for p in SYNTH_HEIGHT_PX_NM
+                  for d in SYNTH_HEIGHT_DIAM_NM)])
+    # Runs the measured warning flagged without a height loss, and how many of
+    # them traced no fiber at all.
+    # 高さを失っていないのに実測の警告が出た実行と、そのうち繊維を 1 本も追跡
+    # しなかった実行。
+    flagged = [k for k in {k.rsplit(".", 1)[0] for k in values if k.endswith(".measured")}
+               if values[f"{k}.measured"] and values[f"{k}.bg_loss"] < 0.03]
+    values["measured.false_untraced"] = sum(values[f"{k}.traced"] < 0.05 for k in flagged)
+    values["measured.false_axis_parallel"] = sum(k.split(".")[0] in ("a0", "a90")
+                                                 for k in flagged)
+    return values
+
+
+# Narrow fibers near the scan axes: pixel size and diameter of each fiber, the
+# angles to the scan lines, the positions of the axis across the pixel grid (as
+# a fraction of a pixel; 0 puts it on the boundary between two rows or columns),
+# and the pixel noise.
+# 走査軸に近い細い繊維。各繊維の画素サイズと直径、走査線に対する角度、画素格子に
+# 対する軸の位置（画素の割合。0 は 2 行または 2 列の境目に置く）、画素ノイズ。
+NARROW_AXIS_FIBERS = ((5.0, 4.0), (5.0, 8.0), (2.0, 2.0))
+NARROW_AXIS_ANGLES_DEG = (0.0, 1.0, 3.0, 10.0, 23.0, 45.0, 90.0)
+NARROW_AXIS_PHASES_PX = (0.0, 0.25, 0.5)
+NARROW_AXIS_NOISE_NM = (0.05, 0.2)
+NARROW_AXIS_METHODS = ("trendfill", "spline1d")
+
+
+@experiment(
+    "narrow_axis_fibers",
+    ["lib/pipeline.py"],
+    "Three straight fibers point-sampled from a cylinder dilated by a 15 nm "
+    "spherical apex (diameter 4 or 8 nm at 5 nm pixels, 2 nm at 2 nm pixels), on a "
+    "320 x 320 px scan with a plane tilt, at each angle to the scan lines in "
+    "NARROW_AXIS_ANGLES_DEG and each axis position across the pixel grid in "
+    "NARROW_AXIS_PHASES_PX, with 0.05 or 0.2 nm pixel noise: per fiber, method and "
+    "noise, the smallest share of the axis pixels the background fiber mask covered "
+    "and the smallest median calibrated height on the axis over the true height, "
+    "taken over all angles and positions; and each fiber's apparent width.",
+)
+def narrow_axis_fibers() -> dict:
+    import math
+    import numpy as np
+    from lib.pipeline import ProcParams, build_stages
+    from lib.processed_image import ProcessedImage
+
+    n = 320
+    apex = 15.0
+    values: dict = {}
+
+    def scene(nmpx, diam, angle, phase, noise):
+        r = diam / 2.0
+        yy, xx = np.mgrid[0:n, 0:n].astype(float) + 0.5
+        t = math.radians(angle)
+        fiber = np.zeros((n, n))
+        axis = np.zeros((n, n), dtype=bool)
+        for offset in (-80.0, 0.0, 80.0):
+            cx = n / 2.0 - (offset + phase) * math.sin(t)
+            cy = n / 2.0 + (offset + phase) * math.cos(t)
+            d = -(xx - cx) * math.sin(t) + (yy - cy) * math.cos(t)
+            s = (xx - cx) * math.cos(t) + (yy - cy) * math.sin(t)
+            surface = np.maximum(
+                r + np.sqrt(np.maximum((r + apex) ** 2 - (d * nmpx) ** 2, 0.0)) - apex, 0.0)
+            fiber = np.maximum(fiber, surface * (np.abs(s) < 110))
+            axis |= (np.abs(d) < 0.71) & (np.abs(s) < 88)
+        rng = np.random.default_rng(0)
+        raw = fiber + rng.normal(0.0, noise, (n, n)) + np.linspace(0.0, 1.0, n)[None, :]
+        return raw, fiber, axis
+
+    for nmpx, diam in NARROW_AXIS_FIBERS:
+        key = f"px{nmpx:g}.d{diam:g}"
+        # The apparent width: the full width at half maximum of the dilated
+        # cross-section, in pixels.
+        # 見かけの幅。膨張させた断面の半値全幅（画素）。
+        r = diam / 2.0
+        half = math.sqrt((r + apex) ** 2 - apex ** 2)
+        values[f"{key}.width_px"] = 2.0 * half / nmpx
+        for method in NARROW_AXIS_METHODS:
+            for noise in NARROW_AXIS_NOISE_NM:
+                covered, kept = [], []
+                for angle in NARROW_AXIS_ANGLES_DEG:
+                    for phase in NARROW_AXIS_PHASES_PX:
+                        raw, fiber, axis = scene(nmpx, diam, angle, phase, noise)
+                        bg = build_stages(ProcParams(bg_method=method)).bg_calibrator
+                        image = ProcessedImage(original_AFM=raw, name="narrow")
+                        bg(image)
+                        rows, cols = np.nonzero(axis[1:, 1:])
+                        covered.append(float(np.isnan(bg.bg_only)[rows, cols].mean()))
+                        truth = fiber[1:, 1:][rows, cols]
+                        kept.append(float(np.median(image.calibrated_image[rows, cols] / truth)))
+                values[f"{key}.{method}.n{noise:g}.mask_min"] = min(covered)
+                values[f"{key}.{method}.n{noise:g}.height_min"] = min(kept)
+    values["mask_min"] = min(v for k, v in values.items() if k.endswith(".mask_min"))
+    for method in NARROW_AXIS_METHODS:
+        values[f"{method}.height_min"] = min(
+            v for k, v in values.items() if k.endswith(".height_min") and f".{method}." in k)
+    return values
+
+
+def _noisy_cylinder_scene(width_px: float, noise: float, shape: str, seed: int,
+                          diameter: float = 2.0, apex: float = 15.0):
+    """
+    One fiber point-sampled from a tip-dilated cylinder, with pixel noise.
+    探針で膨張させた円柱から点標本化した繊維 1 本に、画素ノイズを加えたもの。
+
+    The pixel size is chosen so that the fiber's apparent width is `width_px`.
+    The fiber runs straight at 20 degrees to the rows, or along an arc of radius
+    4 widths; returned with the pixel track of its true axis.
+    画素サイズは、繊維の見かけ幅が `width_px` になるように選ぶ。繊維は行に対して
+    20 度の直線、または半径 4 幅の円弧に沿い、真の軸の画素トラックと一緒に返す。
+    """
+    import math
+    import numpy as np
+
+    r = diameter / 2.0
+    nmpx = 2.0 * math.sqrt((r + apex) ** 2 - apex ** 2) / width_px
+    n = int(max(160, 14 * width_px))
+    yy, xx = np.mgrid[0:n, 0:n].astype(float) + 0.5
+    rng = np.random.default_rng(seed)
+    if shape == "line":
+        a = math.radians(20.0)
+        cx = cy = n / 2.0
+        d = np.abs(-(xx - cx) * math.sin(a) + (yy - cy) * math.cos(a))
+        t = np.arange(-0.3 * n, 0.3 * n, 0.5)
+        px, py = cx + t * math.cos(a), cy + t * math.sin(a)
+    else:
+        rad = 4.0 * width_px
+        cx, cy = n / 2.0, n / 2.0 + rad * 0.3
+        d = np.abs(np.hypot(xx - cx, yy - cy) - rad)
+        th = np.linspace(-0.6, 0.6, int(2.4 * rad)) - math.pi / 2.0
+        px, py = cx + rad * np.cos(th), cy + rad * np.sin(th)
+    img = np.maximum(r + np.sqrt(np.maximum((r + apex) ** 2 - (d * nmpx) ** 2, 0.0)) - apex,
+                     0.0) + rng.normal(0.0, noise, (n, n))
+    px, py = np.floor(px).astype(int), np.floor(py).astype(int)
+    keep = np.r_[True, (np.diff(px) != 0) | (np.diff(py) != 0)]
+    return img, px[keep].astype(float), py[keep].astype(float)
+
+
+# Crest heights under pixel noise: apparent widths, noise levels and seeds.
+# 画素ノイズのもとでの頂点高さ。見かけ幅、ノイズの大きさ、シード。
+CREST_NOISE_WIDTHS_PX = (3.0, 5.0, 8.0, 16.0, 24.0)
+CREST_NOISE_NM = (0.0, 0.05, 0.1, 0.2)
+CREST_NOISE_SEEDS = (0, 1, 2)
+
+
+@experiment(
+    "crest_noise",
+    ["lib/centerline.py"],
+    "A fiber point-sampled from a cylinder 2 nm in diameter dilated by a 15 nm "
+    "spherical apex (_noisy_cylinder_scene), straight at 20 degrees to the rows and "
+    "along an arc of radius 4 W, at each apparent width in CREST_NOISE_WIDTHS_PX and "
+    "pixel noise in CREST_NOISE_NM (3 seeds); the default centerline is placed on the "
+    "pixel track of the true axis. Per shape, width and noise: the median crest height "
+    "over the middle 60 % of the fiber minus the true height, averaged over the seeds.",
+)
+def crest_noise() -> dict:
+    import numpy as np
+    from lib.centerline import place_centerline
+
+    values: dict = {}
+    for shape in ("line", "arc"):
+        for w in CREST_NOISE_WIDTHS_PX:
+            for noise in CREST_NOISE_NM:
+                bias = []
+                for seed in CREST_NOISE_SEEDS:
+                    img, px, py = _noisy_cylinder_scene(w, noise, shape, seed)
+                    crest = place_centerline(img, px, py, None).crest
+                    m = crest.size
+                    bias.append(float(np.median(crest[int(0.2 * m):int(0.8 * m)])) - 2.0)
+                values[f"{shape}.W{w:g}.n{noise:g}_nm"] = float(np.mean(bias))
+    return values
+
+
+# Apparent widths under pixel noise: widths, noise levels and seeds.
+# 画素ノイズのもとでの見かけ幅。幅、ノイズの大きさ、シード。
+WIDTH_NOISE_WIDTHS_PX = (8.0, 16.0, 24.0, 32.0)
+WIDTH_NOISE_NM = (0.05, 0.1, 0.15, 0.2, 0.3)
+WIDTH_NOISE_SEEDS = (0, 1, 2)
+
+
+@experiment(
+    "width_noise",
+    ["lib/centerline.py"],
+    "The straight fiber of crest_noise (_noisy_cylinder_scene) at each apparent width "
+    "in WIDTH_NOISE_WIDTHS_PX and pixel noise in WIDTH_NOISE_NM (3 seeds): the "
+    "apparent width place_centerline measures and the share of centerline points "
+    "located on their own cross-section, averaged over the seeds.",
+)
+def width_noise() -> dict:
+    import numpy as np
+    from lib.centerline import place_centerline
+
+    values: dict = {}
+    for w in WIDTH_NOISE_WIDTHS_PX:
+        for noise in WIDTH_NOISE_NM:
+            measured, located = [], []
+            for seed in WIDTH_NOISE_SEEDS:
+                img, px, py = _noisy_cylinder_scene(w, noise, "line", seed)
+                placed = place_centerline(img, px, py, None)
+                measured.append(float(placed.width_px))
+                located.append(float(np.mean(placed.reliable)))
+            values[f"W{w:g}.n{noise:g}.width_px"] = float(np.mean(measured))
+            values[f"W{w:g}.n{noise:g}.located_percent"] = 100.0 * float(np.mean(located))
+    return values
+
+
+@experiment(
+    "noise_warning",
+    ["lib/pipeline.py"],
+    "pipeline.fiber_snr and pipeline.noise_warnings: the typical fiber height over the "
+    "pixel noise of every test input analyzed at the defaults, and, on the straight "
+    "fiber of crest_noise (_noisy_cylinder_scene, seed 0) at apparent widths of 8 and "
+    "24 px and each pixel noise in WIDTH_NOISE_NM, analyzed through process_file at the "
+    "defaults and with tophat at three widths, the ratio read, whether the warning was "
+    "raised, the skeleton pixels, the background warnings raised and the median "
+    "apparent width.",
+)
+def noise_warning() -> dict:
+    import tempfile
+    import numpy as np
+    from lib.pipeline import ProcParams, build_stages, fiber_snr, process_file
+    from lib.processed_image import ProcessedImage
+
+    values: dict = {}
+    snrs = []
+    for name, rel in _all_test_inputs().items():
+        stages = build_stages(ProcParams())
+        image = ProcessedImage(_raw_scan(rel), name)
+        stages.bg_calibrator(image)
+        stages.segmenter(image)
+        stages.skeletonizer(image)
+        height, noise = fiber_snr(image)
+        values[f"{name}.snr"] = height / noise
+        snrs.append(height / noise)
+    values["inputs.snr_range"] = [min(snrs), max(snrs)]
+    with tempfile.TemporaryDirectory(dir=str(WORK)) as tmp:
+        for w in (8.0, 24.0):
+            for noise in WIDTH_NOISE_NM:
+                img, _px, _py = _noisy_cylinder_scene(w, noise, "line", 0)
+                nmpx = 2.0 * np.sqrt(16.0 ** 2 - 15.0 ** 2) / w
+                txt = str(Path(tmp) / f"W{w:g}_n{noise:g}.txt")
+                np.savetxt(txt, img, delimiter=",")
+                size_um = img.shape[1] * nmpx / 1000.0
+                # The defaults, and tophat with the element background_warnings
+                # suggests, the setting a wide fiber is analyzed again with.
+                # 既定の設定と、太い繊維を解析し直す設定である、background_warnings が
+                # 勧める構造要素での tophat。
+                settings = {"default": ProcParams(),
+                            "tophat": ProcParams(bg_method="tophat",
+                                                 tophat_se_size=int(round(3.0 * w)) | 1)}
+                for label, params in settings.items():
+                    result = process_file(txt, params, scan_size_um=(size_um, size_um),
+                                          scan_size_source="manual", output_dir=tmp)
+                    key = f"W{w:g}.n{noise:g}.{label}"
+                    read = fiber_snr(result.image)
+                    values[f"{key}.snr"] = read[0] / read[1] if read else None
+                    values[f"{key}.warned"] = int(bool(result.noise_warnings))
+                    values[f"{key}.skeleton_px"] = int(
+                        (np.asarray(result.image.skeleton_image) > 0).sum())
+                    values[f"{key}.background_warnings"] = sorted(
+                        {bw.reason for bw in result.background_warnings})
+                    summary = getattr(result.image, "apparent_width_summary", None) or {}
+                    values[f"{key}.width_px"] = summary.get("median_px")
+    return values
+
+
 @experiment(
     "test_suite_bend",
     ["lib/pipeline.py", "lib/kink_detector.py", "lib/centerline.py"],
@@ -1996,6 +2865,178 @@ def test_suite_bend() -> dict:
     turn = math.degrees(math.atan2(70, 20)) - math.degrees(math.atan2(60, 70))
     read = math.degrees(float(excess[0]))
     return {"drawn_turn_deg": turn, "read_excess_deg": read, "read_interior_deg": 180.0 - read}
+
+
+ARC_KINK_TURNS_DEG = (40, 60, 90)
+ARC_KINK_RADII_W = (10, 5, 3)
+ARC_KINK_ARC_TURN_DEG = 60.0
+ARC_KINK_SEEDS = (1, 2, 3, 4)
+
+
+def _arm_curvature_shares(fiber, aspect: float) -> list:
+    """
+    Per kink of one fiber: the stored angle and the fiber's own turning between its arms.
+    1 本のファイバーのキンクごとに、保存角と両腕の間での繊維自体の回転を返す。
+
+    The fiber's own curvature is read on the flanks the kink rule reads
+    (0.75 W to 1.75 W from the bend), and counted only when both flanks curve the
+    same way (the smaller of the two rates); multiplied by the distance between
+    the arm centres it is the turning the arm angle carries besides the bend's
+    own. Positive when it makes the stored angle sharper.
+    """
+    import math
+    import numpy as np
+    from lib import kink_detector as kd
+
+    x = np.asarray(fiber.xtrack, float)
+    y = np.asarray(fiber.ytrack, float) * aspect
+    width = float(fiber.width_px)
+    profile = kd._heading_profile(x, y, width)
+    if profile is None or not len(fiber.kink_indices):
+        return []
+    orig, s, _length, sm, heading = profile
+    c = kd._CORE_WIDTHS * width
+    f = kd._FLANK_WIDTHS * width
+    gap = kd._ARM_GAP_WIDTHS * width
+    arm = kd._ARM_LENGTH_WIDTHS * width
+    indices = list(fiber.kink_indices) + list(getattr(fiber, "unjudged_indices", []))
+    pos = {int(i): float(s[np.argmin(np.abs(orig - i))]) for i in indices}
+    out = []
+    for i, stored in zip(fiber.kink_indices, fiber.kink_angles):
+        p = pos[int(i)]
+        sense = np.sign(np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading))
+        before = [q for q in pos.values() if q < p]
+        after = [q for q in pos.values() if q > p]
+        left_lo = max(sm[0], p - gap - arm, (max(before) + gap) if before else -np.inf)
+        right_hi = min(sm[-1], p + gap + arm, (min(after) - gap) if after else np.inf)
+        span = 0.5 * ((p + gap) + right_hi) - 0.5 * (left_lo + (p - gap))
+        left = sense * (np.interp(p - c, sm, heading)
+                        - np.interp(max(sm[0], p - c - f), sm, heading)) / f
+        right = sense * (np.interp(min(sm[-1], p + c + f), sm, heading)
+                         - np.interp(p + c, sm, heading)) / f
+        if left > 0 and right > 0:
+            rate = min(left, right)
+        elif left < 0 and right < 0:
+            rate = max(left, right)
+        else:
+            rate = 0.0
+        out.append((math.degrees(float(stored)), math.degrees(rate * span)))
+    return out
+
+
+@experiment(
+    "kink_angle_on_arcs",
+    ["lib/pipeline.py", "lib/kink_detector.py", "lib/centerline.py", "lib/measure.py"],
+    "A corner of known turning (40, 60 and 90 degrees) placed on a fiber that curves at "
+    "radius ARC_KINK_RADII_W apparent widths (ARC_KINK_ARC_TURN_DEG degrees on each side "
+    "of the corner, then straight), curving the same way as the corner or the opposite "
+    "way, and on a straight fiber; the fiber and background of scripts/kink_rule_sweep.py "
+    "at a designed width of 8 px, 0.05 nm pixel noise, seeds ARC_KINK_SEEDS, analyzed at "
+    "the defaults. The stored angle of the kink nearest the corner (within 1.5 W) minus "
+    "the interior angle between the tangents at the corner, per radius and sense; and "
+    "2 W / R, the fiber's own turning between arm centres 2 W apart. Per bundled scan "
+    "analyzed at the defaults: the fiber's own turning between the arms of each kink "
+    "(read on the flanks of the kink rule, counted when both curve the same way).",
+)
+def kink_angle_on_arcs() -> dict:
+    import math
+    import numpy as np
+    import kink_reference_score as krs
+    import kink_rule_sweep as sweep
+    import synthetic_fibers as sf
+    from lib import measure
+    from lib.pipeline import ProcParams, process_file
+
+    nm_per_px = sweep.APPARENT_WIDTH_NM / 8.0
+    shape = sweep._shape_for(nm_per_px)
+    step = sf.CENTERLINE_STEP_PX * nm_per_px
+    out = cache_dir("kink_angle_on_arcs")
+    out.mkdir(parents=True, exist_ok=True)
+
+    def corner_on_arc(turn_deg, radius_w, sense):
+        k = 0.0 if radius_w is None else sense / (radius_w * sweep.APPARENT_WIDTH_NM)
+        s = np.arange(step, sweep.LENGTH_NM / 2.0 + 1e-9, step)
+        arc_nm = (math.inf if radius_w is None
+                  else radius_w * sweep.APPARENT_WIDTH_NM * math.radians(ARC_KINK_ARC_TURN_DEG))
+        sk = np.minimum(s, arc_nm)
+        half = math.radians(turn_deg) / 2.0
+        h = sk * k + half
+        after = np.cumsum(np.column_stack([np.cos(h), np.sin(h)]) * step, axis=0)
+        h = -sk * k - half
+        before = -np.cumsum(np.column_stack([np.cos(h), np.sin(h)]) * step, axis=0)
+        pts = np.vstack([before[::-1], [[0.0, 0.0]], after])
+        pts -= pts.mean(0)
+        x, y = sf._place(pts[:, 0], pts[:, 1], shape=shape, nm_per_px=nm_per_px,
+                         angle_deg=23.0, center_px=None)
+        return sf.Centerline(x, y, np.array([len(s)], np.int64),
+                             np.array([180.0 - turn_deg]), "kinked", float("inf"))
+
+    values: dict = {}
+    widths = []
+    for radius_w in (None,) + ARC_KINK_RADII_W:
+        for sense, label in (((1, "straight"),) if radius_w is None
+                             else ((1, f"r{radius_w}.same"), (-1, f"r{radius_w}.opposite"))):
+            errors, cases = [], 0
+            for turn in ARC_KINK_TURNS_DEG:
+                for seed in ARC_KINK_SEEDS:
+                    cases += 1
+                    stem = f"t{turn}_r{radius_w}_s{sense}_seed{seed}"
+                    scan = sf.render_scan([corner_on_arc(turn, radius_w, sense)], shape=shape,
+                                          nm_per_px=nm_per_px,
+                                          fiber_diameter_nm=sweep.FIBER_DIAMETER_NM,
+                                          tip_radius_nm=sweep.TIP_RADIUS_NM, noise_nm=0.05,
+                                          seed=seed, **sweep.BACKGROUND)
+                    txt = sf.write_afm_text(scan, str(out / (stem + ".txt")))
+                    bundle = out / (stem + ".b2z")
+                    if not bundle.is_file():
+                        bundle = Path(process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                                                   scan_size_source="manual",
+                                                   output_dir=str(out)).bundle_path)
+                    image = measure.load_tracking_image(str(bundle), nm_per_px, nm_per_px)
+                    tx, ty = scan.true_kinks_xy
+                    best = None
+                    for fiber in image.fibers_in_image_parallel():
+                        widths.append(float(fiber.width_px))
+                        x = np.asarray(fiber.xtrack, float) + float(fiber.data[0])
+                        y = np.asarray(fiber.ytrack, float) + float(fiber.data[1])
+                        for k, angle in zip(fiber.kink_indices, fiber.kink_angles):
+                            d = math.hypot(x[k] + 0.5 - tx[0], y[k] + 0.5 - ty[0])
+                            if d <= 1.5 * fiber.width_px and (best is None or d < best[0]):
+                                best = (d, math.degrees(float(angle)))
+                    if best is not None:
+                        errors.append(best[1] - (180.0 - turn))
+            values[f"{label}.found"] = len(errors)
+            values[f"{label}.cases"] = cases
+            if errors:
+                values[f"{label}.median_error_deg"] = float(np.median(errors))
+                values[f"{label}.error_range_deg"] = [float(min(errors)), float(max(errors))]
+    width_px = float(np.median(widths))
+    values["measured_width_px"] = width_px
+    for radius_w in ARC_KINK_RADII_W:
+        values[f"r{radius_w}.predicted_deg"] = math.degrees(
+            2.0 * width_px * nm_per_px / (radius_w * sweep.APPARENT_WIDTH_NM))
+
+    pooled = []
+    for name, rel in krs.SCANS.items():
+        _default_bundle(rel)
+        bundle = cache_dir("kink_reference_half_max_025w") / (Path(rel).stem + ".b2z")
+        # Every distance here is in pixels and widths, so the pixel size is irrelevant.
+        image = measure.load_tracking_image(str(bundle), 1.0, 1.0)
+        aspect = float(image.pixel_aspect)
+        shares = [added for fiber in image.fibers_in_image_parallel()
+                  for _stored, added in _arm_curvature_shares(fiber, aspect)]
+        pooled += shares
+        a = np.abs(shares)
+        values[f"{name}.kinks"] = len(shares)
+        values[f"{name}.over_10_deg"] = int(np.sum(a > 10.0))
+        values[f"{name}.max_abs_deg"] = float(a.max()) if a.size else None
+    a = np.abs(pooled)
+    values["bundled.kinks"] = len(pooled)
+    values["bundled.median_abs_deg"] = float(np.median(a))
+    values["bundled.over_5_deg"] = int(np.sum(a > 5.0))
+    values["bundled.over_10_deg"] = int(np.sum(a > 10.0))
+    values["bundled.max_abs_deg"] = float(a.max())
+    return values
 
 
 @experiment(
@@ -2343,6 +3384,171 @@ def frame_margin() -> dict:
     return values
 
 
+# Straight segments placed at random in a unit square: the counts per scene,
+# the median and spread of the log-normal lengths, and the scenes per count.
+# 単位正方形に無作為に置いた直線の線分。場面ごとの本数、対数正規の長さの中央値と
+# ばらつき、本数ごとの場面の数。
+ISOLATION_COUNTS = (20, 60, 150)
+ISOLATION_MEDIAN_LENGTH = 0.08
+ISOLATION_LOG_SIGMA = 0.6
+ISOLATION_SCENES = 200
+
+
+@experiment(
+    "isolation_length_bias",
+    [],
+    "Straight segments with log-normal lengths (median ISOLATION_MEDIAN_LENGTH, "
+    "log-sigma ISOLATION_LOG_SIGMA) placed at uniformly random centres and angles in a "
+    "unit square, ISOLATION_SCENES scenes per count in ISOLATION_COUNTS: the median "
+    "length of every segment against that of the isolated ones (no crossing with "
+    "another segment and wholly inside the square), and the share isolated, per "
+    "count.",
+)
+def isolation_length_bias() -> dict:
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+
+    def crosses(p1, p2, q1, q2):
+        def side(a, b, c):
+            return (b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - \
+                (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0])
+        d1, d2 = side(q1, q2, p1), side(q1, q2, p2)
+        d3, d4 = side(p1, p2, q1), side(p1, p2, q2)
+        return (d1 * d2 < 0) & (d3 * d4 < 0)
+
+    values: dict = {}
+    for count in ISOLATION_COUNTS:
+        everything, isolated = [], []
+        for _ in range(ISOLATION_SCENES):
+            length = ISOLATION_MEDIAN_LENGTH * np.exp(rng.normal(0.0, ISOLATION_LOG_SIGMA, count))
+            centre = rng.uniform(0.0, 1.0, (count, 2))
+            angle = rng.uniform(0.0, np.pi, count)
+            half = 0.5 * length[:, None] * np.column_stack([np.cos(angle), np.sin(angle)])
+            a, b = centre - half, centre + half
+            inside = ((a >= 0) & (a <= 1) & (b >= 0) & (b <= 1)).all(axis=1)
+            hit = crosses(a[:, None], b[:, None], a[None, :], b[None, :])
+            np.fill_diagonal(hit, False)
+            alone = inside & ~hit.any(axis=1)
+            everything.extend(length.tolist())
+            isolated.extend(length[alone].tolist())
+        values[f"n{count}.all_median"] = float(np.median(everything))
+        values[f"n{count}.isolated_median"] = float(np.median(isolated))
+        values[f"n{count}.isolated_share_percent"] = 100.0 * len(isolated) / len(everything)
+        values[f"n{count}.shorter_percent"] = 100.0 * (
+            1.0 - values[f"n{count}.isolated_median"] / values[f"n{count}.all_median"])
+    return values
+
+
+KAPLAN_MEIER_DENSITIES = (20, 60, 150)
+KAPLAN_MEIER_RESOLVED = (0.0, 0.9)
+KAPLAN_MEIER_SCENES = 200
+KAPLAN_MEIER_QUANTILES = (0.25, 0.5, 0.75, 0.9)
+
+
+@experiment(
+    "kaplan_meier_length",
+    ["lib/measure.py"],
+    "Straight segments with log-normal lengths (median ISOLATION_MEDIAN_LENGTH, "
+    "log-sigma ISOLATION_LOG_SIGMA) at uniformly random centres and angles over a "
+    "region extending 0.6 beyond each side of the unit square, KAPLAN_MEIER_DENSITIES "
+    "segments per unit area, KAPLAN_MEIER_SCENES scenes each; every segment is cut at "
+    "the square and at each crossing with another segment, except a fraction "
+    "KAPLAN_MEIER_RESOLVED of crossings (one decision per pair) that connection "
+    "rejoins. Per density and fraction: the quartiles and 90th percentile of the "
+    "generating distribution, of the pieces with both ends real (inside, not at a "
+    "crossing), and of measure.kaplan_meier_length_weights over every piece with two, "
+    "one or no real end; and the median of all pieces.",
+)
+def kaplan_meier_length() -> dict:
+    import math
+    import numpy as np
+    from lib.measure import kaplan_meier_length_weights
+
+    rng = np.random.default_rng(0)
+    margin = 0.6
+    side = 1.0 + 2.0 * margin
+
+    def crossings(a, b):
+        r = b - a
+        den = r[:, None, 0] * r[None, :, 1] - r[:, None, 1] * r[None, :, 0]
+        qp = a[None, :, :] - a[:, None, :]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (qp[..., 0] * r[None, :, 1] - qp[..., 1] * r[None, :, 0]) / den
+            u = (qp[..., 0] * r[:, None, 1] - qp[..., 1] * r[:, None, 0]) / den
+        return np.where((t > 0) & (t < 1) & (u > 0) & (u < 1), t, np.nan)
+
+    def inside(a, b):
+        lo, hi = 0.0, 1.0
+        d = b - a
+        for k in range(2):
+            if d[k] == 0.0:
+                if not 0.0 <= a[k] <= 1.0:
+                    return None
+                continue
+            t0, t1 = sorted(((0.0 - a[k]) / d[k], (1.0 - a[k]) / d[k]))
+            lo, hi = max(lo, t0), min(hi, t1)
+        return (lo, hi) if hi > lo else None
+
+    def weighted_quantiles(lengths, weights, total):
+        order = np.argsort(lengths)
+        cdf = np.cumsum(weights[order]) / total
+        return [float(lengths[order][min(np.searchsorted(cdf, q), cdf.size - 1)])
+                for q in KAPLAN_MEIER_QUANTILES]
+
+    z = {0.25: -0.6744897501960817, 0.5: 0.0, 0.75: 0.6744897501960817,
+         0.9: 1.2815515655446004}
+    values: dict = {}
+    for q in KAPLAN_MEIER_QUANTILES:
+        values[f"true.q{int(q * 100)}"] = ISOLATION_MEDIAN_LENGTH * math.exp(
+            ISOLATION_LOG_SIGMA * z[q])
+    for density in KAPLAN_MEIER_DENSITIES:
+        for resolved in KAPLAN_MEIER_RESOLVED:
+            lengths, own = [], []
+            for _ in range(KAPLAN_MEIER_SCENES):
+                n = rng.poisson(density * side * side)
+                length = ISOLATION_MEDIAN_LENGTH * np.exp(rng.normal(0.0, ISOLATION_LOG_SIGMA, n))
+                centre = rng.uniform(-margin, 1.0 + margin, (n, 2))
+                angle = rng.uniform(0.0, np.pi, n)
+                half = 0.5 * length[:, None] * np.column_stack([np.cos(angle), np.sin(angle)])
+                a, b = centre - half, centre + half
+                t = crossings(a, b)
+                np.fill_diagonal(t, np.nan)
+                kept = rng.uniform(size=t.shape) >= resolved
+                t = np.where(kept & kept.T, t, np.nan)
+                for i in range(n):
+                    window = inside(a[i], b[i])
+                    if window is None:
+                        continue
+                    t0, t1 = window
+                    cuts = np.sort(t[i][np.isfinite(t[i])])
+                    bounds = np.concatenate([[t0], cuts[(cuts > t0) & (cuts < t1)], [t1]])
+                    last = bounds.size - 2
+                    for k in range(bounds.size - 1):
+                        lengths.append((bounds[k + 1] - bounds[k]) * length[i])
+                        own.append(int(k == 0 and t0 == 0.0) + int(k == last and t1 == 1.0))
+            lengths = np.asarray(lengths)
+            own = np.asarray(own)
+            weights, rest = kaplan_meier_length_weights(lengths, own)
+            whole = own == 2
+            key = f"d{density}.r{int(resolved * 100)}"
+            km = weighted_quantiles(lengths[whole], weights[whole], own.sum() / 2.0)
+            isolated = np.quantile(lengths[whole], KAPLAN_MEIER_QUANTILES)
+            for q, k_value, i_value in zip(KAPLAN_MEIER_QUANTILES, km, isolated):
+                values[f"{key}.km.q{int(q * 100)}"] = k_value
+                values[f"{key}.isolated.q{int(q * 100)}"] = float(i_value)
+            values[f"{key}.pieces.q50"] = float(np.median(lengths))
+            values[f"{key}.whole_percent"] = 100.0 * float(np.mean(whole))
+            values[f"{key}.unassigned_percent"] = 100.0 * rest
+    for name in ("km", "isolated"):
+        errors = [100.0 * (values[f"d{d}.r{int(r * 100)}.{name}.q{int(q * 100)}"]
+                           / values[f"true.q{int(q * 100)}"] - 1.0)
+                  for d in KAPLAN_MEIER_DENSITIES for r in KAPLAN_MEIER_RESOLVED
+                  for q in KAPLAN_MEIER_QUANTILES]
+        values[f"{name}.error_range_percent"] = [min(errors), max(errors)]
+    return values
+
+
 # The line boundaries the stripe-noise screening flags on each test input, as
 # judged when every input's raw heights and step profile were rendered
 # (2026-10-07), with the flagged rows of the higher-plant scan and the largest
@@ -2358,7 +3564,7 @@ def frame_margin() -> dict:
 # tunicate の段差は、強く傾いた生の行の中央値を物質がずらすことによるもので、
 # 平面を引いた高さに帯は無い。集合が変わると実験は失敗する。
 STRIPE_GLITCH_BOUNDARIES_INSPECTED = {
-    "hplantTOC": (823, 826), "tunicate": (), "NDTOC": (), "art_iso": (), "art_aniso": (),
+    "hplantTOC": (823, 826), "tunicate": (), "NDTOC": (),
 }
 
 
@@ -2460,6 +3666,859 @@ def section_width_limit() -> dict:
                 "SECTION_MOST_LOST_INSPECTED")
             values[f"{name}.most_lost.points"] = int(full_rel[worst].size)
             values[f"{name}.most_lost.lost"] = lost[worst]
+    return values
+
+
+@experiment(
+    "curvature_noise_floor",
+    ["lib/centerline.py", "lib/measure.py"],
+    "A straight synthetic fiber 2 nm high with a Gaussian cross-section 20 nm wide at "
+    "half maximum, 1200 nm long at 20 degrees to the rows, imaged at 2, 5 and 10 nm "
+    "pixels with Gaussian height noise of 0, 0.05 and 0.15 nm (5 noise draws each, "
+    "seeded). The default centerline is placed on the pixel track of the true axis, and "
+    "reported is the mean curvature of measure.fiber_mean_curvature (100 nm window) in "
+    "rad/um, averaged over the draws, with the smallest and largest draw, and the "
+    "apparent width W of the noise-free image at each pixel size.",
+)
+def curvature_noise_floor() -> dict:
+    import math
+    from types import SimpleNamespace
+    import numpy as np
+    from lib import centerline as cl
+    from lib.measure import DEFAULT_CURVATURE_WINDOW_NM, fiber_mean_curvature
+
+    height_nm, fwhm_nm, length_nm, angle = 2.0, 20.0, 1200.0, math.radians(20.0)
+    sigma_nm = fwhm_nm / (2.0 * math.sqrt(2.0 * math.log(2.0)))
+    values: dict = {}
+    for nmpx in (2.0, 5.0, 10.0):
+        side = int(math.ceil((length_nm + 200.0) / nmpx))
+        gy, gx = np.mgrid[0:side, 0:side].astype(float)
+        cx = cy = side / 2.0
+        # Distance across and along the axis through the image centre, in nm.
+        # 画像中心を通る軸に対する横方向と軸方向の距離（nm）。
+        along = ((gx - cx) * math.cos(angle) + (gy - cy) * math.sin(angle)) * nmpx
+        across = (-(gx - cx) * math.sin(angle) + (gy - cy) * math.cos(angle)) * nmpx
+        ridge = height_nm * np.exp(-across ** 2 / (2.0 * sigma_nm ** 2))
+        ridge[np.abs(along) > length_nm / 2.0] = 0.0
+        t = np.arange(-length_nm / 2.0 + 50.0, length_nm / 2.0 - 50.0, 0.5 * nmpx) / nmpx
+        px = np.round(cx + t * math.cos(angle)).astype(int)
+        py = np.round(cy + t * math.sin(angle)).astype(int)
+        keep = np.r_[True, (np.diff(px) != 0) | (np.diff(py) != 0)]
+        px, py = px[keep].astype(float), py[keep].astype(float)
+        for noise in (0.0, 0.05, 0.15):
+            draws = []
+            for seed in range(5):
+                rng = np.random.default_rng(seed)
+                img = ridge + noise * rng.standard_normal(ridge.shape)
+                res = cl.place_centerline(img, px, py, None)
+                if noise == 0.0 and seed == 0:
+                    values[f"px{nmpx:g}.width_px"] = float(res.width_px)
+                fiber = SimpleNamespace(
+                    xtrack=res.x, ytrack=res.y,
+                    horizon=cl.polyline_distance(res.x, res.y, nmpx, nmpx))
+                draws.append(fiber_mean_curvature(
+                    fiber, nmpx, nmpx, window_nm=DEFAULT_CURVATURE_WINDOW_NM))
+            key = f"px{nmpx:g}.noise{noise:g}"
+            values[f"{key}.mean"] = float(np.mean(draws))
+            values[f"{key}.range"] = [float(min(draws)), float(max(draws))]
+    return values
+
+
+ZOOM_FACTORS = (1.0, 1.5, 2.0, 3.0, 4.0)
+ZOOM_TILE = 256
+ZOOM_TILES_PER_SCAN = 2
+ZOOM_MARGIN = 12
+
+
+def _zoom_tiles(skel, shape, size, count):
+    """The `count` non-overlapping `size` tiles holding the most skeleton pixels."""
+    h, w = shape
+    cand = sorted(((int(skel[r:r + size, c:c + size].sum()), r, c)
+                   for r in range(0, h - size + 1, size // 2)
+                   for c in range(0, w - size + 1, size // 2)), reverse=True)
+    chosen = []
+    for n, r, c in cand:
+        if n and all(abs(r - r2) >= size or abs(c - c2) >= size for r2, c2 in chosen):
+            chosen.append((r, c))
+        if len(chosen) == count:
+            break
+    return chosen
+
+
+def _zoom_run(img, params):
+    """Run all four stages on one synthetic scan and check it."""
+    import numpy as np
+    from lib.pipeline import background_warnings, build_stages
+    from lib.processed_image import ProcessedImage
+    st = build_stages(params)
+    im = ProcessedImage(img, "zoom")
+    st.bg_calibrator(im)
+    st.segmenter(im)
+    st.skeletonizer(im)
+    st.kink_detector(im)
+    cal = np.full(img.shape, np.nan)
+    cal[1:, 1:] = np.asarray(im.calibrated_image, float)
+    return cal, background_warnings(params, im, st.bg_calibrator)
+
+
+@experiment(
+    "zoomed_background",
+    ["lib/pipeline.py"],
+    "Synthetic zoomed scans built from the bundled scans: the default calibrated "
+    "image smoothed by a 1-px Gaussian is the true height and the subtracted "
+    "background the background; tiles are upsampled by each zoom factor (same "
+    "field, finer pixels), white noise at the scan's own level is added, and "
+    "trendfill, spline1d and tophat are run at their defaults through all four "
+    "stages. Per run: the median and 10th percentile of calibrated / true height "
+    "at the default skeleton, the 95th percentile of the background error, and "
+    "whether background_warnings fired; a warned run is analyzed again as the "
+    "warning suggests.",
+)
+def zoomed_background() -> dict:
+    import numpy as np
+    import kink_reference_score as krs
+    from scipy import ndimage as ndi
+    from lib.pipeline import ProcParams
+
+    def up(a, k, order=3):
+        return a if k == 1 else ndi.zoom(a, k, order=order, mode="nearest", grid_mode=True)
+
+    values: dict = {}
+    runs = []
+    for name, rel in krs.SCANS.items():
+        data = _default_bundle(rel)
+        cal = np.asarray(data["calibrated"], float)
+        raw = _raw_scan(rel)[1:, 1:]
+        bg = raw - cal
+        binar = np.asarray(data["binarized"]) > 0
+        skel = (np.asarray(data["skeletonized"]) > 0) & ~ndi.binary_dilation(
+            np.asarray(data["bp"]) > 0, iterations=3)
+        resid = cal - ndi.gaussian_filter(cal, 1.0)
+        far = ~ndi.binary_dilation(binar, iterations=6)
+        mad = np.median(np.abs(resid[far] - np.median(resid[far])))
+        # A 1-px Gaussian removes part of white noise from the residual:
+        # std(n - g*n) = std(n) * sqrt(1 - 2 g0 + sum g^2), g0 = 1/(2 pi), sum g^2 = 1/(4 pi).
+        noise = 1.4826 * mad / np.sqrt(1 - 1 / np.pi + 1 / (4 * np.pi))
+        truth = ndi.gaussian_filter(cal, 1.0)
+        values[f"{name}.noise_nm"] = float(noise)
+        from lib.blosc2_io import load_bundle_meta
+        from lib.bundle_schema import APPARENT_WIDTH_KEY
+        meta = load_bundle_meta(str(cache_dir("kink_reference_half_max_025w")
+                                    / (Path(rel).stem + ".b2z")))
+        values[f"{name}.width_px"] = float(meta[APPARENT_WIDTH_KEY]["median_px"])
+        size = min(ZOOM_TILE, *cal.shape)
+        for r0, c0 in _zoom_tiles(skel, cal.shape, size, ZOOM_TILES_PER_SCAN):
+            sl = (slice(r0, r0 + size), slice(c0, c0 + size))
+            t, b = truth[sl], bg[sl]
+            pts = skel[sl].copy()
+            far_t = far[sl].copy()
+            for m in (pts, far_t):
+                m[:ZOOM_MARGIN] = m[-ZOOM_MARGIN:] = False
+                m[:, :ZOOM_MARGIN] = m[:, -ZOOM_MARGIN:] = False
+            rr, cc = np.nonzero(pts & (t > 0.5))
+            for k in ZOOM_FACTORS:
+                tu, bu = up(t, k), up(b, k)
+                kk = tu.shape[0] / t.shape[0]
+                far_u = up(far_t.astype(float), k, order=0) > 0.5
+                img = tu + bu + np.random.default_rng(
+                    int(100 * k) + r0 + c0).normal(0.0, noise, tu.shape)
+                coords = [(rr + 0.5) * kk - 0.5, (cc + 0.5) * kk - 0.5]
+                true_h = ndi.map_coordinates(tu, coords, order=1)
+
+                def score(params):
+                    c, warns = _zoom_run(img, params)
+                    kept = ndi.map_coordinates(np.nan_to_num(c), coords, order=1) / true_h
+                    err = (c - tu)[far_u]
+                    err = err[np.isfinite(err)]
+                    return dict(kept=float(np.median(kept)),
+                                kept_p10=float(np.percentile(kept, 10)),
+                                bg95=float(np.percentile(np.abs(err - np.median(err)), 95)),
+                                warns=warns)
+
+                for method in ("trendfill", "spline1d", "tophat"):
+                    res = score(ProcParams(bg_method=method))
+                    entry = dict(scan=name, k=k, method=method, kept=res["kept"],
+                                 kept_p10=res["kept_p10"], bg95=res["bg95"],
+                                 warned=bool(res["warns"]),
+                                 predicted=any(w.reason not in MEASURED_REASONS
+                                               for w in res["warns"]),
+                                 measured=any(w.reason in MEASURED_REASONS
+                                              for w in res["warns"]))
+                    advised = [w for w in res["warns"] if w.suggest_method]
+                    entry["reasons"] = [w.reason for w in res["warns"]]
+                    if advised:
+                        w = advised[0]
+                        entry["width_px"] = w.width_px
+                        entry["suggest"] = w.suggest_method
+                        kw = dict(bg_method=w.suggest_method)
+                        if w.suggest_tophat_se_size is not None:
+                            kw["tophat_se_size"] = w.suggest_tophat_se_size
+                        follow = score(ProcParams(**kw))
+                        entry["followed_kept"] = follow["kept"]
+                        entry["followed_kept_p10"] = follow["kept_p10"]
+                        entry["followed_bg95"] = follow["bg95"]
+                        entry["followed_warned"] = bool(follow["warns"])
+                    runs.append(entry)
+                    print(f"  {name} x{k} {method}: kept {entry['kept']:.2f} "
+                          f"warned {entry['warned']} -> {entry.get('suggest')} "
+                          f"{entry.get('followed_kept')}", flush=True)
+
+    def rng(xs):
+        return [float(min(xs)), float(max(xs))] if xs else None
+
+    for method in ("trendfill", "spline1d", "tophat"):
+        for k in ZOOM_FACTORS:
+            sel = [r for r in runs if r["method"] == method and r["k"] == k]
+            values[f"{method}.x{k:g}.kept_range"] = rng([r["kept"] for r in sel])
+            values[f"{method}.x{k:g}.warned"] = sum(r["warned"] for r in sel)
+            values[f"{method}.x{k:g}.runs"] = len(sel)
+    for k in ZOOM_FACTORS:
+        sel = [r for r in runs if r["k"] == k]
+        values[f"x{k:g}.runs"] = len(sel)
+        values[f"x{k:g}.below_90"] = sum(r["kept"] < 0.9 for r in sel)
+        values[f"x{k:g}.below_90_unwarned"] = sum(r["kept"] < 0.9 and not r["warned"] for r in sel)
+        values[f"x{k:g}.warned"] = sum(r["warned"] for r in sel)
+        values[f"x{k:g}.warned_above_97"] = sum(r["warned"] and r["kept"] >= 0.97 for r in sel)
+        fol = [r["followed_kept"] for r in sel if "followed_kept" in r]
+        values[f"x{k:g}.followed_kept_range"] = rng(fol)
+    quiet = [r for r in runs if not r["warned"]]
+    warned = [r for r in runs if r["warned"]]
+    values["runs"] = len(runs)
+    values["warned"] = len(warned)
+    values["unwarned.kept_min"] = min(r["kept"] for r in quiet) if quiet else None
+    values["unwarned.kept_p10_min"] = min(r["kept_p10"] for r in quiet) if quiet else None
+    values["missed_below_90"] = sum(r["kept"] < 0.9 for r in quiet)
+    values["warned.kept_range"] = rng([r["kept"] for r in warned])
+    values["warned_above_97"] = sum(r["kept"] >= 0.97 for r in warned)
+    # A warning without a suggested setting (no width measured) has nothing to follow.
+    # 勧める設定の無い警告（幅を測れなかった）には、従う設定が無い。
+    _warning_tally(values, "tally.", [(1.0 - r["kept"], r["predicted"], r["measured"])
+                                      for r in runs])
+    advised = [r for r in warned if "followed_kept" in r]
+    values["warned_without_advice"] = len(warned) - len(advised)
+    values["followed.kept_range"] = rng([r["followed_kept"] for r in advised])
+    values["followed.bg95_max"] = max((r["followed_bg95"] for r in advised), default=None)
+    values["followed.still_warned"] = sum(r["followed_warned"] for r in advised)
+    values["unwarned.bg95_max"] = max((r["bg95"] for r in quiet), default=None)
+    (WORK / "zoomed_background_runs.json").write_text(
+        json.dumps(runs, indent=1), encoding="utf-8")
+    return values
+
+
+# What the components remove_low_component removes at the defaults are, by the
+# centre of each component, as judged on 2026-10-28 and 2026-10-29 by rendering
+# every one over the calibrated height image (-0.5 to 3 nm): "fibril" were
+# judged by the authors to be thin fibrils, most likely peeled from the thicker
+# ones during fibrillation; "line" lie along one scan line (a streak on the
+# tunicate scan, a piece of the scan-line glitch on the higher-plant scan);
+# "unclear" could not be told (the one on the higher-plant scan, at the image
+# border, the authors judged probably a fibril, without certainty). The 171
+# removed components of the Bruker scan are
+# pieces of the network of low strands that covers its background, which the
+# authors judged to be mostly peeled fibrils; they are counted, not listed. The
+# components kept below 2.6 nm and the one piece that only survives with
+# low_threshold off and touches a kept fiber were rendered the same way. A
+# different count fails the experiment, so a change in what the filter removes
+# forces a new look.
+# remove_low_component が既定で消す成分が何であるかを、成分の中心で示す。
+# 2026-10-28 と 2026-10-29 に、すべてを補正後の高さ画像（-0.5〜3 nm）に重ねて描いて
+# 判断した。"fibril" は、著者が細いフィブリル（解繊の際に太い繊維から剥離した
+# ものと考えられる）と判断したもの、"line" は 1 本の走査線に沿うもの（tunicate
+# スキャンの横筋、高等植物スキャンの走査線のグリッチの断片）、"unclear" は判断
+# できなかったもの（高等植物スキャンの画像の端の 1 個は、著者がおそらくフィブリル
+# だが確かではないと判断した）。Bruker スキャンで消える 171 成分は、背景を覆う低い筋の網目の
+# 断片で、著者は大部分を剥離したフィブリルと判断した。数だけを数え、列挙はしない。
+# 2.6 nm 未満で残る成分と、low_threshold を切ったときだけ残って既定の繊維に接する
+# 1 片も同じように描いて見た。数が変わると実験は失敗するので、消えるものが変われば
+# 見直しが強制される。
+LOW_THRESHOLD_REMOVED_JUDGED = {
+    "tunicate": {(179, 528): "line", (290, 528): "line", (586, 514): "fibril",
+                 (335, 351): "fibril", (1020, 394): "unclear"},
+    "hplantTOC": {(160, 975): "fibril", (838, 797): "fibril", (573, 677): "fibril",
+                  (106, 1013): "unclear", (612, 830): "line", (150, 532): "fibril",
+                  (231, 663): "fibril"},
+}
+LOW_THRESHOLD_REMOVED_INSPECTED = {"tunicate": 5, "hplantTOC": 7, "NDTOC": 171}
+# The kept components below LOW_THRESHOLD_KEPT_LOW_NM, by centre: "fibril" are
+# fibrils (on the tunicate scan a short piece between crossings in the tangle);
+# "particle" are pieces of the Bruker scan's low network carrying a bright
+# particle, which alone reaches the threshold.
+# LOW_THRESHOLD_KEPT_LOW_NM 未満で残る成分（中心で示す）。"fibril" はフィブリル
+# （tunicate スキャンでは絡み合いの交差の間の短い片）、"particle" は Bruker
+# スキャンの低い網目の断片で、その上の明るい粒子だけがしきい値に届くもの。
+LOW_THRESHOLD_KEPT_LOW_JUDGED = {
+    "tunicate": {(611, 921): "fibril"},
+    "hplantTOC": {(61, 897): "fibril", (801, 82): "fibril", (904, 91): "fibril"},
+    "NDTOC": {(994, 28): "particle", (584, 756): "particle", (986, 421): "fibril",
+              (290, 29): "fibril", (116, 116): "particle", (371, 599): "fibril",
+              (130, 728): "fibril"},
+}
+LOW_THRESHOLD_KEPT_LOW_INSPECTED = {k: len(v) for k, v in LOW_THRESHOLD_KEPT_LOW_JUDGED.items()}
+LOW_THRESHOLD_ATTACHED_INSPECTED = {"NDTOC": [(987, 861)]}
+LOW_THRESHOLD_KEPT_LOW_NM = 2.6
+
+
+@experiment(
+    "low_threshold_removal",
+    ["lib/pipeline.py"],
+    "remove_low_component at the default low_threshold on each test input: the components "
+    "it tests and removes, the range of the removed components' maximum height, the lowest "
+    "maximum among the kept ones and how many kept ones stay below "
+    "LOW_THRESHOLD_KEPT_LOW_NM, the removed ones by the visual judgement in "
+    "LOW_THRESHOLD_REMOVED_JUDGED; and, with low_threshold switched off, how many skeleton "
+    "pixels and branch points inside the default binarized mask change and which pieces "
+    "kept only then touch a fiber the default keeps (pieces of 20 px or more).",
+)
+def low_threshold_removal() -> dict:
+    import cv2
+    import numpy as np
+    from scipy import ndimage as ndi
+    from lib.blosc2_io import load_bundle
+    from lib.pipeline import ProcParams, build_stages, process_file
+
+    values: dict = {}
+    for name, rel in _all_test_inputs().items():
+        runs = {}
+        for tag, params in (("default", ProcParams()), ("off", ProcParams(low_threshold=-1e9))):
+            out = cache_dir(f"low_threshold_{tag}")
+            out.mkdir(parents=True, exist_ok=True)
+            stages = build_stages(params)
+            result = process_file(str(ROOT / rel), params, stages=stages, output_dir=str(out))
+            runs[tag] = (result, stages.segmenter)
+        result, seg = runs["default"]
+        image = result.image
+        heights = getattr(image, "detection_image", None)
+        heights = np.asarray(image.calibrated_image if heights is None else heights, float)
+        before = np.asarray(seg.no_connecting_binary_image, np.uint8)
+        after = np.asarray(seg.no_low_binary_image, bool)
+        final = np.asarray(image.binarized_image, bool)
+        n, lab, _, _ = cv2.connectedComponentsWithStats(before, 8)
+        removed, kept = [], []
+        for i in range(1, n):
+            comp = lab == i
+            ys, xs = np.nonzero(comp)
+            entry = (float(heights[comp].max()), int(xs.mean()), int(ys.mean()),
+                     bool((comp & final).any()))
+            (kept if after[comp].any() else removed).append(entry)
+        if len(removed) != LOW_THRESHOLD_REMOVED_INSPECTED[name]:
+            raise SystemExit(f"{name}: low_threshold removes {len(removed)} components, "
+                             f"{LOW_THRESHOLD_REMOVED_INSPECTED[name]} were inspected; render "
+                             "and judge them again")
+        kept_low = sum(1 for h, *_ in kept if h < LOW_THRESHOLD_KEPT_LOW_NM)
+        if kept_low != LOW_THRESHOLD_KEPT_LOW_INSPECTED[name]:
+            raise SystemExit(f"{name}: {kept_low} kept components stay below "
+                             f"{LOW_THRESHOLD_KEPT_LOW_NM} nm, "
+                             f"{LOW_THRESHOLD_KEPT_LOW_INSPECTED[name]} were inspected")
+        final_off = np.asarray(runs["off"][0].image.binarized_image, bool)
+        judged = LOW_THRESHOLD_REMOVED_JUDGED.get(name)
+        if judged is not None:
+            kept_off = {kind: 0 for kind in ("fibril", "line", "unclear")}
+            for (x, y), kind in judged.items():
+                match = [(cx, cy) for _, cx, cy, _ in removed
+                         if abs(cx - x) <= 3 and abs(cy - y) <= 3]
+                if not match:
+                    raise SystemExit(f"{name}: the removed component at ({x}, {y}) is gone; "
+                                     "render and judge again")
+                comp = next(lab == i for i in range(1, n)
+                            if not after[lab == i].any()
+                            and (int(np.nonzero(lab == i)[1].mean()),
+                                 int(np.nonzero(lab == i)[0].mean())) == match[0])
+                # Whether the analysis keeps it once low_threshold is off.
+                # low_threshold を切ったときに残るかどうか。
+                kept_off[kind] += int(bool((comp & final_off).any()))
+            for kind in ("fibril", "line", "unclear"):
+                values[f"{name}.removed.{kind}"] = sum(1 for k in judged.values() if k == kind)
+                values[f"{name}.off.kept.{kind}"] = kept_off[kind]
+        for (x, y), kind in LOW_THRESHOLD_KEPT_LOW_JUDGED[name].items():
+            if not any(abs(cx - x) <= 3 and abs(cy - y) <= 3 and h < LOW_THRESHOLD_KEPT_LOW_NM
+                       for h, cx, cy, _ in kept):
+                raise SystemExit(f"{name}: the kept component at ({x}, {y}) is gone; "
+                                 "render and judge again")
+        for kind in ("fibril", "particle"):
+            values[f"{name}.kept_below_limit.{kind}"] = sum(
+                1 for k in LOW_THRESHOLD_KEPT_LOW_JUDGED[name].values() if k == kind)
+        values[f"{name}.tested"] = n - 1
+        values[f"{name}.removed"] = len(removed)
+        values[f"{name}.removed_max_nm"] = [min(h for h, *_ in removed), max(h for h, *_ in removed)]
+        values[f"{name}.removed_restored"] = sum(1 for *_, restored in removed if restored)
+        values[f"{name}.kept_lowest_max_nm"] = min(h for h, *_ in kept)
+        values[f"{name}.kept_below_limit"] = kept_low
+
+        bundles = {tag: load_bundle(runs[tag][0].bundle_path, ["skeletonized", "bp"])
+                   for tag in runs}
+        skel = {tag: np.asarray(b["skeletonized"], bool) for tag, b in bundles.items()}
+        bp = {tag: np.asarray(b["bp"], bool) for tag, b in bundles.items()}
+        values[f"{name}.off.skeleton_px"] = int((skel["default"] & final).sum())
+        values[f"{name}.off.skeleton_px_changed"] = int(((skel["default"] ^ skel["off"]) & final).sum())
+        values[f"{name}.off.branch_points"] = int((bp["default"] & final).sum())
+        values[f"{name}.off.branch_points_changed"] = int(((bp["default"] ^ bp["off"]) & final).sum())
+        new = final_off & ~final
+        pieces, count = ndi.label(new, structure=np.ones((3, 3)))
+        attached = []
+        for i in range(1, count + 1):
+            piece = pieces == i
+            if piece.sum() >= 20 and (ndi.binary_dilation(piece) & final).any():
+                ys, xs = np.nonzero(piece)
+                attached.append((int(xs.mean()), int(ys.mean())))
+        inspected = LOW_THRESHOLD_ATTACHED_INSPECTED.get(name, [])
+        if len(attached) != len(inspected) or not all(
+                any(abs(x - ax) <= 3 and abs(y - ay) <= 3 for ax, ay in attached)
+                for x, y in inspected):
+            raise SystemExit(f"{name}: the pieces touching a kept fiber with low_threshold off "
+                             f"are {attached}, {inspected} were inspected; render them again")
+        values[f"{name}.off.attached"] = len(attached)
+    return values
+
+
+# Synthetic straight fibers for the length floor: the apparent widths aimed at
+# (the pixel size is the modelled fiber's apparent width over these), the rod
+# lengths in pixels, and the angles and sub-pixel offsets each is drawn at.
+# 下限長を調べる合成の直線繊維。狙う見かけ幅（画素サイズはモデル繊維の見かけ幅を
+# これで割ったもの）、棒の長さ（画素）、各棒を描く角度と画素未満のずれ。
+LENGTH_FLOOR_WIDTHS_PX = (3.0, 4.0, 5.0, 6.5, 8.0, 12.0)
+LENGTH_FLOOR_LENGTHS_PX = tuple(range(12, 58, 2))
+LENGTH_FLOOR_ANGLES_DEG = tuple(range(0, 91, 10))
+LENGTH_FLOOR_OFFSETS_PX = ((0.0, 0.0), (0.37, 0.61), (0.71, 0.23))
+
+
+@experiment(
+    "length_floor_completeness",
+    ["lib/pipeline.py", "lib/measure.py", "lib/segmenter.py", "lib/skeletonizer.py",
+     "lib/centerline.py"],
+    "Straight synthetic fibers (scripts/kink_rule_sweep.py fiber and background, 0.05 nm "
+    "pixel noise) of every length in LENGTH_FLOOR_LENGTHS_PX, drawn at every angle in "
+    "LENGTH_FLOOR_ANGLES_DEG and offset in LENGTH_FLOOR_OFFSETS_PX, one scan per apparent "
+    "width in LENGTH_FLOOR_WIDTHS_PX and length, analyzed at the defaults. A fiber counts "
+    "as kept when a traced centerline lies on its axis over more than half its points. "
+    "Reported per width: the median measured apparent width, measure.length_floor_nm in "
+    "pixels, the shortest length kept at every angle and offset, the longest length lost "
+    "at any, how many fibers at or above the floor were lost, and the longest measured "
+    "length of a kept fiber drawn shorter than the floor.",
+)
+def length_floor_completeness() -> dict:
+    import numpy as np
+    import kink_rule_sweep as sweep
+    import synthetic_fibers as sf
+    from lib import measure
+    from lib.pipeline import ProcParams, process_file
+
+    out = cache_dir("length_floor_completeness")
+    out.mkdir(parents=True, exist_ok=True)
+    values: dict = {"fibers_per_scan": len(LENGTH_FLOOR_ANGLES_DEG) * len(LENGTH_FLOOR_OFFSETS_PX)}
+    for target in LENGTH_FLOOR_WIDTHS_PX:
+        nmpx = sweep.APPARENT_WIDTH_NM / target
+        kept_by_length, widths, floors = {}, [], []
+        rows = []
+        for length in LENGTH_FLOOR_LENGTHS_PX:
+            cell = int(length + 6 * target + 12)
+            shape = (cell * len(LENGTH_FLOOR_OFFSETS_PX) + 20,
+                     cell * len(LENGTH_FLOOR_ANGLES_DEG) + 20)
+            rods, lines = [], []
+            for r, (ox, oy) in enumerate(LENGTH_FLOOR_OFFSETS_PX):
+                for k, angle in enumerate(LENGTH_FLOOR_ANGLES_DEG):
+                    cx, cy = 10 + cell * (k + 0.5) + ox, 10 + cell * (r + 0.5) + oy
+                    lines.append(sf.straight_centerline(
+                        length * nmpx, shape=shape, nm_per_px=nmpx, angle_deg=float(angle),
+                        center_px=(cx, cy)))
+                    rods.append((cx, cy, angle))
+            tag = f"w{target:g}_l{length}"
+            bundle = out / f"{tag}.b2z"
+            if not bundle.is_file():
+                scan = sf.render_scan(lines, shape=shape, nm_per_px=nmpx,
+                                      fiber_diameter_nm=sweep.FIBER_DIAMETER_NM,
+                                      tip_radius_nm=sweep.TIP_RADIUS_NM, noise_nm=0.05,
+                                      seed=1, **sweep.BACKGROUND)
+                txt = sf.write_afm_text(scan, str(out / f"{tag}.txt"))
+                process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                             scan_size_source="manual", output_dir=str(out))
+            # A scan where nothing was traced records no apparent width and so
+            # no floor; the floor of the width is taken from the other scans.
+            # 何も追跡されなかった走査は見かけ幅を記録せず下限も持たない。その幅の
+            # 下限は他の走査から取る。
+            floor_nm = measure.length_floor_nm(str(bundle))
+            if floor_nm is not None:
+                floors.append(floor_nm / nmpx)
+            result = measure.measure_bundle(str(bundle))
+            kept = 0
+            for cx, cy, angle in rods:
+                ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+                # The axis on the bundle grid: synthetic coordinates less 0.5 for
+                # the pixel centre and 1 for the calibrator's [1:, 1:] crop.
+                # バンドル格子上の軸。合成座標から画素中心の 0.5 と較正の [1:, 1:] の 1 を引く。
+                x0, y0 = cx - 1.5, cy - 1.5
+                total = 0.0
+                for f, s in zip(result.fibers, result.stats):
+                    x = np.asarray(f.xtrack, float) + float(f.data[0]) - x0
+                    y = np.asarray(f.ytrack, float) + float(f.data[1]) - y0
+                    on = ((np.abs(-x * uy + y * ux) < 3.0)
+                          & (np.abs(x * ux + y * uy) < length / 2 + 2 * target))
+                    if x.size and on.mean() > 0.5:
+                        total += s.length_nm / nmpx
+                        widths.append(s.width_nm / nmpx)
+                if total > 0:
+                    kept += 1
+                    rows.append((length, total))
+            kept_by_length[length] = kept
+        floor = float(np.median(floors))
+        n = values["fibers_per_scan"]
+        always = [L for L in LENGTH_FLOOR_LENGTHS_PX
+                  if all(kept_by_length[m] == n for m in LENGTH_FLOOR_LENGTHS_PX if m >= L)]
+        key = f"w{target:g}"
+        values[f"{key}.measured_width_px"] = float(np.median(widths))
+        values[f"{key}.floor_px"] = floor
+        values[f"{key}.shortest_always_kept_px"] = min(always) if always else None
+        values[f"{key}.longest_with_loss_px"] = max(
+            (L for L in LENGTH_FLOOR_LENGTHS_PX if kept_by_length[L] < n), default=None)
+        values[f"{key}.lost_at_or_above_floor"] = sum(
+            n - kept_by_length[L] for L in LENGTH_FLOOR_LENGTHS_PX if L >= floor)
+        values[f"{key}.longest_measured_below_floor_px"] = max(
+            (m for L, m in rows if L < floor), default=None)
+    values["lost_at_or_above_floor"] = sum(
+        values[f"w{t:g}.lost_at_or_above_floor"] for t in LENGTH_FLOOR_WIDTHS_PX)
+    return values
+
+
+# Kink thresholds re-applied to the stored bends of a default analysis.
+# 既定の解析の保存した折れに当て直すキンクのしきい値。
+REAPPLIED_KINK_THRESHOLDS_DEG = (140.0, 160.0, 170.0)
+
+
+@experiment(
+    "weak_bend_reapply",
+    ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
+    "On the three bundled scans analyzed at the defaults and again at each threshold in "
+    "REAPPLIED_KINK_THRESHOLDS_DEG: the bends stored below the default threshold, and, "
+    "for each threshold, the kinks measure_bundle selects from the default bundle with "
+    "kink_threshold_deg against those of the analysis at that threshold -- how many "
+    "fibers carry the same kink points, how many kinks there are, how many of the kinks "
+    "at the same points read a different angle (by more than 0.01 degree), the "
+    "largest such difference, and how many fibers carry the same unjudged bends.",
+)
+def weak_bend_reapply() -> dict:
+    import numpy as np
+    import kink_reference_score as krs
+    from lib import measure
+    from lib.blosc2_io import load_bundle
+    from lib.pipeline import ProcParams, process_file
+
+    def scan_bundle(name, threshold):
+        cache = cache_dir(f"weak_bend_reapply_{threshold:g}")
+        cache.mkdir(parents=True, exist_ok=True)
+        txt = str(ROOT / krs.SCANS[name])
+        bundle = cache / (Path(txt).stem + ".b2z")
+        if not bundle.is_file():
+            bundle = Path(process_file(txt, ProcParams(kinkangle_deg=threshold),
+                                       output_dir=str(cache)).bundle_path)
+        return str(bundle)
+
+    def kinks(result):
+        # A kink is identified by the skeleton pixel it is stored at.
+        # キンクは、それを保存したスケルトン画素で識別する。
+        out = []
+        for f in result.fibers:
+            def points(indices):
+                idx = np.asarray(indices, dtype=int)
+                xs = np.asarray(f.skeleton_xtrack)[idx] + int(f.data[0])
+                ys = np.asarray(f.skeleton_ytrack)[idx] + int(f.data[1])
+                return tuple(zip(xs.tolist(), ys.tolist()))
+            out.append((points(f.kink_indices),
+                        np.degrees(np.asarray(f.kink_angles, float)),
+                        points(f.unjudged_indices)))
+        return out
+
+    values: dict = {}
+    default = ProcParams().kinkangle_deg
+    for name in krs.SCANS:
+        base = scan_bundle(name, default)
+        values[f"{name}.stored_kinks"] = int(load_bundle(base, keys=["ka"])["ka"].size)
+        values[f"{name}.stored_weak"] = int(load_bundle(base, keys=["we"])["we"].size)
+        for threshold in REAPPLIED_KINK_THRESHOLDS_DEG:
+            # Pixel sizes play no part in which bends are kinks, so a unit scale
+            # is passed for the scans that record none.
+            # どの折れがキンクかに画素サイズは関わらないため、記録の無い走査には
+            # 単位スケールを渡す。
+            direct = kinks(measure.measure_bundle(scan_bundle(name, threshold), scale_um=1.0))
+            again = kinks(measure.measure_bundle(base, scale_um=1.0,
+                                                 kink_threshold_deg=threshold))
+            same = [a[0] == b[0] for a, b in zip(direct, again)]
+            diffs = [np.abs(a[1] - b[1]) for (a, b), s in zip(zip(direct, again), same)
+                     if s and a[1].size]
+            diffs = np.concatenate(diffs) if diffs else np.zeros(0)
+            key = f"{name}.t{threshold:g}"
+            values[f"{key}.fibers"] = len(direct)
+            values[f"{key}.same_points"] = int(sum(same)) if len(direct) == len(again) else None
+            values[f"{key}.kinks_direct"] = int(sum(len(a[0]) for a in direct))
+            values[f"{key}.kinks_reapplied"] = int(sum(len(b[0]) for b in again))
+            values[f"{key}.angle_changed"] = int((diffs > 0.01).sum())
+            values[f"{key}.angle_change_max_deg"] = float(diffs.max()) if diffs.size else 0.0
+            values[f"{key}.same_unjudged"] = int(sum(a[2] == b[2] for a, b in zip(direct, again)))
+    for t in REAPPLIED_KINK_THRESHOLDS_DEG:
+        values[f"all.t{t:g}.fibers"] = sum(values[f"{n}.t{t:g}.fibers"] for n in krs.SCANS)
+        values[f"all.t{t:g}.same_points"] = sum(values[f"{n}.t{t:g}.same_points"] or 0
+                                                for n in krs.SCANS)
+        values[f"all.t{t:g}.kinks"] = sum(values[f"{n}.t{t:g}.kinks_direct"] for n in krs.SCANS)
+        values[f"all.t{t:g}.angle_changed"] = sum(values[f"{n}.t{t:g}.angle_changed"]
+                                                  for n in krs.SCANS)
+        values[f"all.t{t:g}.angle_change_max_deg"] = max(
+            values[f"{n}.t{t:g}.angle_change_max_deg"] for n in krs.SCANS)
+        values[f"all.t{t:g}.same_unjudged"] = sum(values[f"{n}.t{t:g}.same_unjudged"]
+                                                  for n in krs.SCANS)
+    values["all.stored_weak"] = sum(values[f"{n}.stored_weak"] for n in krs.SCANS)
+    values["all.stored_kinks"] = sum(values[f"{n}.stored_kinks"] for n in krs.SCANS)
+    return values
+
+
+@experiment(
+    "weak_bend_noise",
+    ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
+    "The kink-free families of scripts/kink_rule_sweep.py (straight, arc of 60 degrees, "
+    "sine) at apparent widths 5, 8 and 16 px, pixel noise 0.05 and 0.15 nm and seeds 1 "
+    "and 2, analyzed at the defaults; every traced line is judged with the search floor "
+    "lowered to 1 degree, and the excess turning of every bend found where kinks are "
+    "judged is pooled: its 95th and 99th percentiles, and how many bends per micrometre "
+    "of contour reach 10, 20 and 30 degrees.",
+)
+def weak_bend_noise() -> dict:
+    import numpy as np
+    import kink_rule_sweep as sweep
+    import synthetic_fibers as sf
+    from lib import kink_detector as kd
+    from lib import measure
+    from lib.kink_detector import KinkDetector
+    from lib.pipeline import ProcParams, process_file
+
+    out = cache_dir("weak_bend_noise")
+    out.mkdir(parents=True, exist_ok=True)
+    excess, length_um = [], 0.0
+    for w_px in (5.0, 8.0, 16.0):
+        nmpx = sweep.APPARENT_WIDTH_NM / w_px
+        shape = sweep._shape_for(nmpx)
+        for noise in (0.05, 0.15):
+            for seed in (1, 2):
+                for fam, (lines, _interior) in sweep.families(nmpx, shape).items():
+                    if fam.startswith("kink"):
+                        continue
+                    tag = f"W{w_px:g}_n{noise:.2f}_s{seed}_{fam}"
+                    bundle = out / f"{tag}.b2z"
+                    if not bundle.is_file():
+                        scan = sf.render_scan(lines, shape=shape, nm_per_px=nmpx,
+                                              fiber_diameter_nm=sweep.FIBER_DIAMETER_NM,
+                                              tip_radius_nm=sweep.TIP_RADIUS_NM,
+                                              noise_nm=noise, seed=seed, **sweep.BACKGROUND)
+                        txt = sf.write_afm_text(scan, str(out / f"{tag}.txt"))
+                        process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                                     scan_size_source="manual", output_dir=str(out))
+                    result = measure.measure_bundle(str(bundle))
+                    with patched(kd, WEAK_BEND_FLOOR_DEG=1.0):
+                        detector = KinkDetector()
+                        for f, s in zip(result.fibers, result.stats):
+                            x = np.asarray(f.xtrack, float) + float(f.data[0])
+                            y = np.asarray(f.ytrack, float) + float(f.data[1])
+                            judged = detector.judge_line(x, y, f.width_px)
+                            excess += list(np.degrees(judged.kink_excess))
+                            excess += list(np.degrees(judged.weak_excess))
+                            length_um += s.length_nm / 1000.0
+    excess = np.asarray(excess)
+    values = {"bends": int(excess.size), "contour_um": length_um,
+              "excess_p95_deg": float(np.percentile(excess, 95)),
+              "excess_p99_deg": float(np.percentile(excess, 99))}
+    for level in (10, 20, 30):
+        values[f"per_um_at_least_{level}"] = float((excess >= level).sum() / length_um)
+    return values
+
+
+@experiment(
+    "kink_reference_human",
+    ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
+    "Score the kink rule at the defaults against the kinks two people marked on the "
+    "three bundled scans (docs/data/human_kink_marks.csv), by the procedure of "
+    "scripts/kink_reference_score.py: against each person's clear marks, and against "
+    "the marks both called clear, every other mark then counting as ambiguous. Two "
+    "people's marks are the same place when paired one to one, nearest first, within "
+    "the scan's median apparent width. A missed mark is sorted by the first test it "
+    "passes: no centerline within W, within the end margin of its centerline, within "
+    "W of the image edge, within 2 W of a branch point, within 1.5 W of another clear "
+    "mark, otherwise elsewhere.",
+)
+def kink_reference_human() -> dict:
+    import numpy as np
+    import kink_reference_score as krs
+    from lib.kink_detector import END_MARGIN_WIDTHS, KinkDetector
+
+    categories = ("no_centerline", "near_end", "near_edge", "near_branch", "near_mark",
+                  "elsewhere")
+
+    def category(mark, lines, fibers, bp_xy, shape, clear):
+        best = (None, None, math.inf)
+        for i, line in enumerate(lines):
+            dist = np.hypot(line[:, 0] - mark["x"], line[:, 1] - mark["y"])
+            j = int(np.argmin(dist))
+            if dist[j] < best[2]:
+                best = (i, j, float(dist[j]))
+        fi, pi, dist = best
+        w = float(fibers[fi].width_px)
+        if dist > w:
+            return "no_centerline"
+        line = lines[fi]
+        s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+        if min(s[pi], s[-1] - s[pi]) < END_MARGIN_WIDTHS * w:
+            return "near_end"
+        h, wd = shape
+        if min(mark["x"], mark["y"], wd - 1 - mark["x"], h - 1 - mark["y"]) <= w:
+            return "near_edge"
+        if bp_xy.size and np.min(np.hypot(bp_xy[:, 0] - mark["x"], bp_xy[:, 1] - mark["y"])) <= 2 * w:
+            return "near_branch"
+        if any(o is not mark and math.hypot(o["x"] - mark["x"], o["y"] - mark["y"]) <= 1.5 * w
+               for o in clear):
+            return "near_mark"
+        return "elsewhere"
+
+    def add(values, prefix, counts):
+        for key, n in counts.items():
+            values[f"{prefix}.{key}"] = values.get(f"{prefix}.{key}", 0) + n
+
+    human = krs.load_human_reference()
+    ai = krs.load_reference()
+    cache = str(cache_dir("kink_reference_half_max_025w"))
+    values: dict = {}
+    for name in krs.SCANS:
+        image, fibers = krs.prepare_scan(name, cache, krs.ProcParams())
+        kinks, unjudged = krs.detect(fibers, KinkDetector())
+        w = float(np.median([f.width_px for f in fibers]))
+        lines = [np.column_stack([np.asarray(f.xtrack, float) + float(f.data[0]),
+                                  np.asarray(f.ytrack, float) + float(f.data[1])]) for f in fibers]
+        bp_xy = np.argwhere(np.asarray(image.bp) > 0)[:, ::-1].astype(float)
+        shape = np.asarray(image.calibrated_image).shape
+        a, b = human[name]["A"], human[name]["B"]
+        values[f"{name}.width_px"] = w
+        values[f"{name}.detections"] = len(kinks)
+        values["all.detections"] = values.get("all.detections", 0) + len(kinks)
+
+        def rule_against(refs):
+            clear = [r for r in refs if r["kind"] == "clear"]
+            c = krs.score(refs, kinks, unjudged)
+            out = {k: c[k] for k in ("ref", "found", "displaced", "merged", "missed", "false",
+                                     "exempt", "unjudged_on_clear")}
+            out["ambiguous"] = len(refs) - len(clear)
+            cats = [category(r, lines, fibers, bp_xy, shape, clear) for r in c["missed_list"]]
+            out.update({f"missed_{k}": cats.count(k) for k in categories})
+            return out
+
+        pairs = krs.match_marks(a, b, w)
+        both_clear = {(i, j) for i, j, _d in pairs
+                      if a[i]["kind"] == "clear" and b[j]["kind"] == "clear"}
+        kinds_differ = sum(a[i]["kind"] != b[j]["kind"] for i, j, _d in pairs)
+        paired_a = {i for i, _j, _d in pairs}
+        paired_b = {j for _i, j, _d in pairs}
+        clear_a = [r for r in a if r["kind"] == "clear"]
+        clear_b = [r for r in b if r["kind"] == "clear"]
+        agreement = dict(
+            same_place=len(pairs), both_clear=len(both_clear), kinds_differ=kinds_differ,
+            both_ambiguous=len(pairs) - len(both_clear) - kinds_differ,
+            only_a=len(a) - len(paired_a), only_b=len(b) - len(paired_b),
+            clear_pairs=len(krs.match_marks(clear_a, clear_b, w)),
+            clear_a=len(clear_a), clear_b=len(clear_b))
+        consensus = [dict(kind="clear" if (i, j) in both_clear else "ambiguous",
+                          x=(a[i]["x"] + b[j]["x"]) / 2, y=(a[i]["y"] + b[j]["y"]) / 2)
+                     for i, j, _d in pairs]
+        consensus += [dict(kind="ambiguous", x=r["x"], y=r["y"])
+                      for i, r in enumerate(a) if i not in paired_a]
+        consensus += [dict(kind="ambiguous", x=r["x"], y=r["y"])
+                      for j, r in enumerate(b) if j not in paired_b]
+        ai_clear = [r for r in ai[name] if r["kind"] == "clear"]
+
+        def covered(marks, others):
+            return sum(any(math.hypot(m["x"] - o["x"], m["y"] - o["y"]) <= w for o in others)
+                       for m in marks)
+
+        ai_counts = dict(clear=len(ai_clear), by_a=covered(ai_clear, clear_a),
+                         by_b=covered(ai_clear, clear_b),
+                         by_both=covered(ai_clear, [r for r in consensus if r["kind"] == "clear"]))
+        for group, counts in (("A", rule_against(a)), ("B", rule_against(b)),
+                              ("both", rule_against(consensus)), ("agree", agreement),
+                              ("ai", ai_counts)):
+            add(values, f"{name}.{group}", counts)
+            add(values, f"all.{group}", counts)
+    for scope in (*krs.SCANS, "all"):
+        agree = lambda key: values[f"{scope}.agree.{key}"]  # noqa: E731
+        values[f"{scope}.agree.clear_dice"] = (
+            2 * agree("clear_pairs") / (agree("clear_a") + agree("clear_b")))
+    return values
+
+
+@experiment(
+    "kink_neighbour_flanks",
+    ["lib/pipeline.py", "lib/measure.py", "lib/kink_detector.py", "lib/centerline.py"],
+    "At each kink both people called clear on the three bundled scans (the consensus "
+    "marks of kink_reference_human), how far each flank turns over its length W in the "
+    "window's sense, read at the position of the largest window turning within W/2 of "
+    "the mark on the nearest centerline, and whether the rule at the defaults reports a "
+    "bend within W of the mark. Marks with no centerline within W, or whose position "
+    "lies within the end margin, are counted apart. A flank turns the same way, or the "
+    "other way, when it turns by more than 10 degrees in that sense.",
+)
+def kink_neighbour_flanks() -> dict:
+    import numpy as np
+    import kink_reference_score as krs
+    import lib.kink_detector as kd
+
+    level = 10.0
+    human = krs.load_human_reference()
+    cache = str(cache_dir("kink_reference_half_max_025w"))
+    keys = ("both_same", "one_other", "otherwise")
+    values: dict = {"marks": 0, "no_centerline": 0, "near_end": 0}
+    for key in keys:
+        values[key] = 0
+        values[f"{key}_found"] = 0
+    for scan in krs.SCANS:
+        image, fibers = krs.prepare_scan(scan, cache, krs.ProcParams())
+        w_med = float(np.median([f.width_px for f in fibers]))
+        a, b = human[scan]["A"], human[scan]["B"]
+        pairs = krs.match_marks(a, b, w_med)
+        clear = [dict(x=(a[i]["x"] + b[j]["x"]) / 2, y=(a[i]["y"] + b[j]["y"]) / 2)
+                 for i, j, _d in pairs if a[i]["kind"] == "clear" and b[j]["kind"] == "clear"]
+        kinks, _unjudged = krs.detect(fibers, kd.KinkDetector())
+        lines = [np.column_stack([np.asarray(f.xtrack, float) + float(f.data[0]),
+                                  np.asarray(f.ytrack, float) + float(f.data[1])]) for f in fibers]
+        for mark in clear:
+            values["marks"] += 1
+            best = (None, None, math.inf)
+            for k, line in enumerate(lines):
+                dist = np.hypot(line[:, 0] - mark["x"], line[:, 1] - mark["y"])
+                j = int(np.argmin(dist))
+                if dist[j] < best[2]:
+                    best = (k, j, float(dist[j]))
+            k, j, dist = best
+            width = float(fibers[k].width_px)
+            if dist > width:
+                values["no_centerline"] += 1
+                continue
+            line = lines[k]
+            orig, s_arc, length, sm, heading = kd._heading_profile(line[:, 0], line[:, 1], width)
+            c, f = kd._CORE_WIDTHS * width, kd._FLANK_WIDTHS * width
+            q0 = float(s_arc[min(int(np.searchsorted(orig, j)), len(s_arc) - 1)])
+            margin = kd.END_MARGIN_WIDTHS * width
+            if q0 < margin or q0 > length - margin:
+                values["near_end"] += 1
+                continue
+            grid = sm[(np.abs(sm - q0) <= width / 2) & (sm >= c) & (sm <= length - c)]
+            core = np.interp(grid + c, sm, heading) - np.interp(grid - c, sm, heading)
+            q = float(grid[int(np.argmax(np.abs(core)))])
+            sense = np.sign(np.interp(q + c, sm, heading) - np.interp(q - c, sm, heading))
+            front = math.degrees(sense * (np.interp(q - c, sm, heading)
+                                          - np.interp(max(sm[0], q - c - f), sm, heading)))
+            back = math.degrees(sense * (np.interp(min(sm[-1], q + c + f), sm, heading)
+                                         - np.interp(q + c, sm, heading)))
+            if front > level and back > level:
+                key = "both_same"
+            elif min(front, back) < -level:
+                key = "one_other"
+            else:
+                key = "otherwise"
+            found = any(math.hypot(kk["x"] - mark["x"], kk["y"] - mark["y"]) <= kk["w"]
+                        for kk in kinks)
+            values[key] += 1
+            values[f"{key}_found"] += int(found)
     return values
 
 

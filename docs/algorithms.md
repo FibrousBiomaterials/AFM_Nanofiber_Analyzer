@@ -63,8 +63,8 @@ record is required by the project's development rules (`AGENTS.md`).
 
 | Quantity | Unit | Notes |
 |---|---|---|
-| Height | nanometres (nm) | The loader converts to nm; every height threshold below is an absolute nm value on the **background-corrected** image, where the substrate sits at 0<!--n:definition--> nm. |
-| In-plane distance | pixels (px) in the stages, physical lengths (nm or µm) in the results | The stages are deliberately pixel-based, and the pixel size enters only at measurement time. The exception is ridge recovery (recovering missed fibers, §2.6, off by default), whose settings are in nm. The same pixel setting is a different physical length at a different scan size (worked example in §5). |
+| Height | nanometres (nm) | The loader converts to nm; every height threshold below that is set in nm (`global_threshold`, `low_threshold`, `bp_height` and others) is an absolute nm value on the **background-corrected** image, where the substrate sits at 0<!--n:definition--> nm. The height conditions of loop collapse (§3.4) and terminal-hook trimming (§3.6) are not nm values but ratios to a fiber height (that of the ridge around the loop, or of the fiber body beyond the hook). |
+| In-plane distance | pixels (px) in the stages, physical lengths (nm or µm) in the results | The stages are deliberately pixel-based, and the pixel size enters only at measurement time. The exception is ridge recovery (recovering missed fibers, §2.6, off by default), whose settings are in nm. Centerline placement and kink judgement (§4.2, §4.3) also use the ratio of the Y to the X pixel size, derived from the recorded scan range ("Physical geometry" in §4.2); they use only the ratio, and measure lengths in X pixels. The same pixel setting is a different physical length at a different scan size (worked example in §5). |
 | Angles | radians inside kink detection, degrees in the parameter file | `pipeline.build_stages` converts `kinkangle_deg` to radians when it constructs `KinkDetector`. |
 | Array indexing (for code readers) | `image[row, column]`, i.e. `[y, x]` | Several helpers return `np.where` output, where the first array is the row index. |
 
@@ -232,7 +232,8 @@ background estimate is not disturbed by the tilt. Each method estimates the
 background differently: `trendfill` fills the fiber pixels with the values of
 the surrounding background (the fill, §1.3), `tophat` traces the image from
 below with a disk larger than the fibers (the opening, §1.4), and `spline1d`
-joins the background points of each row or column with a smooth curve (§1.5).
+fills the fiber pixels of each row or column from that line's background points
+(§1.5).
 Why the tilt gets in the way is explained in each of those sections. The
 fitting is done by
 `BGCalibrator._fit_trend_surface`.
@@ -434,7 +435,9 @@ marked right up to the edge.
 - **Pattern 2<!--n:label--> — `[+1, -1]`**: a sharp ridge with no resolved flat crest.
   Accepted when the span exceeds `noise_detect_factor` (default 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> pixels); this
   condition rejects short steps, spans of 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> pixels or less by default, as
-  noise.
+  noise. A shorter span is still accepted when its mark lines up with the
+  other marks of the same scan direction into an object longer than
+  `noise_detect_factor` (explained below the code).
 
 Pattern 1<!--n:label--> has no lower bound on length like that of pattern 2<!--n:label-->, so it also fires
 on small noise steps; the small marks it leaves are removed in Step 2<!--n:label--> as
@@ -473,12 +476,14 @@ left unmarked.
 In the code, `l_arr` holds the value of each run and `arg_arr` the index where
 it starts. Pattern 1<!--n:label--> is accepted when the zero run is shorter than
 `fiber_detect_factor`, and pattern 2<!--n:label--> when the distance from the start of the +1<!--n:label-->
-run to the start of the run after the −1<!--n:label--> run exceeds `noise_detect_factor`. The
-Y pass is the same code with rows and columns swapped:
+run to the start of the run after the −1<!--n:label--> run exceeds `noise_detect_factor`; a
+pattern-2<!--n:label--> mark with a shorter span goes to `short_x` instead. The Y pass is the
+same code with rows and columns swapped:
 
 ```python
 # source: lib/bg_calibrator.py::BGCalibrator._extract_fiber
 tri_difx_fill = np.zeros(tri_difx.shape)
+short_x = np.zeros(tri_difx.shape, dtype=bool)
 for j in range(tri_difx.shape[0]):
     row = tri_difx[j, :]
     change_pos = np.where(np.diff(row) != 0)[0]
@@ -495,28 +500,79 @@ for j in range(tri_difx.shape[0]):
     gap1_ok = (arg_arr[2:-1] - arg_arr[1:-2]) < self.fiber_detect_factor
     for vi in np.where(mask1 & gap1_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 3] - 1] = 1
-    mask2 = (l_arr[:-3] == 1) & (l_arr[1:-2] == -1)
-    gap2_ok = (arg_arr[2:-1] - arg_arr[:-3]) > self.noise_detect_factor
+    mask2 = (l_arr[:-2] == 1) & (l_arr[1:-1] == -1)
+    gap2_ok = (arg_arr[2:] - arg_arr[:-2]) > self.noise_detect_factor
     for vi in np.where(mask2 & gap2_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = 1
+    for vi in np.where(mask2 & ~gap2_ok)[0]:
+        short_x[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = True
+...
+tri_difx_fill[self._lined_up_marks(tri_difx_fill, short_x)] = 1
+tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 ```
+
+The span test of pattern 2<!--n:label--> measures a ridge along the scan line, and that is
+the ridge's width only when the ridge crosses the line at right angles. A
+fiber narrower than `noise_detect_factor` pixels that runs along the other axis
+is crossed that way by every scan line. When its crest falls on a pixel rather
+than between two, no flat run separates the rise from the fall, so pattern 1<!--n:label-->
+does not match either, and the span test alone would leave the whole fiber
+unmarked; its height would then be subtracted with the background. A fiber at
+a few degrees from the axis meets the same condition along every stretch where
+its crest passes over pixel centres. `_lined_up_marks` therefore measures the
+object the short marks form instead of each line's span: a short mark is kept
+when its 8<!--n:literal in the quoted code-->-connected component, taken together with the other marks of the same
+scan direction, has a largest extent (maximum Feret diameter,
+`segmenter._max_extent_px`) above `noise_detect_factor`. The marks of a narrow
+fiber continue along the fiber and pass, whatever its direction; an isolated
+short mark, which is what a noise step leaves, is still rejected by the same
+length. How the fibers along the axes fare is in
+[Evaluation on particular data](validation.md) §1.12.
+
+```python
+# source: lib/bg_calibrator.py::BGCalibrator._lined_up_marks
+keep = np.zeros(short.shape, dtype=bool)
+if not short.any():
+    return keep
+union = ((fill > 0) | short).astype(np.uint8)
+n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(union, connectivity=8)
+limit = self.noise_detect_factor
+accepted = np.zeros(n_cc, dtype=bool)
+for k in np.unique(labels[short]):
+    w = stats[k, cv2.CC_STAT_WIDTH]
+    h = stats[k, cv2.CC_STAT_HEIGHT]
+    if max(w, h) > limit:
+        accepted[k] = True
+    elif np.hypot(w, h) > limit:
+        x0 = stats[k, cv2.CC_STAT_LEFT]
+        y0 = stats[k, cv2.CC_STAT_TOP]
+        accepted[k] = _max_extent_px(labels[y0:y0 + h, x0:x0 + w] == k) > limit
+keep[short] = accepted[labels[short]]
+return keep
+```
+
+The bounding box decides most components without the Feret diameter: a box
+with a side longer than the limit holds a longer extent, and a box whose
+diagonal is not longer cannot.
 
 #### Step 2 — Clean and dilate the mask
 
 In `_bg_generate`, two corrections are applied before the mask is used:
 
-**Removing false detections from noise.** Both patterns of Step 1<!--n:label-->
-(+1<!--n:label--> → 0<!--n:label--> → −1<!--n:label--> and +1<!--n:label--> → −1<!--n:label-->) also fire on noise features a few
+**Removing false detections from noise.** The patterns of Step 1<!--n:label-->
+(+1<!--n:label--> → 0<!--n:label--> → −1<!--n:label--> and +1<!--n:label--> → −1<!--n:label-->) can also fire on noise features a few
 pixels in size, which scatter densely across noisy or wide-field images. Most of
 these small marks come from pattern 1<!--n:label-->. Within one row, pattern 1<!--n:label--> marks at least
 2<!--x:1 + 1 + 1 - 1--> pixels (rise, flat and fall one pixel each, the last pixel left unmarked)
-and pattern 2<!--n:label--> at least
-`noise_detect_factor` pixels. A pattern-2<!--n:label--> mark therefore runs for at least
+and a pattern-2<!--n:label--> mark accepted by its span at least
+`noise_detect_factor` pixels. Such a mark therefore runs for at least
 `noise_detect_factor` (default 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor-->) pixels within a single row, which already
 gives it an area of at least `min_mask_component_area` (default 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area--> pixels,
-explained next). With the two defaults, only pattern 1<!--n:label--> makes components smaller
-than that; the two defaults are both 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters.
-Pattern 2<!--n:label--> makes them too when `noise_detect_factor` is lowered (the stage-class
+explained next). A shorter pattern-2<!--n:label--> mark is kept only as part of an object
+longer than `noise_detect_factor`, which can still have a smaller area when it
+is a thin diagonal; otherwise, with the two defaults, the components smaller
+than that come from pattern 1<!--n:label-->. The two defaults are both 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters.
+Pattern 2<!--n:label--> makes small components too when `noise_detect_factor` is lowered (the stage-class
 constructor default is 2<!--c:lib/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)-->). Components
 smaller than `min_mask_component_area` (default 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area-->, 8<!--n:literal in the quoted code-->-connected) are dropped.
 Without this, the dilation below expands each false positive into a square
@@ -701,8 +757,15 @@ instead of returning the wrong image.
 ### 1.5 `spline1d` — for line-noise-dominated scans
 
 `_call_spline1d` reuses `trendfill`'s fiber mask, then fills each line
-independently with a 1<!--n:definition-->-D B-spline (a smooth curve through the points) of degree `spline1d_degree` (default 2<!--c:lib/pipeline.py::ProcParams.spline1d_degree-->),
-along the axis named by `spline1d_axis`. With `'x'` a line is one image
+independently with a 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:lib/pipeline.py::ProcParams.spline1d_degree-->),
+along the axis named by `spline1d_axis` (the cases filled with straight lines
+instead are given below). Where the spline is used, it is not a curve forced
+through the points but a smooth curve passing near them (a smoothing spline):
+the code calls pandas' `interpolate(method='spline')`, which hands the line to
+`scipy.interpolate.UnivariateSpline` without a smoothing factor `s`, so scipy's
+default (the number of points) applies and the curve can deviate from the
+points. Only the hole pixels are filled; at this step the background pixels
+keep their values. With `'x'` a line is one image
 **row**; with `'y'` it is one **column**. Each line is filled from its own
 samples only, so the filled background keeps the level specific to that line.
 In the usual geometry, where the rows are the fast-scan axis, an `'x'` line is
@@ -807,7 +870,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 | `bg_method` | Use when | What it computes |
 |---|---|---|
 | `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The fiber mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
-| `tophat` | When the fiber mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). | No fiber mask: only the trend fit, the opening, and the smoothing. |
+| `tophat` | When the fiber mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). | No fiber mask: only the trend fit, the opening, and the smoothing. |
 | `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per line. |
 
 A stored parameter file that selects a method no longer available
@@ -950,19 +1013,23 @@ Fibers do; contamination particles and tip artefacts do not.
   of them, so skipping the test did not change the result
   ([Evaluation on particular data](validation.md) §2.6). A large non-linear
   object, such as a big contamination blob, is still kept untested.
-- Components whose bounding box is smaller than `h_length` (default 20<!--c:lib/pipeline.py::ProcParams.h_length--> px) in
-  both dimensions are removed: they cannot contain a line of the required
-  length (`h_length` has a second role in the next item, explained at the end
-  of this section).
-- Otherwise the component's bounding box is Canny-edged (Canny's method is the
-  standard way to extract an image's edges) and run through a Hough line
-  transform. The Hough transform describes a straight line by two numbers, its
-  distance from the origin and the angle of its tilt, and counts, for every
-  candidate straight line, the
-  edge points lying on it; that count is the line's "votes", and a line with
-  many votes (a Hough peak) has many of the outline's points on it. Every line
-  with at least `h_length` votes is taken, and their votes are summed. The
-  score is
+- Components whose largest extent is shorter than `h_length` (default 20<!--c:lib/pipeline.py::ProcParams.h_length--> px)
+  are removed: they cannot contain a line of the required length. The largest
+  extent (`_max_extent_px`, the maximum Feret diameter) is the longest distance
+  between two corners of the component's pixels. It is used rather than the
+  sides of the bounding box because a bounding box is axis-aligned: for a
+  component lying diagonally its sides are up to $\sqrt{2}$ times shorter than
+  the component, so the same shape would pass or fail depending on its angle.
+- Otherwise the component's bounding box, with a one-pixel margin added, is
+  Canny-edged (Canny's method is the standard way to extract an image's edges)
+  and run through a Hough line transform. The Hough transform describes a
+  straight line by two numbers, its distance from the origin and the angle of
+  its tilt, and counts, for every candidate straight line, the edge points
+  lying on it; that count is the line's "votes", and a line with many votes (a
+  Hough peak) has many of the outline's points on it. Lines longer than
+  `h_length` are taken (how votes are read as a length is explained below, and
+  how lines too close to each other are handled at the end of this section),
+  and their votes are summed. The score is
 
   $$
   s_{\text{ratio}} = \frac{\sum \text{Hough peak accumulator votes}}{\sum \text{edge pixels}}
@@ -983,17 +1050,49 @@ empty and neighbouring objects land inside it often; cropping the whole mask
 let their outlines enter both sides of the $s_{\text{ratio}}$ fraction, and a
 component's verdict could turn on what happened to lie near it.
 
-The crop is the bounding box itself, with no margin around it.
-`skimage.feature.canny` does not mark the outermost pixels of an image as edges,
-so the parts of a component's border that lie on the sides of its bounding box
-are not counted as outline. A band running straight along the rows or columns
-has both of its long borders on the sides of the box; no long line is then
-found, $s_{\text{ratio}} = 0$, and the band is removed although it is
-straight, if its area is below 1000<!--n:literal in the quoted code--> pixels. This runs against the filter's purpose,
-which is to keep line-like shapes. Short fiber pieces running close to the rows
-or columns, whose border lies largely on the sides of the box, are the most
-likely to be removed, so what survives can be biased by fiber orientation. Bent
-or kinked fiber pieces, whose outline does not follow long straight lines, also
+The largest extent is the longest distance between two vertices of the convex
+hull of the corners of the component's pixels:
+
+```python
+# source: lib/segmenter.py::_max_extent_px
+ys, xs = np.nonzero(mask)
+corners = np.concatenate(
+    [np.column_stack((xs + dx, ys + dy)) for dx in (0, 1) for dy in (0, 1)]
+).astype(np.float32)
+hull = cv2.convexHull(corners).reshape(-1, 2).astype(float)
+gaps = hull[:, None, :] - hull[None, :, :]
+return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
+```
+
+The crop is padded with a margin of one empty pixel on every side
+(`np.pad(target, 1)`). `skimage.feature.canny` does not mark the outermost
+pixels of an image as edges, so without the margin the parts of a component's
+border that lie on the sides of its bounding box would not be counted as
+outline. A band running straight along the rows or columns has both of its long
+borders there: without the margin no long line would be found and the band
+would be removed although it is straight.
+
+A line's votes are the number of outline pixels on it, and the number of pixels
+a straight line of a given length holds depends on its angle. A digital line
+along a row or a column has one pixel per pixel of length; one at 45<!--n:definition-->° has one
+pixel per diagonal step, which is $\sqrt{2}$ long. In general a line of length
+$L$ at angle $\theta$ holds $L \max(|\cos\theta|, |\sin\theta|)$ pixels
+(the same factor for the angle `skimage.transform.hough_line` reports, which is
+that of the line's normal). A line is therefore taken when
+
+$$
+\text{votes} > h_{\text{length}} \max(|\cos\theta|, |\sin\theta|),
+$$
+
+that is, when the length its votes amount to exceeds `h_length`, whatever its
+angle. `skimage.transform.hough_line_peaks` is called with the smallest of these
+thresholds, $h_{\text{length}} / \sqrt{2}$ (a line at 45<!--n:definition-->°), and each peak it
+returns is then tested at its own angle. Comparing the votes with `h_length`
+itself would ask a diagonal line to be up to $\sqrt{2}$ times longer than one
+along an axis. How far the verdict on a straight rod still depends on its angle
+is measured in [Evaluation on particular data](validation.md) §2.5.
+
+Bent or kinked fiber pieces, whose outline does not follow long straight lines,
 score low and can be removed when their area is below 1000<!--n:literal in the quoted code--> pixels. What the
 filter removed on the test inputs, real fiber pieces included, is shown in
 [Evaluation on particular data](validation.md) §2.5. An analysis that counts
@@ -1005,42 +1104,52 @@ for i in range(1, n_labels):
     left, top, width, height, area = stats[i]
     if area >= 1000:
         continue
-    if max(width, height) < h_length:
-        out_binary_image[label_image == i] = 0
-        continue
     target = label_image[
         top : top + height, left : left + width
     ] == i
-    target_edge = canny(target, sigma=0, low_threshold=0, high_threshold=1)
+    if _max_extent_px(target) < h_length:
+        out_binary_image[label_image == i] = 0
+        continue
+    target_edge = canny(
+        np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1
+    )
     h, theta, d = hough_line(target_edge)
-    accums, _, _ = hough_line_peaks(
+    accums, angles, _ = hough_line_peaks(
         h, theta, d,
         min_distance=max(1, linegap),
         min_angle=1,
-        threshold=h_length,
+        threshold=h_length / np.sqrt(2),
     )
-    if len(accums) > 0:
-        total_length = float(np.sum(accums))
-    else:
-        total_length = 0.0
+    pixels_per_length = np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
+    long_enough = accums > h_length * pixels_per_length
+    total_length = float(np.sum(accums[long_enough]))
     s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
     self.h_sratio_list.append(s_ratio)
     if s_ratio < h_sratio and np.sum(target) < 1000:
         out_binary_image[label_image == i] = 0
 ```
 
-One further detail: `h_length` plays two roles in this function. In the
-bounding-box test above it is a length in pixels, but it is also passed as the
-Hough peak `threshold` argument, where it acts as a minimum vote count (a proxy
-for line length).
+One further detail: `h_length` is used twice in this function, both times as a
+length in pixels: as the shortest largest extent a component may have, and as
+the length a Hough line must exceed. In the second role the comparison is
+strict — a line whose votes equal the threshold at its angle is not taken —
+which is also how `skimage.transform.hough_line_peaks` applies its own
+`threshold` argument.
 
 `linegap` in the code is an argument of this function with a default of 1<!--c:lib/segmenter.py::Segmenter._remove_nonlinear_objects(linegap)-->
 (`Segmenter.__call__` does not pass it, so the default always applies). In
-`skimage.transform.hough_line_peaks`, the argument min_distance is how far
-apart, in steps of the distance from the origin, two picked lines must be, and
-min_angle how far apart in steps of the angle. Both are one step, so lines
-differing only slightly in position or tilt are picked as separate peaks; this
-is also why $s_{\text{ratio}} > 1$ can occur.
+`skimage.transform.hough_line_peaks`, the arguments min_distance and min_angle
+give how close two lines may be and still count as separate peaks, in steps of
+the distance from the origin and in steps of the angle. First, only a line with
+the most votes within ±min_distance distance steps and ±min_angle angle steps
+of itself becomes a candidate. Candidates are then picked in order of their
+votes, and once one is picked, no candidate within the same range of it is
+picked. Both are 1<!--n:literal in the quoted code--> step here, so of lines lying within
+1<!--n:literal in the quoted code--> step of one another in both distance and angle, at most
+1<!--n:count--> is picked, while a line 2<!--x:1 + 1--> or more steps away in either one can be
+picked as a separate peak even when it differs only slightly in position or
+tilt; this is also why
+$s_{\text{ratio}} > 1$ can occur.
 
 ### 2.4 Weak-connection cleanup (off by default)
 
@@ -1069,9 +1178,14 @@ return out_binary_image
 ### 2.5 Height filter
 
 `remove_low_component` removes any component whose **maximum** height over the
-calibrated image is below `low_threshold` (default 1.8<!--c:lib/pipeline.py::ProcParams.low_threshold--> nm). Using the maximum
-rather than the mean is what lets a genuine thin fiber survive while a broad
-low smear is discarded.
+calibrated image is below `low_threshold` (default 1.8<!--c:lib/pipeline.py::ProcParams.low_threshold--> nm). A component is kept
+as soon as one of its pixels reaches `low_threshold`, so the test asks how high
+the component rises at its highest point, not how high it is along its length.
+A low strand that lies in the same component as a fiber reaching the threshold,
+or whose component also holds a particle reaching it, is therefore kept with
+that fiber or particle, while a component that stays below `low_threshold` everywhere is removed
+whatever its shape. What the filter removes from the bundled scans is described
+in [Evaluation on particular data](validation.md) §2.7.
 
 ```python
 # source: lib/segmenter.py::Segmenter.remove_low_component
@@ -1111,7 +1225,8 @@ when the scan size is recorded, for example in the input file.
    components that do not touch the existing mask at all would discard such a
    fiber whole — and the longer a fiber, the more likely it touches.
 4. Surviving components are kept when their skeleton's pixel count times the
-   pixel size reaches `ridge_min_length_nm` (default 100<!--c:lib/pipeline.py::ProcParams.ridge_min_length_nm--> nm).
+   pixel size reaches `ridge_min_length_nm` (default 100<!--c:lib/pipeline.py::ProcParams.ridge_min_length_nm--> nm). The default is an
+   empirical choice that no evaluation supports.
 
 The Frangi filter is isotropic: one scale is one width in pixels in every
 direction. On a scan whose X and Y pixel sizes differ, it would therefore look
@@ -1297,7 +1412,7 @@ Figure 1<!--n:label-->: a synthetic height image of a fiber that crosses the who
 angle and leaves through the top and the bottom edge (the whole image is shown;
 the blue line is the image edge). From the left: the height and the mask edge
 ("height and mask edge"), the result thinned without padding (`plain`), and the
-result thinned with padding (`padded`). Yellow is the mask edge, red the
+result thinned with padding (`padded`). Green is the mask edge, red the
 skeleton. For illustration, the mask in this figure is the pixels higher than
 half the fiber height (the real binarization uses the thresholds of §2). In
 `plain` both ends of the line bend toward a corner
@@ -1341,7 +1456,7 @@ thinning does at any end. Panel 3<!--n:label--> is
 the result with the padding cropped off (`padded`): that line is gone. Panel 4<!--n:label-->
 is what `thin_ignoring_image_border` returns: only the fiber along the edge is
 back to `plain`, and the crossing fiber keeps the straight `padded` line.
-Yellow is the mask edge, red the skeleton. As in Figure 1<!--n:label-->, the mask is the
+Green is the mask edge, red the skeleton. As in Figure 1<!--n:label-->, the mask is the
 pixels higher than half the fiber height, for illustration.
 
 ```python
@@ -1582,7 +1697,11 @@ as a dead end.
 Each endpoint's walk also keeps its own record of visited pixels, so the result
 is the same whichever endpoint is processed first.
 
-Endpoints within `branch_length` of the scan border are skipped: an arm ending
+Endpoints near the scan border are skipped: those in the outermost
+`branch_length` rows or columns at the top and left, and in the outermost
+`branch_length` − 1<!--n:offset in a count derived from the condition--> at the bottom and right (the code's condition
+for rows is `bl <= start_x <= height - bl`; columns follow a condition of the
+same form). An arm ending
 that close to the edge can be a fiber leaving the field of view, and skipping it
 keeps such a fiber from being taken for a short branch and pruned.
 
@@ -1788,7 +1907,7 @@ Figure 3<!--n:label-->: a synthetic height image of a fiber with a low, widened 
 round mound) above and to the right of its tip (the whole image is shown; the
 blue line is the image edge). From the left: the
 height and the mask edge ("height and mask edge"), the thinned result
-("thinned"), and the result after `prune_terminal_hooks`. Yellow is the mask
+("thinned"), and the result after `prune_terminal_hooks`. Green is the mask
 edge, red the skeleton. For illustration, the mask in this figure is cut at a
 low height so that it includes the skirt (the real binarization uses the
 thresholds of §2). The thinned line turns into the skirt at the tip;
@@ -2139,9 +2258,9 @@ fiber; the centerline decides only where each of its points lies.
 #### How the centerline is placed
 
 In this section a height cross-section taken across the fiber is read as a
-hill: its highest point is the **crest** and the low ground on either side the
-**base**. The base height is taken differently in step 1<!--n:label-->, which measures the
-width, and in step 3<!--n:label-->, which places the point; each step says how.
+hill: its top is the **crest** and the low ground on either side the
+**base**. Which maximum is the crest, and how the base height is taken, differ between step 1<!--n:label-->, which measures the
+width, and step 3<!--n:label-->, which places the point; each step says how.
 
 With the default method, each skeleton point is moved onto the fiber's height
 in five steps:
@@ -2153,8 +2272,28 @@ in five steps:
    skeleton track alone and does not use $W$, so it is available before step 2<!--n:label-->,
    which does. Each section gives its full width at half maximum (the width of
    the part at least half-way from the base to the crest). The base height here is
-   the value 10<!--n:literal percentile in centerline.measure_apparent_width--> % of the way up the section's values sorted from lowest. $W$ is the median of this width over the track, one
-   value per fiber. Every length in the steps that follow is a multiple of $W$,
+   the value 10<!--n:literal percentile in centerline.measure_apparent_width--> % of the way up the section's values sorted from lowest. The crest
+   is the first maximum reached by climbing uphill from the track point
+   (`_climb_to_maximum`, the same climb as step 3<!--n:label-->), not the highest value of
+   the section, so a taller fiber elsewhere within 12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px on either side does not set the
+   half maximum as long as the fiber has a maximum of its own (a faint fiber
+   that is only a shoulder on a taller one's flank climbs to the taller one's
+   crest). A taller fiber so close that the section between them stays above
+   the half maximum still widens the width across both. A track point that
+   lies below that half maximum is on the flank rather than on the fiber, and
+   its section is not used. $W$ is the
+   median of this width over the track, one value per fiber. If the range read
+   is shorter than 1.25<!--c:lib/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$, the cross-sections are read again over 2<!--c:lib/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ to either side
+   (at most 96<!--c:lib/centerline.py::_WIDTH_SEARCH_MAX_PX--> px) and $W$ is measured again: the base is a low value of
+   the section, so it lies on the background only while the range reaches well
+   beyond the fiber, and a fiber spread over many pixels, as at a fine pixel
+   size, would otherwise take its base on its own skirt and read narrow. The
+   longer reading is kept only if, in at least half the sections used, the
+   part above the half maximum holds a single crest: from the crest outward the
+   section never rises again by more than 0.1<!--c:lib/centerline.py::_WIDTH_SECOND_CREST_FRAC--> of the crest's height above the
+   base. A longer range also lowers the base beside a neighbouring fiber, whose
+   crest the width could then take in; when that happens, the shorter reading is
+   kept (`_width_in_range`). Every length in the steps that follow is a multiple of $W$,
    so those steps mean the same thing at any scan size.
 2. The track smoothed by a Gaussian of standard deviation $W/4$ is the
    **reference line**. Each reference point is the origin from which that
@@ -2165,12 +2304,20 @@ in five steps:
    the height in the next step.
 3. `centerline.refine_centerline` reads the cross-section along that normal
    ($2.25\,W$ to either side of the reference point), climbs from the reference
-   point to the nearest crest — not the highest point read, so a higher
+   point to the first crest uphill — not the highest point read, so a higher
    neighbour cannot capture the centerline — and places the point at the
    **midpoint of the two positions where the cross-section falls to half-way
    between its base and its crest** (the half maximum). The base here is the
    lower of the minima within $1.5\,W$ on each side of the crest, and the
-   half-maximum positions are searched for within the same range.
+   half-maximum positions are searched for within the same range. Where the
+   cross-section rises on both sides of the reference point, it is climbed to
+   the nearer crest, and to the higher one when both are equally near, and the
+   cross-section is read at positions that mirror about the reference point:
+   tracing a fiber the other way reverses the normal and mirrors every
+   cross-section, so preferring one side, or reading the two sides at
+   different positions, would move the centerline, and every curvature and
+   kink read from it, with the direction the fiber happened to be traced in.
+   The same climb sets the crest step 1<!--n:label--> measures $W$ from.
 4. A cross-section that cannot locate this one fiber is marked unreliable, and
    its offset is interpolated from the reliable points around it instead of
    measured. These are:
@@ -2216,9 +2363,10 @@ same function:
 ```python
 # source: lib/centerline.py::place_centerline
 width, measured = measure_apparent_width(
-    height, x, y, return_measured=True, aspect=aspect)
+    height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
+    adaptive_range=width_adaptive, symmetric_section=symmetric_section)
 lx, ly, reliable, crest = _refine(
-    height, x, y, width, branch_points, method, aspect)
+    height, x, y, width, branch_points, method, aspect, symmetric_section)
 return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
 ```
 
@@ -2264,11 +2412,20 @@ records which kind of centerline the analysis used
 the kinks are computed in physical geometry, and a reader rebuilds the
 centerline with the aspect of the recorded scan size
 (`bundle_schema.pixel_aspect_from_meta`); an older bundle is rebuilt in the
-pixel geometry it was judged in.
+pixel geometry it was judged in. From format 1.4<!--n:bundle format version--> the apparent width $W$ of
+step 1<!--n:label--> is read from each section's first crest uphill; a reader rebuilds a bundle
+of format 1.1<!--n:bundle format version--> to 1.3<!--n:bundle format version--> with $W$ read halfway to each section's highest value, as
+it was judged (`bundle_schema.width_peak_from_meta`). From format 1.7<!--n:bundle format version--> the
+cross-sections of steps 1<!--n:label--> and 3<!--n:label--> are read and climbed without preferring one side
+of the fiber; a reader rebuilds an older bundle with the climb that goes toward
+one fixed side of the normal when both sides rise, and with the
+cross-section of step 3<!--n:label--> read from one end of its range, as it was judged
+(`bundle_schema.symmetric_section_from_meta`).
 
 | Bundle format | Kinks were judged on | Rebuilt on |
 |---|---|---|
-| 1.3<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry | the same centerline, in physical geometry |
+| 1.4<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the first crest uphill | the same centerline, the same $W$ |
+| 1.3<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the highest value of each section | the same centerline, the same $W$ |
 | 1.2<!--n:bundle format version--> | the recorded kind of centerline, in pixel geometry | the same centerline, in pixel geometry |
 | 1.1<!--n:bundle format version--> | the default centerline (half-maximum midpoint) | the default centerline |
 | 1.0<!--n:bundle format version--> | the skeleton track | the skeleton track, until the bundle is re-analyzed |
@@ -2293,17 +2450,24 @@ the numbers built on it depend on, as a `centerline.CenterlineResult`:
   `Fiber.width_measured`) into GUI04's fiber table and the CSV, and the bundle
   records the image's median $W$ and how many components used the fallback
   (`bundle_schema.APPARENT_WIDTH_KEY`).
-- **Which points were located.** A point interpolated in step 4<!--n:label--> lies on a
-  straight run, so no kink and no curvature can be found there. Each point
-  carries a flag saying whether it was reliable (`Fiber.line_reliable`), and the
-  fraction of reliable points appears in the table and the CSV.
-- **The crest height.** The fiber's height at each point is the **maximum of
-  its cross-section** (`CenterlineResult.crest`), not the image interpolated at
+- **Which points were located.** A point interpolated in step 4<!--n:label--> lies on the
+  reference line, moved by an offset interpolated from the reliable points on
+  either side (beyond the last reliable point at a track end, that point's
+  offset is kept). Only the offset is interpolated; the reference line is the
+  skeleton track smoothed over $W/4$, which keeps the track's bends, so a kink
+  or a curvature found on an interpolated run has the shape of the skeleton,
+  not of the height. Each point carries a flag saying whether it was reliable
+  (`Fiber.line_reliable`), and the fraction of reliable points appears in the
+  table and the CSV.
+- **The crest height.** The fiber's height at each point is the **height of
+  the crest of its cross-section** (`CenterlineResult.crest`), not the image interpolated at
   the centerline. The centerline sits at the half-maximum midpoint, which on an
   asymmetric section lies beside the crest rather than on it, where the height
-  is lower than the crest. The crest height is the maximum of the section read at
+  is lower than the crest. The crest height is read on the section sampled at
   fine steps (by bilinear interpolation, filling a value between pixel centres by
-  straight lines along the rows and columns of the 4<!--n:count--> surrounding pixels). Where the
+  straight lines along the rows and columns of the 4<!--n:count--> surrounding pixels), at
+  the crest of step 3<!--n:label-->: the first local maximum reached by climbing uphill from
+  the reference-line point. It is not necessarily the maximum over the whole section read. Where the
   section could not be resolved, the maximum within $W/4$ of the interpolated
   point is used instead. At either kind of point, the height read at the
   centerline is used when it is the higher of the two, so the crest height is
@@ -2376,12 +2540,82 @@ bend is a candidate; only a bend the rule below accepts is a **kink**.
 
 #### The excess-turning rule
 
-The rule works on the heading of the centerline, $\theta(s)$, where $s$ is the
-length measured along the centerline (arc length). The centerline is resampled
-every 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px of $s$, and the heading at each point, smoothed with a Gaussian
-of standard deviation $W/4$, is $\theta(s)$ (`kink_detector._heading_profile`).
-At a position $p$ along the arc it compares the turning inside a window with the
-fiber's own turning just outside it:
+A kink is a place where the fiber changes direction sharply within a short
+distance; a place where it only curves gently is not a kink. The rule reads how
+the direction of the fiber changes along its centerline (§4.2) and measures
+the part of that change that the fiber's gentle curving does not explain. Every
+length below is in units of the apparent width $W$ measured on that fiber in
+§4.2.
+
+**Reading the direction along the centerline**
+
+At each position on the centerline, the direction in which the fiber runs,
+expressed as an angle, is the **heading** $\theta(s)$ there; $s$ is the length
+measured along the centerline from its end (arc length). Where the fiber runs
+straight the heading does not change, where it curves gently it changes little
+by little, and at a kink it changes by a large amount within a short distance.
+The difference between the headings at two positions is the **turning**
+between them.
+
+The heading is computed as follows (`kink_detector._heading_profile`). The
+centerline is resampled every 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px of arc length, the direction from each point
+to the next is taken, and the sequence is smoothed with a Gaussian of standard
+deviation $W/4$, because wiggles of the centerline shorter than $W/4$ are not
+the fiber's shape.
+
+**Measuring the angle at a point misses a rounded corner**
+
+The most direct way to measure a corner is the angle, at each point of the
+centerline, between the two segments that join it to its neighbours before and
+after it. If the corner turned at a single point, this angle would be the corner
+itself. In an image it does not: the AFM probe (the tip that traces the sample
+surface) rounds a corner over about half a width on either side (the range the
+arms of the stored angle skip, see *The angle stored for a kink* below), so the
+corner's turning is spread over about $W$ of the centerline. The centerline has
+one point per skeleton pixel, so a neighbouring point is only about one pixel
+away, and the angle between the segments to the neighbours shows only part of
+the spread turning.
+
+At a corner of a real fiber of a bundled scan, the centerline is smooth, and
+on straight parts the angle between the segments to the neighbours is small. At
+the corner this angle stays below the threshold as well, because the turning is
+shared among several points before and after it (Figure 4<!--n:label-->, red in b).
+
+![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
+
+Figure 4<!--n:label-->: a corner of one fiber of the bundled tunicate scan
+(`testdata_tunicateCNF/TunicateACTOCCNF.txt`), analyzed with the default
+settings; the same fiber as in Figure 8<!--n:label-->.
+
+**Measuring across a longer piece picks up gentle curving too**
+
+To take in the whole rounded corner, the headings are compared at the two ends
+of a longer piece. The rule takes the piece of length $2c$ ($c = 0.75\,W$)
+centred on a position $p$ as the **window** and its turning
+$T(p) = \theta(p + c) - \theta(p - c)$ as the turning across the window. The
+probe spreads a corner's turning over about $W$ of the centerline, so a length
+of $1.5\,W$ holds the whole rounded corner even when its centre is placed a
+little off. As Figure 4<!--n:label--> b shows, the turning read this way passes the threshold
+at the corner and stays near 0<!--n:analytic (a straight line does not turn)--> on straight parts.
+
+But this turning appears wherever the fiber curves, corner or not. On a piece
+that curves with radius $R$, the headings at the two ends of the window differ
+by $2c/R$ radians. A gentle curve of radius $3\,W$ already gives 29<!--x:degrees(2 * 0.75 / 3)-->°, and a
+slightly tighter curve would pass the default threshold of 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° at every
+position along it, although it has no corner at all. A corner on a curve also
+reads larger than it is, because the curve's share is added to it.
+
+**Estimating the curving just outside and subtracting it**
+
+A corner and gentle curving differ in a way that can be seen: a corner's turning
+happens only inside the window, while gentle curving goes on in the same way
+outside it. The rule therefore takes a piece of length $f = W$ just outside the
+window before and after it, the **flanks**, and measures how much the fiber
+turns per length there, the **turning rate**. If the fiber kept turning at that
+rate inside the window, the window's turning would be the rate times $2c$. What
+is left when this is subtracted from the actual turning is the **excess
+turning** $E$: the turning that happens only inside the window and that the
+fiber's gentle curving does not explain. As formulas:
 
 $$
 T(p) = \theta(p + c) - \theta(p - c), \qquad c = 0.75\,W
@@ -2396,17 +2630,128 @@ $$
 E(p) = |T(p)| - 2c \, \max\bigl(0,\ \min(\operatorname{sgn} T(p)\, r_{\text{L}},\ \operatorname{sgn} T(p)\, r_{\text{R}})\bigr)
 $$
 
-$T$ is the turning inside the window, and $r_{\text{L}}$ and $r_{\text{R}}$ are the
-turning rates (turning per length) on the two flanks. The window is $2c$ long,
-so $2c$ times a flank rate is the turning the window would show if it kept
-turning at the flank's rate. Multiplying by $\operatorname{sgn} T(p)$ (the sign
-of $T$) counts only a flank turning the same way as the window. $E$ is the
-**excess turning**: the part of the window's turning that keeping on at the
-flanks' rate does not explain.
+$r_{\text{L}}$ and $r_{\text{R}}$ are the turning rates on the flank before and the flank after.
+Two rules decide which rate is subtracted:
 
-The threshold is expressed as the bend's interior angle: the angle on the inside
-of the bend, 180<!--n:definition-->° for a straight line and smaller the sharper the bend. A
-bend with interior angle $\phi_{\text{max}}$ changes direction by
+- **The smaller rate is used**: only the smaller of the two rates is
+  subtracted, because a corner where a curve ends has one curved side and one
+  straight side and is still a corner. The straight side's rate is 0<!--n:analytic (a straight line does not turn)-->, so
+  such a corner keeps all of its turning.
+- **Nothing is subtracted when a side turns the other way**: the rates are
+  multiplied by the sign of $T$, $\operatorname{sgn} T(p)$, so only a side
+  turning the same way as the window counts; when either side turns the other
+  way, nothing is subtracted (see *Flanks that do not turn evenly* below).
+
+**Flanks that turn at the same rate**
+
+When both flanks turn at the same rate, that rate is subtracted. A corner
+between straight parts has flanks that do not turn, so nothing is subtracted and
+$E = T$; a corner partway along a curve loses only the curve's share; and a part
+that curves at a steady rate loses all of its turning, so $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->
+(Figure 5<!--n:label-->).
+
+In Figures 5<!--n:label--> to 7<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
+centerline, with the window coloured green and the flanks hatched. The front
+end of the window is marked by a short pink bar and the back end by an orange
+one; the pink dashed line is the tangent to the centerline at the front end,
+the orange dashed line the tangent at the back end (drawn to both sides), and
+the angle between them is $T$. The black dash-dot curve is the centerline
+assumed to keep turning from the front end at the smaller flank rate; the angle
+between its tangent at its end (the black dotted line) and the orange dashed
+line is $E$. The blue × marks are the kinks the detector finds. The lower
+panels plot the heading along the same lines, each colour and the hatching
+meaning the same as above. A straight line keeps one heading, so each tangent of
+the upper panel appears below as a horizontal line drawn the same way, at the
+heading of its point, and $T$ and $E$ are the gaps between these lines, drawn as
+arrows at the front and back ends of the window.
+
+![The shape and heading of three lines, with the turning T and the excess E](images/kink_heading.png)
+
+Figure 5<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
+image; apparent width $W$ = 8<!--n:example--> px). Column 1<!--n:label-->: a corner between straight parts.
+The flanks do not turn, so nothing is subtracted and $E = T$. Column 2<!--n:label-->: a corner
+where the fiber curves with radius $4\,W$. The flanks turn the same way, so
+their turning is subtracted and $E$ is smaller than $T$, but still reaches the
+threshold. Column 3<!--n:label-->: a part that curves at a steady rate (radius $2\,W$, with the
+curvature changed gradually at both ends). $T$ passes the threshold, but the
+flanks turn as fast as the window, so all of its turning is subtracted and $E$ is
+close to 0<!--n:analytic (an arc turns at one rate)-->. Drawn by `scripts/make_doc_figures.py`,
+which checks the formula for $E$ and the number of kinks found on each line
+against the output of `KinkDetector.judge_line`.
+
+**Flanks that turn at different rates**
+
+When the two flanks turn the same way at different rates, the centerline could
+be assumed to keep turning at either rate; the rule takes the smaller and
+subtracts only its share. If one flank is straight, the smaller rate is 0<!--n:analytic (a straight line does not turn)--> and
+nothing is subtracted, as at a corner where a curve ends (Figure 6<!--n:label-->).
+
+![Corners between flanks that curve at different rates](images/kink_flank_rates.png)
+
+Figure 6<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
+detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). Left and middle: the
+same line, which curves with radius $3\,W$ before the corner and $8\,W$ after it,
+both the same way; on the left the centerline is assumed at the front flank's
+rate, the larger, which the rule does not use, and in the middle at the back
+flank's, the smaller, which it uses. Right: the fiber curves with radius $3\,W$
+before the corner and runs straight after it. Where the back flank's rate is
+used (middle and right), the assumed centerline is drawn back from the back end,
+and $E$ is the angle its tangent makes with the tangent at the front end; drawn
+from either end, it gives the same $E$. The window is drawn at the corner
+itself; the kink the detector reports (×) lies a little before it. Other colours
+and lines mean the same as in Figure 5<!--n:label-->. The
+turning of each flank and the angle subtracted, written in the panels, are
+computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
+detector finds on each line against `KinkDetector.judge_line`.
+
+**Flanks that do not turn evenly**
+
+When another corner lies inside a flank, the flank's rate reads that corner's
+turning as if the flank curved evenly all along: the rate is the change of
+heading between the flank's two ends divided by its length $f$, and does not see
+where in the flank the turning happens. What the rule then subtracts depends on
+the other flank:
+
+- **The other flank is straight or turns the other way**: the smaller of the two
+  rates, counted in the window's sense, is 0<!--n:analytic (a straight line does not turn)--> or below, nothing is subtracted,
+  and the corner keeps all of its turning, as at a corner where a curve ends
+  (Figure 6<!--n:label-->, right column).
+- **Both flanks hold a corner turning the same way**: both rates are high, the
+  smaller is subtracted as if it were a gentle curving of the fiber, and a
+  corner between close neighbours of this kind can fall below the threshold
+  (Figure 7<!--n:label-->).
+
+On the bundled scans, a kink both of two people called clear more often has a
+flank turning the other way than both flanks turning the same way, and the rule
+finds most kinks of either kind ([evaluation on particular data](validation.md) §4.20).
+
+![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
+
+Figure 7<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
+1.25<!--n:example--> W apart, so that a neighbouring corner lies in the middle of each flank and
+both flanks hold a corner turning the same way (given directly to the detector,
+not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window is at the middle
+corner. Colours and lines mean the same as in Figure 5<!--n:label-->. The
+turning of each flank and the angle subtracted, written in the panels, are
+computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
+detector finds on each line against `KinkDetector.judge_line`.
+
+**Assuming nothing about the shape of the fiber**
+
+The excess turning compares the window only with that fiber's own turning,
+measured just outside it; it assumes nothing about what shape the fiber has.
+Where the heading changes at a constant rate across the window and the flanks,
+the excess is exactly 0<!--n:analytic (T equals 2c times the flank rate)-->, however the fiber curves elsewhere; where the rate
+changes little over the length the rule reads ($2c + 2f$, 3.5<!--x:2 * 0.75 + 2 * 1--> widths), the
+excess stays small. A corner between straight arms, on the other hand, keeps all
+of its turning. The smoothing, the window and the flanks are all multiples of
+$W$, so every fiber is read in units of its own width, whatever the pixel size.
+
+**Calling a bend over the threshold a kink**
+
+The threshold is expressed as the bend's interior angle: the angle on the
+inside of the bend, 180<!--n:definition-->° for a straight line and smaller the sharper the bend.
+A bend with interior angle $\phi_{\text{max}}$ changes direction by
 $180^\circ - \phi_{\text{max}}$, so a bend is a kink when
 
 $$
@@ -2414,39 +2759,46 @@ E \ge 180^\circ - \phi_{\text{max}}
 $$
 
 with $\phi_{\text{max}}$ = `kinkangle_deg`, default 150<!--c:lib/pipeline.py::ProcParams.kinkangle_deg-->°, so by default a kink
-needs 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° of excess turning. The polyline rule used for bundles of format
-1.0<!--n:bundle format version--> (§4.6) reads the same `kinkangle_deg` as an interior-angle threshold.
-`pipeline.build_stages` converts it to radians for the detector. The angle
-*stored* for a kink is measured separately, from its arms (see *The reported
-angle* below).
+needs 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° of excess turning. `pipeline.build_stages` converts it to radians for
+the detector. The polyline rule used for bundles of format 1.0<!--n:bundle format version--> (§4.6) reads the
+same `kinkangle_deg` as an interior-angle threshold. The angle *stored* for a
+kink is measured separately, from its arms (see *The angle stored for a kink*
+below).
 
-**Why the excess and not the turning.** The window's turning alone reports
-curvature as well as kinks: an arc of radius $3\,W$ already turns 29<!--x:degrees(2 * 0.75 / 3)-->° across
-$1.5\,W$. An arc turns at the same rate inside the window and on both flanks, so
-its excess is near zero, while a corner between straight arms keeps all of its
-turning. The *smaller* of the two flank rates is used because a corner where a
-curve ends has one curved flank and one straight one, and it is still a corner.
-When either flank turns opposite to the turning inside the window, nothing is
-subtracted. For instance, on a line whose 2<!--n:count--> bends turn back against each other to
-form a step, the second bend falls in a flank of the first, and that flank turns
-the other way (Figure 4<!--n:label-->, right).
+**Following the detector on a real fiber**
 
-![The heading θ(s) of three centerlines, with the turning T and the excess E](images/kink_heading.png)
+The detector (`KinkDetector.judge_line`) works in the order below, followed
+here on one fiber of a bundled scan (Figure 8<!--n:label-->):
 
-Figure 4<!--n:label-->: the heading $\theta(s)$ of 3<!--n:count--> synthetic centerlines (lines given directly to
-the detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). The horizontal
-axis is the arc length divided by $W$, the vertical axis the heading in degrees.
-The orange band is the window $p \pm c$, the blue bands the flanks of length
-$f$, and the dashed line the heading the window would reach if it kept turning
-at the flank rate (what is subtracted). Left: a corner between straight arms.
-The flanks do not turn, so nothing is subtracted and $E = T$. Middle: an arc of
-radius $3\,W$. The window and the flanks turn at the same rate, so the dashed
-line lies on the curve and $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->. Right: the first bend of a line
-whose 2<!--n:count--> bends turn back against each other to form a step. The right flank turns
-the other way at the second bend, so nothing is subtracted and $E = T$. The $T$
-and $E$ actually computed are shown above each panel. Drawn by
-`scripts/make_doc_figures.py`, which checks the formula for $E$ against the
-output of `KinkDetector.judge_line`.
+![The kink rule on one fiber of a bundled scan](images/kink_real_fiber.png)
+
+Figure 8<!--n:label-->: one fiber of the bundled tunicate scan
+(`testdata_tunicateCNF/TunicateACTOCCNF.txt`), analyzed with the default
+settings.
+
+- **Take the centerline and the width** (a, b): the centerline placed in §4.2
+  and the apparent width $W$ measured on the same cross-sections. The window is
+  then 1.5<!--c:lib/kink_detector.py::_CORE_WIDTHS|2 * v--> widths long and each flank one width.
+- **Compute the heading** (c): at the corner the heading falls, but not in a
+  step, because the probe rounds the corner and the smoothing spreads it
+  further. Along the arms the heading wavers by a few degrees.
+- **Choose candidate positions** (d): the detector does not know where the
+  corners are. It takes as candidates the positions where the curvature
+  $|d\theta/ds|$ (how fast the heading changes per length) has a maximum, and
+  the maxima of $|T|$, except where a curvature-maximum candidate with at least
+  the same excess lies within 0.75<!--c:lib/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ (*Finding candidates* below). Panel d
+  draws $|T|$ and $E$ at every position, but the detector judges only the
+  candidates.
+- **Compute the turning and the excess at each candidate** (b, c): at the
+  corner of this fiber the left flank turns slightly the other way, so nothing
+  is subtracted, the dashed line in c is level, and $E = T$. A candidate whose
+  $|T|$ or $E$ stays below a fixed search floor is dropped, and of candidates
+  closer than 0.75<!--c:lib/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ only the one with the larger excess is kept (both
+  described below).
+- **Compare with the threshold** (d): a candidate whose $E$ reaches the
+  threshold is a kink, unless it lies within 1.5<!--c:lib/kink_detector.py::END_MARGIN_WIDTHS--> $W$ of an end, where bends
+  are not judged (§4.4; grey in d). On this fiber only the corner reaches the
+  threshold; elsewhere $|T|$ stays far below it.
 
 In the code, `_heading_profile` resamples, differences and smooths the heading,
 and `excess_profile` evaluates $T$ and $E$ at any position. Near an end the
@@ -2459,17 +2811,32 @@ bend's centre to the outer end of a flank is $c + f = 1.75\,W$, and bends within
 (§4.4), so of the judged bends only those $1.5\,W$ to $1.75\,W + \delta$ from an end are
 affected. A flank is cut by at most $0.25\,W + \delta$, and what is subtracted is
 smaller by that length's fraction of $f$ ($= W$); when $W$ is much larger than
-$\delta$, the fraction is about $1/4$. A position $p$ is accepted only when all
-of the following hold:
+$\delta$, the fraction is about $1/4$.
+
+Bends are searched for not at the threshold but down to a fixed **search
+floor** $F$ of excess turning: `WEAK_BEND_FLOOR_DEG` = 10<!--c:lib/kink_detector.py::WEAK_BEND_FLOOR_DEG-->°, or the
+threshold's excess when that is lower (`KinkDetector.weak_bend_floor`). A
+position $p$ is kept as a bend only when all of the following hold:
 
 - it lies at least $c$ from both ends. Closer to an end the window runs off the
   centerline and $T$ cannot be computed (the $1.5\,W$ of §4.4 is the range,
   among the bends that can be computed, that is judged);
-- $|T(p)|$ reaches the threshold. $E$ never exceeds $|T|$, so this condition
+- $|T(p)|$ reaches $F$. $E$ never exceeds $|T|$, so this condition
   follows automatically from the next one; it is listed because the code
-  (`excess_at`) checks this cheaper condition first to narrow the candidates;
-- $E(p)$ reaches both the threshold and the noise floor (described in "Scale and
-  the noise floor" below). By default no noise floor is used (it is 0<!--c:lib/kink_detector.py::NOISE_SIGMAS-->).
+  checks it too. `excess_at` computes $T$ and $E$ together and then compares
+  $|T|$ with $F$ before $E$, and the maxima of $|T|$ itself (described in
+  "Finding candidates" below) are taken as candidates only when they reach
+  $F$, so there the condition narrows the candidates before $E$ is
+  computed;
+- $E(p)$ reaches $F$.
+
+A kept bend is a **kink** when $E(p)$ reaches both the threshold and the noise
+floor (described in "Scale and the noise floor" below; by default no noise
+floor is used, it is 0<!--c:lib/kink_detector.py::NOISE_SIGMAS-->). The others are **weak bends**, which are
+not kinks but are stored (§4.5). The search runs at $F$ so that which bends a
+threshold makes kinks does not depend on the threshold the search ran at: any
+threshold down to $F$ can then be applied to the stored bends afterwards and
+selects the kinks an analysis at that threshold reports (§4.5).
 
 The threshold is $\pi - \phi_{\text{max}}$ in radians (`turn_threshold`):
 
@@ -2511,8 +2878,9 @@ f = _FLANK_WIDTHS * width
 profile = _heading_profile(x, y, width)
 ...
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
+search = self.weak_bend_floor
 curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
-curvature_floor = _CURVATURE_FLOOR_FRAC * turn_threshold / (2.0 * c)
+curvature_floor = _CURVATURE_FLOOR_FRAC * search / (2.0 * c)
 radius = _SUPPRESS_WIDTHS * width
 def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
     core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
@@ -2525,14 +2893,23 @@ def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
     return core, np.abs(core) - 2.0 * c * background
 grid = sm[(sm >= c) & (sm <= length - c)]
 ...
+kink_level = max(turn_threshold, floor)
 def excess_at(p: float) -> Optional[float]:
     if p < c or p > length - c:
         return None
     core, excess = excess_profile(np.array([p]))
-    if abs(float(core[0])) < turn_threshold:
+    if abs(float(core[0])) < search:
         return None
     excess = float(excess[0])
-    return excess if excess >= max(turn_threshold, floor) else None
+    return excess if excess >= search else None
+```
+
+```python
+# source: lib/kink_detector.py::WEAK_BEND_FLOOR_DEG, KinkDetector.weak_bend_floor
+WEAK_BEND_FLOOR_DEG = 10.0
+...
+turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
+return min(np.radians(WEAK_BEND_FLOOR_DEG), turn_threshold)
 ```
 
 In the code, `self.threshold_angle_from_decomposed_indices` is `kinkangle_deg`
@@ -2551,13 +2928,18 @@ candidates" below.
 $E$ is evaluated only at candidate positions, which are of two kinds:
 
 - **Curvature maxima.** The curvature $|d\theta/ds|$ is how fast the heading
-  changes per unit length. Its maxima are candidates when they reach a floor: half the mean curvature that a bend exactly at the threshold has
-  across the window, $0.5 \times (\pi - \phi_{\text{max}}) / (2c)$
+  changes per unit length. Its maxima are candidates when they reach a floor: half the mean curvature that a bend exactly at the search floor has
+  across the window, $0.5 \times F / (2c)$
   (`_CURVATURE_FLOOR_FRAC` = 0.5<!--c:lib/kink_detector.py::_CURVATURE_FLOOR_FRAC-->).
 - **Maxima of $|T|$ itself**, added wherever no candidate accepted from the
-  curvature maxima above lies within $0.75\,W$. A corner whose curvature peak is split in two by noise, or whose
+  curvature maxima above, with an excess at least as large, lies within $0.75\,W$. A corner whose curvature peak is split in two by noise, or whose
   turning runs straight into a curve, has no single curvature maximum at its
   centre. They are searched on the samples at least $c$ from both ends (`grid`).
+  Only a stronger curvature-maximum candidate shuts one out: were any accepted
+  candidate nearby enough, a weak curvature maximum beside a corner, which the
+  low search floor accepts, would shut out the corner's own maximum of $|T|$
+  and leave the bend to be judged at the weaker position, so which position
+  stands for the corner would depend on $F$.
 
 Candidates closer than $0.75\,W$ are one bend. Candidates are taken in
 decreasing order of excess, so of such a group the one with the largest excess
@@ -2579,10 +2961,11 @@ if grid.size >= 3:
     for i in range(1, grid.size - 1):
         if (window_turn[i] >= window_turn[i - 1]
                 and window_turn[i] > window_turn[i + 1]
-                and window_turn[i] >= turn_threshold):
+                and window_turn[i] >= search):
             p = float(grid[i])
             excess = excess_at(p)
-            if excess is not None and all(abs(p - q) > radius for _, q in fine):
+            if excess is not None and all(
+                    abs(p - q) > radius or e < excess for e, q in fine):
                 coarse.append((excess, p))
 kept: List[Tuple[float, float]] = []
 for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
@@ -2603,12 +2986,12 @@ mean heading over a stretch 1<!--c:lib/kink_detector.py::_ARM_LENGTH_WIDTHS--> $
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,
 where two bends turn back against each other to form a step) does not enter the
-arm's direction (Figure 5<!--n:label-->). The excess the bend was judged by is stored beside the
+arm's direction (Figure 9<!--n:label-->). The excess the bend was judged by is stored beside the
 angle too (§4.5).
 
 ![Two bends forming a step, and the arms of the first one](images/kink_arms.png)
 
-Figure 5<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
+Figure 9<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
 given directly to the detector, not taken from an image; apparent width $W$ =
 8<!--n:example--> px, bends $1.375\,W$ apart). Blue is the left arm of the first bend and orange
 its right arm, cut short before the second bend ($p_{\text{next}} - g$). The
@@ -2634,8 +3017,10 @@ where:
 - $s_0$ and $s_1$ are the positions of the first and last heading samples
   (0.25<!--x:0.5 / 2--> px from the start, and 0.25–0.75<!--x:[0.5 / 2, 0.5 * 1.5]--> px from the end);
 - $p_{\text{prev}}$ and $p_{\text{next}}$ are the nearest of the bends left after
-  candidates were merged into one (including those next to an end that are not
-  judged), and are left out when there is none.
+  candidates were merged into one whose excess reaches the kink level
+  (including those next to an end that are not judged), and are left out when
+  there is none. A weak bend does not cut an arm, so a kink's angle does not
+  depend on $F$.
 
 Each arm's direction $\bar\theta$ is the mean of the smoothed heading sampled at
 16<!--n:literal in the quoted code--> evenly spaced points of its interval, and the interior angle is
@@ -2654,13 +3039,22 @@ to $p$ in arc length, and the kink position (`kp`) records the skeleton pixel
 corresponding to that point; when two bends fall on the same point, the one with
 the larger excess is kept.
 
+The two arms' directions differ by the bend's own turning and also by the
+fiber's own turning between the arm centres, which lie $2\,W$ apart when
+neither arm is cut short; nothing is subtracted for the latter. On a fiber that
+curves at radius $R$ around the bend, $\phi$ is therefore sharper than the angle
+between the tangents at the bend by about $2W/R$ rad where the fiber curves the
+same way as the bend, and blunter by as much where it curves the opposite way
+(measured in [Evaluation on particular data](validation.md) §4.5).
+
 `measure.compute_fiber_stats` converts the angles to degrees
-(`FiberStats.kink_angles_deg`), which is what the fiber CSV holds, and
-`measure.fiber_kink_angle` takes their median as the representative value per
-fiber. GUI03 (the window that pools fiber values from many images and compares
-groups) histograms, by aggregation unit, every kink's angle as it is (kink),
-this per-fiber median (fiber), or the median of the per-fiber medians in each
-image (image):
+(`FiberStats.kink_angles_deg`), which is what the fiber CSV holds. The kinks
+along a fiber are distinct defect events, not repeated measurements of one
+fiber property, so no per-fiber value is formed from their angles. GUI03 (the
+window that pools fiber values from many images and compares groups)
+histograms, by aggregation unit, every kink's angle as it is (kink), or the
+median of all kink angles in each image (image) or in each registered folder
+(folder):
 
 ```python
 # source: lib/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS
@@ -2693,14 +3087,22 @@ return max(np.pi - turn, 0.0)
 ```python
 # source: lib/kink_detector.py::KinkDetector.judge_line
 margin = END_MARGIN_WIDTHS * width
-positions = sorted(q for _, q in kept)
+positions = sorted(q for e, q in kept if e >= kink_level)
 ...
 for excess, p in kept:
     index = int(orig[int(np.argmin(np.abs(s - p)))])
     if index in taken:
         continue
     taken.add(index)
-    if margin <= p <= length - margin:
+    strong = excess >= kink_level
+    if not margin <= p <= length - margin:
+        if strong:
+            unjudged.append((index, UNJUDGED_NEAR_END))
+    elif not judge_bridges and any(
+            a <= p + c and b >= p - c for a, b in bridges):
+        if strong:
+            unjudged.append((index, UNJUDGED_AT_BRIDGE))
+    else:
         before = [q for q in positions if q < p]
         after = [q for q in positions if q > p]
         angle = _arm_interior_angle(
@@ -2710,28 +3112,27 @@ for excess, p in kept:
         )
         if not np.isfinite(angle):
             angle = np.pi - excess
-        kinks.append((index, angle, excess))
-    else:
-        unjudged.append(index)
+        (kinks if strong else weak).append((index, angle, excess))
 kinks.sort()
-kink_indices = np.array([k for k, _, _ in kinks], dtype=np.intp)
-kink_angles = np.clip(
-    np.array([a for _, a, _ in kinks], dtype=np.float64),
-    _MIN_INTERIOR_ANGLE, np.pi - _MIN_INTERIOR_ANGLE,
-)
-kink_excess = np.array([e for _, _, e in kinks], dtype=np.float64)
+weak.sort()
+unjudged.sort()
+def columns(bends):
+    indices = np.array([k for k, _, _ in bends], dtype=np.intp)
+    angles = np.clip(
+        np.array([a for _, a, _ in bends], dtype=np.float64),
+        _MIN_INTERIOR_ANGLE, np.pi - _MIN_INTERIOR_ANGLE,
+    )
+    return indices, angles, np.array([e for _, _, e in bends], dtype=np.float64)
+kink_indices, kink_angles, kink_excess = columns(kinks)
+weak_indices, weak_angles, weak_excess = columns(weak)
 ```
+
+A weak bend next to an end, or at a bridge whose bends are not judged, is not
+kept: bends there are not judged, so it would be a kink at no threshold.
 
 ```python
 # source: lib/measure.py::compute_fiber_stats
 angles = tuple(float(np.degrees(a)) for a in f.kink_angles)
-```
-
-```python
-# source: lib/measure.py::fiber_kink_angle
-if not stat.kink_angles_deg:
-    return float("nan")
-return float(np.median(stat.kink_angles_deg))
 ```
 
 #### Scale and the noise floor
@@ -2741,7 +3142,11 @@ resolution of the image. The probe spreads each fiber over about $W$, so a
 corner occupies about $W$ of the centerline however sharply the fiber turned,
 and two bends much closer than that cannot be told apart. Every length of the
 rule is a multiple of $W$, so as long as $W$ is resolved the same fibers
-scanned at another pixel size are judged at the same scale. How many widths
+scanned at another pixel size are judged at the same scale. The same does not
+hold for the probe: $W$ includes the probe's broadening (§4.2), so the same
+fibers scanned with a blunter probe have a larger $W$, every length of the rule
+spans more of the fiber, and kink results from scans taken with different
+probes are not judged at the same scale even at the same pixel size. How many widths
 each length is, however, does not follow uniquely from theory; the values are
 empirical, checked against a visual reference on the bundled scans
 ([Evaluation on particular data](validation.md) §4.4).
@@ -2749,7 +3154,8 @@ empirical, checked against a visual reference on the bundled scans
 Fixed in pixels rather than in multiples of $W$ are:
 
 - lengths inside the procedure that measures $W$: the range over which a
-  cross-section is read (±12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px from the track), the fallback used when
+  cross-section is first read (±12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px from the track, widened with $W$ up to
+  96<!--c:lib/centerline.py::_WIDTH_SEARCH_MAX_PX--> px), the fallback used when
   $W$ cannot be measured, `centerline.FALLBACK_WIDTH_PX` (8<!--c:lib/centerline.py::FALLBACK_WIDTH_PX--> px), and others;
 - the sampling steps: 0.25<!--c:lib/centerline.py::_WIDTH_STEP_PX--> px across a cross-section, 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px along the heading.
 
@@ -2772,8 +3178,8 @@ within $1.5\,W$ of an end of the centerline is **not judged** (not counted as a
 kink), for two reasons:
 
 - Near an end, the arm on the end's side is short: shorter than the length the
-  visual reference (clear kinks marked by eye on the height images of the
-  bundled scans, [Evaluation on particular data](validation.md) §4.4) needed
+  visual reference (clear kinks marked by an AI coding agent on the height
+  images of the bundled scans, [Evaluation on particular data](validation.md) §4.4) needed
   before it called a bend a clear kink.
 - A track end is either a real fiber end or a cut that `imp_tools.remove_bp`
   made at a crossing (§4.1), and at a cut the centerline can bend with the
@@ -2786,7 +3192,8 @@ Such a bend is not dropped silently. `KinkDetector.kinks_on_line` returns it
 separately, the bundle stores it separately too (`up`), it reaches each
 fiber as `Fiber.unjudged_indices`, and GUI04 draws it as a grey hollow circle,
 so "reached the threshold but not judged because it lies next to an end" stays
-distinguishable from "below the threshold" (which is not recorded anywhere).
+distinguishable from "below the threshold" (the weak bends of §4.3, stored in
+`wp` only where kinks are judged).
 Kink counts, densities and angles, in GUI04's fiber table and in the CSV alike,
 are computed from judged kinks only and never include such a bend. The number of
 bends not judged is reported separately from the kinks, in the `unjudged`
@@ -2799,6 +3206,21 @@ range (`fiber_connector.filter_fibers_by_height`). Once a reconnected fibril
 bridges the cut, the bend is no longer next to an end and it is judged;
 conversely the height filter cuts fibers, so a bend next to one of its new ends
 stops being judged.
+
+A reconnected fibril also has bridges: the straight segments the connector
+draws across the gaps between its fragments, where no fiber was observed
+(`lib/fiber_connector.py`). Their corners are made by the connection rather than seen
+in the image, so whether a bend whose window reaches a bridge is judged is the
+user's choice, saved with the connection (`ConnectParams.judge_bridge_kinks`,
+on by default). When it is off, such a bend is returned unjudged with the
+reason `UNJUDGED_AT_BRIDGE`; the reason of each unjudged bend is in
+`KinkJudgement.unjudged_reasons`. GUI04 draws a bend left unjudged at a bridge
+(the `bridges` test in the excerpt above) as a magenta hollow diamond. A bundle never
+holds such a bend, because the analysis that writes it does not connect
+fragments; bridges exist only in fibrils built from a connection plan, which
+GUI04, GUI03 and `lib/measure.py` given a plan do. Either way the
+bridges are left out of the length a kink density divides by
+([GUI04 fiber measurements](gui04_measurements.md) §3.9).
 
 ### 4.5 The threshold is carried with the results
 
@@ -2822,6 +3244,66 @@ The bundle also stores, beside each kink's angle `ka`, the excess turning it
 was judged by (`ke`, `KinkJudgement.kink_excess`). The angle is the geometry
 of the bend and the excess is the quantity the rule tested; keeping both means
 a kink can be audited against the threshold without re-running the rule.
+
+From format 1.6<!--n:bundle format version--> the bundle also stores the weak bends of §4.3 (`wp`, with
+their angles `wa` and excesses `we`) and the search floor they were found down
+to (the vlmeta entry `bundle_schema.WEAK_BEND_FLOOR_KEY`). The
+stored kinks and weak bends together are every bend the search kept, so a
+different threshold can be applied to them when the bundle is measured
+(`measure.measure_bundle` with `kink_threshold_deg`, GUI03's kink threshold,
+`cli.py measure --kink-threshold-deg`). Because the search does not depend on
+the threshold, the bends whose excess reaches the new threshold are, down to
+the floor, the kinks an analysis at that threshold reports. Which bends those
+are is taken from the bundle; the values read at them are not. A kink's angle
+has its arms cut at the neighbouring kinks, and the bends left unjudged next to
+an end are those that reach the threshold, so both depend on the threshold.
+Each traced centerline is therefore judged again at the new threshold
+(`FiberTrackingImage.kink_rejudge`), and its kinks must be exactly the stored
+bends the threshold selects, or the bundle is refused as no longer matching the
+rule. Fibers reconnected across crossings are judged at the new threshold as
+well. How the result compares with an analysis at that threshold on the
+bundled scans is in [Evaluation on particular data](validation.md) §4.18. A
+threshold asking for bends below the stored floor, or a bundle older than
+format 1.6<!--n:bundle format version-->, which stores no weak bends, is refused rather than measured from an
+incomplete set of bends.
+
+```python
+# source: lib/measure.py::_apply_kink_threshold
+floor = weak_bend_floor_from_meta(meta)
+if floor is None:
+...
+excess_deg = 180.0 - float(kink_threshold_deg)
+if excess_deg < floor - 1e-9:
+...
+empty_points = np.zeros((2, 0), dtype=np.int64)
+points = np.concatenate(
+    [np.asarray(data["kp"]), np.asarray(data.get("wp", empty_points))], axis=1)
+angles = np.concatenate([np.asarray(data["ka"]), np.asarray(data.get("wa", ()))])
+excess = np.concatenate([np.asarray(data.get("ke", ())), np.asarray(data.get("we", ()))])
+keep = excess >= np.radians(excess_deg) - 1e-12
+image.all_kink_coordinates = (points[0][keep], points[1][keep])
+image.all_kink_angles = angles[keep]
+image.all_kink_excess = excess[keep]
+image.kink_angle_deg = float(kink_threshold_deg)
+image.kink_rejudge = KinkDetector(
+    threshold_angle_from_decomposed_indices=np.radians(float(kink_threshold_deg)),
+    centerline_method=image.centerline,
+)
+```
+
+```python
+# source: lib/fiber_tracking_image.py::_build_fiber
+if rejudge is not None and is_placed_line(centerline):
+    judged = rejudge.judge_line(placed.x, placed.y, placed.width_px, pixel_aspect)
+    if [int(i) for i in judged.kink_indices] != kink_indices:
+        raise ValueError(
+            "the kinks found again at the requested threshold differ from "
+            "the bends the bundle stores; re-analyze the bundle"
+        )
+    kink_angles = np.asarray(judged.kink_angles, dtype=np.float64)
+    kink_excess = np.asarray(judged.kink_excess, dtype=np.float64)
+    unjudged_indices = [int(i) for i in judged.unjudged_indices]
+```
 
 ### 4.6 The polyline rule of format 1.0 bundles
 
@@ -2941,6 +3423,8 @@ measurement be redone without re-analysing an image:
     length, the contour less $1.5\,W$ at each end, because §4.4 judges nothing
     closer to an end than that; dividing by the whole contour would read low by
     the unjudged length at both ends, and the more so the shorter the fiber.
+    A connected fibril's bridges, where no fiber was observed, are left out of
+    that length too (§4.4).
 - **Reconnecting fragments** split at crossings lives in
   `lib/fiber_connector.py`, and only GUI04 runs the search; other readers apply
   the chains that search recorded.
@@ -2958,6 +3442,11 @@ measurement be redone without re-analysing an image:
   setting amounted to in nanometres can be computed from it. When images of
   different scan ranges are compared, this is how two bundles can be checked
   for whether their stage settings meant the same physical length.
+  Note also that centerline placement and kink judgement use the ratio of the Y to
+  the X pixel size derived from the recorded scan range ("Physical geometry" in
+  §4.2). Without a recorded scan range the ratio is taken as 1<!--n:definition-->, so on a
+  scan whose X and Y pixel sizes differ, the centerline and the kinks can
+  change with whether the scan range was recorded.
 
 ## 6. Reproducing a result
 

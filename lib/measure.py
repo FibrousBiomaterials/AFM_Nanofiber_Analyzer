@@ -44,6 +44,7 @@ predate the scan-size contract.
 
 # ===== Standard library =====
 import csv
+import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -58,6 +59,8 @@ from .blosc2_io import bundle_keys, load_bundle, load_bundle_meta
 # キー契約と検証は bundle_schema が管理する。既存の
 # `measure.TRACKING_BUNDLE_KEYS` 利用側が動き続けるよう、ここで再インポートする。
 from .bundle_schema import (
+    APPARENT_WIDTH_KEY,
+    PARAMS_KEY,
     TRACKING_BUNDLE_KEYS,
     centerline_from_meta,
     kink_params_from_meta,
@@ -65,6 +68,10 @@ from .bundle_schema import (
     pixel_size_nm,
     scan_size_um_from_meta,
     validate_bundle,
+    weak_bend_floor_from_meta,
+    symmetric_section_from_meta,
+    width_peak_from_meta,
+    width_range_adaptive_from_meta,
 )
 from .centerline import SKELETON_TRACK, is_pixel_chain_line, polyline_distance
 from .connect_selection import (
@@ -86,7 +93,7 @@ from .fiber_selection import (
     load_exclusions,
 )
 from .fiber_tracking_image import FiberTrackingImage
-from .kink_detector import END_MARGIN_WIDTHS
+from .kink_detector import END_MARGIN_WIDTHS, UNJUDGED_AT_BRIDGE, KinkDetector
 # On the skeleton track of a bundle older than format 1.1, straightness
 # measures a straight reference line with the same corrected chain-code metric
 # the fiber's own length uses, so the two are comparable.
@@ -97,11 +104,13 @@ from . import imp_tools
 
 # Optional bundle keys a tracking load reads when present
 # (`bundle_schema.OPTIONAL_BUNDLE_KEYS`): the bends not judged next to a track
-# end, which bundles older than format 1.1 lack.
+# end and the excess of each kink, which bundles older than format 1.1 lack,
+# and the bends below the threshold, which bundles older than format 1.6 lack.
 # 追跡用の読み込みで、存在すれば読む任意バンドルキー
 # （`bundle_schema.OPTIONAL_BUNDLE_KEYS`）。トラック端のそばで判定しなかった
-# 折れで、形式 1.1 より古いバンドルには無い。
-_TRACKING_OPTIONAL_KEYS = ("up", "ke")
+# 折れと各キンクの超過回転は形式 1.1 より古いバンドルに、閾値未満の折れは形式
+# 1.6 より古いバンドルに無い。
+_TRACKING_OPTIONAL_KEYS = ("up", "ke", "wp", "wa", "we")
 
 # Chebyshev distance in pixels within which a track pixel counts as touching a
 # branch point. `imp_tools.remove_bp` clears a 3x3 neighborhood around each
@@ -205,6 +214,8 @@ FIBER_CSV_COLUMNS = (
     "height_p90_nm", "apparent_width_nm", "width_measured",
     "line_reliable_fraction", "unjudged_count",
     "touches_frame", "cut_end_count", "frame_weight",
+    "unjudged_bridge_count", "bridge_excluded_nm",
+    "frame_end_count",
 )
 
 # The column set of the development version that added straightness, and the
@@ -229,6 +240,22 @@ FIBER_CSV_COLUMNS_V1 = FIBER_CSV_COLUMNS[:7]
 # できない長さを除外・重み付けに使わない。
 FIBER_CSV_COLUMNS_V3 = FIBER_CSV_COLUMNS[:13]
 
+# The column set before the connector-bridge columns. A CSV with it reads with
+# no bridge recorded, which is what every fiber of it was measured with: the
+# kink density's divisor then keeps the bridges, as it did when it was written.
+# 連結器の橋渡し部の列を追加する前の列構成。これで書かれた CSV は橋渡し部の
+# 記録が無いものとして読む。その CSV のどのファイバーもそのように計測されており、
+# キンク密度の分母は書き出したときと同じく橋渡し部を含んだままになる。
+FIBER_CSV_COLUMNS_V4 = FIBER_CSV_COLUMNS[:16]
+
+# The column set before the frame-end column. A CSV with it reads with that
+# field unrecorded, so GUI03 leaves its lengths out of the Kaplan-Meier
+# estimate rather than taking an end on the frame for a fiber end.
+# 枠の端の列を追加する前の列構成。これで書かれた CSV はその項目を未記録として
+# 読むため、GUI03 は枠上の端を繊維の端と取り違えず、その長さを Kaplan-Meier
+# 推定から外す。
+FIBER_CSV_COLUMNS_V5 = FIBER_CSV_COLUMNS[:18]
+
 
 @dataclass(frozen=True)
 class FiberStats:
@@ -249,10 +276,12 @@ class FiberStats:
         Median height along the fiber's line in nanometers, over the samples
         `height_sample_mask` keeps: the crest of each cross-section
         (`Fiber.height`), less the last width at a cut end and the connector's
-        interpolated bridges. 0.0 when the fiber has no height samples.
+        interpolated bridges with a width on each side. 0.0 when the fiber has
+        no height samples.
         ファイバーの線上の高さ中央値 (nm)。`height_sample_mask` が残す標本、
-        すなわち各断面の頂点（`Fiber.height`）から、切断端の最後の 1 幅と連結器が
-        補間した橋渡しを除いたものについて取る。高さサンプルが無い場合は 0.0。
+        すなわち各断面の頂点（`Fiber.height`）から、切断端の最後の 1 幅と、連結器が
+        補間した橋渡しとその両側 1 幅を除いたものについて取る。高さサンプルが無い
+        場合は 0.0。
     height_max_nm
         Maximum height over the same samples in nanometers. 0.0 when the
         fiber has no height samples.
@@ -301,10 +330,10 @@ class FiberStats:
         線の点のうち、位置を補間ではなくこのファイバー自身の断面で測った割合
         （`Fiber.line_reliable`）。スケルトントラック上では NaN。
     unjudged_count
-        Bends the kink rule measured within `END_MARGIN_WIDTHS` of an end and
-        did not judge (`Fiber.unjudged_indices`); never counted as kinks.
-        キンク規則が端から `END_MARGIN_WIDTHS` 以内で測り、判定しなかった折れの数
-        （`Fiber.unjudged_indices`）。キンクには数えない。
+        Bends the kink rule measured and did not judge
+        (`Fiber.unjudged_indices`), for either reason; never counted as kinks.
+        キンク規則が測ったが判定しなかった折れの数（`Fiber.unjudged_indices`）。
+        理由は問わない。キンクには数えない。
     touches_frame
         Whether the fiber's skeleton track reaches the outermost row or column
         of the analyzed image, so the fiber continues outside the scan and
@@ -331,6 +360,33 @@ class FiberStats:
         枠に触れないファイバーの Miles-Lantuejoul 重み。1 点が枠に触れずに収まる
         位置の数を、スケルトンの外接矩形が収まる位置の数で割った値
         （`_frame_weight`）。枠に触れるファイバー、または記録が無い場合は NaN。
+    unjudged_bridge_count
+        How many of the `unjudged_count` bends were not judged because their
+        window reaches a connector bridge
+        (`kink_detector.UNJUDGED_AT_BRIDGE`); the rest lie next to an end.
+        `unjudged_count` の折れのうち、折れの区間が連結器の橋渡し部にかかるため判定
+        しなかったものの数（`kink_detector.UNJUDGED_AT_BRIDGE`）。残りは端のそば
+        にある。
+    bridge_excluded_nm
+        Length the connector's bridges take out of the span kinks are counted
+        over, in nanometers (`Fiber.bridge_excluded_px` times the X pixel
+        size); 0 for a fiber without a bridge, NaN for a fiber with one when
+        no pixel size was given. `fiber_kink_density` leaves it out of the
+        divisor.
+        連結器の橋渡し部が、キンクを数える範囲から除く長さ (nm)
+        （`Fiber.bridge_excluded_px` × X ピクセルサイズ）。橋渡し部の無い
+        ファイバーでは 0、ピクセルサイズが与えられず橋渡し部を持つファイバーでは
+        NaN。`fiber_kink_density` はこれを分母から除く。
+    frame_end_count
+        How many of the fiber's two ends are skeleton endpoints on the
+        outermost row or column, where the fiber leaves the scan rather than
+        ending (`_frame_end_count`). Disjoint from `cut_end_count`, so
+        ``2 - cut_end_count - frame_end_count`` ends are the fiber's own.
+        ``None`` when not recorded.
+        ファイバーの 2 つの端のうち、最外周の行・列にあるスケルトン端点の数。そこでは
+        ファイバーは終わるのではなく走査範囲の外へ出ていく（`_frame_end_count`）。
+        `cut_end_count` とは重ならないため、``2 - cut_end_count - frame_end_count``
+        個の端がファイバー自身の端である。記録が無い場合は ``None``。
 
     Examples
     --------
@@ -369,6 +425,9 @@ class FiberStats:
     touches_frame: Optional[bool] = None
     cut_end_count: Optional[int] = None
     frame_weight: float = float("nan")
+    unjudged_bridge_count: int = 0
+    bridge_excluded_nm: float = 0.0
+    frame_end_count: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -416,6 +475,12 @@ class MeasureResult:
         because of `plan_missing` members.
         `plan_missing` のメンバーにより 2 つ以上に割れた、または消滅した保存済み
         連鎖の本数。
+    short_dropped
+        Fibers left out of `fibers` and `stats` because they were shorter than
+        the length floor the caller asked for (`measure_bundle` with
+        ``min_length_nm``).
+        呼び出し側が求めた下限長（`measure_bundle` の ``min_length_nm``）より短い
+        ため、`fibers` と `stats` から外したファイバーの数。
     """
 
     image: FiberTrackingImage
@@ -425,6 +490,7 @@ class MeasureResult:
     curated_count: int = 0
     plan_missing: int = 0
     plan_splits: int = 0
+    short_dropped: int = 0
 
 
 def _image_frame_shape(image: FiberTrackingImage) -> Optional[Tuple[int, int]]:
@@ -599,6 +665,179 @@ def _cut_end_count(fiber: Fiber) -> int:
         return 0
     ends = set(int(i) for i in np.asarray(fiber.ep_indices).tolist())
     return len({0, n - 1} - ends)
+
+
+def _frame_end_count(
+    fiber: Fiber,
+    frame: Optional[Tuple[int, int]],
+) -> Optional[int]:
+    """
+    Count how many of a fiber's skeleton endpoints lie on the frame.
+    ファイバーのスケルトン端点のうち、枠上にあるものの数を数える。
+
+    Parameters
+    ----------
+    fiber
+        Traced fiber whose `ep_indices` record its skeleton endpoints.
+        スケルトン端点を `ep_indices` に記録している追跡済みファイバー。
+    frame
+        Image shape from `_image_frame_shape`; ``None`` leaves it unrecorded.
+        `_image_frame_shape` が返した画像形状。``None`` なら記録しない。
+
+    Returns
+    -------
+    Optional[int]
+        0, 1 or 2, or ``None`` without a frame.
+        0、1、2 のいずれか。枠が無ければ ``None``。
+
+    Notes
+    -----
+    Only ends that are skeleton endpoints are counted, so an end cut at a
+    crossing is never counted twice; the frame is the outermost row or column
+    of skeleton pixels, as in `_reaches_frame`.
+    スケルトン端点である端だけを数えるため、交差で切れた端を二重に数えることは
+    ない。枠は `_reaches_frame` と同じく、スケルトン画素の最外周の行・列である。
+    """
+    if frame is None:
+        return None
+    n = len(fiber.xtrack)
+    if n == 0:
+        return 0
+    height, width = frame
+    sx, sy = skeleton_track(fiber)
+    ends = set(int(i) for i in np.asarray(fiber.ep_indices).tolist())
+    count = 0
+    for i in {0, n - 1} & ends:
+        gx = float(sx[i]) + float(fiber.data[0])
+        gy = float(sy[i]) + float(fiber.data[1])
+        if gx <= 0 or gy <= 0 or gx >= width - 1 or gy >= height - 1:
+            count += 1
+    return count
+
+
+def fiber_real_end_count(stat: "FiberStats") -> Optional[int]:
+    """
+    Return how many of a fiber's ends are its own, not a cut or the frame.
+    ファイバーの端のうち、切断でも枠でもない自身の端の数を返す。
+
+    Parameters
+    ----------
+    stat
+        Per-fiber statistics with the frame and cut-end fields recorded.
+        枠と切断端の項目が記録されたファイバー単位の統計値。
+
+    Returns
+    -------
+    Optional[int]
+        0, 1 or 2, or ``None`` when any of the three fields is unrecorded.
+        0、1、2 のいずれか。3 つの項目のどれかが未記録なら ``None``。
+
+    Notes
+    -----
+    A fiber whose skeleton touches the frame away from its ends leaves the
+    scan there, so at most one of its ends starts a length that is not cut
+    short; it is counted with at most one end of its own.
+    端以外の場所でスケルトンが枠に触れるファイバーは、そこで走査範囲の外へ出る
+    ため、短く切れていない長さの起点になれる端は多くても 1 つである。自身の端は
+    多くても 1 つとして数える。
+    """
+    if (stat.touches_frame is None or stat.cut_end_count is None
+            or stat.frame_end_count is None):
+        return None
+    own = max(0, 2 - int(stat.cut_end_count) - int(stat.frame_end_count))
+    if stat.touches_frame and stat.frame_end_count == 0:
+        own = min(own, 1)
+    return own
+
+
+def kaplan_meier_length_weights(
+    lengths: Sequence[float],
+    own_ends: Sequence[int],
+) -> Tuple[np.ndarray, float]:
+    """
+    Weight fiber lengths by the Kaplan-Meier estimate of the length distribution.
+    ファイバー長を、長さ分布の Kaplan-Meier 推定で重み付けする。
+
+    Parameters
+    ----------
+    lengths
+        Measured length of each fiber, in any unit.
+        各ファイバーの計測した長さ（単位は任意）。
+    own_ends
+        How many of each fiber's ends are its own (`fiber_real_end_count`).
+        各ファイバーの端のうち自身の端の数（`fiber_real_end_count`）。
+
+    Returns
+    -------
+    tuple
+        ``(weights, unassigned)``. `weights` has one entry per fiber: the
+        number of fibers the estimate places at that fiber's length, nonzero
+        only for a fiber with both ends its own. `unassigned` is the share of
+        the distribution the estimate cannot place, because it lies beyond the
+        longest fiber seen whole.
+        ``(weights, unassigned)``。`weights` はファイバーごとに 1 つで、推定が
+        そのファイバーの長さに置くファイバーの本数。両端とも自身の端である
+        ファイバーだけが 0 でない。`unassigned` は、全長を見たうち最長のファイバー
+        より長い側にあるため推定が置けない、分布の割合。
+
+    Notes
+    -----
+    Each own end starts one observation of the length from a fiber end: a
+    fiber with both ends its own gives two complete observations, one with a
+    single own end gives one observation cut short (right-censored) at its
+    measured length, and one with no own end gives none, since nothing
+    measured on it starts at a fiber end. A cut or the frame stops an
+    observation independently of the fiber's length as long as the fibers
+    are spread evenly over a region larger than the scan and the crossings
+    along a fiber do not depend on its length, which is what Kaplan-Meier
+    needs. The weights are the estimate's steps, each shared among the
+    complete fibers at that length and scaled by half the number of
+    observations, so they count fibers and pool across sources.
+    自身の端の 1 つずつが、ファイバーの端から測った長さの観測の起点になる。両端
+    とも自身の端であるファイバーは完全な観測を 2 つ与え、自身の端が 1 つだけの
+    ファイバーは、計測した長さで打ち切られた（右側打ち切り）観測を 1 つ与える。
+    自身の端の無いファイバーは、そこで測ったものがファイバーの端から始まらない
+    ため、何も与えない。ファイバーが走査範囲より広い領域に一様に散らばり、
+    ファイバーに沿った交差がその長さによらなければ、切断や枠による打ち切りは
+    ファイバーの長さと独立に起き、これが Kaplan-Meier の前提である。重みは推定の
+    各段を、その長さの完全なファイバーで分け、観測数の半分を掛けたもので、
+    ファイバーの本数を数えるため、ソースをまたいでまとめられる。
+
+    Examples
+    --------
+    Two fibers seen whole and one cut short at 2: the cut fiber is longer than
+    2, so its share goes to the fiber seen whole beyond it, at 3.
+
+    >>> from lib.measure import kaplan_meier_length_weights
+    >>> w, rest = kaplan_meier_length_weights([1.0, 3.0, 2.0], [2, 2, 1])
+    >>> [round(float(v), 3) for v in w], round(rest, 3)
+    ([1.0, 1.5, 0.0], 0.0)
+    """
+    lengths = np.asarray(lengths, dtype=np.float64)
+    own = np.asarray(own_ends, dtype=np.int64)
+    weights = np.zeros(lengths.size, dtype=np.float64)
+    observations = float(own.sum())
+    if observations == 0.0:
+        return weights, 1.0
+    # Events before censorings at a tied length, the usual Kaplan-Meier order.
+    # 同じ長さでは打ち切りより先に事象を数える。Kaplan-Meier の通常の順である。
+    order = np.lexsort((own != 2, lengths))
+    at_risk = observations
+    survival = 1.0
+    i = 0
+    while i < order.size:
+        j = i
+        while j < order.size and lengths[order[j]] == lengths[order[i]]:
+            j += 1
+        tied = order[i:j]
+        complete = tied[own[tied] == 2]
+        if complete.size and at_risk > 0.0:
+            step = survival * (2.0 * complete.size) / at_risk
+            weights[complete] = step / complete.size * (observations / 2.0)
+            survival -= step
+        at_risk -= float(own[tied].sum())
+        i = j
+    return weights, max(survival, 0.0)
 
 
 def isolated_fiber_flags(
@@ -973,13 +1212,13 @@ def fiber_curvature_profile(
     Returns
     -------
     ndarray
-        One curvature per point that has a full half window of arc ahead of
-        it and at least half of a half window behind it, so points between a
-        quarter and half a window from the start use a shorter backward
-        chord; empty when the fiber is shorter than the window.
-        前方に弧長で完全な半窓があり、後方に半窓の半分以上がある点ごとに 1 つの
-        曲率。したがって先頭から窓の 1/4〜1/2 にある点は、短い後方の弦を使う。
-        ファイバーが窓より短い場合は空。
+        One curvature per point that has at least half a window of arc on
+        each side of it and whose window holds no connector bridge
+        (`Fiber.height_measured` ``False``); empty when the fiber is shorter
+        than the window or every window reaches a bridge.
+        前後それぞれに弧長で半窓以上があり、窓に連結の橋渡し部
+        （`Fiber.height_measured` が ``False`` の点）を含まない点ごとに 1 つの曲率。
+        ファイバーが窓より短い場合や、どの窓も橋渡し部にかかる場合は空。
 
     Notes
     -----
@@ -1000,6 +1239,14 @@ def fiber_curvature_profile(
     means the same physical smoothing on scans of different sizes.
     窓幅は画素ではなく nm で指定する。走査範囲の異なる画像でも、同じ設定が同じ
     物理的な平滑化を意味するようにするためである。
+
+    Each chord ends at the first track point at least half a window away, on
+    either side alike. Tracing the fiber the other way swaps the two chords, so
+    a window that reached differently ahead of a point than behind it would
+    give the same fiber another curvature in the other direction.
+    各弦は、前後とも同じく、半窓以上離れた最初のトラック点で終わる。繊維を逆向きに
+    追跡すると 2 本の弦が入れ替わるため、点の前方と後方で窓の届き方が違えば、
+    同じ繊維が逆向きでは別の曲率になってしまう。
 
     On the half-maximum centerline (bundle format 1.1) a step is not limited
     to orthogonal or diagonal, but the window is still needed: over a few pixels
@@ -1053,10 +1300,25 @@ def fiber_curvature_profile(
     # rarely land exactly on the requested half-window.
     # searchsorted で各点の窓端を一括で求める。弧長は仮定せず `horizon` から
     # 読み戻す。2 つの弦が要求した半窓にちょうど収まることはまれなためである。
-    before = np.searchsorted(horizon, horizon - half, side="left")
-    after = np.searchsorted(horizon, horizon + half, side="left")
-    valid = (after < horizon.size) & (after > before)
-    valid &= (horizon - horizon[np.clip(before, 0, horizon.size - 1)] >= half * 0.5)
+    # A tolerance well below any step keeps a point exactly half a window away
+    # inside the window on both sides, whatever the rounding of `horizon`.
+    # どのステップよりも十分小さい許容差により、ちょうど半窓離れた点は、`horizon`
+    # の丸めによらず前後とも窓の中に入る。
+    tolerance = 1e-9 * window_nm
+    before = np.searchsorted(horizon, horizon - half + tolerance, side="right") - 1
+    after = np.searchsorted(horizon, horizon + half - tolerance, side="left")
+    valid = (after < horizon.size) & (before >= 0)
+    before = np.clip(before, 0, horizon.size - 1)
+    # A window that reaches a connector bridge is left out: the bridge is a
+    # straight segment drawn across a gap where no fiber was observed, so the
+    # turning at its two ends comes from the connection, not from the fiber.
+    # 連結の橋渡し部にかかる窓は除く。橋渡し部は繊維を観測していない隙間に引いた
+    # 直線なので、その両端での回転は繊維ではなく連結から生じる。
+    measured = getattr(fiber, "height_measured", None)
+    if measured is not None:
+        bridged = np.concatenate(([0], np.cumsum(~np.asarray(measured, dtype=bool))))
+        last = np.clip(after, 0, horizon.size - 1)
+        valid &= bridged[last + 1] == bridged[before]
     if not valid.any():
         return np.empty(0, dtype=float)
     # The turning angle itself was exact on digitised arcs, so the residual
@@ -1257,6 +1519,8 @@ def compute_fiber_stats(
             float("nan") if reliable is None or len(reliable) == 0
             else float(np.mean(np.asarray(reliable, dtype=bool)))
         )
+        reasons = getattr(f, "unjudged_reasons", None)
+        bridge_px = float(getattr(f, "bridge_excluded_px", 0.0))
         stats.append(FiberStats(
             index=i,
             length_nm=float(f.length),
@@ -1275,6 +1539,15 @@ def compute_fiber_stats(
                            else _reaches_frame(f, frame_shape)),
             cut_end_count=_cut_end_count(f),
             frame_weight=_frame_weight(f, frame_shape),
+            unjudged_bridge_count=(
+                0 if reasons is None
+                else int(np.count_nonzero(np.asarray(reasons) == UNJUDGED_AT_BRIDGE))
+            ),
+            bridge_excluded_nm=(
+                bridge_px * x_size_per_pixel if x_size_per_pixel is not None
+                else (0.0 if bridge_px == 0.0 else float("nan"))
+            ),
+            frame_end_count=_frame_end_count(f, frame_shape),
         ))
     return stats
 
@@ -1300,30 +1573,38 @@ def height_sample_mask(fiber: Fiber) -> np.ndarray:
 
     Notes
     -----
-    Two kinds of sample are left out. A value the fiber connector interpolated
-    across a bridge (`Fiber.height_measured` is ``False``) is not a
-    measurement of the image at all. And within `CUT_END_EXCLUSION_WIDTHS` of
-    an end that is a cut -- an end whose point is not in `ep_indices`, so the
+    Three kinds of sample are left out. A value the fiber connector
+    interpolated across a bridge (`Fiber.height_measured` is ``False``) is not
+    a measurement of the image at all. Within `CUT_END_EXCLUSION_WIDTHS` of an
+    end that is a cut -- an end whose point is not in `ep_indices`, so the
     skeleton continued into a crossing there -- the height belongs partly to
     the other fiber, because `imp_tools.remove_bp` clears only a 3x3
-    neighbourhood while the crossing's skirt extends about a width. A real
-    fiber end keeps its samples: the fiber genuinely ends there. The zone is
-    measured in pixel arc length along the line, so no pixel size is needed.
-    2 種類の標本を外す。連結器が橋渡しで補間した値（`Fiber.height_measured` が
-    ``False``）は、そもそも画像の測定値ではない。また、切断である端（その点が
+    neighbourhood while the crossing's skirt extends about a width. A bridge
+    spans such a cleared crossing between the two fragments it joins, so the
+    samples within the same distance of a bridge are left out for the same
+    reason. A real fiber end keeps its samples: the fiber genuinely ends
+    there. The zones are measured in pixel arc length along the line, so no
+    pixel size is needed.
+    3 種類の標本を外す。連結器が橋渡しで補間した値（`Fiber.height_measured` が
+    ``False``）は、そもそも画像の測定値ではない。切断である端（その点が
     `ep_indices` に無い端。スケルトンがそこで交差へ続いていた）から
     `CUT_END_EXCLUSION_WIDTHS` 以内では、高さの一部は相手の繊維のものである。
     `imp_tools.remove_bp` が消すのは 3×3 近傍だけで、交差の裾は 1 幅ほど広がる
-    ためである。本物の繊維端はその標本を残す。繊維は実際にそこで終わっている。
-    範囲は線に沿った画素単位の弧長で測るため、ピクセルサイズは要らない。
+    ためである。橋渡し部は、つなぐ 2 つの断片の間で、そうして消された交差をまたぐ
+    ため、橋渡し部から同じ距離以内の標本も同じ理由で外す。本物の繊維端はその標本を
+    残す。繊維は実際にそこで終わっている。範囲は線に沿った画素単位の弧長で測るため、
+    ピクセルサイズは要らない。
 
-    When fewer than `MIN_HEIGHT_SAMPLES` samples would remain, the cut-end
-    exclusion is dropped so a short fragment still reports a height; the
-    bridge exclusion stays, and only when nothing is measured at all does the
-    mask fall back to every sample.
-    残る標本が `MIN_HEIGHT_SAMPLES` を下回るときは、短い断片も高さを報告できる
-    よう切断端の除外をやめる。橋渡しの除外は残し、測定済みの標本が 1 つも無い
-    ときだけ全標本に戻す。
+    When fewer than `MIN_HEIGHT_SAMPLES` samples would remain, the
+    bridge-neighbourhood exclusion is dropped, and then, if still too few
+    remain, the cut-end exclusion, so a short fragment still reports a height
+    and no sample the cut-end rule alone leaves out comes back before the
+    bridge neighbourhood does; the bridge itself stays excluded, and only when
+    nothing is measured at all does the mask fall back to every sample.
+    残る標本が `MIN_HEIGHT_SAMPLES` を下回るときは、まず橋渡し部の周囲の除外を
+    やめ、それでも足りなければ切断端の除外をやめる。こうして短い断片も高さを報告
+    でき、切断端の規則だけで外れる標本が、橋渡し部の周囲より先に戻ることはない。
+    橋渡し部そのものの除外は残し、測定済みの標本が 1 つも無いときだけ全標本に戻す。
 
     GUI04's height profile draws the excluded samples dashed and reads its
     median and maximum guide lines from this mask, so the numbers in the table
@@ -1335,7 +1616,7 @@ def height_sample_mask(fiber: Fiber) -> np.ndarray:
     --------
     A fiber 4 px wide whose first end is a cut (it is not in `ep_indices`)
     and whose points 20-22 are a bridge the connector interpolated loses
-    the first width and the bridge:
+    the first width, and the bridge with less than a width on each side:
 
     >>> import numpy as np
     >>> from lib.centerline import HALF_MAX_025W_CENTERLINE, polyline_distance
@@ -1354,7 +1635,7 @@ def height_sample_mask(fiber: Fiber) -> np.ndarray:
     ...               centerline=HALF_MAX_025W_CENTERLINE, width_px=4.0,
     ...               height_measured=measured)
     >>> np.flatnonzero(~height_sample_mask(fiber))
-    array([ 0,  1,  2,  3, 20, 21, 22])
+    array([ 0,  1,  2,  3, 17, 18, 19, 20, 21, 22, 23, 24, 25])
     """
     n = len(fiber.height)
     if n == 0:
@@ -1374,6 +1655,12 @@ def height_sample_mask(fiber: Fiber) -> np.ndarray:
             mask &= ~(arc < zone)
         if n - 1 not in ends:
             mask &= ~(arc > arc[-1] - zone)
+        bridge = np.flatnonzero(~measured)
+        if bridge.size:
+            gap = np.abs(arc[:, None] - arc[bridge][None, :]).min(axis=1)
+            away_from_bridges = mask & (gap >= zone)
+            if away_from_bridges.sum() >= MIN_HEIGHT_SAMPLES:
+                mask = away_from_bridges
 
     if mask.sum() < MIN_HEIGHT_SAMPLES:
         mask = measured
@@ -1382,10 +1669,10 @@ def height_sample_mask(fiber: Fiber) -> np.ndarray:
     return mask
 
 
-def fiber_kink_angle(stat: FiberStats) -> float:
+def _fiber_kink_angle(stat: FiberStats) -> float:
     """
-    Return one fiber's representative kink angle, in degrees.
-    1 本のファイバーを代表するキンク角 (degree) を返す。
+    Return the median of one fiber's kink angles, in degrees.
+    1 本のファイバーのキンク角の中央値 (degree) を返す。
 
     Parameters
     ----------
@@ -1401,33 +1688,132 @@ def fiber_kink_angle(stat: FiberStats) -> float:
 
     Notes
     -----
-    The median makes one fiber contribute exactly one value however many kinks
-    it carries, so a heavily kinked fiber does not outweigh the rest.
-    中央値を使うことで、キンクの本数によらず 1 本のファイバーが 1 つの値を出す。
-    キンクの多いファイバーが他を圧倒しないようにするためである。
-
-    A fiber with no kink is NaN rather than 0: an undetected kink is not a
-    measured angle of zero, and averaging it in would pull the population
-    toward a value no fiber has.
-    キンクの無いファイバーは 0 ではなく NaN とする。キンクが検出されなかったこと
-    は「0 度のキンクを計測した」ことではなく、平均に混ぜるとどのファイバーも
-    持たない値へ母集団を引っ張ってしまう。
+    Reached only through the deprecated public name `fiber_kink_angle`
+    (`_DEPRECATED_ALIASES`). Nothing in the analysis calls it: the kinks along
+    a fiber are distinct defect events, not repeated measurements of one fiber
+    property, so a per-fiber median of their angles describes no property of
+    the fiber. GUI03 summarizes kink angles per kink, per image or per folder
+    instead.
+    非推奨の公開名 `fiber_kink_angle`（`_DEPRECATED_ALIASES`）からのみ到達する。
+    解析からは呼ばない。1 本のファイバーに沿ったキンクはそれぞれ別の欠陥であり、
+    1 つの性質を繰り返し測ったものではないため、その角度のファイバーごとの中央値は
+    ファイバーの性質を表さない。GUI03 はキンク角をキンク・画像・フォルダ単位で
+    要約する。
 
     Examples
     --------
-    >>> from lib.measure import FiberStats, fiber_kink_angle
+    >>> from lib.measure import FiberStats, _fiber_kink_angle
     >>> def row(angles):
     ...     return FiberStats(index=0, length_nm=2000.0, height_median_nm=2.0,
     ...                       height_max_nm=3.0, ep_count=2,
     ...                       kink_count=len(angles), kink_angles_deg=angles)
-    >>> fiber_kink_angle(row((120.0, 150.0, 140.0)))
+    >>> _fiber_kink_angle(row((120.0, 150.0, 140.0)))
     140.0
-    >>> fiber_kink_angle(row(()))
+    >>> _fiber_kink_angle(row(()))
     nan
     """
     if not stat.kink_angles_deg:
         return float("nan")
     return float(np.median(stat.kink_angles_deg))
+
+
+# Deprecated public names that stay importable, mapped to (the object they
+# resolve to, the release that removes them). `fiber_kink_angle` summarized a
+# fiber's kinks by their median angle, which describes no property of the
+# fiber (`_fiber_kink_angle`). `scripts/release.py prepare` refuses a release
+# at or above each `remove-in` version until the entry is deleted.
+# import できるように残す非推奨の公開名と、(解決先, 削除するリリース) の対応。
+# `fiber_kink_angle` はファイバーのキンクを角度の中央値で要約していたが、それは
+# ファイバーの性質を表さない（`_fiber_kink_angle`）。`scripts/release.py prepare`
+# は、各 `remove-in` 印の版以上のリリースを、項目が消されるまで拒む。
+_DEPRECATED_ALIASES = {
+    "fiber_kink_angle": ("_fiber_kink_angle", "3.0.0"),  # remove-in: 3.0.0
+}
+
+
+def __getattr__(name: str):
+    """
+    Resolve a deprecated name with a `DeprecationWarning` (PEP 562).
+    非推奨の名前を `DeprecationWarning` 付きで解決する（PEP 562）。
+
+    Raises
+    ------
+    AttributeError
+        If `name` is neither defined nor a deprecated name.
+    """
+    if name in _DEPRECATED_ALIASES:
+        import warnings
+        current, removed_in = _DEPRECATED_ALIASES[name]
+        warnings.warn(
+            f"lib.measure.{name} is deprecated and will be removed in "
+            f"{removed_in}; a per-fiber median of kink angles describes no "
+            f"property of the fiber, so summarize the kinks themselves",
+            DeprecationWarning, stacklevel=2,
+        )
+        return globals()[current]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def fiber_judged_length_um(stat: FiberStats) -> float:
+    """
+    Return the length of one fiber the kink rule judged, in micrometers.
+    1 本のファイバーのうちキンク規則が判定した長さ (µm) を返す。
+
+    Parameters
+    ----------
+    stat
+        Per-fiber statistics row.
+        ファイバー単位の統計行。
+
+    Returns
+    -------
+    float
+        Contour length less `END_MARGIN_WIDTHS` widths at each end and less
+        `FiberStats.bridge_excluded_nm`, or NaN when nothing was judged. A
+        fiber without a width keeps its whole contour.
+        輪郭長から両端の `END_MARGIN_WIDTHS` 幅と
+        `FiberStats.bridge_excluded_nm` を引いた長さ。何も判定していなければ
+        NaN。幅を持たないファイバーは輪郭全体。
+
+    Notes
+    -----
+    The single definition of the length a kink could have been counted on:
+    `fiber_kink_density` divides one fiber's kinks by it, and GUI03 divides an
+    image's or a folder's total kink count by the sum of it, so the two
+    densities differ only in how they are pooled. Why each part is left out is
+    explained in `fiber_kink_density`.
+    キンクを数え得た長さの唯一の定義。`fiber_kink_density` は 1 本のキンク数を
+    これで割り、GUI03 は画像またはフォルダの総キンク数をこの合計で割る。2 つの
+    密度の違いはまとめ方だけになる。各部分を除く理由は `fiber_kink_density` に
+    書いてある。
+
+    Examples
+    --------
+    A 2 µm fiber 50 nm wide loses 1.5 widths at each end:
+
+    >>> from lib.measure import FiberStats, fiber_judged_length_um
+    >>> row = FiberStats(index=0, length_nm=2000.0, height_median_nm=2.0,
+    ...                  height_max_nm=3.0, ep_count=2, kink_count=0,
+    ...                  kink_angles_deg=(), width_nm=50.0)
+    >>> round(fiber_judged_length_um(row), 4)
+    1.85
+    """
+    length_um = float(stat.length_nm) / 1000.0
+    width_nm = float(getattr(stat, "width_nm", float("nan")))
+    if np.isfinite(width_nm) and width_nm > 0.0:
+        length_um -= 2.0 * END_MARGIN_WIDTHS * width_nm / 1000.0
+    bridge_nm = float(getattr(stat, "bridge_excluded_nm", 0.0))
+    if np.isfinite(bridge_nm):
+        length_um -= bridge_nm / 1000.0
+    # Bridges that cover the whole judged span leave a rounding residue rather
+    # than an exact 0, so a remainder below a micrometre's billionth counts as
+    # nothing judged; no real fiber comes near that length.
+    # 判定範囲全体を覆う橋渡し部は、ちょうど 0 ではなく丸め誤差を残すので、1 µm の
+    # 10 億分の 1 未満の残りは何も判定していないとみなす。実在の繊維がその長さに
+    # 近づくことはない。
+    if length_um <= 1e-9:
+        return float("nan")
+    return length_um
 
 
 def fiber_kink_density(stat: FiberStats) -> float:
@@ -1474,10 +1860,31 @@ def fiber_kink_density(stat: FiberStats) -> float:
     トラック上のもの、この列より前の CSV から読んだもの）は輪郭全体を使う。その
     規則が判定しなかった長さは無いからである。
 
-    Unlike `fiber_kink_angle`, a fiber with no kink is a valid zero here: zero
-    kinks over a judged length is a real density, not a missing measurement.
-    `fiber_kink_angle` と異なり、ここではキンクの無いファイバーは有効な 0 である。
-    判定した長さに対してキンク 0 本というのは実在の密度であり、欠測ではない。
+    On a centerline (format 1.1 or later), a connected fibril's bridges are
+    also left out of the divisor (`FiberStats.bridge_excluded_nm`): a bridge is a straight segment across a
+    gap where no fiber was observed, so its only bends are its two corners,
+    and when the connection plan does not judge bridge kinks, no position
+    whose window reaches a bridge is judged either. With bridge kinks judged,
+    a kink at a bridge's corner is counted; only the bridge's length leaves
+    the divisor.
+    中心線の上（形式 1.1 以降）では、連結フィブリルの橋渡し部も分母から除く
+    （`FiberStats.bridge_excluded_nm`）。
+    橋渡し部は繊維を観測していない隙間に引いた直線であり、折れがあるのは両端の
+    角だけである。また、継ぎ目の折れを判定しない連結プランでは、折れの区間が
+    橋渡し部にかかる位置も判定していない。継ぎ目の折れを判定するときは、橋渡し部の角の
+    キンクは数え、分母から除くのは橋渡し部の長さだけである。
+
+    The divisor is `fiber_judged_length_um`, which GUI03 also sums when it
+    pools the kinks of an image or a folder.
+    分母は `fiber_judged_length_um` であり、GUI03 が画像やフォルダのキンクを
+    まとめるときもこれを合計する。
+
+    A fiber with no kink is a valid zero: zero kinks over a judged length is a
+    real density, not a missing measurement, whereas such a fiber has no kink
+    angle at all.
+    キンクの無いファイバーは有効な 0 である。判定した長さに対してキンク 0 本と
+    いうのは実在の密度であり、欠測ではない。一方、そのファイバーにはキンク角が
+    そもそも無い。
 
     Examples
     --------
@@ -1498,11 +1905,8 @@ def fiber_kink_density(stat: FiberStats) -> float:
     >>> fiber_kink_density(row(0, width_nm=50.0))
     0.0
     """
-    length_um = float(stat.length_nm) / 1000.0
-    width_nm = float(getattr(stat, "width_nm", float("nan")))
-    if np.isfinite(width_nm) and width_nm > 0.0:
-        length_um -= 2.0 * END_MARGIN_WIDTHS * width_nm / 1000.0
-    if length_um <= 0.0:
+    length_um = fiber_judged_length_um(stat)
+    if not np.isfinite(length_um):
         return float("nan")
     return float(stat.kink_count) / length_um
 
@@ -1677,6 +2081,13 @@ def _tracking_image_from_arrays(
     # 線は保存済みキンクを判定したのと同じ幾何で置く。計測時に呼び出し側が異なる
     # 値を入力しうる `size_per_pixel` ではなく、記録された走査範囲から求める。
     image.pixel_aspect = pixel_aspect_from_meta(meta, cal.shape)
+    # The apparent width, which places the line and scales the kink rule, is
+    # read by the definition the stored kinks were judged with.
+    # 線を置きキンク規則を尺度付けする見かけ幅は、保存済みキンクを判定したときの
+    # 定義で読む。
+    image.width_peak = width_peak_from_meta(meta)
+    image.width_adaptive = width_range_adaptive_from_meta(meta)
+    image.symmetric_section = symmetric_section_from_meta(meta)
     return image
 
 
@@ -1750,6 +2161,73 @@ def read_scan_size_from_bundle(
         契約へ追加される前に書かれたバンドル等）。
     """
     return scan_size_um_from_meta(load_bundle_meta(bundle_path))
+
+
+def length_floor_nm(bundle_path: str) -> Optional[float]:
+    """
+    Return the shortest fiber length a bundle's analysis keeps whatever its angle.
+    バンドルの解析が向きによらず残す最短の繊維長を返す。
+
+    Parameters
+    ----------
+    bundle_path
+        Path to the ``.b2z`` bundle file.
+        ``.b2z`` バンドルファイルのパス。
+
+    Returns
+    -------
+    float or None
+        ``max(h_length, area_min / W)`` pixels times the larger of the two
+        pixel sizes, in nanometers, with `h_length` and `area_min` as the
+        bundle's analysis recorded them and W its median apparent width in
+        pixels. ``None`` when the bundle records no scan size, no analysis
+        settings or no apparent width.
+        バンドルの解析が記録した `h_length` と `area_min`、および見かけ幅の中央値
+        W（画素）から求めた ``max(h_length, area_min / W)`` 画素に、2 軸の画素
+        サイズの大きい方を掛けた長さ（nm）。走査範囲・解析設定・見かけ幅の
+        いずれかが記録されていなければ ``None``。
+
+    Notes
+    -----
+    Binarization removes every component shorter than `h_length` pixels in
+    every direction and every component of `area_min` pixels or fewer, and a
+    fiber W pixels wide covers about W pixels per pixel of length, so a fiber
+    shorter than this floor in pixels can be lost depending on its angle and
+    placement. Measured in pixels, the floor is the same at every scan size,
+    but in nanometers it grows with the pixel size: a coarser scan cannot
+    contain the short fibers a finer one keeps. Two groups imaged at
+    different pixel sizes are therefore compared above the larger of their
+    floors (GUI03, `cli.py measure --length-floor`). On synthetic straight
+    fibers, every fiber at least this long was kept (docs/validation.md §2.8).
+    The floor is taken at the median width, so a fiber narrower than the
+    median can still be lost somewhat above it.
+    二値化は、どの向きにも `h_length` 画素より短い成分と、`area_min` 画素以下の
+    成分を取り除く。幅 W 画素の繊維は長さ 1 画素あたり約 W 画素を占めるため、
+    この下限より短い繊維は、向きと置き方次第で失われうる。画素で測った下限は
+    どの走査範囲でも同じだが、nm では画素サイズとともに大きくなる。粗い走査には、
+    細かい走査が残す短い繊維が含まれえない。そのため、異なる画素サイズで撮った
+    群どうしは、両者の下限の大きいほうより長い繊維で比べる（GUI03、
+    `cli.py measure --length-floor`）。合成の直線繊維では、この長さ以上の繊維は
+    すべて残った（docs/validation.ja.md §2.8）。下限は幅の中央値で求めるため、
+    中央値より細い繊維は、下限より多少長くても失われうる。
+    """
+    meta = load_bundle_meta(bundle_path)
+    scan = scan_size_um_from_meta(meta)
+    params = meta.get(PARAMS_KEY)
+    width = (meta.get(APPARENT_WIDTH_KEY) or {}).get("median_px")
+    if scan is None or not isinstance(params, dict) or not width:
+        return None
+    try:
+        h_length = float(params["h_length"])
+        area_min = float(params["area_min"])
+        width = float(width)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (width > 0 and np.isfinite(h_length) and np.isfinite(area_min)):
+        return None
+    height_px, width_px = load_bundle(bundle_path, keys=["calibrated"])["calibrated"].shape
+    pixel_nm = max(pixel_size_nm(scan[0], width_px), pixel_size_nm(scan[1], height_px))
+    return max(h_length, area_min / width) * pixel_nm
 
 
 def read_centerline_from_bundle(bundle_path: str) -> str:
@@ -1902,6 +2380,95 @@ def curate_fibers(
     )
 
 
+def _apply_kink_threshold(
+    image: FiberTrackingImage,
+    data: Dict[str, np.ndarray],
+    meta: Optional[Dict],
+    kink_threshold_deg: float,
+) -> None:
+    """
+    Select a bundle's kinks again at another interior-angle threshold.
+    バンドルのキンクを、別の内角しきい値で選び直す。
+
+    Parameters
+    ----------
+    image
+        Container built from `data`, whose stored kinks are replaced before
+        any fiber is traced.
+        `data` から組み立てたコンテナ。ファイバーを追跡する前に保存キンクを
+        置き換える。
+    data
+        The bundle's arrays, with the optional `wp`, `wa` and `we`.
+        任意キー `wp`・`wa`・`we` を含むバンドルの配列。
+    meta
+        The bundle's vlmeta.
+        バンドルの vlmeta。
+    kink_threshold_deg
+        Interior-angle threshold in degrees, as `ProcParams.kinkangle_deg`:
+        a bend is a kink when its excess turning is at least 180 minus it.
+        内角しきい値（度）。`ProcParams.kinkangle_deg` と同じく、超過回転が
+        180 からこれを引いた値以上の折れをキンクとする。
+
+    Raises
+    ------
+    ValueError
+        If the bundle stores no bends below its threshold (format older than
+        1.6), or if the threshold asks for bends below the floor they were
+        stored down to.
+
+    Notes
+    -----
+    The stored kinks and the stored weak bends together are every bend the
+    search found down to the floor, and a threshold selects the same of them
+    that an analysis at that threshold reports, because the search does not
+    depend on the threshold (`kink_detector.WEAK_BEND_FLOOR_DEG`). The angles
+    and the bends not judged next to an end do depend on it -- a kink's arms
+    are cut at the neighbouring kinks -- so `image.kink_rejudge` makes each
+    traced line be judged again at this threshold, and the kinks found must be
+    exactly the stored bends selected here (`fiber_tracking_image._build_fiber`).
+    Fibrils built by the connector are judged at this threshold too, because
+    `image.kink_angle_deg` is set to it.
+    保存キンクと保存した閾値未満の折れを合わせると、探索が下限までに見つけた
+    すべての折れになる。探索はしきい値によらない（`kink_detector.WEAK_BEND_FLOOR_DEG`）
+    ため、しきい値はその中から、そのしきい値で解析したときに報告される折れと同じ
+    ものを選ぶ。角度と、端のそばで判定しない折れはしきい値による（キンクの腕は隣の
+    キンクで切られる）ため、`image.kink_rejudge` により追跡した各線をこのしきい値で
+    判定し直し、見つかったキンクがここで選んだ保存した折れと完全に一致することを
+    求める（`fiber_tracking_image._build_fiber`）。連結器が組み立てるフィブリルも、
+    `image.kink_angle_deg` をこの値にするため、このしきい値で判定される。
+    """
+    floor = weak_bend_floor_from_meta(meta)
+    if floor is None:
+        raise ValueError(
+            "the bundle stores no bends below its kink threshold (format "
+            f"{(meta or {}).get('version', 'unrecorded')}); re-analyze it in "
+            "the image preprocessor to apply another threshold"
+        )
+    excess_deg = 180.0 - float(kink_threshold_deg)
+    # Rounding of the stored floor must not refuse the analysis threshold.
+    # 保存された下限の丸めで、解析時のしきい値が拒否されないようにする。
+    if excess_deg < floor - 1e-9:
+        raise ValueError(
+            f"a kink threshold of {kink_threshold_deg:g} degrees needs bends "
+            f"down to {excess_deg:g} degrees of excess turning, but the bundle "
+            f"stores them down to {floor:g}"
+        )
+    empty_points = np.zeros((2, 0), dtype=np.int64)
+    points = np.concatenate(
+        [np.asarray(data["kp"]), np.asarray(data.get("wp", empty_points))], axis=1)
+    angles = np.concatenate([np.asarray(data["ka"]), np.asarray(data.get("wa", ()))])
+    excess = np.concatenate([np.asarray(data.get("ke", ())), np.asarray(data.get("we", ()))])
+    keep = excess >= np.radians(excess_deg) - 1e-12
+    image.all_kink_coordinates = (points[0][keep], points[1][keep])
+    image.all_kink_angles = angles[keep]
+    image.all_kink_excess = excess[keep]
+    image.kink_angle_deg = float(kink_threshold_deg)
+    image.kink_rejudge = KinkDetector(
+        threshold_angle_from_decomposed_indices=np.radians(float(kink_threshold_deg)),
+        centerline_method=image.centerline,
+    )
+
+
 def measure_bundle(
     bundle_path: str,
     scale_um: Optional[float] = None,
@@ -1910,6 +2477,8 @@ def measure_bundle(
     scale_y_um: Optional[float] = None,
     plan: Optional[ConnectionPlan] = None,
     exclude_anchors: Sequence[Tuple[int, int]] = (),
+    kink_threshold_deg: Optional[float] = None,
+    min_length_nm: Optional[float] = None,
 ) -> MeasureResult:
     """
     Trace all fibers in one bundle and compute their statistics.
@@ -1973,6 +2542,20 @@ def measure_bundle(
         手動除外ファイバーのアンカー画素。再結合の**前**に、追跡済み断片へ
         適用する（`curate_fibers` 参照）。既定は空で、呼び出し側がキュレーション
         を要求しない限り何も除外しない。
+    kink_threshold_deg
+        Interior-angle threshold in degrees to select the kinks at instead of
+        the one the bundle was analyzed with (`_apply_kink_threshold`);
+        ``None`` keeps the stored kinks.
+        バンドルを解析したしきい値の代わりにキンクを選ぶ内角しきい値（度）
+        （`_apply_kink_threshold`）。``None`` なら保存キンクのまま。
+    min_length_nm
+        Contour length in nanometers below which a measured fiber is left out
+        of the result, after curation and connection, so groups imaged at
+        different pixel sizes can be compared above a common floor
+        (`length_floor_nm`); ``None`` keeps every fiber.
+        キュレーションと連結の後、これより短い計測ファイバーを結果から外す輪郭長
+        (nm)。異なる画素サイズで撮った群を共通の下限より上で比べるためのもの
+        （`length_floor_nm`）。``None`` ならすべて残す。
 
     Returns
     -------
@@ -1986,8 +2569,9 @@ def measure_bundle(
     ------
     ValueError
         If `scale_um` is ``None`` and the bundle records no scan size, if a
-        resolved scale is not a positive number, or if the bundle violates
-        the ``.b2z`` contract (see `lib.bundle_schema.validate_bundle`).
+        resolved scale is not a positive number, if the bundle violates
+        the ``.b2z`` contract (see `lib.bundle_schema.validate_bundle`), or if
+        `kink_threshold_deg` cannot be applied to it.
 
     Notes
     -----
@@ -2064,6 +2648,8 @@ def measure_bundle(
     image = _tracking_image_from_arrays(
         name, data, x_size_per_pixel, y_size_per_pixel, meta=meta,
     )
+    if kink_threshold_deg is not None:
+        _apply_kink_threshold(image, data, meta, kink_threshold_deg)
     fragments = image.fibers_in_image_parallel(
         max_workers=max_workers,
         progress_cb=progress_cb,
@@ -2089,12 +2675,25 @@ def measure_bundle(
                 "re-analyzed since, so connect it again in the fiber tracker"
             )
 
-    return curate_fibers(
+    result = curate_fibers(
         image,
         fragments,
         exclude_anchors=exclude_anchors,
         plan=plan,
     )
+    if min_length_nm is not None:
+        # The floor applies to the measured population, so it runs after
+        # connection: a fibril is judged by its own length, not its pieces'.
+        # 下限は計測する母集団にかけるため連結の後に適用する。フィブリルは断片の
+        # 長さではなく自身の長さで判定する。
+        keep = [i for i, s in enumerate(result.stats) if s.length_nm >= min_length_nm]
+        result = dataclasses.replace(
+            result,
+            fibers=[result.fibers[i] for i in keep],
+            stats=[result.stats[i] for i in keep],
+            short_dropped=len(result.stats) - len(keep),
+        )
+    return result
 
 
 def _exclusion_anchors(bundle_path: str) -> List[Tuple[int, int]]:
@@ -2172,6 +2771,88 @@ def _curation_for(
     return anchors, plan
 
 
+def _report_curation(
+    report: Optional[List[Tuple[str, int, int, int]]],
+    bundle_path: str,
+    result: MeasureResult,
+) -> None:
+    """
+    Append one bundle's curation counts to a collector's report list.
+    1 バンドル分のキュレーション件数を、コレクタの報告リストへ追加する。
+
+    Parameters
+    ----------
+    report
+        List the caller passed as ``curation_report``; ``None`` records
+        nothing.
+        呼び出し側が ``curation_report`` として渡したリスト。``None`` なら何も
+        記録しない。
+    bundle_path
+        Bundle the counts belong to.
+        件数が属するバンドル。
+    result
+        Measurement of that bundle.
+        そのバンドルの計測結果。
+
+    Notes
+    -----
+    The counts are the fragments traced, those left after manual exclusions,
+    and the fibers measured after connection. A collector returns only the
+    surviving population, so without them a caller cannot say how much the
+    curation removed, and a population reduced by hand would look like one
+    the analysis produced.
+    件数は、追跡された断片数、手動除外の後に残った数、連結後に計測したファイバー
+    数である。コレクタは残った母集団しか返さないため、これが無いと呼び出し側は
+    キュレーションがどれだけ取り除いたかを示せず、手で減らした母集団が解析の
+    出力と見分けられなくなる。
+    """
+    if report is not None:
+        report.append((
+            bundle_path, len(result.fragments), int(result.curated_count),
+            len(result.fibers) + int(result.short_dropped),
+        ))
+
+
+def _report_floor(
+    report: Optional[List[Tuple[str, int, int]]],
+    bundle_path: str,
+    result: MeasureResult,
+) -> None:
+    """
+    Append how many of one bundle's fibers the length floor kept.
+    1 バンドルのファイバーのうち、下限長が残した本数を報告リストへ追加する。
+
+    Parameters
+    ----------
+    report
+        List the caller passed as ``floor_report``; ``None`` records nothing.
+        呼び出し側が ``floor_report`` として渡したリスト。``None`` なら何も
+        記録しない。
+    bundle_path
+        Bundle the counts belong to.
+        件数が属するバンドル。
+    result
+        Measurement of that bundle.
+        そのバンドルの計測結果。
+
+    Notes
+    -----
+    The entry is ``(bundle_path, measured, kept)``: the fibers measured after
+    curation and connection, and those at least as long as the floor. Like the
+    curation counts, it lets a caller say how much the floor removed, which
+    the surviving population alone does not show.
+    項目は ``(バンドルパス, 計測数, 残った数)`` で、キュレーションと連結の後に
+    計測したファイバー数と、そのうち下限以上の長さを持つ数である。キュレーションの
+    件数と同じく、残った母集団だけでは分からない、下限が取り除いた量を呼び出し側
+    が示せるようにする。
+    """
+    if report is not None:
+        report.append((
+            bundle_path, len(result.fibers) + int(result.short_dropped),
+            len(result.fibers),
+        ))
+
+
 def collect_fiber_stats(
     bundle_paths: Sequence[str],
     scale_um: Optional[float] = None,
@@ -2179,6 +2860,10 @@ def collect_fiber_stats(
     max_workers: Optional[int] = None,
     apply_exclusions: bool = False,
     apply_connection: bool = False,
+    curation_report: Optional[List[Tuple[str, int, int, int]]] = None,
+    kink_threshold_deg: Optional[float] = None,
+    min_length_nm: Optional[float] = None,
+    floor_report: Optional[List[Tuple[str, int, int]]] = None,
 ) -> Tuple[List[Tuple[str, List[FiberStats]]], List[Tuple[str, str]]]:
     """
     Measure several ``.b2z`` bundles and return per-fiber statistics per bundle.
@@ -2222,6 +2907,29 @@ def collect_fiber_stats(
         フィブリルへ再結合する。既定が ``False`` である理由は `apply_exclusions`
         と同じ。サイドカーの無いバンドルは断片として計測されるため、フォルダを
         1 バンドルずつキュレーションできる。
+    curation_report
+        List to which one ``(bundle_path, traced, after_exclusion, measured)``
+        tuple is appended per measured bundle: the fragments traced, those
+        left after manual exclusions, and the fibers measured after
+        connection. ``None`` records nothing.
+        計測したバンドルごとに ``(バンドルパス, 追跡数, 除外後の数, 計測数)``
+        を 1 件追加するリスト。追跡された断片数、手動除外の後に残った数、連結後に
+        計測したファイバー数である。``None`` なら何も記録しない。
+    kink_threshold_deg
+        Interior-angle threshold in degrees to select every bundle's kinks at,
+        forwarded to `measure_bundle`; ``None`` keeps each bundle's own. A
+        bundle it cannot be applied to becomes an error entry.
+        すべてのバンドルのキンクを選ぶ内角しきい値（度）。`measure_bundle` へ
+        渡す。``None`` なら各バンドル自身のしきい値のまま。当てられないバンドルは
+        エラー項目になる。
+    min_length_nm
+        Length floor forwarded to `measure_bundle`; see `length_floor_nm`.
+        `measure_bundle` へ渡す下限長。`length_floor_nm` 参照。
+    floor_report
+        List to which one ``(bundle_path, measured, kept)`` tuple is appended
+        per measured bundle (`_report_floor`); ``None`` records nothing.
+        計測したバンドルごとに ``(バンドルパス, 計測数, 残った数)`` を 1 件追加する
+        リスト（`_report_floor`）。``None`` なら何も記録しない。
 
     Returns
     -------
@@ -2286,11 +2994,15 @@ def collect_fiber_stats(
                 max_workers=max_workers,
                 exclude_anchors=anchors,
                 plan=plan,
+                kink_threshold_deg=kink_threshold_deg,
+                min_length_nm=min_length_nm,
             )
         except Exception as e:
             errors.append((path, f"{type(e).__name__}: {e}"))
             continue
 
+        _report_curation(curation_report, path, result)
+        _report_floor(floor_report, path, result)
         per_bundle.append((path, list(result.stats)))
     return per_bundle, errors
 
@@ -2363,6 +3075,9 @@ def collect_skeleton_height_profiles(
     max_workers: Optional[int] = None,
     apply_exclusions: bool = False,
     apply_connection: bool = False,
+    curation_report: Optional[List[Tuple[str, int, int, int]]] = None,
+    min_length_nm: Optional[float] = None,
+    floor_report: Optional[List[Tuple[str, int, int]]] = None,
 ) -> Tuple[List[Tuple[str, np.ndarray, np.ndarray]], List[Tuple[str, str]]]:
     """
     Collect tracked height profiles and their contour length weights.
@@ -2392,6 +3107,18 @@ def collect_skeleton_height_profiles(
         `collect_fiber_stats`.
         ``True`` のとき、`collect_fiber_stats` と同様に各バンドルの保存済み連結
         結果を尊重する。
+    curation_report
+        List receiving each bundle's curation counts, as in
+        `collect_fiber_stats`.
+        `collect_fiber_stats` と同様に、各バンドルのキュレーション件数を受け取る
+        リスト。
+    min_length_nm
+        Length floor forwarded to `measure_bundle`; see `length_floor_nm`.
+        `measure_bundle` へ渡す下限長。`length_floor_nm` 参照。
+    floor_report
+        List receiving each bundle's floor counts, as in
+        `collect_fiber_stats`.
+        `collect_fiber_stats` と同様に、各バンドルの下限長の件数を受け取るリスト。
 
     Returns
     -------
@@ -2409,15 +3136,21 @@ def collect_skeleton_height_profiles(
     -----
     This is the length-weighted counterpart of `skeleton_height_values`. Both
     walk the same traced fibers, which exclude the branch-point neighborhoods
-    `imp_tools.remove_bp` clears before tracing, and read the same heights;
-    this one adds the contour length each height represents. They share the
+    `imp_tools.remove_bp` clears before tracing, and read the same heights --
+    the samples `height_sample_mask` keeps, which each fiber's own height
+    statistics use, so a pooled distribution and the per-fiber heights of one
+    population are read from the same samples; this one adds the contour
+    length each height represents. They share the
     per-bundle failure contract, with one difference: when `scale_um` is
     omitted, a bundle that records no scan size becomes an error entry here,
     because the weights are lengths in nanometers, whereas
     `skeleton_height_values` still collects its heights.
     本関数は `skeleton_height_values` の長さ重み付け版である。両者は同じ追跡
     済みファイバー（追跡前に `imp_tools.remove_bp` が消去する分岐点近傍を含ま
-    ない）をたどって同じ高さを読み、本関数はさらに各高さが表す輪郭長を加える。
+    ない）をたどって同じ高さ、すなわち `height_sample_mask` が残す標本を読む。
+    これは各ファイバー自身の高さ統計が使う標本であり、1 つの母集団のプールした
+    分布とファイバーごとの高さは同じ標本から読まれる。本関数はさらに各高さが表す
+    輪郭長を加える。
     バンドル単位の失敗契約も共通だが、1 点だけ異なる。`scale_um` を省略した
     とき、走査範囲を記録していないバンドルは、重みが nm 単位の長さであるため
     本関数ではエラー項目になる。一方 `skeleton_height_values` はその場合も高さを
@@ -2425,7 +3158,8 @@ def collect_skeleton_height_profiles(
 
     Examples
     --------
-    The weights of one bundle sum to the contour length of its fibers. The
+    The weights of one bundle are the contour lengths the kept samples of its
+    fibers represent. The
     synthetic test scan records no scan size, so the 1.25 µm listed for it in
     ``testdata_artificial/scale_table_sample.csv`` is passed. The input path
     is relative to the repository root:
@@ -2433,17 +3167,21 @@ def collect_skeleton_height_profiles(
     >>> import tempfile
     >>> import numpy as np
     >>> from lib.pipeline import ProcParams, process_file
-    >>> from lib.measure import collect_skeleton_height_profiles, measure_bundle
+    >>> from lib.measure import (collect_skeleton_height_profiles,
+    ...                          contour_length_weights, height_sample_mask,
+    ...                          measure_bundle)
     >>> with tempfile.TemporaryDirectory() as folder:
     ...     bundle = process_file("testdata_artificial/sample_isotropic.txt",
     ...                           ProcParams(), output_dir=folder).bundle_path
     ...     per_bundle, errors = collect_skeleton_height_profiles(
     ...         [bundle], scale_um=1.25)
-    ...     stats = measure_bundle(bundle, scale_um=1.25).stats
+    ...     fibers = measure_bundle(bundle, scale_um=1.25).fibers
     >>> path, heights_nm, weights_nm = per_bundle[0]
     >>> heights_nm.shape == weights_nm.shape, errors
     (True, [])
-    >>> bool(np.isclose(weights_nm.sum(), sum(s.length_nm for s in stats)))
+    >>> kept = sum(float(contour_length_weights(f.horizon)[height_sample_mask(f)].sum())
+    ...            for f in fibers)
+    >>> bool(np.isclose(weights_nm.sum(), kept))
     True
     """
     per_bundle: List[Tuple[str, np.ndarray, np.ndarray]] = []
@@ -2460,11 +3198,14 @@ def collect_skeleton_height_profiles(
                 max_workers=max_workers,
                 exclude_anchors=anchors,
                 plan=plan,
+                min_length_nm=min_length_nm,
             )
         except Exception as e:
             errors.append((path, f"{type(e).__name__}: {e}"))
             continue
 
+        _report_curation(curation_report, path, result)
+        _report_floor(floor_report, path, result)
         fibers = result.fibers
 
         heights: List[np.ndarray] = []
@@ -2473,8 +3214,9 @@ def collect_skeleton_height_profiles(
             height = np.asarray(fiber.height, dtype=float)
             if height.size == 0:
                 continue
-            heights.append(height)
-            weights.append(contour_length_weights(fiber.horizon))
+            keep = height_sample_mask(fiber)
+            heights.append(height[keep])
+            weights.append(contour_length_weights(fiber.horizon)[keep])
 
         if heights:
             per_bundle.append(
@@ -2495,6 +3237,9 @@ def collect_fiber_curvature(
     apply_exclusions: bool = False,
     curvature_window_nm: float = DEFAULT_CURVATURE_WINDOW_NM,
     apply_connection: bool = False,
+    curation_report: Optional[List[Tuple[str, int, int, int]]] = None,
+    min_length_nm: Optional[float] = None,
+    floor_report: Optional[List[Tuple[str, int, int]]] = None,
 ) -> Tuple[List[Tuple[str, np.ndarray]], List[Tuple[str, str]]]:
     """
     Measure the per-fiber mean curvature across several bundles.
@@ -2529,6 +3274,18 @@ def collect_fiber_curvature(
         ``True`` のとき、`collect_fiber_stats` と同様に各バンドルの保存済み連結
         結果を尊重する。その場合、曲率は 1 本のフィブリル全体に沿って計測される
         が、これは構成断片の曲率の平均とは異なる。
+    curation_report
+        List receiving each bundle's curation counts, as in
+        `collect_fiber_stats`.
+        `collect_fiber_stats` と同様に、各バンドルのキュレーション件数を受け取る
+        リスト。
+    min_length_nm
+        Length floor forwarded to `measure_bundle`; see `length_floor_nm`.
+        `measure_bundle` へ渡す下限長。`length_floor_nm` 参照。
+    floor_report
+        List receiving each bundle's floor counts, as in
+        `collect_fiber_stats`.
+        `collect_fiber_stats` と同様に、各バンドルの下限長の件数を受け取るリスト。
 
     Returns
     -------
@@ -2586,11 +3343,14 @@ def collect_fiber_curvature(
                 max_workers=max_workers,
                 exclude_anchors=anchors,
                 plan=plan,
+                min_length_nm=min_length_nm,
             )
         except Exception as e:
             errors.append((path, f"{type(e).__name__}: {e}"))
             continue
 
+        _report_curation(curation_report, path, result)
+        _report_floor(floor_report, path, result)
         fibers = result.fibers
 
         x_spp = result.image.size_per_pixel
@@ -2676,8 +3436,8 @@ def read_fiber_csv(path: str) -> List[FiberStats]:
         # from any release reads with its missing fields left undefined.
         # 以前の列構成はすべて現在の接頭辞なので、どのリリースのファイルも、無い
         # 項目を未定義のままにして読める。
-        known = (FIBER_CSV_COLUMNS, FIBER_CSV_COLUMNS_V3,
-                 FIBER_CSV_COLUMNS_V2, FIBER_CSV_COLUMNS_V1)
+        known = (FIBER_CSV_COLUMNS, FIBER_CSV_COLUMNS_V5, FIBER_CSV_COLUMNS_V4,
+                 FIBER_CSV_COLUMNS_V3, FIBER_CSV_COLUMNS_V2, FIBER_CSV_COLUMNS_V1)
         expected = next((c for c in known if columns == list(c)), None)
         if expected is None:
             raise ValueError(
@@ -2744,6 +3504,17 @@ def read_fiber_csv(path: str) -> List[FiberStats]:
                     ),
                     cut_end_count=recorded_int(row, "cut_end_count"),
                     frame_weight=optional_float(row, "frame_weight"),
+                    unjudged_bridge_count=optional_int(
+                        row, "unjudged_bridge_count", 0),
+                    # An older file recorded no bridge, and its densities were
+                    # computed with none removed.
+                    # 古いファイルは橋渡し部を記録しておらず、その密度は何も除かずに
+                    # 計算されていた。
+                    bridge_excluded_nm=(
+                        0.0 if col.get("bridge_excluded_nm") is None
+                        else optional_float(row, "bridge_excluded_nm")
+                    ),
+                    frame_end_count=recorded_int(row, "frame_end_count"),
                 ))
             except ValueError as e:
                 raise ValueError(f"{path} line {row_number}: {e}") from e
@@ -2825,7 +3596,7 @@ def write_fiber_csv(path: str, stats: Sequence[FiberStats]) -> None:
     >>> header.split(",") == list(FIBER_CSV_COLUMNS)
     True
     >>> line
-    '0,812.3,2.500,3.100,2,1,121.0,,,,0,,0,,,'
+    '0,812.3,2.500,3.100,2,1,121.0,,,,0,,0,,,,0,0.00,'
     """
     def blank_or(value: float, fmt: str) -> str:
         # An undefined value is an empty cell, never "nan", so a spreadsheet
@@ -2855,6 +3626,9 @@ def write_fiber_csv(path: str, stats: Sequence[FiberStats]) -> None:
                 "" if s.touches_frame is None else int(bool(s.touches_frame)),
                 "" if s.cut_end_count is None else int(s.cut_end_count),
                 blank_or(s.frame_weight, "{0:.6g}"),
+                int(s.unjudged_bridge_count),
+                blank_or(s.bridge_excluded_nm, "{0:.2f}"),
+                "" if s.frame_end_count is None else int(s.frame_end_count),
             ])
 
 
@@ -2863,6 +3637,9 @@ def skeleton_height_values(
     apply_exclusions: bool = False,
     apply_connection: bool = False,
     max_workers: Optional[int] = None,
+    curation_report: Optional[List[Tuple[str, int, int, int]]] = None,
+    min_length_nm: Optional[float] = None,
+    floor_report: Optional[List[Tuple[str, int, int]]] = None,
 ) -> Tuple[np.ndarray, List[Tuple[str, str]]]:
     """
     Collect tracked fiber heights from multiple ``.b2z`` bundles.
@@ -2886,6 +3663,22 @@ def skeleton_height_values(
     max_workers
         Maximum number of worker threads used per bundle.
         1 バンドルあたりの並列追跡ワーカースレッド数の上限。
+    curation_report
+        List receiving each bundle's curation counts, as in
+        `collect_fiber_stats`.
+        `collect_fiber_stats` と同様に、各バンドルのキュレーション件数を受け取る
+        リスト。
+    min_length_nm
+        Length floor forwarded to `measure_bundle`; see `length_floor_nm`. Not
+        applied to a bundle without a recorded scan size, whose lengths are
+        placeholders.
+        `measure_bundle` へ渡す下限長。`length_floor_nm` 参照。走査範囲が未記録の
+        バンドルは長さが代替値のため適用しない。
+    floor_report
+        List receiving each bundle's floor counts, as in
+        `collect_fiber_stats`; a bundle the floor was not applied to adds none.
+        `collect_fiber_stats` と同様に、各バンドルの下限長の件数を受け取るリスト。
+        下限を適用しなかったバンドルは追加しない。
 
     Returns
     -------
@@ -2912,11 +3705,14 @@ def skeleton_height_values(
 
     The population is therefore not every skeleton pixel even when nothing is
     excluded: tracing leaves out the branch-point neighborhoods that
-    `imp_tools.remove_bp` clears. This makes the result the unweighted
-    counterpart of
+    `imp_tools.remove_bp` clears, and of each traced fiber only the samples
+    `height_sample_mask` keeps are collected, the ones its own height
+    statistics use. This makes the result the unweighted counterpart of
     `collect_skeleton_height_profiles`, over the same fibers.
     そのため、除外が 1 つも無い場合でも母集団は骨格の全画素ではない。追跡は
-    `imp_tools.remove_bp` が消去する分岐点近傍を除くためである。この結果、本関数は同じファイバー群に対する
+    `imp_tools.remove_bp` が消去する分岐点近傍を除き、さらに各追跡済みファイバー
+    からは `height_sample_mask` が残す標本、すなわちそのファイバー自身の高さ統計が
+    使う標本だけを集めるためである。この結果、本関数は同じファイバー群に対する
     `collect_skeleton_height_profiles` の重み無し版になる。
 
     A load failure in one bundle does not abort the collection; remaining
@@ -2959,21 +3755,29 @@ def skeleton_height_values(
             # 高さは物理ピクセルサイズに依存しないため、走査範囲が未記録の
             # バンドルもここでは計測できる。HEIGHT_ONLY_SCALE_UM を参照。
             recorded = read_scan_size_from_bundle(path)
+            # A length floor needs real lengths, so a bundle measured at the
+            # placeholder scale is left whole.
+            # 下限長には実際の長さが要るため、代替スケールで計測するバンドルには
+            # 適用しない。
             result = measure_bundle(
                 path,
                 scale_um=None if recorded else HEIGHT_ONLY_SCALE_UM,
                 max_workers=max_workers,
                 exclude_anchors=anchors,
                 plan=plan,
+                min_length_nm=min_length_nm if recorded else None,
             )
         except Exception as e:
             errors.append((path, f"{type(e).__name__}: {e}"))
             continue
 
+        _report_curation(curation_report, path, result)
+        if recorded:
+            _report_floor(floor_report, path, result)
         for fiber in result.fibers:
             height = np.asarray(fiber.height, dtype=float)
             if height.size:
-                heights.append(height)
+                heights.append(height[height_sample_mask(fiber)])
 
     if not heights:
         return np.empty(0, dtype=float), errors

@@ -27,12 +27,14 @@ import numpy as np
 from . import imp_tools
 from .centerline import (
     SKELETON_TRACK,
+    WIDTH_PEAK_NEAREST,
     is_pixel_chain_line,
     is_placed_line,
     place_centerline,
     polyline_distance,
 )
 from .fiber import Fiber
+from .kink_detector import KinkDetector
 
 
 def _build_fiber(
@@ -50,6 +52,10 @@ def _build_fiber(
     centerline: str = SKELETON_TRACK,
     unjudged_set: Optional[set] = None,
     pixel_aspect: float = 1.0,
+    width_peak: str = WIDTH_PEAK_NEAREST,
+    width_adaptive: bool = True,
+    rejudge: Optional[KinkDetector] = None,
+    symmetric_section: bool = True,
 ) -> Fiber:
     """
     Build one Fiber from a labeled skeleton component and feature lookups.
@@ -121,12 +127,43 @@ def _build_fiber(
         kinks were computed in (`bundle_schema.pixel_aspect_from_meta`).
         バンドルの線とキンクを計算した幾何の Y 画素サイズ ÷ X 画素サイズ
         （`bundle_schema.pixel_aspect_from_meta`）。
+    width_peak
+        Which maximum the apparent width is read from, the one the bundle's
+        kinks were judged with (`bundle_schema.width_peak_from_meta`).
+        見かけ幅をどの極大から読むか。バンドルのキンクを判定したときのもの
+        （`bundle_schema.width_peak_from_meta`）。
+    width_adaptive
+        Whether the apparent width is read over a range that grows with the
+        fiber, as the bundle's kinks were judged
+        (`bundle_schema.width_range_adaptive_from_meta`).
+        見かけ幅を繊維に合わせて広がる範囲で読むか。バンドルのキンクを判定したときの
+        もの（`bundle_schema.width_range_adaptive_from_meta`）。
+    rejudge
+        Detector at another threshold to judge the placed line again with
+        (`FiberTrackingImage.kink_rejudge`), or ``None`` to read the stored
+        kinks. Its kinks must be exactly those of `kink_set` on this track.
+        別のしきい値で、置いた線を判定し直す検出器
+        （`FiberTrackingImage.kink_rejudge`）。``None`` なら保存キンクを読む。
+        その判定のキンクは、このトラック上の `kink_set` と完全に一致しなければ
+        ならない。
+    symmetric_section
+        Whether the line is placed by the rule that does not depend on the
+        direction the fiber was traced in, as the bundle's kinks were judged
+        (`bundle_schema.symmetric_section_from_meta`).
+        繊維を追跡した向きに依存しない規則で線を置くか。バンドルのキンクを判定した
+        ときのもの（`bundle_schema.symmetric_section_from_meta`）。
 
     Returns
     -------
     Fiber
         Constructed fiber for the given label.
         指定ラベルに対して構築された Fiber。
+
+    Raises
+    ------
+    ValueError
+        If the line judged again by `rejudge` gives kinks other than the
+        stored bends `kink_set` selects on this track.
     """
     # `data_row` is OpenCV component stats: (x, y, width, height, area).
     x, y, w, h, _size = data_row
@@ -144,7 +181,8 @@ def _build_fiber(
         # 引き続きスケルトン座標で一致する。
         placed = place_centerline(
             cal, xtrack_prcimg, ytrack_prcimg, branch_points,
-            method=centerline, aspect=pixel_aspect,
+            method=centerline, aspect=pixel_aspect, width_peak=width_peak,
+            width_adaptive=width_adaptive, symmetric_section=symmetric_section,
         )
         xtrack = placed.x - x
         ytrack = placed.y - y
@@ -212,6 +250,28 @@ def _build_fiber(
     ]
     kink_angles = np.array([v[0] for v in kink_values], dtype=np.float64)
     kink_excess = np.array([v[1] for v in kink_values], dtype=np.float64)
+
+    # At another threshold the stored bends say which are kinks, and judging
+    # the line again gives what an analysis at that threshold reads from them:
+    # each angle's arms are cut at the neighbouring kinks of that threshold,
+    # and the bends next to an end are those that reach it. A disagreement on
+    # which bends are kinks means the record and the rule differ, so it is
+    # refused rather than measured from either.
+    # 別のしきい値では、保存した折れがどれがキンクかを決め、線を判定し直すと、
+    # そのしきい値で解析したときにそれらから読む値が得られる。各角度の腕はその
+    # しきい値のキンクで切られ、端のそばの折れはそのしきい値に届くものになる。
+    # どれがキンクかで食い違えば記録と規則が異なるため、どちらからも計測せず
+    # 拒否する。
+    if rejudge is not None and is_placed_line(centerline):
+        judged = rejudge.judge_line(placed.x, placed.y, placed.width_px, pixel_aspect)
+        if [int(i) for i in judged.kink_indices] != kink_indices:
+            raise ValueError(
+                "the kinks found again at the requested threshold differ from "
+                "the bends the bundle stores; re-analyze the bundle"
+            )
+        kink_angles = np.asarray(judged.kink_angles, dtype=np.float64)
+        kink_excess = np.asarray(judged.kink_excess, dtype=np.float64)
+        unjudged_indices = [int(i) for i in judged.unjudged_indices]
 
     return Fiber(
         fiber_image, tuple(data_row), xtrack, ytrack, horizon, height,
@@ -320,6 +380,34 @@ class FiberTrackingImage:
         画素、形式 1.3 より古いバンドル、バンドルから読み込まないコンテナでは 1.0。
         `lib.measure` がバンドルから設定し（`bundle_schema.pixel_aspect_from_meta`）、
         計測時に入力された寸法からは決して設定しない。
+    width_peak
+        Which maximum the apparent width is read from: the one the bundle's
+        kinks were judged with, set by `lib.measure` from the bundle
+        (`bundle_schema.width_peak_from_meta`);
+        `centerline.WIDTH_PEAK_NEAREST` for a container not loaded from a
+        bundle.
+        見かけ幅をどの極大から読むか。バンドルのキンクを判定したときのもので、
+        `lib.measure` がバンドルから設定する（`bundle_schema.width_peak_from_meta`）。
+        バンドルから読み込まないコンテナでは `centerline.WIDTH_PEAK_NEAREST`。
+    width_adaptive
+        Whether the apparent width is read over a range that grows with the
+        fiber, as the bundle's kinks were judged; set by `lib.measure` from the
+        bundle (`bundle_schema.width_range_adaptive_from_meta`), ``True`` for a
+        container not loaded from a bundle.
+        見かけ幅を繊維に合わせて広がる範囲で読むか。バンドルのキンクを判定したときの
+        もので、`lib.measure` がバンドルから設定する
+        （`bundle_schema.width_range_adaptive_from_meta`）。バンドルから読み込まない
+        コンテナでは ``True``。
+    symmetric_section
+        Whether the line is placed by the rule that does not depend on the
+        direction the fiber was traced in, as the bundle's kinks were judged;
+        set by `lib.measure` from the bundle
+        (`bundle_schema.symmetric_section_from_meta`), ``True`` for a container
+        not loaded from a bundle.
+        繊維を追跡した向きに依存しない規則で線を置くか。バンドルのキンクを判定した
+        ときのもので、`lib.measure` がバンドルから設定する
+        （`bundle_schema.symmetric_section_from_meta`）。バンドルから読み込まない
+        コンテナでは ``True``。
 
     Examples
     --------
@@ -435,6 +523,31 @@ class FiberTrackingImage:
         # 線とキンクの計算に使われた画素の縦横比。`lib.measure` がバンドルから
         # 設定する（`bundle_schema.pixel_aspect_from_meta`）。
         self.pixel_aspect: float = 1.0
+        # Which maximum the apparent width is read from; `lib.measure` sets it
+        # from the bundle (`bundle_schema.width_peak_from_meta`).
+        # 見かけ幅をどの極大から読むか。`lib.measure` がバンドルから設定する
+        # （`bundle_schema.width_peak_from_meta`）。
+        self.width_peak: str = WIDTH_PEAK_NEAREST
+        # Whether the apparent width is read over a range that grows with the
+        # fiber; `lib.measure` sets it from the bundle
+        # (`bundle_schema.width_range_adaptive_from_meta`).
+        # 見かけ幅を繊維に合わせて広がる範囲で読むか。`lib.measure` がバンドルから
+        # 設定する（`bundle_schema.width_range_adaptive_from_meta`）。
+        self.width_adaptive: bool = True
+        # Whether the line is placed by the direction-independent rule;
+        # `lib.measure` sets it from the bundle
+        # (`bundle_schema.symmetric_section_from_meta`).
+        # 追跡の向きに依存しない規則で線を置くか。`lib.measure` がバンドルから
+        # 設定する（`bundle_schema.symmetric_section_from_meta`）。
+        self.symmetric_section: bool = True
+        # Detector at another kink threshold that `fibers_in_image_parallel`
+        # judges each traced line again with, checked against the stored
+        # bends (`_build_fiber`); set by `lib.measure` when a threshold is
+        # applied to the bundle, ``None`` otherwise.
+        # `fibers_in_image_parallel` が追跡した各線を判定し直す、別のキンク
+        # しきい値の検出器。保存した折れと照合する（`_build_fiber`）。バンドルに
+        # しきい値を当てるとき `lib.measure` が設定し、それ以外は ``None``。
+        self.kink_rejudge: Optional[KinkDetector] = None
 
     def fibers_in_image_parallel(
         self,
@@ -466,6 +579,7 @@ class FiberTrackingImage:
         return self._generate_fiber_instances(
             self.skeleton_image, parallel=True,
             max_workers=max_workers, progress_cb=progress_cb,
+            rejudge=self.kink_rejudge,
         )
 
     def specific_height_fibers(
@@ -535,6 +649,7 @@ class FiberTrackingImage:
         parallel: bool = False,
         max_workers: Optional[int] = None,
         progress_cb: Optional[Callable[[int, int], None]] = None,
+        rejudge: Optional[KinkDetector] = None,
     ) -> list[Fiber]:
         """
         Generate Fiber instances from a skeleton image.
@@ -573,6 +688,13 @@ class FiberTrackingImage:
         progress_cb
             Progress callback receiving `(done, total)`.
             `(done, total)` を受け取る進捗コールバック。
+        rejudge
+            Detector each traced line is judged again with (`_build_fiber`).
+            Passed only for the stored skeleton, whose lines are those the
+            stored bends were found on; a height band cuts other lines.
+            追跡した各線を判定し直す検出器（`_build_fiber`）。保存した折れが
+            見つかった線そのものである保存スケルトンのときだけ渡す。高さ帯は
+            別の線を切り出すためである。
 
         Returns
         -------
@@ -600,13 +722,18 @@ class FiberTrackingImage:
         bp = self.bp
         kind = self.centerline
         aspect = self.pixel_aspect
+        width_peak = self.width_peak
+        width_adaptive = self.width_adaptive
+        symmetric_section = self.symmetric_section
 
         def build(label: int) -> Fiber:
             return _build_fiber(
                 label_image, label, data[label], cal, spp,
                 kink_set, dp_set, ep_set, kink_angle_map, spp_y,
                 branch_points=bp, centerline=kind, unjudged_set=unjudged_set,
-                pixel_aspect=aspect,
+                pixel_aspect=aspect, width_peak=width_peak,
+                width_adaptive=width_adaptive, rejudge=rejudge,
+                symmetric_section=symmetric_section,
             )
 
         if not parallel:

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Construction smoke tests for the four GUI plugins.
-4 つの GUI プラグインの構築スモークテスト。
+Construction smoke tests for the GUI plugins.
+GUI プラグインの構築スモークテスト。
 
 Each test builds the plugin's window, lets Tk lay the widgets out, and destroys
 it. That is deliberately all it asserts: the widget tree, its labels, and its
@@ -22,14 +22,16 @@ import os
 import numpy as np
 import pytest
 
-from conftest import requires_tk
+from conftest import pump_until, requires_tk
 
+from lib import gwy_convert
 from lib.connect_selection import (
     ChainMember, ConnectionPlan, connect_path_for, load_connect_plan,
     save_connect_plan,
 )
 from lib.fiber_selection import exclusion_path_for, load_exclusions
 
+import guis.GUI00_Format_Converter as gui00
 import guis.GUI01_Image_Preprocessor as gui01
 import guis.GUI02_PlotProfiler as gui02
 import guis.GUI03_Fiber_Morphology_Statistics as gui03
@@ -61,6 +63,71 @@ def _assert_window_built(app) -> None:
     assert app.winfo_exists()
     assert app.title()
     assert app.winfo_children(), "the window built no widgets"
+
+
+def test_gui00_window_builds(tk_app):
+    _assert_window_built(tk_app(gui00.App))
+
+
+def test_gui00_lists_the_folder_and_shows_each_outcome(tk_app, tmp_path, monkeypatch):
+    """
+    GUI00 lists only conversion candidates and fills each row from its result.
+    GUI00 は変換対象だけを一覧にし、各行を変換結果で埋める。
+
+    The converter is replaced by a stub, so this checks the window's handling
+    of `lib.gwy_convert` results, not Gwyddion (tests/test_gwy_convert.py).
+    変換プログラムは代替に置き換えるため、ここで確かめるのは結果の扱いで、
+    Gwyddion の変換ではない（tests/test_gwy_convert.py が担う）。
+    """
+    for name in ("a.000", "b.spm", "c.txt", "d.000"):
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "d.000_converted.gwy").write_bytes(b"earlier conversion")
+
+    def fake_convert(path, converter=None, timeout=None):
+        output = gwy_convert.converted_path_for(path)
+        if os.path.exists(output):
+            return gwy_convert.ConversionResult(path, output, gwy_convert.STATUS_EXISTS)
+        if path.endswith(".spm"):
+            return gwy_convert.ConversionResult(
+                path, output, gwy_convert.STATUS_FAILED, message="unreadable")
+        return gwy_convert.ConversionResult(
+            path, output, gwy_convert.STATUS_CONVERTED, module="shimadzu")
+
+    monkeypatch.setattr(gui00.filedialog, "askdirectory", lambda **kw: str(tmp_path))
+    monkeypatch.setattr(gwy_convert, "find_converter", lambda explicit=None: "gwyconvert")
+    monkeypatch.setattr(gwy_convert, "convert_file", fake_convert)
+
+    app = tk_app(gui00.App)
+    app.on_choose_folder()
+    names = [app.tree.item(i, "values")[0] for i in app.tree.get_children()]
+    assert names == ["a.000", "b.spm", "d.000"]
+    assert app.tree.item("2", "tags") == (gwy_convert.STATUS_EXISTS,)
+
+    app.on_convert()
+    pump_until(app, lambda: not app._running, timeout=30)
+    tags = [app.tree.item(i, "tags")[0] for i in app.tree.get_children()]
+    assert tags == [gwy_convert.STATUS_CONVERTED, gwy_convert.STATUS_FAILED,
+                    gwy_convert.STATUS_EXISTS]
+    assert app.tree.item("1", "values")[3] == "unreadable"
+
+
+def test_gui00_reports_a_missing_converter(tk_app, tmp_path, monkeypatch, silence_dialogs):
+    """Without the converter, pressing convert opens an error and converts nothing."""
+    (tmp_path / "a.000").write_bytes(b"x")
+
+    def missing(explicit=None):
+        raise gwy_convert.ConverterNotFoundError("gwyconvert not found")
+
+    monkeypatch.setattr(gui00.filedialog, "askdirectory", lambda **kw: str(tmp_path))
+    monkeypatch.setattr(gwy_convert, "find_converter", missing)
+    dialogs = silence_dialogs(gui00)
+
+    app = tk_app(gui00.App)
+    app.on_choose_folder()
+    app.on_convert()
+    assert [kind for kind, _title, _msg in dialogs] == ["showerror"]
+    assert gwy_convert.INSTALL_COMMAND in dialogs[0][2]
+    assert not app._running
 
 
 def test_gui01_window_builds(tk_app, isolated_gui01_settings):
@@ -892,25 +959,29 @@ def test_gui03_and_gui04_agree_on_the_kink_quantities(tk_app):
     GUI03 のファイバー単位のキンク値は、GUI04 が表示するのと同じ `lib.measure` の
     関数から得る。ファイバーの横で確認した値が、そのままヒストグラム化される。
 
-    Two separate implementations of "the kink angle of a fiber" would let the
-    two windows disagree, which is exactly what the GUI04 columns exist to
-    rule out.
-    「ファイバーのキンク角」の実装が 2 つあると 2 つのウインドウが食い違いうる。
-    それを排除することこそが GUI04 の列の存在理由である。
+    Two separate implementations of "the kink density of a fiber" would let
+    the two windows disagree, which is exactly what the GUI04 columns exist to
+    rule out. Kink angle has no per-fiber value in either window: every unit
+    receives the kinks themselves.
+    「ファイバーのキンク密度」の実装が 2 つあると 2 つのウインドウが食い違いうる。
+    それを排除することこそが GUI04 の列の存在理由である。キンク角はどちらの
+    ウインドウでもファイバー単位の値を持たず、どの単位にもキンクそのものが渡る。
     """
-    from lib.measure import FiberStats, fiber_kink_angle, fiber_kink_density
+    from lib.measure import FiberStats, fiber_kink_density
 
     stat = FiberStats(
         index=0, length_nm=2000.0, height_median_nm=1.0, height_max_nm=2.0,
         ep_count=2, kink_count=3, kink_angles_deg=(100.0, 120.0, 170.0),
         straightness=0.8,
     )
-    assert gui03._fiber_value(stat, gui03.PARAM_KINK_ANGLE) == pytest.approx(
-        fiber_kink_angle(stat)
-    )
     assert gui03._fiber_value(stat, gui03.PARAM_KINK_DENSITY) == pytest.approx(
         fiber_kink_density(stat)
     )
+    assert gui03._fiber_value(stat, gui03.PARAM_KINK_ANGLE) is None
+    for unit in (gui03.UNIT_KINK, gui03.UNIT_IMAGE, gui03.UNIT_FOLDER):
+        assert gui03._fiber_samples(stat, gui03.PARAM_KINK_ANGLE, unit) == [
+            100.0, 120.0, 170.0]
+    assert gui03.UNIT_FIBER not in gui03.PARAM_SPECS[gui03.PARAM_KINK_ANGLE]["units"]
 
     # A kinkless fiber has no angle to contribute, but its density is a real
     # zero, so GUI03 must drop the first and keep the second.
@@ -920,8 +991,117 @@ def test_gui03_and_gui04_agree_on_the_kink_quantities(tk_app):
         index=1, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
         ep_count=2, kink_count=0, kink_angles_deg=(), straightness=1.0,
     )
-    assert gui03._fiber_value(kinkless, gui03.PARAM_KINK_ANGLE) is None
+    assert gui03._fiber_samples(
+        kinkless, gui03.PARAM_KINK_ANGLE, gui03.UNIT_IMAGE) == []
     assert gui03._fiber_value(kinkless, gui03.PARAM_KINK_DENSITY) == 0.0
+
+
+def _kink_stat(length_nm, angles):
+    """Return a fiber row with the given contour length and kink angles."""
+    from lib.measure import FiberStats
+
+    return FiberStats(
+        index=0, length_nm=length_nm, height_median_nm=1.0, height_max_nm=2.0,
+        ep_count=2, kink_count=len(angles), kink_angles_deg=tuple(angles),
+        straightness=1.0,
+    )
+
+
+def test_gui03_pools_kinks_per_image_and_folder():
+    """
+    Image and folder units pool kinks rather than summarizing per fiber.
+    画像・フォルダ単位はファイバーごとに要約せず、キンクをまとめる。
+
+    Kink density divides the pooled count by the pooled judged length, so an
+    image whose kinkless fibers outnumber the kinked ones still reads the kinks
+    it holds; a median of per-fiber densities would read 0 there. Kink angle is
+    the median of every kink, so a fiber with three kinks weighs three times one
+    with a single kink.
+    キンク密度はまとめたキンク数をまとめた判定長で割る。キンクの無いファイバーが
+    キンクのあるファイバーより多い画像でも、含まれるキンクが読める。ファイバーごとの
+    密度の中央値ならそこは 0 になる。キンク角は全キンクの中央値であり、キンク 3 個の
+    ファイバーはキンク 1 個のファイバーの 3 倍の重みを持つ。
+    """
+    image_a = [_kink_stat(1000.0, (150.0, 160.0, 170.0)),
+               _kink_stat(1000.0, ()), _kink_stat(1000.0, ())]
+    image_b = [_kink_stat(2000.0, (90.0,)), _kink_stat(2000.0, ())]
+    per_source = [("a.b2z", image_a), ("b.b2z", image_b)]
+
+    values, weights, n_fibers, n_images = gui03.App._values_from_fiber_stats(
+        per_source, gui03.PARAM_KINK_DENSITY, gui03.UNIT_IMAGE)
+    # 3 kinks over 3 um and 1 kink over 4 um; the per-fiber medians are 0.
+    # 3 µm に 3 個、4 µm に 1 個。ファイバーごとの中央値ならどちらも 0。
+    assert values == [pytest.approx(1.0), pytest.approx(0.25)]
+    assert weights is None and (n_fibers, n_images) == (5, 2)
+
+    values, _w, n_fibers, n_images = gui03.App._values_from_fiber_stats(
+        per_source, gui03.PARAM_KINK_DENSITY, gui03.UNIT_FOLDER)
+    assert values == [pytest.approx(4 / 7)]
+    assert (n_fibers, n_images) == (5, 2)
+
+    values, _w, n_fibers, _m = gui03.App._values_from_fiber_stats(
+        per_source, gui03.PARAM_KINK_ANGLE, gui03.UNIT_IMAGE)
+    assert values == [160.0, 90.0]
+    assert n_fibers == 2
+    values, _w, _n, _m = gui03.App._values_from_fiber_stats(
+        per_source, gui03.PARAM_KINK_ANGLE, gui03.UNIT_FOLDER)
+    assert values == [pytest.approx(155.0)]
+
+    # A folder value pools every fiber of the folder, not the image medians.
+    # フォルダの値は画像の中央値ではなく、フォルダの全ファイバーをまとめる。
+    lengths = [("a.b2z", [_kink_stat(v, ()) for v in (100.0, 200.0, 900.0)]),
+               ("b.b2z", [_kink_stat(v, ()) for v in (300.0, 400.0)])]
+    values, _w, n_fibers, n_images = gui03.App._values_from_fiber_stats(
+        lengths, gui03.PARAM_LENGTH, gui03.UNIT_FOLDER)
+    assert values == [300.0] and (n_fibers, n_images) == (5, 2)
+    values, _w, n_fibers, n_images = gui03.App._curvature_values(
+        [("a.b2z", np.array([1.0, 2.0, np.nan])), ("b.b2z", np.array([9.0]))],
+        gui03.UNIT_FOLDER)
+    assert values == [2.0] and (n_fibers, n_images) == (3, 2)
+
+
+def test_gui03_standard_deviation_is_the_sample_one():
+    """
+    An unweighted SD divides by n - 1; one sample has none.
+    重みなしの標準偏差は n - 1 で割る。標本 1 個には標準偏差が無い。
+    """
+    stats = gui03._summary_stats(np.array([1.0, 2.0, 3.0, 6.0]))
+    assert stats["std"] == pytest.approx(np.std([1.0, 2.0, 3.0, 6.0], ddof=1))
+    assert stats["std_definition"] == gui03.STD_SAMPLE
+    assert np.isnan(gui03._summary_stats(np.array([4.0]))["std"])
+
+    weighted = gui03._summary_stats(np.array([1.0, 3.0]), np.array([1.0, 3.0]))
+    # Weighted mean 2.5; variance (1 * 2.25 + 3 * 0.25) / 4.
+    # 重み付き平均 2.5、分散 (1 * 2.25 + 3 * 0.25) / 4。
+    assert weighted["std"] == pytest.approx(np.sqrt(0.75))
+    assert weighted["std_definition"] == gui03.STD_WEIGHTED
+
+
+def test_gui03_tests_folders_and_warns_at_fiber_and_image():
+    """
+    Folder samples are testable, and the other two testable units carry a note.
+    フォルダの標本は検定でき、他の検定可能な 2 単位には注意書きが付く。
+    """
+    assert gui03.UNIT_FOLDER in gui03.TESTABLE_UNITS
+    for spec in gui03.PARAM_SPECS.values():
+        assert gui03.UNIT_FOLDER in spec["units"]
+    assert gui03._comparison_caveat(gui03.UNIT_FOLDER) == ""
+    for unit in (gui03.UNIT_FIBER, gui03.UNIT_IMAGE):
+        assert gui03.UNIT_FOLDER in gui03._comparison_caveat(unit)
+
+
+def test_gui03_names_pairs_too_small_to_reach_significance():
+    """
+    A pair of three folders against three is named; four against four is not.
+    3 フォルダ対 3 フォルダのペアは挙げ、4 対 4 は挙げない。
+    """
+    from lib.group_compare import compare_groups
+
+    small = compare_groups([("A", np.arange(3.0)), ("B", np.arange(3.0, 6.0))])
+    note = gui03._attainable_p_note(small)
+    assert "A vs B: 0.1" in note
+    larger = compare_groups([("A", np.arange(4.0)), ("B", np.arange(4.0, 8.0))])
+    assert gui03._attainable_p_note(larger) == ""
 
 
 def test_gui04_fiber_table_covers_every_gui03_quantity(tk_app):
@@ -1118,8 +1298,12 @@ def test_gui03_frame_mode_filters_and_weights_contour_length():
     unrecorded = [_frame_stat(200.0, None, None, float("nan"))]
     per_source = [("a.b2z", judged), ("old_fibers.csv", unrecorded)]
 
+    # `include` removes nothing and still counts what the frame cut.
+    # `include` は何も外さず、枠で切れたものは数える。
     kept, report = gui03._apply_frame_mode(per_source, gui03.FRAME_INCLUDE)
-    assert kept is per_source and report is None
+    assert kept is per_source
+    assert report == {"total": 3, "frame": 1, "lower_bound": 1,
+                      "unrecorded": ["old_fibers.csv"]}
 
     kept, report = gui03._apply_frame_mode(per_source, gui03.FRAME_EXCLUDE)
     assert [[s.length_nm for s in stats] for _p, stats in kept] == [[100.0, 300.0]]
@@ -1141,6 +1325,196 @@ def test_gui03_frame_mode_filters_and_weights_contour_length():
     assert weights is None
     assert values == [pytest.approx(gui03._summary_stats(
         np.array([100.0, 300.0]), np.array([1.0, 2.0]))["median"])]
+
+
+def test_gui03_kaplan_meier_weights_the_fibers_seen_whole():
+    """
+    Kaplan-Meier keeps the fibers seen whole, weighted, and reports the rest.
+    Kaplan-Meier は全長を見たファイバーを重み付きで残し、残りを報告する。
+
+    A fiber cut at one end is censored: it carries no weight itself but moves
+    its share onto the longer fibers seen whole. A source that does not record
+    the frame ends is left out whole.
+    片端が切れたファイバーは打ち切りであり、自身は重みを持たないが、その分を
+    より長い全長のファイバーへ移す。枠の端を記録していないソースは丸ごと外す。
+    """
+    import dataclasses
+
+    def stat(length, cut, frame_end):
+        return dataclasses.replace(
+            _frame_stat(length, frame_end > 0, cut, float("nan")),
+            frame_end_count=frame_end)
+
+    judged = [stat(100.0, 0, 0), stat(300.0, 0, 0), stat(200.0, 1, 0),
+              stat(50.0, 2, 0), stat(400.0, 0, 2)]
+    unrecorded = [_frame_stat(250.0, False, 0, float("nan"))]
+    per_source = [("a.b2z", judged), ("old_fibers.csv", unrecorded)]
+
+    kept, report = gui03._apply_frame_mode(per_source, gui03.FRAME_KAPLAN_MEIER)
+    assert [[s.length_nm for s in stats] for _p, stats in kept] == [[100.0, 300.0]]
+    assert [s.frame_weight for s in kept[0][1]] == [
+        pytest.approx(1.0), pytest.approx(1.5)]
+    assert report["unrecorded"] == ["old_fibers.csv"]
+    assert (report["total"], report["complete"], report["censored"],
+            report["no_own_end"]) == (5, 2, 1, 2)
+    assert report["unassigned"] == pytest.approx(0.0)
+    assert report["longest_nm"] == 300.0
+    assert gui03.App._frame_weighted(gui03.PARAM_LENGTH, gui03.FRAME_KAPLAN_MEIER)
+
+
+def test_gui03_kaplan_meier_summary_leaves_what_it_cannot_place_blank():
+    """
+    Quartiles beyond the longest fiber seen whole, and the mean, are not reported.
+    全長を見た最長のファイバーより長い側の四分位数と、平均は報告しない。
+
+    Two fibers seen whole carry one fiber each and two more lie beyond them,
+    so the estimate reaches half the fibers and no further: the median is the
+    longest fiber seen whole, the upper quartile is beyond it, and without
+    anything beyond the statistics are the weighted ones.
+    全長を見た 2 本が 1 本ずつを担い、さらに 2 本がその先にあるため、推定は
+    半数のファイバーまでしか届かない。中央値は全長を見た最長のファイバーで、
+    上側四分位数はその先にある。先に何も無ければ重み付き統計値になる。
+    """
+    values = np.array([100.0, 300.0])
+    weights = np.array([1.0, 1.0])
+    stats = gui03._kaplan_meier_summary(values, weights, [(300.0, 2.0)])
+    assert np.isnan(stats["mean"]) and np.isnan(stats["std"])
+    assert stats["q1"] == pytest.approx(200.0)
+    assert stats["median"] == pytest.approx(300.0)
+    assert np.isnan(stats["q3"])
+
+    r = dict(stats, quantile_bounds=stats["bounds"])
+    assert gui03._quantile_text(r, "q3", "{0:.1f}") == "> 300.0"
+    assert gui03._quantile_text(r, "median", "{0:.1f}") == "300.0"
+    assert gui03._quantile_text(dict(r, quantile_bounds={}), "q3", "{0:.1f}") == "-"
+
+    whole = gui03._kaplan_meier_summary(values, weights, [(300.0, 0.0)])
+    assert whole == dict(gui03._summary_stats(values, weights), bounds={})
+
+
+def test_gui03_kaplan_meier_places_each_folders_share_beyond_its_own_fiber():
+    """
+    A folder's unplaced share lies beyond that folder's longest fiber, not the group's.
+    フォルダの置けなかった分は、グループではなくそのフォルダの最長のファイバーより先にある。
+
+    One folder saw a fiber of 100 nm whole and places one more fiber beyond
+    it; another saw a fiber of 300 nm whole and places nothing beyond. The
+    unplaced fiber may be as short as just over 100 nm, so the median lies
+    anywhere from 100 to 300 nm and the upper quartile anywhere above 200 nm;
+    reading the share as lying beyond 300 nm would report a median of 300 nm
+    and an upper quartile above 300 nm.
+    一方のフォルダは 100 nm のファイバーを全長で見て、その先にさらに 1 本を置く。
+    もう一方は 300 nm のファイバーを全長で見て、先には何も置かない。置けなかった
+    1 本は 100 nm をわずかに超えるだけかもしれないため、中央値は 100〜300 nm の
+    どこか、上側四分位数は 200 nm より先のどこかにある。その分を 300 nm より先に
+    あるとみなすと、中央値 300 nm、上側四分位数 300 nm 超と報告してしまう。
+    """
+    values = np.array([100.0, 300.0])
+    weights = np.array([1.0, 1.0])
+    stats = gui03._kaplan_meier_summary(values, weights, [(100.0, 1.0), (300.0, 0.0)])
+    assert stats["bounds"]["q1"] == pytest.approx((100.0, 150.0))
+    assert stats["bounds"]["median"] == pytest.approx((100.0, 300.0))
+    assert stats["bounds"]["q3"][0] == pytest.approx(200.0)
+    assert np.isinf(stats["bounds"]["q3"][1])
+    assert all(np.isnan(stats[key]) for key in ("q1", "median", "q3"))
+    r = dict(stats, quantile_bounds=stats["bounds"])
+    assert gui03._quantile_text(r, "median", "{0:.1f}") == "[100.0, 300.0]"
+    assert gui03._quantile_text(r, "q3", "{0:.1f}") == "> 200.0"
+    assert gui03._range_csv_values(stats["bounds"]) == [
+        "100.000", "150.000", "100.000", "300.000", "200.000", "inf"]
+
+
+def test_gui03_kaplan_meier_interval_is_reproducible_and_spans_the_bounds():
+    """
+    The resampling interval is the same on every run and contains the bounds of the data.
+    リサンプリング区間は毎回同じで、データ自身の範囲を含む。
+    """
+    rng = np.random.default_rng(3)
+    samples = []
+    for longest in (150.0, 400.0):
+        lengths = rng.uniform(20.0, longest, 60)
+        own = rng.choice([0, 1, 2], size=60, p=[0.2, 0.3, 0.5])
+        samples.append((lengths, own))
+    first = gui03._kaplan_meier_interval(samples, resamples=50)
+    assert first == gui03._kaplan_meier_interval(samples, resamples=50)
+    values, weights, folders = [], [], []
+    for lengths, own in samples:
+        w, rest = gui03.kaplan_meier_length_weights(lengths, own)
+        keep = (own == 2) & (w > 0.0)
+        values.append(lengths[keep])
+        weights.append(w[keep])
+        folders.append((float(lengths[own == 2].max()), rest * own.sum() / 2.0))
+    bounds = gui03._kaplan_meier_bounds(
+        np.concatenate(values), np.concatenate(weights), folders)
+    for key in ("q1", "median", "q3"):
+        assert first[key][0] <= bounds[key][0] + 1e-9
+        assert first[key][1] >= bounds[key][1] - 1e-9
+    assert gui03._kaplan_meier_interval([]) == {}
+
+
+def test_gui03_weights_fiber_kink_density_by_judged_length(tk_app, tmp_path, monkeypatch):
+    """
+    Fiber-unit kink densities are weighted by the judged length and not tested.
+    ファイバー単位のキンク密度は判定長で重み付けされ、検定されない。
+
+    A short fragment reads a large density from a single kink; weighted by its
+    judged length it counts as much as that length, and the weighted mean is the
+    pooled density the image unit reports. A run reports the fibers measured,
+    not the weight, and the rank tests are not applied to weighted samples.
+    短い断片はキンク 1 個で大きな密度を示すが、判定長で重み付けすればその長さの
+    分だけ数えられ、重み付き平均は画像単位が報告するまとめた密度と一致する。実行は
+    重みではなく計測した本数を報告し、重み付きの標本には順位検定をかけない。
+    """
+    stats = [_kink_stat(10.0, (150.0,)), _kink_stat(1000.0, ()), _kink_stat(2000.0, (90.0,))]
+    values, weights, n_fibers, _n = gui03.App._values_from_fiber_stats(
+        [("a.b2z", stats)], gui03.PARAM_KINK_DENSITY, gui03.UNIT_FIBER)
+    assert n_fibers == 3
+    assert weights == [pytest.approx(10.0), pytest.approx(1000.0), pytest.approx(2000.0)]
+    weighted_mean = np.average(values, weights=weights)
+    pooled, _w, _f, _i = gui03.App._values_from_fiber_stats(
+        [("a.b2z", stats)], gui03.PARAM_KINK_DENSITY, gui03.UNIT_IMAGE)
+    assert weighted_mean == pytest.approx(pooled[0])
+
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+    monkeypatch.setattr(app, "_collect_bundle_values",
+                        lambda *a, **k: (values, weights, 3, 1, []))
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": gui03.PARAM_KINK_DENSITY,
+        "unit": gui03.UNIT_FIBER,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 200.0, "step": 10.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert done["comparisons"] == []
+    assert gui03.UNIT_IMAGE in done["comparison_note"]
+    r = done["results"][0]
+    assert r["n_samples"] == 3.0 and r["n_in_range"] == 3.0
+    assert r["weight_total"] == pytest.approx(3010.0)
+    assert r["mean"] == pytest.approx(pooled[0])
 
 
 def test_gui03_frame_weighted_run_reports_fibers_and_skips_tests(
@@ -1199,10 +1573,350 @@ def test_gui03_frame_weighted_run_reports_fibers_and_skips_tests(
     assert seen["frame_mode"] == gui03.FRAME_MILES_LANTUEJOUL
     assert done["comparisons"] == []
     assert gui03.FRAME_MILES_LANTUEJOUL in done["comparison_note"]
+    # The way to a test keeps the correction: it names the summary units, not
+    # the mode whose bias the correction exists to remove.
+    # 検定への道は補正を保つ。案内するのは要約単位であり、補正が取り除くはずの
+    # 偏りを持つモードではない。
+    assert gui03.FRAME_EXCLUDE not in done["comparison_note"]
+    assert gui03.UNIT_IMAGE in done["comparison_note"]
+    assert gui03.UNIT_FOLDER in done["comparison_note"]
     r = done["results"][0]
     assert r["n_samples"] == 3.0
     assert r["weight_total"] == pytest.approx(4.5)
     assert r["n_in_range"] == 3.0
+
+
+def test_gui03_scan_size_note_names_each_group_when_sizes_differ():
+    """
+    The scan-size warning appears only when sizes differ, per group.
+    走査範囲の警告は違うときだけ、グループごとに出る。
+    """
+    for mode in (gui03.FRAME_INCLUDE, gui03.FRAME_EXCLUDE):
+        assert gui03._scan_size_spread_note({}, mode) == ""
+        assert gui03._scan_size_spread_note({"A": [(2.0, 2.0)]}, mode) == ""
+        # Within one percent is the rounding of a header value, not a difference.
+        # 1 % 以内はヘッダの値の丸めであり、違いではない。
+        assert gui03._scan_size_spread_note(
+            {"A": [(2.0, 2.0)], "B": [(2.01, 2.01)]}, mode) == ""
+        text = gui03._scan_size_spread_note(
+            {"A": [(2.0, 2.0)], "B": [(5.0, 5.0), (5.0, 5.0)]}, mode)
+        assert mode in text and gui03.FRAME_MILES_LANTUEJOUL in text
+        assert "A: 2×2" in text and "B: 5×5" in text
+        # One axis differing is enough: the frame cuts along both.
+        # 片方の軸の違いで足りる。枠は両軸で切る。
+        assert gui03._scan_size_spread_note(
+            {"A": [(2.0, 2.0)], "B": [(2.0, 1.0)]}, mode) != ""
+
+
+def _kink_condition(threshold=150.0, version="1.6", pixel_nm=2.0, width_px=8.0,
+                    height_nm=2.0, noise_nm=0.02):
+    """Build one `App._bundle_kink_conditions` entry."""
+    return {"threshold": threshold, "version": version,
+            "pixel_nm": pixel_nm, "width_px": width_px,
+            "height_nm": height_nm, "noise_nm": noise_nm}
+
+
+def test_gui03_kink_definitions_that_differ_block_the_test():
+    """
+    A different threshold stops the test; imaging only warns.
+    しきい値の違いは検定を止め、撮像条件の違いは警告にとどまる。
+    """
+    report = gui03._kink_condition_report
+    same = {"A": [_kink_condition()], "B": [_kink_condition()]}
+    assert report(same, False) == ([], "")
+
+    thresholds = {"A": [_kink_condition()], "B": [_kink_condition(threshold=160.0)]}
+    warnings, blocking = report(thresholds, False)
+    assert warnings == [] and "150, 160" in blocking
+    # Applying one threshold to every bundle removes the difference.
+    # 全バンドルに 1 つのしきい値を適用すれば違いは無くなる。
+    assert report(thresholds, True) == ([], "")
+
+    imaging ={"A": [_kink_condition()],
+               "B": [_kink_condition(pixel_nm=5.0, version="1.5")]}
+    warnings, blocking = report(imaging, False)
+    assert blocking == "" and len(warnings) == 2
+    assert "2.00" in warnings[0] and "5.00" in warnings[0]
+    assert "1.5, 1.6" in warnings[1]
+
+
+def test_gui03_kink_report_warns_only_below_the_noise_limit():
+    """
+    Noise warns at the limit the analysis warns at, not at any difference.
+    ノイズは解析が警告する限度で警告し、差があるだけでは警告しない。
+    """
+    from lib.pipeline import MIN_FIBER_SNR
+
+    report = gui03._kink_condition_report
+    above = _kink_condition(height_nm=2.0, noise_nm=2.0 / (MIN_FIBER_SNR + 1))
+    below = _kink_condition(height_nm=2.0, noise_nm=2.0 / (MIN_FIBER_SNR - 1))
+    unread = _kink_condition(height_nm=None, noise_nm=None)
+    # A difference above the limit, or a bundle that could not be read, says
+    # nothing about the limit.
+    # 限度より上の差や、読めなかったバンドルは限度について何も言わない。
+    assert report({"A": [_kink_condition()], "B": [above]}, False) == ([], "")
+    assert report({"A": [unread], "B": [above]}, False) == ([], "")
+    warnings, blocking = report({"A": [above], "B": [below]}, False)
+    assert blocking == "" and len(warnings) == 1
+    assert "1/2" in warnings[0]
+
+
+def test_gui03_frame_bias_note_names_the_uncorrected_length_modes():
+    """
+    Only uncorrected lengths carry the frame-bias note.
+    枠の偏りの注記は、補正していない長さにだけ付く。
+    """
+    note = gui03._frame_bias_note
+    assert gui03.FRAME_INCLUDE in note(gui03.PARAM_LENGTH, gui03.FRAME_INCLUDE)
+    assert gui03.FRAME_EXCLUDE in note(gui03.PARAM_LENGTH, gui03.FRAME_EXCLUDE)
+    assert note(gui03.PARAM_LENGTH, gui03.FRAME_MILES_LANTUEJOUL) == ""
+    assert note(gui03.PARAM_LENGTH, gui03.FRAME_KAPLAN_MEIER) == ""
+    assert note(gui03.PARAM_HEIGHT, gui03.FRAME_INCLUDE) == ""
+
+
+@pytest.mark.parametrize("param", [
+    gui03.PARAM_LENGTH, gui03.PARAM_HEIGHT, gui03.PARAM_CURVATURE,
+    gui03.PARAM_KINK_DENSITY,
+])
+def test_gui03_worker_does_not_test_across_centerlines(
+        tk_app, tmp_path, monkeypatch, param):
+    """
+    Bundles on different centerlines get no test, whatever the quantity.
+    中心線の違うバンドルは、どの計測量でも検定しない。
+
+    Every measurement reads the line, so the difference may be the line alone.
+    すべての測定は線を読むため、差は線の違いだけによるかもしれない。
+    """
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+
+    lines = iter(("half_max_025w", "crest"))
+    monkeypatch.setattr(app, "_count_bundles_by_line",
+                        lambda paths: {next(lines): 1})
+    monkeypatch.setattr(
+        app, "_collect_bundle_values",
+        lambda paths, param, unit, **kw: ([1.0, 2.0, 3.0], None, 3, 3, []))
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": param,
+        "unit": gui03.UNIT_IMAGE,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 30.0, "step": 1.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert done["comparisons"] == []
+    assert "crest" in done["comparison_note"]
+    assert "half_max_025w" in done["comparison_note"]
+
+
+def test_gui03_one_centerline_does_not_block_the_test():
+    """
+    One line, or none recorded, leaves the test to run.
+    線が 1 種類、または記録が無ければ、検定は実行される。
+    """
+    assert gui03._centerline_block_note(set()) == ""
+    assert gui03._centerline_block_note({"crest"}) == ""
+
+
+def test_gui03_median_width_uses_the_bundles_that_record_one():
+    """
+    The group's width is in nanometers, over the bundles that record both values.
+    グループの幅は nm で、両方の値を記録したバンドルにわたって求める。
+    """
+    width = gui03._median_width_nm
+    assert width([]) is None
+    assert width([_kink_condition(width_px=None)]) is None
+    assert width([_kink_condition(pixel_nm=None)]) is None
+    assert width([_kink_condition(pixel_nm=2.0, width_px=8.0),
+                  _kink_condition(pixel_nm=5.0, width_px=6.0),
+                  _kink_condition(width_px=None)]) == pytest.approx(23.0)
+
+
+def test_gui03_worker_does_not_test_kinks_of_different_thresholds(
+        tk_app, tmp_path, monkeypatch):
+    """
+    Kink density of bundles judged at different thresholds gets no test.
+    異なるしきい値で判定したバンドルのキンク密度は検定しない。
+    """
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+
+    thresholds = iter((150.0, 160.0))
+    monkeypatch.setattr(
+        gui03.App, "_bundle_kink_conditions",
+        staticmethod(lambda paths: [_kink_condition(threshold=next(thresholds))]))
+    monkeypatch.setattr(
+        app, "_collect_bundle_values",
+        lambda paths, param, unit, **kw: ([1.0, 2.0, 3.0], None, 3, 3, []))
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": gui03.PARAM_KINK_DENSITY,
+        "unit": gui03.UNIT_IMAGE,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 30.0, "step": 1.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert done["comparisons"] == []
+    assert "150, 160" in done["comparison_note"]
+    assert done["results"][0]["width_nm"] == pytest.approx(16.0)
+
+
+@pytest.mark.parametrize(
+    "frame_mode, share",
+    [(gui03.FRAME_INCLUDE, pytest.approx(0.5)), (gui03.FRAME_EXCLUDE, None)],
+)
+def test_gui03_include_reports_the_share_cut_by_the_frame(
+        tk_app, tmp_path, monkeypatch, frame_mode, share):
+    """
+    `include` reports per group what share of its fibers reach the frame.
+    `include` はグループごとに枠に達したファイバーの割合を報告する。
+    """
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+
+    def _collect(paths, param, unit, **kwargs):
+        kwargs["frame_report"].update(
+            {"total": 4, "frame": 2, "lower_bound": 1, "unrecorded": []})
+        return [100.0, 200.0, 300.0, 400.0], None, 4, 1, []
+
+    monkeypatch.setattr(app, "_collect_bundle_values", _collect)
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": gui03.PARAM_LENGTH,
+        "unit": gui03.UNIT_FIBER,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "frame_mode": frame_mode,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 3000.0, "step": 100.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert [r["frame_share"] for r in done["results"]] == [share, share]
+
+
+@pytest.mark.parametrize("unit", [gui03.UNIT_IMAGE, gui03.UNIT_FOLDER])
+def test_gui03_frame_weighted_summary_units_are_tested(
+        tk_app, tmp_path, monkeypatch, unit):
+    """
+    Miles-Lantuejoul at the image and folder units is tested as corrected.
+    image・folder 単位の Miles-Lantuejoul は補正したまま検定する。
+
+    Each sample is the weighted median of one scan or folder, an unweighted
+    value, so the rank tests apply to it.
+    各標本は 1 画像または 1 フォルダの重み付き中央値という重みのない値なので、
+    順位検定を適用できる。
+    """
+    app = tk_app(gui03.App)
+    folders = []
+    for name in ("A", "B"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / ("sample" + gui03.BUNDLE_EXT)).write_bytes(b"")
+        folders.append(str(folder))
+
+    samples = iter(([100.0, 200.0, 300.0], [400.0, 500.0, 600.0]))
+
+    def _collect(paths, param, unit, **kwargs):
+        return next(samples), None, 3, 3, []
+
+    monkeypatch.setattr(app, "_collect_bundle_values", _collect)
+    app._worker_run({
+        "groups": [
+            {"id": n, "name": n, "color": "#1f77b4", "folders": [f]}
+            for n, f in zip(("A", "B"), folders)
+        ],
+        "param": gui03.PARAM_LENGTH,
+        "unit": unit,
+        "input_mode": gui03.INPUT_BUNDLE,
+        "apply_exclusions": False,
+        "apply_connection": False,
+        "curvature_window": gui03.DEFAULT_CURVATURE_WINDOW_NM,
+        "frame_mode": gui03.FRAME_MILES_LANTUEJOUL,
+        "plot_type": gui03.PLOT_HISTOGRAM,
+        "min_h": 0.0, "max_h": 3000.0, "step": 100.0,
+        "yaxis_mode": "density", "display_mode": gui03.App.MODE_STACK,
+        "show_height_text": True,
+        "fig_w": 6.0, "fig_h": 3.0,
+        "label_fs": 15.0, "tick_fs": 15.0, "ann_fs": 15.0,
+        "group_name_fs": 15.0,
+    })
+
+    done = None
+    while not app.ui_queue.empty():
+        kind, payload = app.ui_queue.get_nowait()
+        if kind == "done":
+            done = payload
+    assert done is not None
+    assert done["comparison_note"] == ""
+    assert len(done["comparisons"]) == 1
+    assert done["comparisons"][0].mannwhitney_p == pytest.approx(0.1)
 
 
 def test_gui04_marks_a_length_that_is_a_lower_bound():

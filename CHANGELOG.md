@@ -10,6 +10,73 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- GUI03 cuts every compared group at a common length floor ("長さの下限を
+  そろえる", on by default): fibers shorter than the longest of the compared
+  bundles' floors are left out of every quantity, and the log reports the floor
+  and how many fibers each folder lost. A bundle's floor is
+  `max(h_length, area_min / W)` pixels at its pixel size, W being its median
+  apparent width (`measure.length_floor_nm`), because binarization removes
+  shorter components whatever their angle, so a coarser scan cannot contain the
+  short fibers a finer one keeps; on synthetic straight fibers every fiber at
+  least that long was kept (`docs/validation.md` §2.8). `measure_bundle` and the
+  four bundle collectors take the floor as `min_length_nm`, and
+  `cli.py measure --length-floor common|NM` applies it to CSV output. With the
+  option off, GUI03 warns when the compared bundles' floors differ. **GUI03's
+  distributions and statistics change from this version at the default
+  setting**, because fibers below the floor are left out even of a single
+  bundle; `cli.py measure` and GUI04 keep every fiber unless asked.
+- GUI03 has a kink threshold for `kink angle` and `kink density`. Left blank,
+  each bundle is counted at its own threshold and the log warns when the
+  compared bundles were analyzed at different ones; a value applies that
+  interior-angle threshold to every bundle (`measure_bundle(kink_threshold_deg=...)`,
+  `cli.py measure --kink-threshold-deg`). On the three bundled scans the kinks,
+  angles and unjudged bends obtained this way at 140°, 160° and 170° were those
+  of an analysis at that threshold (`docs/validation.md` §4.18). It needs a
+  bundle of format 1.6 and a threshold whose excess turning is not below the
+  floor the bends were stored down to.
+- GUI03's "枠のファイバー" setting for `contour length` has a fourth option,
+  `Kaplan-Meier`, which estimates the fiber length distribution from every
+  fiber with an end of its own: a fiber with both ends its own is a length seen
+  whole, one cut at a crossing or by the frame at its other end is a censored
+  observation, and one with no end of its own is not used
+  (`measure.kaplan_meier_length_weights`, `measure.fiber_real_end_count`). On
+  straight segments scattered at random and cut at crossings and the scan
+  border it recovered the quartiles and 90th percentile of the true lengths
+  within 2 %, where the fibers seen whole read up to 30 % short
+  (`docs/validation.md` §6.3). Weighted samples are not tested between groups.
+  It is offered for the `fiber` unit only. The part of the distribution beyond
+  the longest fiber seen whole is not filled in: a median or quartile that
+  falls there reads "> that length", the mean, standard deviation and mode are
+  left blank, and the bars and the ECDF fall short of one by that share.
+- The fiber CSV gains a last column, `frame_end_count` (how many of the fiber's
+  skeleton endpoints lie on the frame), which the estimate needs; earlier CSVs
+  still read, and are left out of the estimate. No measured value changes, but
+  the CSV written for the same bundle is no longer byte-identical.
+
+- GUI03 reports the effective sample size (Σw)²/Σw² of a `Miles-Lantuejoul`
+  weighted length distribution in the figure and the log, and in the log the
+  share of the total weight its heaviest fiber carries: the weights have no
+  upper bound, and on the tunicate test scan one fiber carried 17 % of the
+  weight of 46.
+- GUI01 and `cli.py process` warn when the typical fiber height (the median
+  calibrated height under the skeleton) is less than 20 times the pixel noise of
+  the calibrated background (`pipeline.noise_warnings`, `PipelineResult.noise_warnings`).
+  A fiber's height is the crest of each cross-section, the largest of the
+  samples near its top, so pixel noise lifts it, and noise can make the
+  apparent width of a wide fiber read narrow; on synthetic fibers with noise of
+  a twentieth of the height the crest read at most 3 % high and every width
+  held (`docs/validation.md` §4.15–§4.17). None
+  of the bundled scans is warned. Analysis results do not change.
+- The READMEs, `docs/algorithms.md` and `docs/validation.md` §4.5 state that
+  the angle stored for a kink includes the fiber's own turning between the two
+  arms it is read from, whose centres lie two apparent widths apart: on
+  synthetic corners placed on fibers curving at a radius of 40 px (apparent
+  width 5.75 px) the stored angle read 17° sharper or 19° blunter. Analysis
+  results do not change.
+- The READMEs and `docs/validation.md` §6.2 state that the fibers GUI04's
+  「非孤立を除外」 keeps are not a fair sample of fiber lengths: among straight
+  segments placed at random, the median length of the isolated ones was 9 % to
+  23 % below that of all of them, the more so the denser the scene.
 - The centerline each fiber is placed on is now an analysis parameter,
   `centerline_method` (GUI01's Kinkdetector group, `cli.py process
   --centerline`). The default, `half_max_025w`, is the half-maximum midpoint line
@@ -27,9 +94,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only a lower bound; its height, curvature and kinks are unaffected by the
   setting. Because a long fiber is more likely to reach the edge, `exclude`
   alone favours short fibers, and `Miles-Lantuejoul` weights each remaining
-  fiber by the inverse of its chance of fitting inside the frame; weighted
-  samples are not tested between groups. The default, `include`, gives the same
-  results as before.
+  fiber by the inverse of its chance of fitting inside the frame. Weighted fiber
+  samples are not tested between groups; at the `image` and `folder` units each
+  sample is the weighted median of one scan or folder, an unweighted value, and
+  is tested. The default, `include`, gives the same results as before, and the
+  figure, the log and the statistics CSV (a new last column, `reaching frame
+  (%)`) report what share of each group's fibers reach the frame. The log warns
+  when the bundles compared under `include` or `exclude` differ in scan size by
+  more than 1 %, because how far the lengths shift depends on how long the fibers
+  are against the scan.
 - GUI04's fiber table marks a length that is only a lower bound with `≥`: the
   fiber reaches the frame, or has an end cut at a crossing or by the height
   filter.
@@ -85,7 +158,126 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   metrics and compare them, unmarked, against current ones. The bundle format
   and its contract are unchanged by this feature.
 
+- GUI00 (Format Converter) and `cli.py convert` convert AFM files this software
+  cannot read into `.gwy` files through Gwyddion's own file readers, without
+  opening Gwyddion, so files from other instruments reach GUI01 through the
+  existing `.gwy` input. Every file in the selected folder except `.txt`,
+  `.csv`, `.gwy`, `.b2z`, `.json` and `.npy` is converted into
+  `<original file name>_converted.gwy` beside it (the suffix keeps it from
+  sharing a bundle name with a text export of the same scan, such as
+  `scan.ssp.txt`); inputs whose `.gwy` already exists are skipped, and a result without a length-unit channel (an ordinary image, for
+  instance) is not kept. The converter is the new optional dependency
+  `convert` (`gwyddionpy-converter`, GPL-2.0-or-later), which the `run_venv` /
+  `run_conda` launchers install and which is not part of the standalone build.
+  Environments set up by an earlier launcher install it on their next start.
+  Analysis results do not change.
+
+- GUI04's connection settings gain the checkbox 「継ぎ目の折れもキンクとして判定する」
+  (`ConnectParams.judge_bridge_kinks`, on by default), saved in the
+  `_connect.json` sidecar and applied by GUI03 like the rest of the
+  connection. A bridge is the straight segment the connector draws across
+  a gap where no fiber was observed, so its corners come from the connection
+  rather than from the image. When the box is cleared, a bend whose window
+  reaches a bridge is not judged: GUI04 draws it as a hollow magenta diamond
+  beside the hollow grey circle of a bend next to an end, and it is counted in
+  `unjudged` but not in the kinks. With the default, kinks do not change.
+- GUI04's fiber view draws the centerline across a bridge dashed and shows a
+  legend when the view holds a bridge or an unjudged bend.
+- The per-fiber CSV gains `unjudged_bridge_count` and `bridge_excluded_nm`,
+  appended after the existing columns; CSVs without them still read, as having
+  no bridge.
+- GUI03 warns when the bundles it compares for curvature differ in pixel size:
+  curvature is averaged unsigned, so a straight fiber reads above zero by an
+  amount that depends on the pixel size and the noise.
+- GUI03 gains the aggregation unit `folder`: one sample per registered folder,
+  pooling the fibers of all its scans, and between-group tests are offered for
+  it. Fibers of one image and scans of one folder share a preparation, so the
+  `fiber` and `image` units count as independent what may not be; when each
+  folder holds one specimen, `folder` is the unit that tests a difference
+  between specimens. A note under the comparison table now says this whenever
+  `fiber` or `image` is tested.
+
+- GUI01 and `cli.py process` warn after each file when the background
+  calibration may have lowered fiber heights, and name the setting to analyze
+  again with (`pipeline.background_warnings`, `PipelineResult.background_warnings`).
+  Every length the background methods use is fixed in pixels, so on a scan
+  whose fibers span many pixels part of each fiber is subtracted as
+  background. The warning fires for `tophat` when `tophat_se_size` is below
+  2.5 times the fibers' median apparent width, and for `trendfill` and
+  `spline1d` when the fibers' flanks step little against the noise
+  (`pipeline.flank_step_ratio` below 2.5 and 1.0) or the apparent width is
+  above 19 px; it suggests `spline1d`, or `tophat` with `tophat_se_size` about
+  three times the apparent width. GUI01's description of `tophat` says the
+  same. The limits were set on zoomed copies of the bundled scans
+  (`docs/validation.md` §1.8). Beside these predictions the warning measures
+  the calibrated image: it fires when a tenth or more of the fibers' relief
+  was subtracted as background standing above the background beside them, and
+  says so when no fiber width could be measured, the state a calibration that
+  removed the fibers leaves (`docs/validation.md` §1.10). Analysis results do
+  not change.
+
 ### Changed
+
+- GUI03 takes Mann-Whitney U as the primary between-group test, Holm-corrected
+  across all pairs, and shows the KS p-value uncorrected as a reference (`KS p
+  (reference)`): both tests were shown corrected side by side, and reading
+  whichever came out smaller tests each pair twice. The comparison CSV is
+  unchanged and still holds the corrected KS value.
+- GUI03 runs no between-group test across bundles analyzed on different
+  centerlines, for any quantity, because every measurement reads the line. It
+  also does not test `kink angle` or `kink density` between bundles judged at
+  different kink thresholds, which are different definitions of a kink; entering
+  a kink threshold applies one to every bundle. The results table and the statistics CSV (a new last column, `median W (nm)`)
+  show each group's median apparent width, the scale its kinks were judged at.
+  The log gives each group's median pixel noise and warns when the bundles differ
+  in pixel size or format or when a bundle's fibers stand below the noise limit
+  of the analysis warning.
+- GUI03 says under the comparison table that the correction covers one quantity
+  at a time and, under `include` and `exclude`, that a length comparison also
+  holds a difference in frame bias, because the frame shortens long fibers more
+  even at one scan size.
+- The kink rule searches for bends down to a fixed excess turning of 10°
+  (`kink_detector.WEAK_BEND_FLOOR_DEG`) instead of at the threshold, and a
+  maximum of the window turning is shut out only by a curvature-maximum
+  candidate at least as strong, so which bends a threshold makes kinks no
+  longer depends on the threshold the search ran at. The bends found below the
+  threshold are stored in the new optional bundle keys `wp`, `wa` and `we`,
+  with the floor in the vlmeta entry `weak_bend_floor_deg`, and the **bundle
+  format is now 1.6**. **Kinks found with the default settings change from this
+  version**: compared on the same traced lines of the three bundled scans, 162
+  of 220 fibers kept the same kinks; on the others, of the 116 kinks found by
+  both rules 84 moved by at most a quarter of an apparent width and the rest by
+  at most 0.73 widths, 4 kinks were added and 3 lost. Scored against the visual
+  reference, 49 of the 53 clear kinks were found and 1 was displaced, against
+  50 found before, with 64 unmatched detections either way. A bundle of
+  format 1.5 or older is measured as stored, but no other threshold can be
+  applied to it; re-analyze it.
+- GUI03 weights the per-fiber kink densities of the `fiber` unit by each
+  fiber's judged length. A fragment judged over a few nanometres read a very
+  large density from a single kink and, counted as one sample, pulled the
+  distribution as far as a long fiber: on the three bundled scans (the NDTOC
+  scan, which records no scan size, taken as 2 µm) the unweighted per-fiber mean
+  was 3.74, 3.28 and 7.59 kinks per µm against pooled kinks over pooled judged
+  length of 2.08, 2.06 and 5.11, the ratio the
+  `image` and `folder` units report, and the weighted mean is now that ratio.
+  **GUI03's `fiber`-unit kink-density histogram, mean, standard deviation and
+  quartiles change from this version**, and they are no longer tested between
+  groups, because the rank tests take no weights; test at `image` or `folder`.
+  Per-fiber densities in GUI04 and the CSV do not change.
+- The measurement regression test (`tests/test_measurement_regression.py`) now
+  also fingerprints each fiber's mean curvature, which GUI03 and GUI04 show but
+  the per-fiber CSV does not contain, so a change to curvature alone no longer
+  passes unnoticed. Its baseline gained the curvature fingerprints and lost the
+  entries of the two cropped samples, which no test compared; the recorded
+  fiber counts, lengths, CSV and height fingerprints are unchanged, so
+  **analysis results do not change**.
+- GUI03 no longer offers `kink angle` per `fiber`, and its `image` value is the
+  median of every kink angle in the scan instead of the median of the
+  per-fiber medians. The kinks along a fiber are distinct defect events rather
+  than repeated measurements of one fiber property, so a per-fiber median of
+  their angles describes nothing about the fiber, and a fiber with several
+  kinks counted as much as one with a single kink. **GUI03's `image` kink
+  angles change from this version.**
 
 - Bundle format **1.2**: the vlmeta entry `centerline` records the line a
   bundle was analyzed on, and every reader builds the fibers on exactly that
@@ -155,7 +347,152 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   recorded) and names the scale it keeps. That scale, set by the previous file
   or the default, otherwise carried over silently into the profile distances.
 
+- Bundle format **1.4**: the apparent width W, which every length of the
+  centerline placement and the kink rule is a multiple of, is read at the
+  level halfway between each cross-section's base and the first maximum
+  uphill from the track point, the fiber's own crest, instead of halfway to
+  the cross-section's overall maximum. A taller fiber within the ±12 px
+  searched raised the level of a faint fiber beside it toward the faint
+  fiber's own crest, and above it when the taller fiber was about twice as
+  high or more, so the faint fiber was measured too narrow, or zero wide, and
+  zero widths were counted in the median. A skeleton point below its own half maximum is no longer
+  counted. Two limits remain: a faint fiber that is only a shoulder on a
+  taller fiber's flank still climbs to the taller fiber's crest, and a taller
+  fiber so close that the profile between them stays above the faint fiber's
+  half maximum widens the measured width across both. **Widths, centerlines, kinks, lengths and heights change from this
+  version** for the fibers whose width changes: on the five bundled
+  scans W changed for 51 of 221 fibers (14 of 60 on the tunicate scan, 35 of
+  139 on the Bruker scan, 2 of 15 on the higher-plant scan, none on the
+  synthetic scans), and the kinks stored fell from 161 to 156, on five
+  fibers. Against the visual kink reference the clear kinks found stay at 58
+  of 64, and the reported bends that match no marked kink fall from 65 to 60. A reader places the line of a bundle of format 1.1 to 1.3 with the
+  width definition its kinks were judged with.
+- The kink density of a connected fibril leaves its bridges out of the length
+  it divides by, because no fiber was observed there; with bridge kinks not
+  judged, also every position whose window reaches a bridge. **Kink densities
+  of connected fibrils change from this version**; fibers without a bridge are
+  unchanged.
+- The connection search, GUI04's connection candidates and the candidate test
+  of GUI04's 「非孤立を除外」 compare distances and angles in specimen geometry,
+  with the row scaled by the pixel aspect, as the centerline and the kink rule
+  do. Nothing changes for square pixels or for a stored connection, which is
+  not searched again.
+- Each cross-section the centerline is placed on, and the apparent width W is
+  read from, is sampled symmetrically about the track point, and where it rises
+  on both sides of that point the climb to the fiber's crest goes to the nearer
+  crest, and to the higher one at equal distance, instead of always toward the
+  same side of the normal (`centerline._climb_to_maximum`). Tracing a fiber the
+  other way reverses its normals, so the one-sided climb moved the centerline,
+  and every curvature and kink read from it, with the direction the fiber
+  happened to be traced in. The **bundle format is now 1.7**; a bundle of
+  format 1.6 or older is still placed with the one-sided climb it was judged
+  with (`bundle_schema.symmetric_section_from_meta`). **Centerlines and kinks
+  found with the default settings change from this version**: on the three
+  bundled scans the stored kinks went from 7, 70 and 63 to 7, 69 and 63.
+- GUI03's `Kaplan-Meier` estimate over several folders places each folder's
+  unestimated share beyond that folder's own longest fiber seen whole, not
+  beyond the longest fiber of the group. A quartile that depends on where that
+  share lies is shown as the range it can take, "[lower, upper]", or "> lower"
+  when it has no upper end, in the results table, the figure and the
+  statistics CSV; reading the share as lying beyond the group's longest fiber
+  could report such a quartile as a value or as "> that length" when it lay
+  below. The log and the statistics CSV also give each quartile's 95 %
+  interval from resampling the fibers within each folder 200 times, with a
+  fixed seed. One folder reads as before. The statistics CSV gains twelve last
+  columns for the ranges and the intervals.
+
 ### Fixed
+
+- `trendfill` and `spline1d` no longer subtract narrow fibers that run along a
+  scan axis as background. Their fiber mask accepted a sharp ridge without a
+  flat crest only when it spanned more than `noise_detect_factor` (10) pixels
+  along the scan line, and a fiber narrower than that, crossed at right angles
+  by the lines of the other axis, never did when its crest fell on a pixel
+  centre. On synthetic fibers of apparent width 3.2–4.7 px, between 83 and 98 %
+  of the height was subtracted at 0–3° to the scan lines, and up to 16 % at 45°
+  and 90°, depending on where the axis lay on the pixel grid, and of six such
+  fibers inspected at 0° and 3°, the skeleton followed four for less than half
+  their length. Such a short mark is now kept when it
+  lines up with the other marks of its scan direction into an object longer
+  than `noise_detect_factor` (`BGCalibrator._lined_up_marks`), so the
+  mask covers these fibers at every angle and position (`docs/validation.md`
+  §1.12). The same search also skipped a sharp ridge followed by only one more
+  run on its scan line; it is now examined. On the bundled scans, the four
+  bright patches on the scan-line glitch of the higher-plant scan are no longer
+  traced as fibers, and the background between two converging fibers at the
+  right edge of the tunicate scan is no longer overestimated. **Calibrated
+  heights, masks, skeletons and measurements change from this version**
+  wherever such a fiber or ridge occurs.
+- The curvature of a connected fibril no longer includes the corners of the
+  connector's bridges: a point whose window reaches a bridge is left out
+  (`measure.fiber_curvature_profile`). A bridge is a straight segment drawn
+  across a gap where no fiber was observed, so the turning at its ends came from
+  the connection. With the fragments auto-connected at the default settings on
+  the three bundled scans, the bridges had raised a connected fibril's mean
+  curvature by a median of 10 %, 1 % and 5 % (at most 22 %, 148 % and
+  1114 %), and 4 of the 34 connected fibrils of the Bruker scan now have no
+  curvature, because every window reaches a bridge. **The curvature of
+  connected fibrils changes from this version**; fibers without a bridge are
+  unaffected. The straightness of a connected fibril still runs over the
+  bridges, which can only raise it (`docs/gui04_measurements.md` §3.5).
+- The synthetic scans the evaluation in `docs/validation.md` §4 is measured
+  on now sample the probe-dilated fiber at each pixel centre, as a scan does
+  (`tests/synthetic_fibers.py`: `render_scan`, and the new `dilate_analytic`
+  for the twisted ribbons). They dilated a pixel-sampled fiber instead, which
+  lost most of a fiber narrower than a pixel between the pixel centres and left
+  a crest that rose and fell along the fiber: at the coarsest pixel size of the
+  kink sweep (5.2 nm) the crest of a 3 nm fiber read between 1.15 and 2.85 nm.
+  The numbers of `docs/validation.md` §4.2–§4.9 that come from these scans are
+  measured again. Two statements there change: at the coarsest pixel size of
+  the sweep most corners are now found, and the arm that looked broken at the
+  heaviest noise is intact in the raw scan and is removed by background
+  calibration. **Analysis results do not change.** The negative-control test
+  checks a 140° corner instead of a 145° one, whose 35° turn reads on either
+  side of the 30° threshold depending on the noise seed.
+- The linearity filter (`Segmenter._remove_nonlinear_objects`) no longer
+  judges a component by how it lies on the pixel grid. It cropped each
+  component without a margin, so Canny did not count the outline lying on the
+  sides of the bounding box, and a straight band along the rows or columns
+  scored 0 and was removed; it compared Hough votes, which count pixels, with
+  `h_length`, so a diagonal line had to be up to √2 times longer than one
+  along an axis; and it took a component's length from the sides of its
+  bounding box, which are up to √2 times shorter than a diagonal component.
+  The crop now has a one-pixel margin, a line's votes are read as a length at
+  its own angle, and the length test uses the component's largest extent
+  (`segmenter._max_extent_px`). `h_length`, `h_sratio` and the 1000 px
+  exemption keep their values and meaning. Synthetic rods with round ends,
+  40 and 60 px long and 3 to 9 px wide, were removed along the rows and the
+  columns and kept at every other angle; they are now kept at every angle, as
+  is every tested rod of 28 px or longer (24 px or longer at a width of 3 px),
+  while shorter ones still depend on their angle (`docs/validation.md` §2.5).
+  On the bundled scans the final binarized masks gained 11 components and lost
+  none: on the tunicate scan two fiber pieces and one piece that cannot be told
+  apart, on the Bruker scan three faint strands ending in particles and one
+  particle, and on the higher-plant scan four patches on its disturbed scan
+  line, which are traced as fibers unless that line is left out (GUI01's
+  scan-line range, or an exclusion in GUI04). **Fiber counts and every
+  measurement change from this version**: with the default settings 139 → 143
+  fibers on the Bruker NDTOC scan, 15 → 19 on the higher-plant TOC scan and
+  60 → 63 on the tunicate scan.
+- The apparent width W is no longer read too narrow on fibers that span many
+  pixels. Each cross-section was read over a fixed ±12 px, and its base is the
+  section's 10th percentile, so on a fiber wider than about 10 px the base lay
+  on the fiber's own skirt: a fiber 24 px wide read 14 px, and no fiber read
+  wider than about 15 px. `centerline.measure_apparent_width` now reads the
+  sections again over 2 W when the range is shorter than 1.25 W, and keeps
+  that reading only when most of its sections hold a single crest, so a
+  neighbouring fiber is not taken in. Every length of the kink rule is a
+  multiple of W, so **apparent widths, kinks and the quantities measured
+  along the centerline change from this version** on fibers wider than about
+  10 px. On the bundled scans W changed on 17 of 60 fibers of the tunicate
+  scan, 19 of 139 of the NDTOC scan and 4 of 7 of the artificial scans, and
+  the kinks found fell from 69 to 67 on the tunicate scan and from 14 to 13 on
+  the anisotropic artificial scan: a detection at a fiber junction and two
+  duplicate detections on step-shaped bends. Against the visual kink reference
+  one unmatched detection fewer remains (60 to 59); the clear kinks found are
+  unchanged. This is bundle format **1.5**; a reader reads a bundle of format
+  1.4 or older over the fixed range, as it was judged
+  (`bundle_schema.width_range_adaptive_from_meta`).
 
 - The difference histograms the `trendfill` and `spline1d` background methods
   fit their noise Gaussian to now span the median plus and minus 8 robust
@@ -298,6 +635,84 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   boxes are unchanged — a box edge belongs at the pixel boundary, not its
   center.
 
+- The documentation said that an interpolated stretch of the centerline is
+  straight, so that no kink or curvature can be found on it. Only the offset
+  is interpolated; the point lies on the skeleton track smoothed over W/4,
+  which keeps the skeleton's bends, so a kink or curvature found there has the
+  shape of the skeleton. The algorithm and GUI04 documents, the `reliable`
+  column's help and the docstrings now say so. Results do not change.
+- GUI04's help for the `W (nm)` column and the GUI04 document said W is exact
+  only for a fiber running along Y on a scan with different X and Y pixel
+  sizes; that holds only for bundles of format 1.2 or older, which were
+  measured in pixel geometry. Results do not change.
+- GUI03's `image` kink density is the scan's total kink count divided by the
+  total judged length of its fibers (`lib.measure.fiber_judged_length_um`, the
+  divisor of `fiber_kink_density`). It was the median of the per-fiber
+  densities, which is 0 whenever more than half of a scan's fibers carry no
+  kink, however many kinks the others carry. **GUI03's `image` kink densities
+  change from this version.**
+- GUI03's standard deviation of an unweighted sample divides by n − 1 (the
+  sample standard deviation) instead of by n, and is left blank for a single
+  sample instead of reading 0. Weighted samples (`length`, and
+  `Miles-Lantuejoul` per fiber) still divide by the total weight. The results
+  table heading says which (`SD (n-1)` or `weighted SD`), and the statistics
+  CSV gains a `std definition` column after the existing ones. **Standard
+  deviations of unweighted samples reported by GUI03 change from this version**
+  by a factor of sqrt(n / (n − 1)); no other statistic changes.
+- The docstrings of `lib.group_compare` stated that testing four groups pairwise
+  without correction finds a false difference "about a quarter of the time",
+  a figure that assumes the six tests are independent; they now say only that
+  the rate exceeds the nominal 5%. They also now note that the KS p-value is
+  conservative on tied samples. Results do not change.
+- GUI03's between-group tests compute both p-values of a pair whose values can
+  be split between the two groups in at most 100,000 ways by counting every
+  split, which is exact when values are tied. With tied values scipy's
+  Mann-Whitney U turned to its normal approximation, which gave three equal
+  values against three other equal values p = 0.047, below the 0.10 that the
+  note under the comparison table names as the smallest a pair of three can
+  reach, and scipy's KS test treated the values as untied. **Mann-Whitney U and
+  KS p-values of such pairs with tied values change from this version**, as do
+  untied Mann-Whitney U p-values of such pairs in which both groups hold more
+  than eight values, which scipy computed by its normal approximation; untied
+  p-values that scipy computed exactly do not change. A larger pair with tied
+  values and at most 5,000 values is tested on 20,000 random splits with a fixed
+  seed, so **its p-values change from this version too**, and they cannot read
+  below 1 in 20,001. On tied integer samples of 10 against 10, 9 against 12 and
+  11 against 11, scipy's KS p-value read 0.12 to 0.14 higher on average than the
+  count of every split, and disagreed on p < 0.05 in 31 of 340 pairs; the random
+  splits disagreed in none.
+- A fiber's curvature no longer depends on the direction it was traced in.
+  Each point's two chords end at the first track point at least half a window
+  away on either side alike (`measure.fiber_curvature_profile`), where the
+  window reached a full half window ahead of a point but as little as a quarter
+  window behind it. Together with the symmetric cross-sections above, the mean
+  curvature of a fiber traced the other way now agrees to within 1e-11; on the
+  three bundled scans it differed by a median of 7 % to 21 % and by up to 122 %.
+  A point within half a window of either end has no curvature, so one fiber on
+  each of two scans no longer has one. **Curvatures change from this
+  version.**
+- The height statistics of a connected fibril leave out the samples within one
+  apparent width of a connector bridge, as they already did at a cut end
+  (`measure.height_sample_mask`): a bridge spans the crossing the fragments
+  were cut at, and the samples beside it are partly the other fiber's height.
+  When too few samples would remain, the bridge neighbourhood is given back
+  before the cut ends. On the fibrils the automatic connection search builds on
+  the three bundled scans, together with the changes above, the maximum height
+  fell by more than 20 % on 3 of 14 fibrils of the tunicate scan (by up to a
+  factor of 1.95) and 4 of 34 of the NDTOC scan (1.48), and none of 3 of the
+  higher-plant scan; the median height moved by at most 0.6 %, 4.3 % and 30 %
+  on the higher-plant, tunicate and NDTOC scans. **Heights of connected
+  fibrils change from this version.**
+- The pooled height distributions — GUI03's `pixel` and `length` units,
+  `cli.py heights`, `measure.skeleton_height_values` and
+  `measure.collect_skeleton_height_profiles` — use the samples the per-fiber
+  height statistics use (`measure.height_sample_mask`), leaving out the last
+  width at a cut end and the connector's bridges with a width on either side.
+  On the three bundled scans, together with the changes above, this removed
+  5.2 %, 9.0 % and 14.2 % of the samples of the higher-plant, tunicate and
+  NDTOC scans and lowered their medians by 1.1 %, 0.8 % and 1.0 %. **Pooled
+  height distributions change from this version.**
+
 ### Deprecated
 
 - `lib.centerline.HALF_MAX_CENTERLINE` is now `HALF_MAX_025W_CENTERLINE`, so
@@ -308,6 +723,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pipeline no longer writes or reports those values (see Changed). The two
   names still work and issue a `DeprecationWarning`, and the field stays as
   `None`; all three will be removed in 3.0.0.
+- `lib.measure.fiber_kink_angle` is deprecated: a per-fiber median of kink
+  angles describes no property of the fiber, and nothing in the analysis calls
+  it any more (see Changed). The name still works and issues a
+  `DeprecationWarning`; it will be removed in 3.0.0.
 
 ## [2.0.1] - 2026-09-17
 

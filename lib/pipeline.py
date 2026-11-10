@@ -31,7 +31,7 @@ import json
 import os
 import tempfile
 import time
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
@@ -52,8 +52,8 @@ from .blosc2_io import save_bundle, bundle_has_keys, BUNDLE_EXT
 from .bundle_schema import (
     APPARENT_WIDTH_KEY, CENTERLINE_KEY,
     BUNDLE_FORMAT_VERSION, OPTIONAL_BUNDLE_KEYS, REQUIRED_BUNDLE_KEYS,  # noqa: F401
-    SOURCE_REGION_KEY, SPATIAL_CALIBRATION_KEY, make_spatial_calibration,
-    pixel_aspect, pixel_size_nm, validate_bundle,
+    SOURCE_REGION_KEY, SPATIAL_CALIBRATION_KEY, WEAK_BEND_FLOOR_KEY,
+    make_spatial_calibration, pixel_aspect, pixel_size_nm, validate_bundle,
 )
 from .centerline import CENTERLINE_METHODS, DEFAULT_CENTERLINE_METHOD
 from .kink_detector import KinkDetector
@@ -840,6 +840,461 @@ def build_stages(p: ProcParams) -> PipelineStages:
     )
 
 
+# Limits under which a background method keeps fiber heights, set empirically
+# on zoomed copies of the bundled scans (docs/validation.md §1.8): every length
+# the calibrators use is fixed in pixels, so a fiber spread over many pixels
+# defeats them. `background_warnings` compares an analysis with these limits.
+# 背景補正の方式が繊維の高さを保つ範囲の限界。同梱スキャンを拡大した画像で経験的に
+# 決めた（docs/validation.ja.md §1.8）。補正が使う長さはすべて画素数で固定されて
+# いるため、繊維が多くの画素にまたがると補正が繊維を背景として引いてしまう。
+# `background_warnings` が解析をこの限界と比べる。
+#
+# Widest apparent width (px) at which trendfill and spline1d were checked.
+# trendfill と spline1d を確かめた見かけ幅（px）の上限。
+BACKGROUND_CHECKED_MAX_WIDTH_PX = 19.0
+# Smallest flank-step ratio (`flank_step_ratio`) each mask-based method needs.
+# マスクを使う各方式が必要とする斜面段差比（`flank_step_ratio`）の下限。
+MIN_FLANK_STEP_RATIO = {"trendfill": 2.5, "spline1d": 1.0}
+# Smallest tophat element diameter, in apparent widths, and the one suggested.
+# tophat の構造要素の直径の下限（見かけ幅の何倍か）と、勧める値。
+TOPHAT_MIN_ELEMENT_WIDTHS = 2.5
+TOPHAT_SUGGESTED_ELEMENT_WIDTHS = 3.0
+
+# The measured check of `background_warnings`: how much of the fibers' relief
+# went into the subtracted background, read on the fiber mask against the
+# background close beside it, so a background that varies over a wider scale (a
+# bowl, bands of line noise) cancels. The lengths are multiples of the apparent
+# width; they and the limit were chosen on synthetic fibers and zoomed copies of
+# the bundled scans (docs/validation.md §1.10).
+# `background_warnings` の実測による検査。繊維の起伏のうち引いた背景に入った割合を、
+# 繊維マスク上で、すぐ脇の背景と比べて読む。より広い範囲で変わる背景（お椀形、走査線
+# ノイズの帯）は打ち消し合う。長さは見かけ幅の倍数で、長さと限界は合成繊維と同梱
+# スキャンの拡大画像で選んだ（docs/validation.ja.md §1.10）。
+_ABSORBED_RING_WIDTHS = 2.0
+_ABSORBED_SMOOTH_WIDTHS = 3.0
+_ABSORBED_BORDER_PX = 4
+_ABSORBED_MIN_PIXELS = 20
+_MAX_ABSORBED_FRACTION = 0.1
+
+
+def _absorbed_fraction(raw: np.ndarray, calibrated: np.ndarray, mask: np.ndarray,
+                       width_px: float) -> Optional[float]:
+    """
+    Fraction of the fibers' relief that went into the subtracted background.
+    繊維の起伏のうち、引いた背景に入った割合。
+
+    Parameters
+    ----------
+    raw
+        Input heights on the grid of `calibrated` (nm).
+        `calibrated` と同じ格子の入力の高さ（nm）。
+    calibrated
+        Calibrated heights (nm).
+        補正後の高さ（nm）。
+    mask
+        Fiber mask of the analysis (the binarized image).
+        解析の繊維マスク（二値化画像）。
+    width_px
+        Median apparent width of the traced fibers (px).
+        追跡した繊維の見かけ幅の中央値（px）。
+
+    Returns
+    -------
+    float or None
+        ``median(dbg) / median(dbg + dcal)`` over the mask pixels, or ``None``
+        when too few mask pixels lie away from the border or the relief is not
+        positive.
+        マスク画素での ``median(dbg) / median(dbg + dcal)``。境界から離れた
+        マスク画素が少なすぎるとき、または起伏が正でないときは ``None``。
+
+    Notes
+    -----
+    The subtracted background is ``raw - calibrated``. On each mask pixel it is
+    compared with its own average over a ring beside the mask (the pixels more
+    than 1 px and at most `_ABSORBED_RING_WIDTHS` widths from it), and so is the
+    calibrated height; the averages are normalized Gaussian smoothings of scale
+    `_ABSORBED_SMOOTH_WIDTHS` widths. ``dbg`` is the background's rise under the
+    fiber, ``dcal`` the fiber's own, and their sum the relief the input showed
+    there, so the ratio is the part of that relief calibration removed. Reading
+    against the background beside the fiber rather than a global trend keeps a
+    background that varies more slowly than a few widths from counting as loss.
+    引いた背景は ``raw - calibrated`` である。各マスク画素で、背景をマスクの脇の帯
+    （マスクから 1 px を超え `_ABSORBED_RING_WIDTHS` 幅以内の画素）での平均と比べ、
+    補正後の高さも同様に比べる。平均は `_ABSORBED_SMOOTH_WIDTHS` 幅の尺度の正規化
+    ガウス平滑である。``dbg`` は繊維の下での背景の盛り上がり、``dcal`` は繊維自身の
+    高さで、両者の和はそこで入力が示した起伏である。したがって比は、その起伏のうち
+    補正が取り除いた部分である。大域的な傾向ではなく繊維の脇の背景と比べるため、
+    数幅より緩やかに変わる背景は失われた高さとして数えない。
+    """
+    from scipy import ndimage as ndi
+
+    mask = np.asarray(mask, dtype=bool)
+    calibrated = np.asarray(calibrated, dtype=float)
+    bg = np.asarray(raw, dtype=float) - calibrated
+    inner = mask.copy()
+    b = _ABSORBED_BORDER_PX
+    inner[:b] = inner[-b:] = False
+    inner[:, :b] = inner[:, -b:] = False
+    dist = ndi.distance_transform_edt(~mask)
+    ring = (dist > 1.0) & (dist <= max(2.0, _ABSORBED_RING_WIDTHS * width_px) + 1.0)
+    scale = max(1.0, _ABSORBED_SMOOTH_WIDTHS * width_px)
+    weight = ndi.gaussian_filter(ring.astype(float), scale)
+    use = inner & (weight > 1e-3)
+    if int(use.sum()) < _ABSORBED_MIN_PIXELS:
+        return None
+    bg_near = ndi.gaussian_filter(np.where(ring, bg, 0.0), scale)[use] / weight[use]
+    cal_near = ndi.gaussian_filter(np.where(ring, calibrated, 0.0), scale)[use] / weight[use]
+    dbg = bg[use] - bg_near
+    dcal = calibrated[use] - cal_near
+    relief = float(np.median(dbg + dcal))
+    if not relief > 0:
+        return None
+    return float(np.median(dbg)) / relief
+
+
+@dataclass(frozen=True)
+class BackgroundWarning:
+    """
+    One reason the background calibration may have lowered fiber heights.
+    背景補正が繊維の高さを低くした可能性がある理由 1 件。
+
+    Attributes
+    ----------
+    bg_method
+        The background method the analysis ran with.
+        解析に使った背景補正の方式。
+    reason
+        ``"element_small"`` (tophat element narrower than
+        `TOPHAT_MIN_ELEMENT_WIDTHS` apparent widths), ``"flank_step_low"``
+        (flank-step ratio below `MIN_FLANK_STEP_RATIO`), ``"width_unchecked"``
+        (apparent width above `BACKGROUND_CHECKED_MAX_WIDTH_PX`),
+        ``"relief_absorbed"`` (the measured share of the fibers' relief in the
+        subtracted background, `absorbed_fraction`, reaches the limit) or
+        ``"width_unmeasured"`` (no apparent width could be measured for most
+        components, so none of the other checks could run).
+        ``"element_small"``（tophat の構造要素が見かけ幅の
+        `TOPHAT_MIN_ELEMENT_WIDTHS` 倍より小さい）、``"flank_step_low"``
+        （斜面段差比が `MIN_FLANK_STEP_RATIO` を下回る）、``"width_unchecked"``
+        （見かけ幅が `BACKGROUND_CHECKED_MAX_WIDTH_PX` を超える）、
+        ``"relief_absorbed"``（引いた背景に入った繊維の起伏の割合の実測値
+        `absorbed_fraction` が限界に達した）、``"width_unmeasured"``（大半の成分で
+        見かけ幅を測れず、他の検査をどれも行えなかった）のいずれか。
+    width_px
+        Median apparent width of the traced fibers (px), or ``None`` for
+        ``"width_unmeasured"``.
+        追跡した繊維の見かけ幅の中央値（px）。``"width_unmeasured"`` では
+        ``None``。
+    flank_step_ratio
+        The flank-step ratio, or ``None`` for tophat, which computes no marks.
+        斜面段差比。印を計算しない tophat では ``None``。
+    suggest_method
+        The background method suggested instead, or ``None`` when there is no
+        setting to suggest (``"width_unmeasured"``, or tophat already at the
+        suggested element).
+        代わりに勧める背景補正の方式。勧める設定が無いとき
+        （``"width_unmeasured"``、または tophat が既に勧める構造要素であるとき）は
+        ``None``。
+    suggest_tophat_se_size
+        The suggested `tophat_se_size` when `suggest_method` is tophat, else
+        ``None``.
+        `suggest_method` が tophat のときに勧める `tophat_se_size`。それ以外は
+        ``None``。
+    absorbed_fraction
+        The measured share of the fibers' relief in the subtracted background
+        (`_absorbed_fraction`), or ``None`` when it could not be measured.
+        引いた背景に入った繊維の起伏の割合の実測値（`_absorbed_fraction`）。
+        測れなかったときは ``None``。
+    """
+
+    bg_method: str
+    reason: str
+    width_px: Optional[float]
+    flank_step_ratio: Optional[float]
+    suggest_method: Optional[str]
+    suggest_tophat_se_size: Optional[int]
+    absorbed_fraction: Optional[float] = None
+
+
+def flank_step_ratio(height_nm: float, width_px: float, diff_sigma_nm: float,
+                     threshold_factor: float) -> float:
+    """
+    Steepest flank step of a typical fiber over the step a mark needs.
+    典型的な繊維の斜面の最大段差を、印が付くのに要る段差で割った比。
+
+    Parameters
+    ----------
+    height_nm
+        Typical fiber height (nm).
+        典型的な繊維の高さ（nm）。
+    width_px
+        Apparent width (full width at half maximum, px).
+        見かけ幅（半値全幅、px）。
+    diff_sigma_nm
+        Spread of the neighbour differences the calibrator fitted (nm).
+        補正が当てはめた、隣の画素との差のばらつき（nm）。
+    threshold_factor
+        `ProcParams.threshold_factor`: a mark needs a difference this many
+        spreads from the background's.
+        `ProcParams.threshold_factor`。印が付くには、差が背景の差から
+        ばらつきのこの倍数だけ離れている必要がある。
+
+    Returns
+    -------
+    float
+        The ratio; below about 1 the flanks barely mark, and noise breaks the
+        runs `BGCalibrator._extract_fiber` needs.
+        比。1 前後より小さいと斜面にほとんど印が付かず、
+        `BGCalibrator._extract_fiber` が必要とする印の並びがノイズで途切れる。
+
+    Notes
+    -----
+    A Gaussian cross-section of height H and full width at half maximum W
+    rises at most H / (sigma * sqrt(e)) per pixel with sigma = W / 2.355, which
+    is about 1.43 H / W.
+    高さ H、半値全幅 W のガウス断面の 1 画素あたりの最大上昇は、sigma = W / 2.355
+    として H / (sigma * sqrt(e))、すなわち約 1.43 H / W である。
+    """
+    steepest = height_nm * 2.0 * np.sqrt(2.0 * np.log(2.0)) / (width_px * np.sqrt(np.e))
+    return float(steepest / (threshold_factor * diff_sigma_nm))
+
+
+def background_warnings(params: ProcParams, image: ProcessedImage,
+                        calibrator) -> List[BackgroundWarning]:
+    """
+    Check an analysis against the limits its background method was checked to.
+    解析を、その背景補正の方式を確かめた範囲の限界と比べる。
+
+    Parameters
+    ----------
+    params
+        The analysis parameters.
+        解析パラメータ。
+    image
+        The processed image after kink detection, carrying
+        `apparent_width_summary`, `calibrated_image` and `skeleton_image`.
+        キンク検出後の処理済み画像。`apparent_width_summary`、
+        `calibrated_image`、`skeleton_image` を持つ。
+    calibrator
+        The `BGCalibrator` that ran, for the difference spread it fitted.
+        実行した `BGCalibrator`。当てはめた差のばらつきを読む。
+
+    Returns
+    -------
+    list of BackgroundWarning
+        Empty when the analysis lies inside the checked limits and the measured
+        share of the fibers' relief in the subtracted background stays below
+        `_MAX_ABSORBED_FRACTION`; a single ``"width_unmeasured"`` warning when
+        no fiber width was measured.
+        確かめた範囲の内側にあり、引いた背景に入った繊維の起伏の割合の実測値が
+        `_MAX_ABSORBED_FRACTION` 未満のときは空。繊維の幅を測れなかったときは
+        ``"width_unmeasured"`` の警告 1 件。
+    """
+    method = params.bg_method
+    summary = getattr(image, "apparent_width_summary", None) or {}
+    width = summary.get("median_px")
+    count = summary.get("component_count") or 0
+    if width is None or count == 0 or summary.get("fallback_count", 0) * 2 >= count:
+        # Every other check needs the width, and a calibration that removed the
+        # fibers leaves exactly this: nothing whose width could be measured.
+        # 他の検査はどれも幅を必要とし、繊維を取り除いた補正が残すのはまさにこの
+        # 状態、つまり幅を測れるものが何も無い状態である。
+        return [BackgroundWarning(method, "width_unmeasured", None, None, None, None)]
+    width = float(width)
+    suggest_se = max(int(params.tophat_se_size),
+                     int(round(TOPHAT_SUGGESTED_ELEMENT_WIDTHS * width)) | 1)
+    absorbed = None
+    raw = getattr(image, "original_image", None)
+    cal = getattr(image, "calibrated_image", None)
+    mask = getattr(image, "binarized_image", None)
+    if raw is not None and cal is not None and mask is not None:
+        raw = np.asarray(raw, dtype=float)
+        cal = np.asarray(cal, dtype=float)
+        # The calibrators trim the first row and column (`pixel_size_nm`).
+        # 補正は先頭の行と列を 1 つずつ落とす（`pixel_size_nm`）。
+        if raw.shape == (cal.shape[0] + 1, cal.shape[1] + 1):
+            absorbed = _absorbed_fraction(raw[1:, 1:], cal, mask, width)
+    absorbed_high = absorbed is not None and absorbed >= _MAX_ABSORBED_FRACTION
+    if method == "tophat":
+        out: List[BackgroundWarning] = []
+        if params.tophat_se_size < TOPHAT_MIN_ELEMENT_WIDTHS * width:
+            out.append(BackgroundWarning(method, "element_small", width, None,
+                                         "tophat", suggest_se, absorbed))
+        if absorbed_high:
+            larger = suggest_se > int(params.tophat_se_size)
+            out.append(BackgroundWarning(method, "relief_absorbed", width, None,
+                                         "tophat" if larger else None,
+                                         suggest_se if larger else None, absorbed))
+        return out
+    out = []
+    ratio = None
+    outx = getattr(calibrator, "outx", None)
+    outy = getattr(calibrator, "outy", None)
+    skel = getattr(image, "skeleton_image", None)
+    if outx is not None and outy is not None and skel is not None:
+        on = np.asarray(skel) > 0
+        if on.any():
+            height = float(np.median(np.asarray(image.calibrated_image)[on]))
+            sigma = min(float(outx.best_values["pv1_sigma"]),
+                        float(outy.best_values["pv1_sigma"]))
+            if height > 0 and sigma > 0:
+                ratio = flank_step_ratio(height, width, sigma, params.threshold_factor)
+    too_wide = width > BACKGROUND_CHECKED_MAX_WIDTH_PX
+    low = ratio is not None and ratio < MIN_FLANK_STEP_RATIO.get(method, 0.0)
+    if (method == "trendfill" and not too_wide and ratio is not None
+            and ratio >= MIN_FLANK_STEP_RATIO["spline1d"]):
+        suggest, se = "spline1d", None
+    else:
+        suggest, se = "tophat", suggest_se
+    if low:
+        out.append(BackgroundWarning(method, "flank_step_low", width, ratio, suggest, se,
+                                     absorbed))
+    if too_wide:
+        out.append(BackgroundWarning(method, "width_unchecked", width, ratio, suggest, se,
+                                     absorbed))
+    if absorbed_high:
+        out.append(BackgroundWarning(method, "relief_absorbed", width, ratio, suggest, se,
+                                     absorbed))
+    return out
+
+
+# Smallest ratio of the typical fiber height to the pixel noise at which the
+# crest heights and apparent widths stayed close to the truth, set empirically
+# on synthetic fibers (docs/validation.md §4.15-§4.16). The crest of a section
+# is the largest of noisy samples, so noise lifts it, and noise also defeats the
+# single-crest test that lets a wide fiber's width be read over a longer range.
+# `noise_warnings` compares an analysis with it.
+# 頂点高さと見かけ幅が真の値に近く保たれた、典型的な繊維の高さと画素ノイズの比の
+# 下限。合成繊維で経験的に決めた（docs/validation.ja.md §4.15〜§4.16）。断面の頂点は
+# 雑音の乗った標本の最大値なのでノイズで持ち上がり、太い繊維の幅をより長い範囲で読む
+# ための「頂点は 1 つか」の判定もノイズで通らなくなる。`noise_warnings` が解析をこの比と
+# 比べる。
+MIN_FIBER_SNR = 20.0
+# Pixels kept away from the binarized mask when the noise is read on the
+# background, so no fiber flank enters it.
+# 背景でノイズを読むときに二値化マスクから離す画素数。繊維の斜面が入らないように
+# するため。
+_NOISE_MASK_MARGIN_PX = 4
+
+
+@dataclass(frozen=True)
+class NoiseWarning:
+    """
+    A scan whose pixel noise is large against the fibers' height.
+    繊維の高さに対して画素ノイズが大きい走査。
+
+    Attributes
+    ----------
+    snr
+        Typical fiber height over the pixel noise (`fiber_snr`), below
+        `MIN_FIBER_SNR`.
+        典型的な繊維の高さ ÷ 画素ノイズ（`fiber_snr`）。`MIN_FIBER_SNR` 未満。
+    height_nm
+        Median calibrated height under the skeleton (nm).
+        スケルトン上の補正後の高さの中央値（nm）。
+    noise_nm
+        Pixel noise of the calibrated background (nm).
+        補正後の背景の画素ノイズ（nm）。
+    width_px
+        Median apparent width of the traced fibers (px), or ``None`` when it
+        was not measured.
+        追跡した繊維の見かけ幅の中央値（px）。測れなかったときは ``None``。
+    """
+
+    snr: float
+    height_nm: float
+    noise_nm: float
+    width_px: Optional[float]
+
+
+def fiber_snr(image: ProcessedImage) -> Optional[Tuple[float, float]]:
+    """
+    Typical fiber height and pixel noise of an analyzed scan.
+    解析した走査の典型的な繊維の高さと画素ノイズ。
+
+    Parameters
+    ----------
+    image
+        The processed image after skeletonization, carrying
+        `calibrated_image`, `binarized_image` and `skeleton_image`.
+        細線化後の処理済み画像。`calibrated_image`、`binarized_image`、
+        `skeleton_image` を持つ。
+
+    Returns
+    -------
+    tuple of float or None
+        ``(height_nm, noise_nm)``: the median calibrated height under the
+        skeleton, and the noise of the calibrated background -- 1.4826 times
+        the median absolute deviation of the differences between horizontally
+        adjacent pixels more than `_NOISE_MASK_MARGIN_PX` from the binarized
+        mask, divided by sqrt(2) because a difference carries the noise of two
+        pixels. ``None`` when either cannot be read.
+        ``(height_nm, noise_nm)``。スケルトン上の補正後の高さの中央値と、補正後の
+        背景のノイズ。ノイズは、二値化マスクから `_NOISE_MASK_MARGIN_PX` より離れた、
+        横に隣り合う画素の差の中央絶対偏差の 1.4826 倍を sqrt(2) で割ったもの
+        （差は 2 画素分のノイズを含むため）。どちらかを読めなければ ``None``。
+
+    Notes
+    -----
+    The differences of neighbouring pixels leave out the background's slower
+    variation, which a crest reading does not see either: what lifts a crest is
+    the noise from one pixel to the next.
+    隣り合う画素の差は背景のゆっくりした変化を含まないが、頂点高さの読み取りが
+    受けるのもそれではなく、画素から画素へのノイズである。
+    """
+    from scipy.ndimage import binary_dilation
+
+    cal = getattr(image, "calibrated_image", None)
+    mask = getattr(image, "binarized_image", None)
+    skel = getattr(image, "skeleton_image", None)
+    if cal is None or mask is None or skel is None:
+        return None
+    cal = np.asarray(cal, dtype=float)
+    on = np.asarray(skel) > 0
+    if not on.any():
+        return None
+    height = float(np.median(cal[on]))
+    near = binary_dilation(np.asarray(mask) > 0, iterations=_NOISE_MASK_MARGIN_PX)
+    pair = ~near[:, 1:] & ~near[:, :-1]
+    dif = np.diff(cal, axis=1)[pair]
+    if dif.size < 100:
+        return None
+    noise = 1.4826 * float(np.median(np.abs(dif - np.median(dif)))) / np.sqrt(2.0)
+    return height, noise
+
+
+def noise_warnings(image: ProcessedImage) -> List[NoiseWarning]:
+    """
+    Check an analysis against the noise its crest heights and widths hold to.
+    解析を、頂点高さと見かけ幅が保たれるノイズの範囲と比べる。
+
+    Parameters
+    ----------
+    image
+        The processed image after kink detection, carrying
+        `apparent_width_summary` and what `fiber_snr` reads.
+        キンク検出後の処理済み画像。`apparent_width_summary` と、`fiber_snr` が
+        読むものを持つ。
+
+    Returns
+    -------
+    list of NoiseWarning
+        One warning when the typical fiber height is less than `MIN_FIBER_SNR`
+        times the pixel noise, else empty (also when the ratio cannot be read).
+        典型的な繊維の高さが画素ノイズの `MIN_FIBER_SNR` 倍に満たないときは警告
+        1 件、それ以外（比を読めないときも含む）は空。
+    """
+    read = fiber_snr(image)
+    if read is None:
+        return []
+    height, noise = read
+    if not (height > 0 and noise > 0) or height >= MIN_FIBER_SNR * noise:
+        return []
+    summary = getattr(image, "apparent_width_summary", None) or {}
+    width = summary.get("median_px")
+    return [NoiseWarning(height / noise, height, noise,
+                         float(width) if width is not None else None)]
+
+
 @dataclass
 class PipelineResult:
     """
@@ -866,6 +1321,17 @@ class PipelineResult:
         and ``spatial_calibration``.
         非推奨で、常に ``None``。3.0.0 で削除する。画素単位の設定が何 nm に
         あたるかは、バンドルの ``params`` と ``spatial_calibration`` から求まる。
+    background_warnings
+        Reasons the background calibration may have lowered fiber heights
+        (`background_warnings`); empty when none applies.
+        背景補正が繊維の高さを低くした可能性がある理由（`background_warnings`）。
+        該当しなければ空。
+    noise_warnings
+        Whether the pixel noise is large against the fibers' height
+        (`noise_warnings`), so that crest heights may read high and the widths
+        of wide fibers low; empty when it is not.
+        画素ノイズが繊維の高さに対して大きく、頂点高さが高く、太い繊維の幅が細く
+        出るおそれがあるか（`noise_warnings`）。そうでなければ空。
     """
 
     image: ProcessedImage
@@ -873,6 +1339,8 @@ class PipelineResult:
     param_path: str
     elapsed_s: float
     pixel_lengths_nm: Optional[Dict[str, float]] = None  # remove-in: 3.0.0
+    background_warnings: List[BackgroundWarning] = field(default_factory=list)
+    noise_warnings: List[NoiseWarning] = field(default_factory=list)
 
 
 def process_file(
@@ -1196,6 +1664,7 @@ def process_file(
     kp_x, kp_y = image.all_kink_coordinates
     dp_x, dp_y = image.decomposed_point_coordinates
     up_x, up_y = image.unjudged_point_coordinates
+    wp_x, wp_y = image.weak_bend_coordinates
 
     arrays = {
         "calibrated":   image.calibrated_image,
@@ -1208,6 +1677,9 @@ def process_file(
         "ka":           image.all_kink_angles,           # Kink angles in radians.
         "up":           np.stack([up_x, up_y]).astype(np.int64),  # Bends not judged next to a track end, shape (2, N).
         "ke":           np.asarray(image.all_kink_excess, dtype=np.float64),  # Excess turning each kink was judged by, radians, shape (N,).
+        "wp":           np.stack([wp_x, wp_y]).astype(np.int64),  # Bends below the threshold, shape (2, N).
+        "wa":           np.asarray(image.weak_bend_angles, dtype=np.float64),  # Their interior angles, radians, shape (N,).
+        "we":           np.asarray(image.weak_bend_excess, dtype=np.float64),  # Their excess turning, radians, shape (N,).
     }
 
     # Optionally bundle the raw original AFM height image. When included,
@@ -1298,6 +1770,10 @@ def process_file(
     width_summary = getattr(image, "apparent_width_summary", None)
     if width_summary is not None:
         vlmeta[APPARENT_WIDTH_KEY] = dict(width_summary)
+    # The floor the weak bends were searched down to, which bounds the
+    # thresholds that can be applied to them again.
+    # 閾値未満の折れを探した下限。当て直せるしきい値の範囲を決める。
+    vlmeta[WEAK_BEND_FLOOR_KEY] = float(np.degrees(image.weak_bend_floor))
 
     param_path = param_path_for(stem)
     bundle_path = bundle_path_for(stem)
@@ -1326,6 +1802,8 @@ def process_file(
         bundle_path=bundle_path,
         param_path=param_path,
         elapsed_s=time.time() - t0,
+        background_warnings=background_warnings(params, image, stages.bg_calibrator),
+        noise_warnings=noise_warnings(image),
     )
 
 

@@ -522,3 +522,66 @@ def test_pixel_aspect_is_physical_only_from_format_1_3():
     assert pixel_aspect_from_meta({"version": "1.2", **calibration}, shape) == 1.0
     assert pixel_aspect_from_meta({"version": "1.3"}, shape) == 1.0
     assert pixel_aspect_from_meta(None, shape) == 1.0
+
+
+
+def test_the_width_definition_follows_the_format_version():
+    """
+    A 1.4 bundle was judged at the width read from the first crest uphill, an older one at the overall maximum, and each is read as judged.
+    1.4 のバンドルは坂を上って最初に着く頂点の幅で、それより古いものは全体の最大値で判定されており、それぞれ判定どおりに読む。
+    """
+    from lib.bundle_schema import width_peak_from_meta
+    from lib.centerline import WIDTH_PEAK_GLOBAL, WIDTH_PEAK_NEAREST
+    for newer in ("1.4", "1.5", "1.6"):
+        assert width_peak_from_meta({"version": newer}) == WIDTH_PEAK_NEAREST
+    for older in ("1.0", "1.1", "1.2", "1.3"):
+        assert width_peak_from_meta({"version": older}) == WIDTH_PEAK_GLOBAL
+    assert width_peak_from_meta(None) == WIDTH_PEAK_GLOBAL
+
+
+def test_the_width_range_follows_the_format_version():
+    """
+    A 1.5 bundle was judged with the width read over a growing range, an older one over the fixed range, and each is read as judged.
+    1.5 のバンドルは広がる範囲で読んだ幅で、それより古いものは固定の範囲で判定されており、それぞれ判定どおりに読む。
+    """
+    from lib.bundle_schema import width_range_adaptive_from_meta
+    for newer in ("1.5", "1.6"):
+        assert width_range_adaptive_from_meta({"version": newer}) is True
+    for older in ("1.0", "1.1", "1.2", "1.3", "1.4"):
+        assert width_range_adaptive_from_meta({"version": older}) is False
+    assert width_range_adaptive_from_meta(None) is False
+
+
+def test_the_weak_bend_floor_is_read_only_from_a_format_that_stores_weak_bends():
+    """
+    A 1.6 bundle reports its search floor; an older one, or a malformed floor, reports none.
+    1.6 のバンドルは探索の下限を返し、それより古いものや不正な下限は何も返さない。
+    """
+    from lib.bundle_schema import WEAK_BEND_FLOOR_KEY, weak_bend_floor_from_meta
+    assert weak_bend_floor_from_meta({"version": "1.6", WEAK_BEND_FLOOR_KEY: 10.0}) == 10.0
+    assert weak_bend_floor_from_meta({"version": "1.5", WEAK_BEND_FLOOR_KEY: 10.0}) is None
+    for bad in (None, "10", True, float("nan"), -1.0, 200.0):
+        assert weak_bend_floor_from_meta({"version": "1.6", WEAK_BEND_FLOOR_KEY: bad}) is None
+    assert weak_bend_floor_from_meta(None) is None
+
+
+def test_weak_bends_must_be_one_angle_and_one_excess_per_point():
+    """
+    `wa` and `we` hold one value per `wp` column, angles inside (0, pi) and non-negative excesses.
+    `wa` と `we` は `wp` の列ごとに 1 つの値を持ち、角度は (0, pi) 内、超過回転は非負である。
+    """
+    good = _valid_arrays()
+    good.update(wp=np.array([[2], [4]]), wa=np.array([2.9]), we=np.array([0.3]))
+    assert validate_bundle(good, meta=_valid_meta(), require=REQUIRED_BUNDLE_KEYS) == []
+    for change, expected in (
+            (dict(wa=np.array([2.9, 2.8])), "wa: 2 values but wp holds 1 points"),
+            (dict(we=np.array([-0.1])), "we: weak-bend excess turnings must be non-negative"),
+            (dict(wa=np.array([4.0])), "wa: weak-bend angles must be radians strictly inside"),
+    ):
+        bad = dict(good, **change)
+        problems = validate_bundle(bad, meta=_valid_meta(), require=REQUIRED_BUNDLE_KEYS)
+        assert any(expected in p for p in problems), problems
+    orphan = _valid_arrays()
+    orphan.update(we=np.array([0.3]))
+    problems = validate_bundle(orphan, meta=_valid_meta(), require=REQUIRED_BUNDLE_KEYS)
+    assert any("we: present without wp" in p for p in problems), problems

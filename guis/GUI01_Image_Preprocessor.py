@@ -93,7 +93,8 @@ from matplotlib.transforms import blended_transform_factory
 # lib.pipeline が CLI と共通の前処理パイプラインを駆動する。本 GUI は
 # バッチ方針（スキップ/上書き/停止）と UI 表示のみを担当する。
 from lib.pipeline import (
-    ProcParams, PipelineStages, STAGE_KEYS, build_stages, process_file,
+    BACKGROUND_CHECKED_MAX_WIDTH_PX, MIN_FIBER_SNR, MIN_FLANK_STEP_RATIO,
+    BackgroundWarning, NoiseWarning, ProcParams, PipelineStages, STAGE_KEYS, build_stages, process_file,
     bundle_path_for, existing_min_set, merge_params_dict, param_path_for,
     row_range_suffix, validate_params,
 )
@@ -330,6 +331,99 @@ def stage_label(stage: str) -> str:
         "kink":        _("kink検出"),
         "save":        _("保存"),
     }.get(stage, stage)
+
+
+def _format_background_warning(fname: str, warning: BackgroundWarning) -> str:
+    """
+    Turn a `lib.pipeline.BackgroundWarning` into a translated log line.
+    `lib.pipeline.BackgroundWarning` を翻訳済みのログ行にする。
+
+    Parameters
+    ----------
+    fname
+        Name of the analyzed file, as the log shows it.
+        ログに表示する、解析したファイルの名前。
+    warning
+        One warning from `PipelineResult.background_warnings`.
+        `PipelineResult.background_warnings` の警告 1 件。
+
+    Returns
+    -------
+    str
+        The warning and what to analyze again with.
+        警告と、解析し直すときの設定。
+    """
+    if warning.suggest_method == "tophat":
+        advice = _(
+            "bg_method を tophat、tophat_se_size を {se} にして解析し直してください。"
+        ).format(se=warning.suggest_tophat_se_size) + _(
+            "tophat は走査線ごとの高さの段差を trendfill ほど取り除かないため、"
+            "補正後の画像に横縞が残ることがあります。"
+        )
+    elif warning.suggest_method:
+        advice = _("bg_method を {method} にして解析し直してください。").format(
+            method=warning.suggest_method)
+    else:
+        advice = _("補正後の画像で、繊維が残っているか確かめてください。")
+    if warning.reason == "width_unmeasured":
+        text = _(
+            "警告: {name}: 大半の繊維で見かけ幅を測れなかったため、背景補正の検査を"
+            "行えませんでした。補正が繊維を取り除いた場合もこの状態になります。"
+        ).format(name=fname)
+    elif warning.reason == "relief_absorbed":
+        text = _(
+            "警告: {name}: 繊維の起伏の {fraction:.0%} が、すぐ脇の背景より高い背景として"
+            "引かれており、繊維の高さが低く出ています。"
+        ).format(name=fname, fraction=warning.absorbed_fraction)
+    elif warning.reason == "element_small":
+        text = _(
+            "警告: {name}: 繊維の見かけ幅（中央値 {width:.1f} px）に対して "
+            "tophat_se_size が小さく、繊維の高さが低く出ているおそれがあります。"
+        ).format(name=fname, width=warning.width_px)
+    elif warning.reason == "flank_step_low":
+        text = _(
+            "警告: {name}: 繊維の斜面の段差がノイズに比べて小さく（斜面段差比 "
+            "{ratio:.2f}、{method} の目安は {limit:g} 以上）、{method} が繊維の一部を"
+            "背景として引いて高さが低く出ているおそれがあります。"
+        ).format(name=fname, ratio=warning.flank_step_ratio, method=warning.bg_method,
+                 limit=MIN_FLANK_STEP_RATIO[warning.bg_method])
+    else:
+        text = _(
+            "警告: {name}: 繊維の見かけ幅（中央値 {width:.1f} px）が、{method} を"
+            "確かめた範囲（{limit:g} px まで）を超えており、繊維の高さが低く出ている"
+            "おそれがあります。"
+        ).format(name=fname, width=warning.width_px, method=warning.bg_method,
+                 limit=BACKGROUND_CHECKED_MAX_WIDTH_PX)
+    return text + advice
+
+
+def _format_noise_warning(fname: str, warning: NoiseWarning) -> str:
+    """
+    Turn a `lib.pipeline.NoiseWarning` into a translated log line.
+    `lib.pipeline.NoiseWarning` を翻訳済みのログ行にする。
+
+    Parameters
+    ----------
+    fname
+        Name of the analyzed file, as the log shows it.
+        ログに表示する、解析したファイルの名前。
+    warning
+        One warning from `PipelineResult.noise_warnings`.
+        `PipelineResult.noise_warnings` の警告 1 件。
+
+    Returns
+    -------
+    str
+        The warning and what to do about it.
+        警告と、その対処。
+    """
+    return _(
+        "警告: {name}: 繊維の典型的な高さ（{height:.2f} nm）が画素ノイズ（{noise:.3f} nm）の"
+        "{snr:.1f} 倍しかなく、{limit:g} 倍に届きません。繊維の高さが高めに、太い繊維の"
+        "見かけ幅が細く測られるおそれがあります。繊維に対してノイズの小さい走査で解析して"
+        "ください。"
+    ).format(name=fname, height=warning.height_nm, noise=warning.noise_nm,
+             snr=warning.snr, limit=MIN_FIBER_SNR)
 
 
 # ===== Settings =====
@@ -3416,6 +3510,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # Report timing only after all outputs and sidecar metadata are written.
         dt_s = f"{result.elapsed_s:.2f}"
         self.ui_queue.put(("log", _("解析完了: %s (%ss)") % (fname, dt_s)))
+        for warning in result.background_warnings:
+            self.ui_queue.put(("log", _format_background_warning(fname, warning)))
+        for warning in result.noise_warnings:
+            self.ui_queue.put(("log", _format_noise_warning(fname, warning)))
         if iid is not None:
             self.ui_queue.put(("status", (iid, STATUS_ANALYZED, dt_s)))
         self.ui_queue.put(("progress", 1))
@@ -4342,7 +4440,7 @@ class SettingsDialog(tk.Toplevel):
         # Method descriptions are keyed by bg_method and displayed in menu order.
         self._bg_method_descs = {
             "trendfill": _("trendfill : 勾配リッジ検出 + 2次トレンド除去 + 最近傍充填。勾配で繊維マスクを作り、試料傾斜を2次曲面で除いてから穴を埋める。汎用だがリッジ検出パラメータの調整が必要（1.0.0 では 'inpaint' という名前）"),
-            "tophat":   _("tophat : 形態学的opening。tophat_se_size より細い明るい構造を前景として除去。マスク不要・高速"),
+            "tophat":   _("tophat : 形態学的opening。tophat_se_size より細い明るい構造を前景として除去。マスク不要・高速。拡大して撮った画像など、繊維が多くの画素にまたがる画像では他の方式より高さを保ちやすい。そのときは tophat_se_size を繊維の見かけ幅の約3倍にする（解析後、必要ならログに推奨値を表示）"),
             "spline1d": _("spline1d : 2次トレンド除去 + 行/列ごとの1D B-スプライン補間。ライン端は外挿せず自ラインの水準を保持。spline1d_axis で補間の向きを選択。'x'(既定)では、画像の行が走査ラインのとき走査ラインごとの上下のずれ(横縞)も除去"),
         }
         bg_desc_frame = ttk.Frame(lf_bg)
@@ -4400,15 +4498,13 @@ class SettingsDialog(tk.Toplevel):
                 ("field", "area_min", "area_min", _("小さい連結成分を消す面積しきい値") + " (px^2)", {"width": 10}),
                 ("field", "area_min_connecting", "area_min_connecting", _("つながり成分を除くときの面積しきい値") + " (px^2)", {"width": 10}),
                 ("bool", "apply_no_connecting", "apply_no_connecting", _("つながり除去を実行するかどうか"), {}),
-                # h_length is shown as (px) because the filter that actually drops
-                # components compares it against the bounding-box max(width, height).
-                # The same value is also passed to `hough_line_peaks(threshold=...)`
-                # as a vote count, which is a line-length proxy rather than a length;
-                # see `Segmenter._remove_nonlinear_objects`.
-                # h_length を (px) と表示するのは、成分を実際に落とす判定が外接矩形の
-                # max(width, height) との比較だからである。同じ値は
-                # `hough_line_peaks(threshold=...)` へ投票数としても渡されるが、
-                # そちらは長さそのものではなく長さの代理指標である。
+                # h_length is shown as (px) because the filter compares it with
+                # lengths in pixels: a component's largest extent, and each Hough
+                # line's votes read as a length at the line's angle; see
+                # `Segmenter._remove_nonlinear_objects`.
+                # h_length を (px) と表示するのは、フィルタがこれを画素で測った長さと
+                # 比べるからである。成分の最大の差し渡しと、直線の角度で長さに直した
+                # Hough の得票である。
                 ("field", "h_length", "h_length", _("線分検出で線分とみなす最小長さ") + " (px)", {"width": 10}),
                 ("field", "h_sratio", "h_sratio", _("線っぽさ") + " (s_ratio) " + _("のしきい値"), {}),
                 ("field", "low_threshold", "low_threshold", _("高さが低い成分を消すしきい値") + " (nm)", {}),

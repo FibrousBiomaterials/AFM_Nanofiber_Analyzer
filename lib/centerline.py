@@ -96,7 +96,7 @@ HALF_MAX_025W_CENTERLINE = "half_max_025w"
 #   smoothed_skeleton_1w   B'  the same over 1 W
 #   quarter_max            D   midpoint of the two quarter-maximum crossings
 #   centroid               E   height-weighted centroid of the section above its base
-#   crest                  F   the section's maximum, refined by a parabola
+#   crest                  F   the crest the climb reaches, refined by a parabola
 # The comparison that chose C at W/4 as the default is in `docs/validation.md`
 # §4.2-§4.3; the others are kept selectable so that choice can be checked on the
 # user's own images.
@@ -112,7 +112,7 @@ HALF_MAX_025W_CENTERLINE = "half_max_025w"
 #   smoothed_skeleton_1w   B'  同じく 1 W で平滑化したもの
 #   quarter_max            D   2 つの 1/4 高さ交点の中点
 #   centroid               E   断面の基底より上の高さで重み付けした重心
-#   crest                  F   断面の最大値を放物線で精密化したもの
+#   crest                  F   坂を上って着いた頂点を放物線で精密化したもの
 # 既定を W/4 の C に選んだ比較は `docs/validation.ja.md` §4.2〜§4.3 にある。それ以外も
 # 選べるようにしてあるのは、その選択を利用者自身の画像で確かめられるようにする
 # ためである。
@@ -261,12 +261,55 @@ def is_placed_line(kind: str) -> bool:
 _WIDTH_SEARCH_PX = 12.0
 _WIDTH_STEP_PX = 0.25
 
+# A width is read again over a longer range when the range was shorter than
+# `_WIDTH_RANGE_MIN_WIDTHS` apparent widths: the range then becomes
+# `_WIDTH_RANGE_WIDTHS` widths, never more than `_WIDTH_SEARCH_MAX_PX`
+# (`measure_apparent_width`).
+# 読んだ範囲が見かけ幅の `_WIDTH_RANGE_MIN_WIDTHS` 倍より短かったときは、範囲を
+# 見かけ幅の `_WIDTH_RANGE_WIDTHS` 倍にして幅を読み直す。上限は
+# `_WIDTH_SEARCH_MAX_PX`（`measure_apparent_width`）。
+_WIDTH_RANGE_MIN_WIDTHS = 1.25
+_WIDTH_RANGE_WIDTHS = 2.0
+_WIDTH_SEARCH_MAX_PX = 96.0
+# A run rising again by more than this fraction of its crest above the base
+# holds a second crest; a longer reading whose runs mostly do is discarded.
+# 基準からの頂点の高さのこの割合を超えて再び上がる区間は 2 つ目の頂点を含む。
+# 長い範囲での読み取りで大半の区間がそうなら、その読み取りは使わない。
+_WIDTH_SECOND_CREST_FRAC = 0.1
+
 # Half-window of track points the local tangent is taken over while measuring
 # the width, so the sampled profile is perpendicular to the fiber rather than
 # to one staircase step of the skeleton.
 # 幅の測定中に局所接線を取るトラック点の片側窓幅。サンプリングするプロファイル
 # がスケルトンの階段 1 段ではなく繊維に対して垂直になるようにする。
 _WIDTH_TANGENT_HALF = 3
+
+# Which maximum of a width profile the half-maximum level is taken from.
+# `WIDTH_PEAK_NEAREST` climbs uphill from the track point to the first local
+# maximum, the fiber's own crest whenever the fiber has a maximum of its own,
+# so a taller fiber elsewhere in the +-12 px profile does not set the level.
+# Taken from the profile's overall maximum, the level of a faint fiber beside a
+# taller one is raised toward the faint fiber's own crest, and above it when
+# the neighbour is about twice as tall or more, which measures it too narrow
+# or zero wide. Two limits remain: a faint fiber that is only a shoulder on a
+# taller one's flank has no maximum of its own and climbs to the taller one's,
+# and a taller fiber so close that the profile between them stays above the
+# faint fiber's level widens the run across both.
+# `WIDTH_PEAK_GLOBAL` is that overall maximum, the definition bundles of
+# format 1.1 to 1.3 were judged with (`bundle_schema.width_peak_from_meta`).
+# 幅プロファイルのどの極大から半値レベルを取るか。`WIDTH_PEAK_NEAREST` は
+# トラック点から坂を上って最初に着く極大、すなわち繊維が自身の極大を持つ限りその
+# 頂点を使うため、±12 px のプロファイルの別の場所にある高い繊維がレベルを決める
+# ことはない。プロファイル全体の最大値から取ると、高い繊維の脇の淡い繊維ではレベルが
+# その淡い繊維自身の頂点の方へ上がり、隣が約 2 倍以上高いとそれより上に来て、幅が
+# 細く、あるいは 0 と測られる。限界が 2 つ残る。高い繊維の斜面の肩にすぎない淡い
+# 繊維は自身の極大を持たず、高い繊維の極大まで上る。また、間のプロファイルが淡い
+# 繊維のレベルより下がらないほど近い高い繊維があると、区間が両方にまたがって広がる。
+# `WIDTH_PEAK_GLOBAL` はその全体の最大値で、形式 1.1〜1.3 のバンドルはこの定義で
+# 判定された（`bundle_schema.width_peak_from_meta`）。
+WIDTH_PEAK_NEAREST = "nearest"
+WIDTH_PEAK_GLOBAL = "global"
+WIDTH_PEAKS = (WIDTH_PEAK_NEAREST, WIDTH_PEAK_GLOBAL)
 
 # Fallback apparent width, in pixels, when the height profile gives no usable
 # half-maximum run (a flat or saturated neighbourhood). It was taken from the
@@ -319,18 +362,19 @@ _CREST_WINDOW_WIDTHS = 0.25
 # 起きたかは `_OFFSET_SMOOTH_WIDTHS` を参照。
 _FRAME_SIGMA_WIDTHS = 0.25
 
-# How far the section's maximum may lie from the frame, how far from that
-# maximum each half-maximum crossing is searched for, and the widest
+# How far the section's crest (the local maximum the climb from the frame
+# reaches) may lie from the frame, how far from that crest each half-maximum
+# crossing is searched for, and the widest
 # cross-section still taken as one fiber, all in apparent widths. The width
 # limit applies to the full width at half maximum, not to each half, because
 # AFM profiles are often asymmetric, one flank falling more slowly than the
 # other. Two fibers lying side by side below a junction are wider than 1.5
 # widths and are marked unreliable rather than split down the middle the way a
 # medial axis splits them.
-# 断面の最大値が枠からどこまで離れてよいか、その最大値から各半値交点をどこまで
-# 探すか、および 1 本の繊維とみなす最大の断面幅（いずれも見かけ幅単位）。幅の
-# 上限は各半分ではなく半値全幅に課す。AFM の断面はしばしば非対称で、片側の斜面が
-# ゆっくり下がるためである。分岐の下で並んで走る 2 本の繊維は 1.5 幅より広く、
+# 断面の頂点（枠から坂を上って着く極大）が枠からどこまで離れてよいか、その頂点
+# から各半値交点をどこまで探すか、および 1 本の繊維とみなす最大の断面幅（いずれも
+# 見かけ幅単位）。幅の上限は各半分ではなく半値全幅に課す。AFM の断面はしばしば
+# 非対称で、片側の斜面がゆっくり下がるためである。分岐の下で並んで走る 2 本の繊維は 1.5 幅より広く、
 # medial axis のように真ん中で分けられるのではなく、信頼できない区間として扱われる。
 # A limit on each half is compared on the bundled scans in docs/validation.md
 # §4.12.
@@ -514,12 +558,96 @@ def _unit_tangents(x: NDArray, y: NDArray, half: int) -> Tuple[NDArray, NDArray]
     return tx / norm, ty / norm
 
 
+def _climb_to_maximum(prof: NDArray, c: int, symmetric: bool = True) -> NDArray:
+    """
+    Sample index of the local maximum reached by climbing uphill from `c`.
+    `c` から坂を上って着く極大の標本インデックス。
+
+    Each row of `prof` is climbed from column `c` in the direction it rises,
+    and stops at the first sample the next one does not exceed. A row that
+    falls on both sides of `c` stays at `c`. This is the **first** maximum
+    reached, not the highest in the row, so a taller neighbouring fiber further
+    along the profile does not take the place of the fiber under `c` as long as
+    that fiber has a maximum of its own; one that is only a shoulder on the
+    taller fiber's flank climbs to the taller fiber's maximum.
+    `prof` の各行を、列 `c` から上る向きへ上り、次の標本が上回らない最初の標本で
+    止まる。`c` の両側で下がる行は `c` に留まる。これは行の最大値ではなく
+    **最初に着く** 極大なので、`c` の下にある繊維が自身の極大を持つ限り、
+    プロファイルのさらに先にある高い隣の繊維がそれに取って代わることはない。高い
+    繊維の斜面の肩にすぎない繊維は、高い繊維の極大まで上る。
+
+    A row that rises on both sides of `c` (`c` lies in a valley between two
+    maxima) climbs to the nearer maximum, and to the higher one when both are
+    equally near; a row exactly symmetric about `c` stays at `c`. The profiles
+    run along the normal of the traced track, and tracing the fiber the other
+    way reverses that normal and so mirrors every row, so a rule that favours
+    one side of the row would make the line, and every curvature and kink read
+    from it, depend on the direction the fiber happened to be traced in. With
+    `symmetric` ``False`` such a row climbs toward higher columns, the rule a
+    reader passes for a bundle of format 1.6 or older.
+    `c` の両側に上る行（`c` が 2 つの極大の間の谷にある）は、近いほうの極大へ、
+    同じ近さなら高いほうへ上る。`c` について厳密に対称な行は `c` に留まる。
+    プロファイルは追跡したトラックの法線に沿って並び、繊維を逆向きに追跡すると
+    その法線が反転して各行が左右反転する。そのため行の一方の側を優先する規則では、
+    線と、そこから読む曲率とキンクがすべて、繊維をたまたまどちら向きに追跡したかに
+    依存してしまう。`symmetric` が ``False`` のときはこうした行が列の大きい側へ
+    上る。これは形式 1.6 以前のバンドルの読み取り側が渡す規則である。
+
+    Parameters
+    ----------
+    prof
+        Profiles, one per row, shape ``(n, ns)``.
+        行ごとのプロファイル。形状 ``(n, ns)``。
+    c
+        Column the climb starts from, ``0 < c < ns - 1``.
+        上り始める列。``0 < c < ns - 1``。
+    symmetric
+        Choose between two rising sides by distance and height
+        (`bundle_schema.symmetric_section_from_meta`); ``False`` prefers higher
+        columns.
+        両側に上るとき、距離と高さで向きを選ぶ
+        （`bundle_schema.symmetric_section_from_meta`）。``False`` なら列の大きい側を
+        優先する。
+
+    Returns
+    -------
+    ndarray
+        Column of the maximum reached, one per row.
+        行ごとの、着いた極大の列。
+    """
+    n, ns = prof.shape
+    dif = np.diff(prof, axis=1)
+    k = np.full(n, c)
+    rises_right = dif[:, c] > 0
+    rises_left = dif[:, c - 1] < 0
+    stop_right = dif[:, c:] <= 0
+    right_end = np.minimum(
+        np.where(stop_right.any(1), stop_right.argmax(1), stop_right.shape[1]) + c, ns - 1)
+    stop_left = dif[:, :c][:, ::-1] >= 0
+    left_end = c - np.where(stop_left.any(1), stop_left.argmax(1), c)
+    if not symmetric:
+        k = np.where(rises_right, right_end, k)
+        return np.where(~rises_right & rises_left, left_end, k)
+    rows = np.arange(n)
+    right_steps = right_end - c
+    left_steps = c - left_end
+    right_wins = (right_steps < left_steps) | (
+        (right_steps == left_steps) & (prof[rows, right_end] > prof[rows, left_end]))
+    left_wins = (left_steps < right_steps) | (
+        (right_steps == left_steps) & (prof[rows, left_end] > prof[rows, right_end]))
+    k = np.where(rises_right & (~rises_left | right_wins), right_end, k)
+    return np.where(rises_left & (~rises_right | left_wins), left_end, k)
+
+
 def measure_apparent_width(
     height: NDArray,
     xtrack: NDArray,
     ytrack: NDArray,
     return_measured: bool = False,
     aspect: float = 1.0,
+    peak: str = WIDTH_PEAK_NEAREST,
+    adaptive_range: bool = True,
+    symmetric_section: bool = True,
 ) -> Union[float, Tuple[float, bool]]:
     """
     Apparent full width at half maximum of the fiber under a track, in pixels.
@@ -545,6 +673,32 @@ def measure_apparent_width(
         the width is returned in X pixels.
         Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。プロファイル
         は実空間で繊維に垂直に取り、幅は X 画素単位で返す。
+    peak
+        Which maximum of each profile the half-maximum level is taken from,
+        one of `WIDTH_PEAKS`: the first local maximum climbed to from the
+        track point (`WIDTH_PEAK_NEAREST`, the default), or the profile's
+        overall maximum (`WIDTH_PEAK_GLOBAL`), which only a reader of a
+        format 1.3 or older bundle passes.
+        各プロファイルのどの極大から半値レベルを取るか。`WIDTH_PEAKS` のいずれか。
+        トラック点から上って最初に着く極大（`WIDTH_PEAK_NEAREST`、既定）か、
+        プロファイル全体の最大値（`WIDTH_PEAK_GLOBAL`）。後者を渡すのは形式 1.3
+        以前のバンドルの読み取り側だけである。
+    adaptive_range
+        Read the profiles again over a longer range when the width is not small
+        against the range (see Notes). ``False`` keeps the fixed
+        +-`_WIDTH_SEARCH_PX` range, which only a reader of a format 1.4 or
+        older bundle passes.
+        幅が範囲に対して小さくないとき、より長い範囲でプロファイルを読み直す
+        （Notes 参照）。``False`` は固定の ±`_WIDTH_SEARCH_PX` の範囲のままにする。
+        これを渡すのは形式 1.4 以前のバンドルの読み取り側だけである。
+    symmetric_section
+        Climb to the crest by the rule that does not depend on the direction
+        the track was traced in (`_climb_to_maximum`). ``False`` keeps the rule
+        that prefers higher columns, which only a reader of a format 1.6 or
+        older bundle passes.
+        トラックを追跡した向きに依存しない規則で頂点へ上る（`_climb_to_maximum`）。
+        ``False`` は列の大きい側を優先する規則のままにする。これを渡すのは形式 1.6
+        以前のバンドルの読み取り側だけである。
 
     Returns
     -------
@@ -554,26 +708,61 @@ def measure_apparent_width(
         見かけ幅の中央値（X 画素単位）。`_MIN_WIDTH_PX` を下回ることはない。
         `return_measured` を指定すると ``(width, measured)``。
 
+    Raises
+    ------
+    ValueError
+        If `peak` is not one of `WIDTH_PEAKS`.
+
     Notes
     -----
     The width is read from the **height** image, not from the binarized mask,
     even though the skeleton came from the mask. A mask boundary is a threshold
     contour, so its position moves with the fiber's own height, with the
     background residual and with neighbouring objects. The half-maximum level
-    is taken per profile against that profile's own 10th percentile, so a
-    fiber sitting on a residual background slope is still measured against its
-    local base.
+    is taken per profile halfway between that profile's own 10th percentile
+    and, with the default `peak`, the fiber's own crest, so a fiber sitting on
+    a residual background slope is still measured against its local base, and
+    a taller fiber elsewhere in the profile does not set the level as long as
+    the fiber has a maximum of its own (`_climb_to_maximum`); a track point
+    below that level lies on the flank and is not used. A taller fiber so
+    close that the profile between them stays above the level still widens
+    the run across both. With
+    `WIDTH_PEAK_GLOBAL` the level is taken from the profile's overall maximum
+    and every track point whose run closes inside the search range is used.
     幅は二値化マスクではなく **高さ** 画像から読む。スケルトンはマスク由来だが、
     マスク境界はしきい値等高線であり、その位置は繊維自身の高さ・背景残差・近傍物体
-    によって動く。半値の基準はプロファイルごとにそのプロファイル自身の
-    10 パーセンタイルへ取るため、背景の残留傾斜の上に載った繊維でも局所的な基準に
-    対して測られる。
+    によって動く。半値のレベルはプロファイルごとに、そのプロファイル自身の
+    10 パーセンタイルと、既定の `peak` では繊維自身の頂点との中間に取るため、背景の
+    残留傾斜の上に載った繊維でも局所的な基準に対して測られ、繊維が自身の極大を持つ
+    限り（`_climb_to_maximum`）、プロファイルの別の場所にある高い繊維がレベルを
+    決めることもない。そのレベルより低いトラック点は斜面上にあり、使わない。間の
+    プロファイルがレベルより下がらないほど近い高い繊維があると、区間は依然として
+    両方にまたがって広がる。`WIDTH_PEAK_GLOBAL` ではレベルをプロファイル全体の最大値から
+    取り、区間が探索範囲の内側で閉じるトラック点はすべて使う。
 
     The median over the track is used rather than a per-point width. A width
     is a property of the fiber, and a per-point value would make every length
     derived from it fluctuate along one fiber.
     点ごとの幅ではなくトラック全体の中央値を使う。幅は繊維の性質であり、点ごとの
     値ではそこから導く長さがすべて 1 本の繊維の中で揺らいでしまう。
+
+    The profiles are first read over +-`_WIDTH_SEARCH_PX`. The base is their
+    10th percentile, which lies on the background only while the range reaches
+    well beyond the fiber, so a fiber spread over many pixels -- one imaged at a
+    fine pixel size -- would take its base on its own skirt and read narrow.
+    When the range is shorter than `_WIDTH_RANGE_MIN_WIDTHS` times the width
+    read, the profiles are read again over
+    `_WIDTH_RANGE_WIDTHS` widths, up to `_WIDTH_SEARCH_MAX_PX`, and that
+    reading is kept only when most of its runs hold a single crest: a longer
+    range also lowers the base beside a neighbouring fiber, whose crest the
+    run would otherwise take in.
+    プロファイルはまず ±`_WIDTH_SEARCH_PX` で読む。基準はその 10 パーセンタイルで
+    あり、範囲が繊維の外まで十分に届いているときだけ背景の上に来る。そのため多くの
+    画素にまたがる繊維（細かい画素で撮った繊維）では、基準が自身の裾に来て幅が細く
+    読まれる。範囲が読んだ幅の `_WIDTH_RANGE_MIN_WIDTHS` 倍より短いときは、幅の
+    `_WIDTH_RANGE_WIDTHS` 倍の範囲（上限 `_WIDTH_SEARCH_MAX_PX`）で読み直し、
+    その読み取りは大半の区間が頂点を 1 つしか含まないときだけ使う。範囲を長くすると
+    隣の繊維の脇でもふもとが下がり、区間がその頂点まで取り込んでしまうためである。
 
     Examples
     --------
@@ -592,6 +781,8 @@ def measure_apparent_width(
     >>> round(float(2 * np.sqrt(2 * np.log(2)) * 2.0), 2)
     4.71
     """
+    if peak not in WIDTH_PEAKS:
+        raise ValueError(f"peak must be one of {WIDTH_PEAKS}, got {peak!r}")
     x = np.asarray(xtrack, dtype=np.float64)
     # Work in X-pixel units on both axes, so the normal is perpendicular to the
     # fiber on the specimen; the image is read back at pixel rows.
@@ -601,27 +792,85 @@ def measure_apparent_width(
     if x.size < 2 or height is None:
         return (FALLBACK_WIDTH_PX, False) if return_measured else FALLBACK_WIDTH_PX
 
+    search = _WIDTH_SEARCH_PX
+    width, _single = _width_in_range(height, x, y, aspect, peak, search,
+                                     symmetric_section)
+    # The base is the profile's 10th percentile, so it lies on the background
+    # only while the range reaches well past the fiber; a range shorter than
+    # `_WIDTH_RANGE_MIN_WIDTHS` widths takes the base on the fiber's skirt and
+    # reads it narrow. The profiles are then read again over
+    # `_WIDTH_RANGE_WIDTHS` widths, up to `_WIDTH_SEARCH_MAX_PX`. A longer range
+    # also lowers the base beside a neighbouring fiber, whose crest the run can
+    # then take in; a reading whose runs mostly hold a second crest is a
+    # neighbour, not a wide fiber, and the shorter reading is kept.
+    # ふもとはプロファイルの 10 パーセンタイルなので、読む範囲が繊維の外まで十分に
+    # 届いているときだけ背景の上に来る。範囲が見かけ幅の `_WIDTH_RANGE_MIN_WIDTHS`
+    # 倍より短いと、ふもとが繊維の裾に来て幅を細く読む。そのときは見かけ幅の
+    # `_WIDTH_RANGE_WIDTHS` 倍の範囲（上限 `_WIDTH_SEARCH_MAX_PX`）で読み直す。
+    # 範囲を長くすると隣の繊維の脇でもふもとが下がり、区間がその頂点まで取り込み
+    # うる。大半の区間が 2 つ目の頂点を含む読み取りは太い繊維ではなく隣の繊維なので、
+    # 短い範囲での読み取りを残す。
+    while (adaptive_range and width is not None and search < _WIDTH_SEARCH_MAX_PX
+           and search < _WIDTH_RANGE_MIN_WIDTHS * width):
+        search = min(_WIDTH_SEARCH_MAX_PX,
+                     max(_WIDTH_RANGE_WIDTHS * width, search + _WIDTH_STEP_PX))
+        wider, single = _width_in_range(height, x, y, aspect, peak, search,
+                                        symmetric_section)
+        if wider is None or single < 0.5:
+            break
+        width = wider
+    if width is None:
+        return (FALLBACK_WIDTH_PX, False) if return_measured else FALLBACK_WIDTH_PX
+    return (width, True) if return_measured else width
+
+
+def _width_in_range(height: NDArray, x: NDArray, y: NDArray, aspect: float,
+                    peak: str, search: float,
+                    symmetric_section: bool = True) -> Tuple[Optional[float], float]:
+    """
+    Median apparent width with the profiles read over +-`search` X pixels.
+    断面を ±`search` X 画素の範囲で読んだときの見かけ幅の中央値。
+
+    Returns ``(width, single)``: the width, or ``None`` when too few sections
+    give one, and the fraction of the usable sections whose run holds a single
+    crest -- from the crest outward the profile never rises again by more than
+    `_WIDTH_SECOND_CREST_FRAC` of the crest above the base. `x` and `y` are in
+    X-pixel units, as `measure_apparent_width` prepares them, and
+    `symmetric_section` is as there.
+    ``(width, single)`` を返す。幅（読める断面が少なすぎるときは ``None``）と、使える
+    断面のうち区間が頂点を 1 つしか含まない割合である。頂点から外側へ向かって、
+    プロファイルが基準からの頂点の高さの `_WIDTH_SECOND_CREST_FRAC` 倍を超えて
+    再び上がることがなければ、頂点は 1 つとする。`x` と `y` は
+    `measure_apparent_width` が用意した X 画素単位の座標。`symmetric_section` は
+    `measure_apparent_width` と同じ。
+    """
     tx, ty = _unit_tangents(x, y, _WIDTH_TANGENT_HALF)
     nx, ny = -ty, tx
-    offsets = np.arange(-_WIDTH_SEARCH_PX, _WIDTH_SEARCH_PX + 1e-9, _WIDTH_STEP_PX)
+    offsets = np.arange(-search, search + 1e-9, _WIDTH_STEP_PX)
     profiles = _bilinear(
         np.asarray(height, dtype=np.float64),
         (y[:, None] + ny[:, None] * offsets[None, :]) / float(aspect),
         x[:, None] + nx[:, None] * offsets[None, :],
     )
 
-    peak = profiles.max(axis=1)
+    centre = offsets.size // 2
+    if peak == WIDTH_PEAK_NEAREST:
+        top = profiles[np.arange(x.size),
+                       _climb_to_maximum(profiles, centre, symmetric_section)]
+    else:
+        top = profiles.max(axis=1)
     base = np.percentile(profiles, 10.0, axis=1)
-    level = base + 0.5 * (peak - base)
+    level = base + 0.5 * (top - base)
     above = profiles >= level[:, None]
 
     # Walk outward from the track point until the profile drops below the half
     # maximum, so a second fiber further along the normal cannot widen the run.
     # トラック点から外側へ歩き、プロファイルが半値を下回った時点で止める。
     # これにより法線上のさらに先にある別の繊維が幅を広げることはない。
-    centre = offsets.size // 2
     widths = np.empty(x.size, dtype=np.float64)
     usable = np.zeros(x.size, dtype=bool)
+    lo_of = np.zeros(x.size, dtype=np.intp)
+    hi_of = np.zeros(x.size, dtype=np.intp)
     for i in range(x.size):
         lo = centre
         while lo > 0 and above[i, lo - 1]:
@@ -630,15 +879,35 @@ def measure_apparent_width(
         while hi < offsets.size - 1 and above[i, hi + 1]:
             hi += 1
         widths[i] = offsets[hi] - offsets[lo]
+        lo_of[i], hi_of[i] = lo, hi
         # A run that reaches the end of the search range never came back down
         # to half maximum, so it reports the search range rather than a width
         # and is excluded instead of averaged in.
         # 探索範囲の端まで届いた区間は半値まで下がらなかったということであり、
         # 返すのは幅ではなく探索範囲そのものなので、平均に混ぜず除外する。
         usable[i] = lo > 0 and hi < offsets.size - 1
+    if peak == WIDTH_PEAK_NEAREST:
+        # A track point below its own half maximum is on the flank, not on the
+        # fiber. The run is grown from its neighbours, so it would not be this
+        # fiber's width; it can be empty, a zero width that pulls the median down.
+        # 自身の半値より低いトラック点は繊維の上ではなく斜面にある。区間はその両隣
+        # から広げるため、この繊維の幅にならず、空（幅 0 で、中央値を下げる）になる
+        # こともある。
+        usable &= above[:, centre]
 
     if usable.sum() < max(1, x.size // 2):
-        return (FALLBACK_WIDTH_PX, False) if return_measured else FALLBACK_WIDTH_PX
+        return None, 0.0
+    single = 0
+    for i in np.flatnonzero(usable):
+        run = profiles[i, lo_of[i]:hi_of[i] + 1]
+        peak_at = int(np.argmax(run))
+        tol = _WIDTH_SECOND_CREST_FRAC * (top[i] - base[i])
+        right = run[peak_at:]
+        left = run[:peak_at + 1][::-1]
+        if (np.max(right - np.minimum.accumulate(right)) <= tol
+                and np.max(left - np.minimum.accumulate(left)) <= tol):
+            single += 1
+    single_frac = single / float(usable.sum())
     width = float(np.median(widths[usable]))
     # Only a width that is not a width at all -- zero, the run never left the
     # centre sample -- is replaced by the fallback. A narrow fiber is raised to
@@ -650,9 +919,8 @@ def measure_apparent_width(
     # 代替値ではキンク規則が自身の幅の数倍で尺度付けされ、測った値のままでは規則の
     # 窓が画素の階段より小さくなるためである。
     if not np.isfinite(width) or width <= 0.0:
-        return (FALLBACK_WIDTH_PX, False) if return_measured else FALLBACK_WIDTH_PX
-    width = max(width, _MIN_WIDTH_PX)
-    return (width, True) if return_measured else width
+        return None, single_frac
+    return max(width, _MIN_WIDTH_PX), single_frac
 
 
 def _smooth_extrapolated(values: NDArray, sigma: float) -> NDArray:
@@ -791,6 +1059,7 @@ def refine_centerline(
     width_px: float,
     branch_points: Optional[NDArray] = None,
     aspect: float = 1.0,
+    symmetric_section: bool = True,
 ) -> Tuple[NDArray, NDArray, NDArray]:
     """
     Move each skeleton point to the half-maximum midpoint of its cross-section.
@@ -815,6 +1084,9 @@ def refine_centerline(
     aspect
         Y pixel size over X pixel size, as in `place_centerline`.
         Y 画素サイズ ÷ X 画素サイズ。`place_centerline` と同じ。
+    symmetric_section
+        As in `place_centerline`.
+        `place_centerline` と同じ。
 
     Returns
     -------
@@ -832,14 +1104,14 @@ def refine_centerline(
     point cannot slide along the curve or fold back, which would let a short
     fragment at a crossing grow far beyond its own length. Before the
     half-maximum crossings are read, the section is climbed uphill from the
-    frame to the nearest local maximum, not to the brightest point in reach,
+    frame to the first local maximum, not to the brightest point in reach,
     so a brighter neighbour cannot capture the track. The maximum only anchors the search -- the position reported is the
     midpoint of the two crossings, which is read off the steep flanks where
     noise moves a crossing least, not off the flat top.
     各点はトラックの平滑化コピーの法線方向にだけ動く。運動を法線に限ることが結果を
     安定させる。点は曲線に沿って滑ることも折り返すこともできないため、交差部の
     短い断片が元の長さをはるかに超えて伸びることはない。半値交点を読む前に、断面を枠から
-    坂に沿って最寄りの極大へ上る。射程内で最も明るい点へではない。これにより、
+    坂に沿って最初に着く極大へ上る。射程内で最も明るい点へではない。これにより、
     より明るい隣の繊維にトラックを奪われない。極大は探索の足場にすぎず、返す位置は
     2 つの交点の中点である。これはノイズが交点を最も動かさない急な斜面から読むもので
     あり、平らな頂部から読むのではない。
@@ -860,7 +1132,8 @@ def refine_centerline(
     オフセットを保つ。
     """
     lx, ly, reliable, _crest = _refine(
-        height, xtrack, ytrack, width_px, branch_points, aspect=aspect)
+        height, xtrack, ytrack, width_px, branch_points, aspect=aspect,
+        symmetric_section=symmetric_section)
     return lx, ly, reliable
 
 
@@ -872,8 +1145,8 @@ def _level_crossings(
     level: NDArray,
 ) -> Tuple[NDArray, NDArray, NDArray]:
     """
-    Locate, per section, the crossings of a level nearest the section's maximum.
-    断面ごとに、断面の最大値に最も近いレベル交点を求める。
+    Locate, per section, the crossings of a level nearest the section's crest.
+    断面ごとに、断面の頂点に最も近いレベル交点を求める。
 
     Parameters
     ----------
@@ -884,8 +1157,9 @@ def _level_crossings(
         Offset along the normal of each sample column, in pixels.
         各標本列の法線方向のオフセット（画素）。
     left, right
-        Per section, the columns searched on each side of the maximum.
-        断面ごとに、最大値の左右で探索する列。
+        Per section, the columns searched on each side of the crest (the
+        local maximum the caller climbed to).
+        断面ごとに、頂点（呼び出し側が坂を上って着いた極大）の左右で探索する列。
     level
         Height of the level, one per section.
         レベルの高さ（断面ごとに 1 つ）。
@@ -927,6 +1201,7 @@ def _refine(
     branch_points: Optional[NDArray],
     method: str = HALF_MAX_025W_CENTERLINE,
     aspect: float = 1.0,
+    symmetric_section: bool = True,
 ) -> Tuple[NDArray, NDArray, NDArray, NDArray]:
     """
     Place the line and read the crest height at each of its points.
@@ -958,19 +1233,33 @@ def _refine(
         in X pixels, and the line is returned in image pixels.
         Y 画素サイズ ÷ X 画素サイズ。枠・法線・距離・分岐点の半径といった幾何は Y を
         これで拡大した X 画素単位で計算し、線は画像の画素座標で返す。
+    symmetric_section
+        Sample each cross-section symmetrically about the frame point and climb
+        by the direction-independent rule (`_climb_to_maximum`); ``False`` is
+        the sampling and rule a reader passes for a bundle of format 1.6 or
+        older (`place_centerline`).
+        各断面を枠の点について対称に標本化し、向きに依存しない規則で上る
+        （`_climb_to_maximum`）。``False`` は形式 1.6 以前のバンドルの読み取り側が
+        渡す標本化と規則である（`place_centerline`）。
 
     Returns
     -------
     tuple of ndarray
         ``(x, y, reliable, crest)``: the three values of `refine_centerline`
-        and, per point, the **crest height** -- the maximum of the
-        cross-section the point was resolved on, or, where the section could
+        and, per point, the **crest height** -- the value at the crest of the
+        cross-section the point was resolved on (the first local maximum
+        reached by climbing uphill from the frame point, not necessarily the
+        maximum of the whole section), or, where the section could
         not locate this fiber and the point was interpolated, the maximum
-        within `_CREST_WINDOW_WIDTHS` of the line point along its normal.
+        within `_CREST_WINDOW_WIDTHS` of the line point along its normal. In
+        either case the height read at the line point is used instead when it
+        is higher.
         ``(x, y, reliable, crest)``。`refine_centerline` の 3 つの値と、点ごとの
-        **頂点高さ**である。頂点高さは、その点を決めた断面の最大値、または断面が
+        **頂点高さ**である。頂点高さは、その点を決めた断面の頂点（枠の点から坂を
+        上って最初に着く極大で、断面全体の最大値とは限らない）の値、または断面が
         この繊維の位置を決められず点が補間された場合は、線の点から法線に沿って
-        `_CREST_WINDOW_WIDTHS` 以内の最大値である。
+        `_CREST_WINDOW_WIDTHS` 以内の最大値である。どちらの場合も、線の点で読んだ
+        高さのほうが高ければ、そちらを使う。
 
     Notes
     -----
@@ -982,7 +1271,7 @@ def _refine(
     断面では頂部の上ではなく脇に来るため、線の位置で補間して読んだ高さは低く偏る。
 
     `method` names the line (`CENTERLINE_METHODS`). Every method shares the
-    climb to the nearest maximum and the reliability tests, which are taken at
+    climb to the first maximum uphill and the reliability tests, which are taken at
     the half-maximum level whatever the line; what differs is the lateral
     position estimator, the frame and offset smoothing for `half_max_05w`, and
     for lines D and E one more reliability test: a section whose lower level
@@ -991,7 +1280,7 @@ def _refine(
     heights. Lines A, B and B' do not move the points onto the height at all:
     they are the skeleton chain, raw or smoothed along its length, and the
     section analysis supplies only their reliability and crest.
-    `method` は線を指定する（`CENTERLINE_METHODS`）。どの方式も、最寄りの極大への
+    `method` は線を指定する（`CENTERLINE_METHODS`）。どの方式も、最初に着く極大への
     登攀と、線によらず半値のレベルで行う信頼性の判定を共有する。違うのは横方向の
     位置の推定量、`half_max_05w` では枠と横ずれの平滑化、線 D・E ではもう 1 つの
     信頼性の判定である。低いレベルが窓の中で閉じない断面は補間されるため、この
@@ -1027,26 +1316,28 @@ def _refine(
 
     reach = _CREST_REACH_WIDTHS * width
     half_reach = _HALF_MAX_REACH_WIDTHS * width
-    s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+    if symmetric_section:
+        # Built outward from 0 so the samples mirror about the frame point:
+        # tracing the fiber the other way reverses the normal, and samples
+        # that sit differently on the two sides would read the mirrored
+        # section at other offsets.
+        # 0 から外側へ作り、標本を枠の点について鏡映対称にする。繊維を逆向きに
+        # 追跡すると法線が反転するため、両側で並び方の違う標本では、鏡映した断面を
+        # 別のオフセットで読むことになる。
+        half_grid = np.arange(0.0, reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+        s = np.concatenate((-half_grid[:0:-1], half_grid))
+    else:
+        s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
     ns = s.size
     prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
                      fx[:, None] + nx[:, None] * s[None, :])
     rows = np.arange(n)
     col = np.arange(ns)[None, :]
 
-    # Climb uphill from the frame point to the nearest local maximum.
-    # 枠の点から坂を上り、最寄りの極大へ達する。
+    # Climb uphill from the frame point to the first local maximum.
+    # 枠の点から坂を上り、最初に着く極大へ達する。
     c = int(np.argmin(np.abs(s)))
-    dif = np.diff(prof, axis=1)
-    k = np.full(n, c)
-    go_right = dif[:, c] > 0
-    go_left = ~go_right & (dif[:, c - 1] < 0)
-    stop_right = dif[:, c:] <= 0
-    right_end = np.where(stop_right.any(1), stop_right.argmax(1), stop_right.shape[1]) + c
-    k = np.where(go_right, np.minimum(right_end, ns - 1), k)
-    stop_left = dif[:, :c][:, ::-1] >= 0
-    left_steps = np.where(stop_left.any(1), stop_left.argmax(1), c)
-    k = np.where(go_left, c - left_steps, k)
+    k = _climb_to_maximum(prof, c, symmetric_section)
     peak = prof[rows, k]
     within_reach = np.abs(s[k]) < reach - 0.5 * _WIDTH_STEP_PX
 
@@ -1144,13 +1435,17 @@ def _refine(
     lateral = np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach)
     reliable = weight > 0.0
 
-    # Crest height: the maximum of the section a reliable point was resolved
-    # on; for an interpolated point, the maximum within a quarter width of the
-    # line point. The sampled span always covers that window, because the
-    # lateral offset is clipped to the crest reach inside it.
-    # 頂点高さ。信頼できる点はそれを決めた断面の最大値、補間された点は線の点から
-    # 1/4 幅以内の最大値。横方向オフセットはこの範囲内の頂点到達距離にクリップ
-    # されるため、サンプリング範囲は常にその窓を覆う。
+    # Crest height: for a reliable point, the local maximum of its section
+    # reached by the climb above (`peak`), not necessarily the maximum of the
+    # whole section; for an interpolated point, the maximum within a quarter
+    # width of the line point. The sampled span always covers that window,
+    # because the lateral offset is clipped to the crest reach inside it. Either
+    # value is raised to the height at the line point below when that is higher.
+    # 頂点高さ。信頼できる点は、上で坂を上って着いた断面の極大（`peak`）で、断面
+    # 全体の最大値とは限らない。補間された点は線の点から 1/4 幅以内の最大値。
+    # 横方向オフセットはこの範囲内の頂点到達距離にクリップされるため、サンプリング
+    # 範囲は常にその窓を覆う。どちらの値も、下で読む線の点の高さのほうが高ければ、
+    # そちらに置き換える。
     near = np.abs(s[None, :] - lateral[:, None]) <= _CREST_WINDOW_WIDTHS * width
     crest_near = np.where(near, prof, -np.inf).max(1)
     line_x = fx + nx * lateral
@@ -1178,12 +1473,20 @@ def _refine(
     # するのは、スケルトン点ごとに 1 点という対応を保つためである。
     line_x = np.clip(line_x, 0.0, img.shape[1] - 1.0)
     line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
-    # The profile is sampled every quarter pixel, so the height at the line
-    # point itself can exceed the sampled maximum by a sliver; taking the
-    # larger keeps "never below the height at the line" exact.
-    # プロファイルは 1/4 画素ごとの標本なので、線の点そのものの高さが標本の
-    # 最大値をわずかに上回ることがある。大きい方を取り、「線の位置の高さを
-    # 下回らない」を厳密に保つ。
+    # The crest is never reported below the height at the line point, and
+    # taking the larger is what makes that exact. The line point can read
+    # higher than `peak` for three reasons: the profile is sampled every
+    # quarter pixel; the climb stops at the first local maximum, which on a
+    # section with a small shoulder on its flank is the shoulder rather than
+    # the top, while the half-maximum midpoint lies nearer the top; and where a
+    # taller fiber lies close enough that the half-maximum run spans both, the
+    # line point can sit on that fiber, and the crest then reads its height.
+    # 頂点高さは線の点の高さを下回らない。大きい方を取ることで、それが厳密に
+    # 成り立つ。線の点が `peak` より高く読まれる理由は 3 つある。プロファイルが
+    # 1/4 画素ごとの標本であること。坂上りは最初の極大で止まるため、斜面に小さな
+    # 肩のある断面では頂上ではなく肩で止まり、半値中点のほうが頂上に近いこと。
+    # そして、半値区間が両方にかかるほど近くにもっと高い繊維があると、線の点が
+    # その繊維の上に来て、頂点高さがその高さを読むことである。
     at_line = _bilinear(img, line_y, line_x)
     crest_near = np.where(np.isfinite(crest_near), crest_near, at_line)
     crest = np.maximum(np.where(reliable, peak, crest_near), at_line)
@@ -1216,21 +1519,33 @@ class CenterlineResult:
     reliable
         Per point, whether the position was measured on this fiber's own
         cross-section (``True``) or interpolated from the reliable points
-        around it. An interpolated run is straight, so no kink and no
-        curvature can be found on it; the fraction of reliable points is how
-        much of the fiber was actually located.
+        around it. On a line placed on the cross-sections, an interpolated
+        point lies on the frame (the track smoothed over W/4, W/2 for
+        `HALF_MAX_05W_CENTERLINE`) shifted by an interpolated offset, so a kink
+        or curvature found there has the shape of the skeleton, not of the
+        height; the skeleton-based lines are the skeleton pixels, or the
+        skeleton smoothed along its length, at every point. The fraction of reliable points is how much
+        of the fiber was actually located.
         点ごとに、位置をこの繊維自身の断面で測ったか（``True``）、周囲の信頼
-        できる点から補間したか。補間区間は直線なので、そこにキンクも曲率も見つ
-        からない。信頼できる点の割合が、繊維のどれだけを実際に位置決めできたかを
-        表す。
+        できる点から補間したか。断面の上に置く線では、補間された点は枠（W/4、
+        `HALF_MAX_05W_CENTERLINE` では W/2 で平滑化したトラック）を補間した
+        オフセットだけ動かした位置にあるため、そこで見つかるキンクや曲率は高さでは
+        なくスケルトンの形を表す。スケルトン系の線は、どの点でもスケルトンの画素
+        そのもの、または長さ方向に平滑化したスケルトンである。信頼できる点の割合が、繊維のどれだけを
+        実際に位置決めできたかを表す。
     crest
-        Crest height per point in the units of the height image: the maximum
-        of the resolved cross-section, or the maximum within a quarter width
-        of an interpolated point. This is the fiber's height; the line itself
+        Crest height per point in the units of the height image: the value at
+        the crest of the resolved cross-section (the first local maximum
+        reached by climbing uphill from the frame point, not necessarily the
+        maximum of the whole section), or the maximum within a quarter width of an
+        interpolated point, replaced by the height read at the line point when
+        that is higher. This is the fiber's height; the line itself
         sits at the half-maximum midpoint, beside the top on an asymmetric
         section.
-        点ごとの頂点高さ（高さ画像の単位）。決められた断面の最大値、または補間
-        された点から 1/4 幅以内の最大値。これが繊維の高さである。線そのものは
+        点ごとの頂点高さ（高さ画像の単位）。決められた断面の頂点（枠の点から坂を
+        上って最初に着く極大で、断面全体の最大値とは限らない）の値、または補間
+        された点から 1/4 幅以内の最大値。線の点で読んだ高さのほうが高ければ、
+        そちらを使う。これが繊維の高さである。線そのものは
         半値中点にあり、非対称な断面では頂部の脇に来る。
     """
 
@@ -1249,6 +1564,9 @@ def place_centerline(
     branch_points: Optional[NDArray] = None,
     method: str = HALF_MAX_025W_CENTERLINE,
     aspect: float = 1.0,
+    width_peak: str = WIDTH_PEAK_NEAREST,
+    width_adaptive: bool = True,
+    symmetric_section: bool = True,
 ) -> CenterlineResult:
     """
     Place the chosen centerline of one traced skeleton track.
@@ -1278,6 +1596,29 @@ def place_centerline(
         in image pixels, and the width is in X pixels.
         Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）。正方画素なら
         1。線は実空間の幾何で置いて画像の画素座標で返し、幅は X 画素単位である。
+    width_peak
+        Which maximum the apparent width's half-maximum level is taken from
+        (`measure_apparent_width`'s `peak`); a reader passes the one its
+        bundle's kinks were judged with (`bundle_schema.width_peak_from_meta`).
+        見かけ幅の半値レベルをどの極大から取るか（`measure_apparent_width` の
+        `peak`）。読み取り側は、バンドルのキンクを判定したときのもの
+        （`bundle_schema.width_peak_from_meta`）を渡す。
+    width_adaptive
+        Whether the apparent width is read over a range that grows with the
+        fiber (`measure_apparent_width`'s `adaptive_range`); a reader passes
+        what its bundle's kinks were judged with
+        (`bundle_schema.width_range_adaptive_from_meta`).
+        見かけ幅を繊維に合わせて広がる範囲で読むか（`measure_apparent_width` の
+        `adaptive_range`）。読み取り側は、バンドルのキンクを判定したときのもの
+        （`bundle_schema.width_range_adaptive_from_meta`）を渡す。
+    symmetric_section
+        Whether each cross-section is sampled symmetrically about the track and
+        climbed by the rule that does not depend on the direction the fiber was
+        traced in (`_climb_to_maximum`); a reader passes what its bundle's kinks
+        were judged with (`bundle_schema.symmetric_section_from_meta`).
+        各断面をトラックについて対称に標本化し、繊維を追跡した向きに依存しない規則
+        で上るか（`_climb_to_maximum`）。読み取り側は、バンドルのキンクを判定した
+        ときのもの（`bundle_schema.symmetric_section_from_meta`）を渡す。
 
     Returns
     -------
@@ -1313,7 +1654,7 @@ def place_centerline(
     >>> ytrack = np.full(xtrack.size, 10)
     >>> result = place_centerline(height, xtrack, ytrack)
     >>> round(float(np.median(result.y)), 2)
-    10.3
+    10.29
     >>> result.width_px, result.width_measured
     (3.5, True)
     """
@@ -1328,9 +1669,10 @@ def place_centerline(
             np.zeros(x.size, dtype=bool), np.full(x.size, np.nan),
         )
     width, measured = measure_apparent_width(
-        height, x, y, return_measured=True, aspect=aspect)
+        height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
+        adaptive_range=width_adaptive, symmetric_section=symmetric_section)
     lx, ly, reliable, crest = _refine(
-        height, x, y, width, branch_points, method, aspect)
+        height, x, y, width, branch_points, method, aspect, symmetric_section)
     return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
 
 

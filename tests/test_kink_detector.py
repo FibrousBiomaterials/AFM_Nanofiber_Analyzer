@@ -268,3 +268,104 @@ def test_a_short_line_gets_no_noise_floor():
     judged = KinkDetector(noise_sigmas=3.0).judge_line(x, y, W)
     assert not np.isfinite(judged.noise_excess)
     assert judged.kink_indices.size == 1
+
+
+def _bridge_mask(n, start, stop):
+    """Height-observed flags with points ``start:stop`` marked as a connector bridge."""
+    observed = np.ones(n, dtype=bool)
+    observed[start:stop] = False
+    return observed
+
+
+def test_a_corner_at_a_bridge_is_judged_unless_the_user_turns_it_off():
+    """
+    A corner at a bridge is a kink by default and is returned unjudged, with its reason, when bridge bends are not judged.
+    橋渡し部の角は既定ではキンクであり、継ぎ目の折れを判定しない設定では理由付きで判定しない折れとして返る。
+    """
+    x, y, corners = _walk([("L", 60), ("T", 60), ("L", 60)])
+    vertex = corners[0]
+    observed = _bridge_mask(x.size, vertex + 1, vertex + 6)
+    judged = KinkDetector().judge_line(x, y, W, observed=observed)
+    assert judged.kink_indices.size == 1 and judged.unjudged_indices.size == 0
+    off = KinkDetector().judge_line(x, y, W, observed=observed, judge_bridges=False)
+    assert off.kink_indices.size == 0
+    assert off.unjudged_indices.size == 1
+    assert list(off.unjudged_reasons) == ["bridge"]
+
+
+def test_the_bridge_is_taken_out_of_the_judged_length():
+    """
+    The bridge's own arc leaves the judged span; with bridge bends off, so does every window reaching it.
+    橋渡し部そのものの弧長は判定範囲から外れ、継ぎ目の折れを判定しないときは窓が届く範囲も外れる。
+    """
+    x, y, _ = _walk([("L", 120)])
+    observed = _bridge_mask(x.size, 50, 59)
+    bridge_arc = float(np.hypot(x[59] - x[49], y[59] - y[49]))
+    on = KinkDetector().judge_line(x, y, W, observed=observed)
+    assert on.bridge_excluded_px == pytest.approx(bridge_arc, abs=1e-6)
+    off = KinkDetector().judge_line(x, y, W, observed=observed, judge_bridges=False)
+    assert off.bridge_excluded_px == pytest.approx(bridge_arc + 2 * 0.75 * W, abs=1e-6)
+    plain = KinkDetector().judge_line(x, y, W)
+    assert plain.bridge_excluded_px == 0.0
+
+
+def test_an_unjudged_bend_near_an_end_says_so():
+    """A bend next to an end carries the near-end reason."""
+    x, y, _ = _walk([("L", 80), ("T", 60), ("L", 1.0 * W)])
+    judged = KinkDetector().judge_line(x, y, W)
+    assert list(judged.unjudged_reasons) == ["end"]
+
+
+def test_a_bend_below_the_threshold_is_kept_as_a_weak_bend():
+    """
+    A 20 degree turn is not a kink at the default threshold but is returned as a weak bend.
+    20 度の回転は既定のしきい値ではキンクではないが、閾値未満の折れとして返る。
+    """
+    x, y, corners = _walk([("L", 60), ("T", 20), ("L", 60)])
+    judged = KinkDetector().judge_line(x, y, W)
+    assert judged.kink_indices.size == 0
+    assert judged.weak_indices.size == 1
+    assert abs(int(judged.weak_indices[0]) - corners[0]) <= 0.5 * W
+    assert np.degrees(judged.weak_excess[0]) == pytest.approx(20.0, abs=3.0)
+    assert np.degrees(judged.weak_angles[0]) == pytest.approx(160.0, abs=3.0)
+
+
+def test_a_bend_below_the_search_floor_is_not_kept():
+    """A 5 degree turn is below the 10 degree search floor and is not returned at all."""
+    x, y, _ = _walk([("L", 60), ("T", 5), ("L", 60)])
+    judged = KinkDetector().judge_line(x, y, W)
+    assert judged.kink_indices.size == 0 and judged.weak_indices.size == 0
+
+
+def test_a_weak_bend_next_to_an_end_is_not_kept():
+    """A weak bend where kinks are not judged is neither a kink, unjudged, nor a weak bend."""
+    x, y, _ = _walk([("L", 80), ("T", 20), ("L", 1.0 * W)])
+    judged = KinkDetector().judge_line(x, y, W)
+    assert judged.kink_indices.size == 0
+    assert judged.unjudged_indices.size == 0
+    assert judged.weak_indices.size == 0
+
+
+def test_the_search_floor_follows_a_threshold_below_it():
+    """A threshold of 5 degrees of excess lowers the search to it."""
+    lax = KinkDetector(threshold_angle_from_decomposed_indices=np.radians(175.0))
+    assert np.degrees(lax.weak_bend_floor) == pytest.approx(5.0)
+    assert np.degrees(KinkDetector().weak_bend_floor) == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("other_deg", [130.0, 140.0, 160.0, 168.0])
+def test_a_threshold_selects_from_the_stored_bends_the_kinks_it_would_find(other_deg):
+    """
+    Kinks at another threshold are exactly the bends found at the default whose excess reaches it.
+    別のしきい値でのキンクは、既定で見つけた折れのうち超過回転がそれに届くものと完全に一致する。
+    """
+    x, y, _ = _walk([("L", 50), ("T", 15), ("L", 30), ("T", -25), ("L", 25), ("T", 35),
+                     ("L", 30), ("A", 3 * W, 40), ("L", 20), ("T", 55), ("L", 50)])
+    default = KinkDetector().judge_line(x, y, W)
+    other = KinkDetector(
+        threshold_angle_from_decomposed_indices=np.radians(other_deg)).judge_line(x, y, W)
+    bends = np.concatenate([default.kink_indices, default.weak_indices])
+    excess = np.concatenate([default.kink_excess, default.weak_excess])
+    selected = sorted(int(i) for i, e in zip(bends, excess)
+                      if e >= np.radians(180.0 - other_deg))
+    assert [int(i) for i in other.kink_indices] == selected

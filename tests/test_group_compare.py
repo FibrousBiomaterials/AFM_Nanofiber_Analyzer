@@ -132,6 +132,196 @@ def test_compare_groups_reports_untestable_pairs_without_numbers():
     assert np.isnan(result.ks_p)
     assert np.isnan(result.cliffs_delta)
     assert result.magnitude == ""
+    assert np.isnan(result.min_attainable_p)
+
+
+@pytest.mark.parametrize("n_a, n_b", [(3, 3), (3, 4), (4, 4), (3, 5)])
+def test_min_attainable_p_matches_the_exact_rank_count(n_a, n_b):
+    """
+    At small sizes the floor is two arrangements out of all of them.
+    小さい標本数では、下限は全並びのうちの 2 通りである。
+
+    The exact two-sided Mann-Whitney test puts each completely separated
+    arrangement in its own tail, so its smallest p-value is 2 / C(n_a + n_b,
+    n_a), computed here without scipy.
+    厳密な両側 Mann-Whitney 検定では、完全に分離した並びがそれぞれの裾に
+    1 通りずつあるため、最小の p 値は 2 / C(n_a + n_b, n_a) となる。ここでは
+    scipy を使わずに計算する。
+    """
+    from math import comb
+
+    results = compare_groups([
+        ("A", np.arange(float(n_a))),
+        ("B", np.arange(float(n_a), float(n_a + n_b))),
+    ])
+    assert results[0].min_attainable_p == pytest.approx(2.0 / comb(n_a + n_b, n_a))
+
+
+def test_min_attainable_p_bounds_every_untied_sample():
+    """
+    No untied pair of these sizes gets below the reported floor.
+    この標本数の同値を含まないペアは、報告された下限を下回らない。
+    """
+    rng = np.random.default_rng(3)
+    for _ in range(200):
+        values = rng.permutation(7)
+        result = compare_groups([("A", values[:3] * 1.0),
+                                 ("B", values[3:] * 1.0)])[0]
+        floor = result.min_attainable_p
+        assert result.mannwhitney_p >= floor - 1e-12
+        assert result.ks_p >= floor - 1e-12
+
+
+@pytest.mark.parametrize("a, b", [([1.0, 1, 1], [3.0, 3, 3]),
+                                  ([1.0, 1, 2], [3.0, 3, 4])])
+def test_tied_small_pair_does_not_beat_its_floor(a, b):
+    """
+    Tied values no longer take three against three below p = 0.10.
+    同順位があっても 3 対 3 は p = 0.10 を下回らない。
+
+    scipy's normal approximation, which it uses for a tied Mann-Whitney
+    test, reported 0.047 and 0.072 for these separated pairs while the
+    comparison table said the pair could not reach 0.05.
+    scipy は同順位のある Mann-Whitney 検定に正規近似を使い、これらの分離した
+    ペアに 0.047 と 0.072 を返していた。一方で比較表は、このペアは 0.05 に
+    届かないと述べていた。
+    """
+    result = compare_groups([("A", np.array(a)), ("B", np.array(b))])[0]
+    assert result.mannwhitney_p == pytest.approx(0.1)
+    assert result.ks_p == pytest.approx(0.1)
+    assert result.min_attainable_p == pytest.approx(0.1)
+
+
+def test_equal_sizes_never_go_below_the_floor_with_ties():
+    """
+    Equal-size groups stay at or above the reported floor, ties included.
+    同じ大きさの群は、同順位を含めても報告された下限以上にとどまる。
+    """
+    rng = np.random.default_rng(5)
+    for n in (3, 4, 5):
+        for _ in range(100):
+            values = rng.integers(0, 3, size=2 * n).astype(float)
+            result = compare_groups([("A", values[:n]), ("B", values[n:])])[0]
+            assert result.mannwhitney_p >= result.min_attainable_p - 1e-12
+            assert result.ks_p >= result.min_attainable_p - 1e-12
+
+
+def test_unequal_tied_pair_reaches_one_arrangement():
+    """
+    With unequal sizes, ties can leave the observed split alone in its tail.
+    大きさが違うと、同順位によって観測された分け方だけが裾に残ることがある。
+    """
+    from math import comb
+
+    result = compare_groups([("A", np.array([1.0, 1, 1])),
+                             ("B", np.array([2.0, 2, 2, 2]))])[0]
+    assert result.mannwhitney_p == pytest.approx(1.0 / comb(7, 3))
+    assert result.ks_p == pytest.approx(1.0 / comb(7, 3))
+    assert result.min_attainable_p == pytest.approx(2.0 / comb(7, 3))
+
+
+@pytest.mark.parametrize("n_a, n_b", [(3, 3), (3, 5), (4, 4), (5, 6), (8, 8)])
+def test_counted_pvalues_match_scipy_exact_without_ties(n_a, n_b):
+    """
+    Without ties, counting arrangements gives scipy's exact p-values.
+    同順位が無ければ、並べ方の数え上げは scipy の厳密な p 値と一致する。
+    """
+    from scipy.stats import ks_2samp, mannwhitneyu
+
+    from lib.group_compare import _exact_pvalues
+
+    rng = np.random.default_rng(n_a * 10 + n_b)
+    for _ in range(10):
+        values = rng.permutation(n_a + n_b).astype(float)
+        a, b = values[:n_a], values[n_a:]
+        u_p, ks_p = _exact_pvalues(a, b)
+        assert u_p == pytest.approx(
+            mannwhitneyu(a, b, alternative="two-sided", method="exact").pvalue)
+        assert ks_p == pytest.approx(ks_2samp(a, b, method="exact").pvalue)
+
+
+def _tied_pair(seed, n_a=10, n_b=10):
+    """Return a pair of integer samples, so tied values are certain."""
+    rng = np.random.default_rng(seed)
+    return (rng.integers(0, 5, n_a).astype(float),
+            rng.integers(0, 5, n_b).astype(float) + rng.integers(0, 3))
+
+
+def test_random_splits_read_close_to_counting_every_split():
+    """
+    On tied values the random splits agree with the exact count.
+    同順位のある値で、無作為な分け方は厳密な数え上げと一致する。
+
+    The bound is four standard errors at p = 0.5, the largest error they have.
+    許容幅は、誤差が最大になる p = 0.5 での標準誤差の 4 倍である。
+    """
+    from lib.group_compare import (
+        _SAMPLED_SPLITS, _exact_pvalues, _sampled_pvalues,
+    )
+
+    bound = 4.0 * np.sqrt(0.25 / _SAMPLED_SPLITS)
+    for seed in range(5):
+        a, b = _tied_pair(seed)
+        exact_u, exact_ks = _exact_pvalues(a, b)
+        sampled_u, sampled_ks = _sampled_pvalues(a, b)
+        assert abs(sampled_u - exact_u) < bound
+        assert abs(sampled_ks - exact_ks) < bound
+
+
+def test_random_splits_repeat_and_never_read_zero():
+    """
+    A pair reads the same on every run, and never below the sampling floor.
+    ペアはどの実行でも同じ値になり、抽出の下限を下回らない。
+    """
+    from lib.group_compare import _SAMPLED_SPLITS, _sampled_pvalues
+
+    a, b = _tied_pair(1)
+    assert _sampled_pvalues(a, b) == _sampled_pvalues(a, b)
+    far = _sampled_pvalues(np.zeros(40), np.ones(40))
+    assert far == (1.0 / (1 + _SAMPLED_SPLITS), 1.0 / (1 + _SAMPLED_SPLITS))
+
+
+def test_pair_method_follows_size_and_ties(monkeypatch):
+    """
+    Counting, random splits and scipy each take the pairs they are for.
+    数え上げ・無作為な分け方・scipy が、それぞれ対象のペアを受け持つ。
+    """
+    from scipy.stats import ks_2samp, mannwhitneyu
+
+    from lib import group_compare as gc
+
+    calls = []
+    monkeypatch.setattr(gc, "_exact_pvalues",
+                        lambda a, b: calls.append("exact") or (0.5, 0.5))
+    monkeypatch.setattr(gc, "_sampled_pvalues",
+                        lambda a, b: calls.append("sampled") or (0.5, 0.5))
+
+    small_a, small_b = _tied_pair(0, 4, 4)
+    gc._pair_pvalues(small_a, small_b)
+    assert calls == ["exact"]
+
+    # Above the limit, with tied values.
+    # 上限より大きく、同順位がある。
+    tied_a, tied_b = _tied_pair(0)
+    gc._pair_pvalues(tied_a, tied_b)
+    assert calls == ["exact", "sampled"]
+
+    # Above the limit, untied: scipy, as before.
+    # 上限より大きく、同順位が無い: scipy のまま。
+    values = np.random.default_rng(0).permutation(24).astype(float)
+    untied_a, untied_b = values[:12], values[12:]
+    u_p, ks_p = gc._pair_pvalues(untied_a, untied_b)
+    assert calls == ["exact", "sampled"]
+    assert u_p == pytest.approx(mannwhitneyu(untied_a, untied_b).pvalue)
+    assert ks_p == pytest.approx(ks_2samp(untied_a, untied_b).pvalue)
+
+    # Tied, but above the values the random splits take: scipy.
+    # 同順位はあるが、無作為な分け方が受ける値の数を超える: scipy。
+    monkeypatch.setattr(gc, "_SAMPLED_MAX_VALUES", tied_a.size + tied_b.size - 1)
+    u_p, ks_p = gc._pair_pvalues(tied_a, tied_b)
+    assert calls == ["exact", "sampled"]
+    assert u_p == pytest.approx(mannwhitneyu(tied_a, tied_b).pvalue)
+    assert ks_p == pytest.approx(ks_2samp(tied_a, tied_b).pvalue)
 
 
 def test_delta_magnitude_labels():

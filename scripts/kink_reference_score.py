@@ -3,15 +3,18 @@
 Score kink-rule variants against the visual reference on the bundled scans.
 同梱スキャンの目視基準に対して、キンク規則の各変種を採点する。
 
-The reference (``private_docs/kink_reference_2026-09-15/基準一覧.md``) marks,
-on the calibrated height images, every bend a person judged to be a clear
-kink, an ambiguous one, or a junction, with no detector output on screen. This
+The reference (``docs/data/ai_kink_marks.csv``) marks,
+on the calibrated height images, every bend an AI coding agent (Claude Code)
+judged to be a clear kink, an ambiguous one, or a junction, viewing enlarged
+crops with no detector output drawn on them, although for some fibers it
+already knew where the detector then in use placed kinks. This
 script re-judges every traced fiber's line with one or more `KinkDetector`
 configurations and reports, per scan and in total, how many clear kinks each
 found, displaced, merged or missed, and how many detections match nothing.
-基準（``private_docs/kink_reference_2026-09-15/基準一覧.md``）は、検出器の出力を
-一切重ねずに、較正高さ画像上で人が明瞭なキンク・曖昧な折れ・合流点と判断した
-すべての折れを記録したものである。本スクリプトは追跡した各繊維の線を 1 つ以上の
+基準（``docs/data/ai_kink_marks.csv``）は、較正高さ画像上で
+AI コーディングエージェント（Claude Code）が明瞭なキンク・曖昧な折れ・合流点と
+判断したすべての折れを記録したものである。検出器の出力を重ねない拡大画像を見て
+判断したが、一部の繊維では、当時の検出器がどこにキンクを置くかを既に知っていた。本スクリプトは追跡した各繊維の線を 1 つ以上の
 `KinkDetector` 設定で判定し直し、スキャンごとと合計で、明瞭なキンクをいくつ
 検出・位置ずれ・統合・見落としたか、何にも対応しない検出がいくつあるかを報告する。
 
@@ -46,9 +49,9 @@ variants is the rule alone.
 from __future__ import annotations
 
 import argparse
+import csv
 import math
 import os
-import re
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -62,8 +65,19 @@ from lib import measure  # noqa: E402
 from lib.kink_detector import KinkDetector  # noqa: E402
 from lib.pipeline import ProcParams, process_file  # noqa: E402
 
-REFERENCE_PATH = os.path.join(
-    PROJECT_ROOT, "private_docs", "kink_reference_2026-09-15", "基準一覧.md")
+# Bends an AI coding agent marked on the same scans: scan, fiber (the index in
+# the fragment list of the analysis it marked), kind (``clear``, ``ambiguous``
+# or ``junction``), x (column), y (row), the eyeballed turning in degrees and
+# the note written when the mark was recorded.
+# AI コーディングエージェントが同じスキャンに付けた印。スキャン、繊維（印を付けた
+# 解析の断片リストでの番号）、種別（``clear`` / ``ambiguous`` / ``junction``）、
+# x（列）、y（行）、目測の回転角（度）、印を記録したときのメモ。
+REFERENCE_PATH = os.path.join(PROJECT_ROOT, "docs", "data", "ai_kink_marks.csv")
+# Kinks two people marked on the same scans: scan, annotator letter, x (column),
+# y (row), kind (``clear`` or ``ambiguous``), on the calibrated pixel grid.
+# 2 人が同じスキャンに付けたキンクの印。スキャン、注釈者の記号、x（列）、y（行）、
+# 種別（``clear`` / ``ambiguous``）で、座標は較正画像の画素格子上にある。
+HUMAN_REFERENCE_PATH = os.path.join(PROJECT_ROOT, "docs", "data", "human_kink_marks.csv")
 
 # Reference section name -> bundled scan. The Gwyddion text exports of the
 # higher-plant scan share its reference and are not scored separately.
@@ -73,15 +87,11 @@ SCANS: Dict[str, str] = {
     "hplantTOC": os.path.join("testdata_higherplantTOC", "_20250318-164122_T.ssp .txt"),
     "tunicate": os.path.join("testdata_tunicateCNF", "TunicateACTOCCNF.txt"),
     "NDTOC": os.path.join("testdata_Bruker_txt", "NDTOC250306.000.txt"),
-    "art_iso": os.path.join("testdata_artificial", "sample_isotropic.txt"),
-    "art_aniso": os.path.join("testdata_artificial", "sample_anisotropic.txt"),
 }
-
-# Fibers the reference records as duplicates of another scan's fiber.
-# 基準が別スキャンの繊維の重複として記録している繊維。
-EXCLUDED_FIBERS: Dict[str, set] = {"art_aniso": {0}}
-
-KIND = {"明瞭": "clear", "曖昧": "ambiguous", "合流": "junction"}
+# testdata_artificial is left out: both samples are exact crops of the tunicate
+# scan, so scoring them would count the same fibers again.
+# testdata_artificial は除く。2 つの試料はどちらも tunicate スキャンをそのまま
+# 切り抜いたもので、採点すれば同じ繊維を重ねて数えることになる。
 
 # Detector configurations compared by default: no noise test (the rule as
 # shipped in format 1.1), then the floor at 2, 3 and 4 noise scales.
@@ -98,8 +108,8 @@ DEFAULT_VARIANTS: Dict[str, dict] = {
 
 def load_reference(path: str = REFERENCE_PATH) -> Dict[str, List[dict]]:
     """
-    Parse the reference tables into per-scan lists of marked bends.
-    基準の表を、スキャンごとの印の一覧に解析する。
+    Read the AI reference into per-scan lists of marked bends.
+    AI による基準を、スキャンごとの印の一覧に読む。
 
     Returns
     -------
@@ -112,31 +122,50 @@ def load_reference(path: str = REFERENCE_PATH) -> Dict[str, List[dict]]:
         を持つレコード。
     """
     refs: Dict[str, List[dict]] = {name: [] for name in SCANS}
-    current: Optional[str] = None
-    with open(path, encoding="utf-8") as handle:
-        for line in handle:
-            heading = re.match(r"^## (\w+)", line)
-            if heading:
-                current = heading.group(1)
-                continue
-            if current not in refs or not line.startswith("|"):
-                continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) < 5 or not cells[0].isdigit():
-                continue
-            kind = KIND.get(cells[2])
-            if kind is None:
-                continue
-            fiber = int(cells[0])
-            if fiber in EXCLUDED_FIBERS.get(current, set()):
-                continue
-            xy = [float(v) for v in cells[3].split(",")]
-            angle = re.match(r"(\d+(?:\.\d+)?)", cells[4])
-            refs[current].append(dict(
-                fiber=fiber, kind=kind, x=xy[0], y=xy[1],
-                angle_deg=float(angle.group(1)) if angle else float("nan"),
+    with open(path, encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            refs[row["scan"]].append(dict(
+                fiber=int(row["fiber"]), kind=row["kind"], x=float(row["x"]), y=float(row["y"]),
+                angle_deg=float(row["turn_deg"]) if row["turn_deg"] else float("nan"),
             ))
     return refs
+
+
+def load_human_reference(path: str = HUMAN_REFERENCE_PATH) -> Dict[str, Dict[str, List[dict]]]:
+    """
+    Read the marks two people made, per scan and annotator.
+    2 人が付けた印を、スキャンと注釈者ごとに読む。
+
+    Returns
+    -------
+    dict
+        Scan name -> annotator letter -> records with ``kind``, ``x`` and ``y``.
+        スキャン名 -> 注釈者の記号 -> ``kind``・``x``・``y`` を持つレコード。
+    """
+    refs: Dict[str, Dict[str, List[dict]]] = {name: {} for name in SCANS}
+    with open(path, encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            refs[row["scan"]].setdefault(row["annotator"], []).append(
+                dict(kind=row["kind"], x=float(row["x"]), y=float(row["y"])))
+    return refs
+
+
+def match_marks(a: Sequence[dict], b: Sequence[dict], reach: float) -> List[Tuple[int, int, float]]:
+    """
+    Pair the marks of two annotators one to one, nearest first, within `reach`.
+    2 人の注釈者の印を、近いものから順に `reach` 以内で 1 対 1 に対応付ける。
+    """
+    pairs = sorted((math.hypot(p["x"] - q["x"], p["y"] - q["y"]), i, j)
+                   for i, p in enumerate(a) for j, q in enumerate(b))
+    used_a, used_b, out = set(), set(), []
+    for dist, i, j in pairs:
+        if dist > reach:
+            break
+        if i not in used_a and j not in used_b:
+            used_a.add(i)
+            used_b.add(j)
+            out.append((i, j, dist))
+    return out
 
 
 def prepare_scan(name: str, cache_dir: str, params: ProcParams):
@@ -370,7 +399,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         per_scan[name] = {}
         for vname, kwargs in variants.items():
             detector = KinkDetector(**kwargs)
-            kinks, unjudged = detect(fibers, detector, EXCLUDED_FIBERS.get(name, set()))
+            kinks, unjudged = detect(fibers, detector)
             result = score(refs[name], kinks, unjudged)
             result["kinks"] = kinks
             per_scan[name][vname] = result
@@ -379,7 +408,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 totals[vname][key] += result[key]
             totals[vname]["pairs"].extend(result["pairs"])
 
-    print("== REAL, all scans (art_aniso #0 excluded) ==")
+    print("== REAL, all scans ==")
     print(HEADER)
     for vname in variants:
         print(_format_row(vname, totals[vname]))
