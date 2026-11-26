@@ -1294,6 +1294,27 @@ differ between factors on the Bruker NDTOC scan: 121<!--m:kink_pixel_size.x0.5.N
 0.5<!--n:value tried-->, 1<!--n:value tried--> and 2<!--n:value tried-->, against 63<!--m:kink_pixel_size.x0.5.tunicate.fibers--> at every factor on the tunicate scan. The resampled
 scans are made from the bundled ones, not recorded at another pixel size.
 
+### 4.22 Curvature of an arc against the window
+
+`measure.fiber_mean_curvature` measures the turning over a window of arc,
+100<!--c:afm_nanofiber_analyzer/measure.py::DEFAULT_CURVATURE_WINDOW_NM--> nm by default (GUI03's "Curvature window"). Circular arcs of radius 80<!--n:condition-->,
+150<!--n:condition-->, 250<!--n:condition--> and 400<!--n:condition--> nm were imaged at 2<!--n:condition--> nm pixels, 3<!--n:condition--> seeds each, and analyzed at the
+defaults; every arc was traced as one fiber. The table gives the curvature of
+that fiber divided by the true curvature $1/R$, averaged over the seeds, on its
+centerline and on its skeleton track (experiment curvature_window_arcs):
+
+| Radius (nm) | Centerline, 100<!--n:condition--> nm window | Centerline, 50<!--n:condition--> nm | Centerline, 20<!--n:condition--> nm | Skeleton track, 20<!--n:condition--> nm |
+|---|---|---|---|---|
+| 80<!--n:condition--> | 1.002<!--m:curvature_window_arcs.r80.w100_ratio--> | 0.999<!--m:curvature_window_arcs.r80.w50_ratio--> | 1.001<!--m:curvature_window_arcs.r80.w20_ratio--> | 1.074<!--m:curvature_window_arcs.r80.skeleton_w20_ratio--> |
+| 150<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r150.w100_ratio--> | 1.000<!--m:curvature_window_arcs.r150.w50_ratio--> | 0.998<!--m:curvature_window_arcs.r150.w20_ratio--> | 1.417<!--m:curvature_window_arcs.r150.skeleton_w20_ratio--> |
+| 250<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r250.w100_ratio--> | 0.998<!--m:curvature_window_arcs.r250.w50_ratio--> | 1.010<!--m:curvature_window_arcs.r250.w20_ratio--> | 2.039<!--m:curvature_window_arcs.r250.skeleton_w20_ratio--> |
+| 400<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r400.w100_ratio--> | 0.997<!--m:curvature_window_arcs.r400.w50_ratio--> | 1.111<!--m:curvature_window_arcs.r400.w20_ratio--> | 3.231<!--m:curvature_window_arcs.r400.skeleton_w20_ratio--> |
+
+On the centerline the 100<!--n:condition--> and 50<!--n:condition--> nm windows read within 0.2<!--m:curvature_window_arcs.centerline_w100.max_error_percent--> % and
+0.3<!--m:curvature_window_arcs.centerline_w50.max_error_percent--> % of $1/R$, and a 20<!--n:condition--> nm window read the 400<!--n:condition--> nm arc as 1.11<!--m:curvature_window_arcs.centerline_w20.r400_ratio--> times as curved
+as it is. On the skeleton track, whose steps are orthogonal or diagonal only, a
+20<!--n:condition--> nm window read 1.07–3.23<!--m:curvature_window_arcs.skeleton_w20.ratio_range--> times $1/R$, more the gentler the arc.
+
 ## 5. Stripe-noise screening
 
 ### 5.1 The step threshold

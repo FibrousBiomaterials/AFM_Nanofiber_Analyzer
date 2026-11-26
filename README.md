@@ -491,15 +491,10 @@ puts a straight skeleton track at exactly 1.0.
 `curvature` is the mean turning rate along a fiber, measured over an arc window
 set by the "Curvature window" entry. The window is not optional: over a few pixels the
 turning angle is set by the line's own lateral noise rather than by the fiber's
-shape. Against synthetic arcs of 80–400 nm radius (2 nm pixels), the
-centerline's estimate was within 2% of 1/R with a 100 nm window and within 3%
-at 50 nm, while a 20 nm window read the 400 nm arc as 1.9 times too curved; on
-the skeleton track, whose steps are orthogonal or diagonal only, a 20 nm window
-was off by 1.3–5.3 times.
-<!-- TODO(review): the 20 nm-window figures (1.9 times; 1.3-5.3 times) were not
-reproduced when the curvature window was made symmetric; the 100 nm and 50 nm
-figures were measured again on synthetic arcs of 80-400 nm radius and still
-hold. --> Raising the window smooths the estimate but drops
+shape, most of all on the skeleton track, whose steps are orthogonal or
+diagonal only. How closely each window recovers the curvature of synthetic
+arcs is in [Evaluation on particular data](docs/validation.md) §4.22.
+Raising the window smooths the estimate but drops
 every fiber shorter than it, so the log reports how many fibers that excluded.
 
 `contour length` has one more setting, "Fibers at frame". A

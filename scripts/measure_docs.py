@@ -4064,6 +4064,85 @@ def curvature_noise_floor() -> dict:
     return values
 
 
+CURVATURE_ARC_RADII_NM = (80.0, 150.0, 250.0, 400.0)
+CURVATURE_ARC_SEEDS = (0, 1, 2)
+CURVATURE_ARC_WINDOWS_NM = (100.0, 50.0, 20.0)
+
+
+@experiment(
+    "curvature_window_arcs",
+    ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/measure.py",
+     "afm_nanofiber_analyzer/centerline.py", "afm_nanofiber_analyzer/imp_tools.py"],
+    "Circular arcs of radius CURVATURE_ARC_RADII_NM nm (arc length 1.4 R, at most "
+    "700 nm; a cylinder of diameter 3 nm under a 10 nm spherical apex, 0.03 nm pixel "
+    "noise, 1 nm tilt) in a 512 x 512 scan of 2 nm pixels, at 17, 57 and 97 degrees "
+    "for seeds CURVATURE_ARC_SEEDS, analyzed at the defaults. The curvature of the "
+    "longest traced fiber is measure.fiber_mean_curvature on its centerline at each "
+    "window of CURVATURE_ARC_WINDOWS_NM, and the mean of measure.fiber_curvature_profile "
+    "on its skeleton track (distances by imp_tools.convert_track_to_distance) at a 20 nm "
+    "window. Reported per radius: each value averaged over the seeds and divided by the "
+    "true curvature 1/R; and over all radii, the largest error of the centerline at "
+    "100 and 50 nm in percent, the ratio of the centerline at 20 nm on the 400 nm arc, "
+    "and the range of the skeleton-track ratio at 20 nm.",
+)
+def curvature_window_arcs() -> dict:
+    from types import SimpleNamespace
+    import numpy as np
+    import synthetic_fibers as sf
+    from afm_nanofiber_analyzer.fiber import skeleton_track
+    from afm_nanofiber_analyzer.imp_tools import convert_track_to_distance
+    from afm_nanofiber_analyzer.measure import (
+        fiber_curvature_profile, fiber_mean_curvature, measure_bundle,
+    )
+    from afm_nanofiber_analyzer.pipeline import ProcParams, process_file
+
+    nmpx, shape = 2.0, (512, 512)
+    out = cache_dir("curvature_window_arcs")
+    out.mkdir(parents=True, exist_ok=True)
+    values: dict = {}
+    fiber_counts = []
+    for radius in CURVATURE_ARC_RADII_NM:
+        reads = {key: [] for key in ("w100", "w50", "w20", "skeleton_w20")}
+        for seed in CURVATURE_ARC_SEEDS:
+            length = min(1.4 * radius, 700.0)
+            tag = f"r{radius:g}_s{seed}"
+            bundle = out / f"{tag}.b2z"
+            if not bundle.is_file():
+                line = sf.arc_centerline(length, radius, shape=shape, nm_per_px=nmpx,
+                                         angle_deg=17.0 + 40 * seed)
+                scan = sf.render_scan([line], shape=shape, nm_per_px=nmpx,
+                                      fiber_diameter_nm=3.0, tip_radius_nm=10.0,
+                                      noise_nm=0.03, tilt_nm=1.0, seed=seed)
+                txt = sf.write_afm_text(scan, str(out / f"{tag}.txt"))
+                process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                             scan_size_source="manual", output_dir=str(out))
+            result = measure_bundle(str(bundle))
+            fiber_counts.append(len(result.fibers))
+            fiber = max(result.fibers, key=lambda f: f.length)
+            spp = result.image.size_per_pixel
+            for window in CURVATURE_ARC_WINDOWS_NM:
+                reads[f"w{window:g}"].append(
+                    fiber_mean_curvature(fiber, spp, spp, window_nm=window))
+            tx, ty = skeleton_track(fiber)
+            tx, ty = np.asarray(tx, float), np.asarray(ty, float)
+            track = SimpleNamespace(xtrack=tx, ytrack=ty,
+                                    horizon=convert_track_to_distance(tx, ty, spp, spp))
+            reads["skeleton_w20"].append(
+                float(np.mean(fiber_curvature_profile(track, spp, spp, window_nm=20.0))))
+        truth = 1000.0 / radius
+        for key, read in reads.items():
+            values[f"r{radius:g}.{key}_ratio"] = float(np.mean(read)) / truth
+    radii = [f"r{radius:g}" for radius in CURVATURE_ARC_RADII_NM]
+    for key in ("w100", "w50"):
+        values[f"centerline_{key}.max_error_percent"] = max(
+            abs(values[f"{r}.{key}_ratio"] - 1.0) * 100.0 for r in radii)
+    values["centerline_w20.r400_ratio"] = values["r400.w20_ratio"]
+    skeleton = [values[f"{r}.skeleton_w20_ratio"] for r in radii]
+    values["skeleton_w20.ratio_range"] = [min(skeleton), max(skeleton)]
+    values["fibers_traced_range"] = [min(fiber_counts), max(fiber_counts)]
+    return values
+
+
 ZOOM_FACTORS = (1.0, 1.5, 2.0, 3.0, 4.0)
 ZOOM_TILE = 256
 ZOOM_TILES_PER_SCAN = 2

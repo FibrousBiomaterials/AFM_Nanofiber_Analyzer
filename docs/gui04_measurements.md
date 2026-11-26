@@ -1226,8 +1226,9 @@ by the whole arc reports half the true curvature. The column shows the mean of
 $\kappa_i$ over the fiber.
 
 The window is needed even on the sub-pixel centerline. Over a few pixels the
-turning angle is set by the centerline's own sideways noise. On synthetic arcs of
-80–400 nm radius with 2 nm pixels, the 100 nm window read within 2 % of $1/R$.
+turning angle is set by the centerline's own sideways noise. How closely each
+window recovers the curvature of synthetic arcs is in
+[Evaluation on particular data](validation.md) §4.22.
 
 A point is used only if at least half a window of arc exists on **both** sides
 of it (`before >= 0` and `after < horizon.size`), so the points within 50 nm of

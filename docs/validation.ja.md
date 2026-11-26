@@ -1170,6 +1170,27 @@ B の明瞭な印があるものは 50<!--m:kink_reference_human.all.ai.by_b--> 
 だった。チュニケートのスキャンではどの倍率でも 63<!--m:kink_pixel_size.x0.5.tunicate.fibers--> 本だった。作り直したスキャンは同梱の
 スキャンから作ったもので、別のサンプリング間隔（nm/px）で撮ったものではない。
 
+### 4.22 円弧の曲率と窓
+
+`measure.fiber_mean_curvature` は、弧の長さの窓にわたる回転を測る。窓の既定値は
+100<!--c:afm_nanofiber_analyzer/measure.py::DEFAULT_CURVATURE_WINDOW_NM--> nm である（GUI03 の「曲率窓」）。半径 80<!--n:condition-->、150<!--n:condition-->、250<!--n:condition-->、400<!--n:condition--> nm の円弧を
+サンプリング間隔 2<!--n:condition--> nm/px で、シードを変えて 3<!--n:condition--> 枚ずつ画像にし、既定の設定で解析した。
+どの円弧も、ひとつの繊維として追跡された。表は、その繊維の曲率を真の曲率 $1/R$ で
+割り、シードについて平均した値で、中心線とスケルトントラックの両方で測った
+（実験 curvature_window_arcs）。
+
+| 半径 (nm) | 中心線、窓 100<!--n:condition--> nm | 中心線、50<!--n:condition--> nm | 中心線、20<!--n:condition--> nm | スケルトントラック、20<!--n:condition--> nm |
+|---|---|---|---|---|
+| 80<!--n:condition--> | 1.002<!--m:curvature_window_arcs.r80.w100_ratio--> | 0.999<!--m:curvature_window_arcs.r80.w50_ratio--> | 1.001<!--m:curvature_window_arcs.r80.w20_ratio--> | 1.074<!--m:curvature_window_arcs.r80.skeleton_w20_ratio--> |
+| 150<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r150.w100_ratio--> | 1.000<!--m:curvature_window_arcs.r150.w50_ratio--> | 0.998<!--m:curvature_window_arcs.r150.w20_ratio--> | 1.417<!--m:curvature_window_arcs.r150.skeleton_w20_ratio--> |
+| 250<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r250.w100_ratio--> | 0.998<!--m:curvature_window_arcs.r250.w50_ratio--> | 1.010<!--m:curvature_window_arcs.r250.w20_ratio--> | 2.039<!--m:curvature_window_arcs.r250.skeleton_w20_ratio--> |
+| 400<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r400.w100_ratio--> | 0.997<!--m:curvature_window_arcs.r400.w50_ratio--> | 1.111<!--m:curvature_window_arcs.r400.w20_ratio--> | 3.231<!--m:curvature_window_arcs.r400.skeleton_w20_ratio--> |
+
+中心線では、100<!--n:condition--> nm と 50<!--n:condition--> nm の窓は $1/R$ の 0.2<!--m:curvature_window_arcs.centerline_w100.max_error_percent--> % 以内と 0.3<!--m:curvature_window_arcs.centerline_w50.max_error_percent--> % 以内で読み、
+20<!--n:condition--> nm の窓は 400<!--n:condition--> nm の円弧を実際の 1.11<!--m:curvature_window_arcs.centerline_w20.r400_ratio--> 倍曲がっていると読んだ。ステップが直交か斜め
+しか無いスケルトントラックでは、20<!--n:condition--> nm の窓は $1/R$ の 1.07–3.23<!--m:curvature_window_arcs.skeleton_w20.ratio_range--> 倍を読み、円弧が
+緩いほど大きくずれた。
+
 ## 5. 縞ノイズの検査
 
 ### 5.1 段差のしきい値
