@@ -532,11 +532,13 @@ def computation_changes(
     Returns
     -------
     list of str
-        One line per definition that was changed or removed, and per new
-        definition that code already present refers to by name; empty when
-        the change cannot alter what the reviewed code computes.
-        変更・削除された定義ごと、および既存のコードが名前で参照する新しい定義
-        ごとに 1 行。確認済みのコードの計算を変えられない変更なら空。
+        One line per definition that was changed, per removed definition that
+        the remaining code refers to by name, and per new definition that code
+        already present refers to by name; empty when the change cannot alter
+        what the reviewed code computes.
+        変更された定義ごと、残ったコードが名前で参照する削除された定義ごと、
+        および既存のコードが名前で参照する新しい定義ごとに 1 行。確認済みの
+        コードの計算を変えられない変更なら空。
 
     Notes
     -----
@@ -556,6 +558,24 @@ def computation_changes(
     そのコードが無変更でも報告する。その名前が以前指していたもの（組み込み関数や
     import した名前）を覆い隠すためである。
 
+    Removal is the mirror of addition. A removed definition that no remaining
+    definition of the module names, and that is private or (with `external`)
+    named by no other project code, cannot change what the remaining code
+    computes, so removing a deprecated alias with what it resolved to is not
+    reported. Without `external`, every removed public definition is reported,
+    because other code may still call it. A removed import and removed module
+    statements are always reported. A module-level ``__getattr__`` is called by
+    Python without being named, so removing one that served real names would
+    pass this test; the attribute accesses it served then fail at run time.
+    削除は追加の裏返しである。モジュールに残るどの定義も名指さず、非公開であるか
+    （`external` を与えた場合）他のプロジェクトコードも名指さない削除された定義は、
+    残ったコードの計算を変えられないため、非推奨の別名をその解決先とともに消しても
+    報告しない。`external` を与えなければ、他のコードがまだ呼んでいるかもしれない
+    ため、削除された公開定義はすべて報告する。import の削除とモジュール文の削除は
+    常に報告する。モジュール直下の ``__getattr__`` は名指されずに Python から
+    呼ばれるため、本物の名前を提供していたものを消してもこの判定を通る。その場合、
+    それが提供していた属性へのアクセスは実行時に失敗する。
+
     Function annotations and ``if TYPE_CHECKING:`` blocks are not part of the
     fingerprint (`code_symbol_digests`), and a name mentioned only in them does
     not count as used, so adding or correcting a type hint, with the import it
@@ -570,22 +590,38 @@ def computation_changes(
     current = code_symbol_digests(source)
     out = [f"changed {key}" for key in recorded
            if key in current and current[key] != recorded[key]]
-    out += [f"removed {key}" for key in recorded if key not in current]
+    removed = [key for key in recorded if key not in current]
+    if removed:
+        remaining = _referenced_names(source, list(current))
+        for key in removed:
+            simple = _simple_name(key)
+            if key.startswith("import:") or key == MODULE_STATEMENTS or simple in remaining:
+                out.append(f"removed {key}")
+            elif not simple.startswith("_") and (external is None or simple in external):
+                out.append(f"removed {key}")
     added = [key for key in current if key not in recorded]
     if added:
         existing = [key for key in current if key in recorded]
         used = _referenced_names(source, existing)
         for key in added:
-            name = key.split(":", 1)[-1].split("#")[0]
-            # A new class is keyed by its body; existing code names the class.
-            # 新しいクラスは本体のキーで記録され、既存のコードはクラス名で参照する。
-            simple = (name[:-len(".<body>")] if name.endswith(".<body>")
-                      else name.split(".")[-1])
+            simple = _simple_name(key)
             if simple in used:
                 out.append(f"added {key}, which existing code refers to")
             elif external is not None and not simple.startswith("_") and simple in external:
                 out.append(f"added {key}, which other project code refers to")
     return out
+
+
+def _simple_name(key: str) -> str:
+    """The name code uses to refer to the definition a digest key stands for.
+    ダイジェストのキーが表す定義を、コードが参照するときの名前。
+
+    A class is keyed by its body, and code names the class.
+    クラスは本体のキーで記録され、コードはクラス名で参照する。
+    """
+    name = key.split(":", 1)[-1].split("#")[0]
+    return (name[:-len(".<body>")] if name.endswith(".<body>")
+            else name.split(".")[-1])
 
 
 # Project code outside a module that can put a new definition of it to use.

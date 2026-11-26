@@ -213,13 +213,18 @@ def test_an_alias_keeps_the_name_public():
     assert rel.public_names(before) - rel.public_names(after) == set()
 
 
-def test_the_repository_markers_are_not_due_before_3_0_0():
-    """Only the 3.0.0 removal is pending; a 2.x release must not be blocked."""
+def test_a_marker_inside_a_string_is_not_a_marker():
+    """The fixtures above write markers in strings; they must not block a release."""
+    files = {"tests/t.py": 'S = "x  # remove-in: 3.0.0"\nT = 1  # remove-in: 3.0.0\n'}
+    assert rel.due_removals(files, "3.0.0") == ["tests/t.py:2: T = 1  # remove-in: 3.0.0"]
+
+
+def test_the_repository_has_no_marker_due_by_3_0_0():
+    """Nothing in the repository, this file included, blocks the 3.0.0 release."""
     import subprocess
     root = os.path.abspath(ROOT)
     paths = subprocess.run(["git", "-C", root, "ls-files", "*.py"],
                            capture_output=True, text=True).stdout.split()
     files = {p: open(os.path.join(root, p), encoding="utf-8", errors="replace").read()
              for p in paths if os.path.exists(os.path.join(root, p))}
-    assert rel.due_removals(files, "2.9.9") == []
-    assert any("HALF_MAX_CENTERLINE" in d for d in rel.due_removals(files, "3.0.0"))
+    assert rel.due_removals(files, "3.0.0") == []

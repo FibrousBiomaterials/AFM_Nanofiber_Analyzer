@@ -571,15 +571,6 @@ def test_each_line_reconnects_and_filters_on_its_own_line(bundle_per_line):
         assert len(fiber.xtrack) == len(skeleton_track(fiber)[0])
 
 
-def test_the_name_used_up_to_2_0_1_still_resolves_and_warns():
-    """`HALF_MAX_CENTERLINE` stays importable until 3.0.0 (AGENTS.md §8.7)."""
-    import afm_nanofiber_analyzer.centerline as cl
-    with pytest.warns(DeprecationWarning, match="removed in 3.0.0"):
-        assert cl.HALF_MAX_CENTERLINE == cl.HALF_MAX_025W_CENTERLINE
-    with pytest.raises(AttributeError):
-        cl.NOT_A_NAME  # noqa: B018
-
-
 @pytest.mark.parametrize("method", CENTERLINE_METHODS)
 def test_a_fiber_running_off_the_scan_keeps_its_line_on_the_image(method):
     """

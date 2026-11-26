@@ -429,9 +429,9 @@ def test_vlmeta_does_not_record_pixel_lengths(tmp_path):
 
     Those values follow from the recorded ``params`` and
     ``spatial_calibration``, so even with a known scan size no separate entry
-    is written and the result carries none.
+    is written.
     それらの値は記録された ``params`` と ``spatial_calibration`` から求まるので、
-    走査範囲が既知でも別の項目は書かれず、結果にも入らない。
+    走査範囲が既知でも別の項目は書かれない。
     """
     out_dir = os.path.join(tmp_path, "px")
     os.makedirs(out_dir)
@@ -440,25 +440,6 @@ def test_vlmeta_does_not_record_pixel_lengths(tmp_path):
     meta = load_bundle_meta(result.bundle_path)
     assert "spatial_calibration" in meta
     assert "pixel_lengths_nm" not in meta
-    assert result.pixel_lengths_nm is None
-
-
-def test_pixel_length_names_are_deprecated():
-    """
-    The public pixel-length names still resolve, with a DeprecationWarning.
-    画素長の公開名は、DeprecationWarning 付きで引き続き解決する。
-    """
-    import afm_nanofiber_analyzer.bundle_schema as bundle_schema
-    import afm_nanofiber_analyzer.pipeline as pipeline
-
-    with pytest.warns(DeprecationWarning, match="3.0.0"):
-        key = bundle_schema.PIXEL_LENGTHS_KEY
-    assert key == "pixel_lengths_nm"
-    with pytest.warns(DeprecationWarning, match="3.0.0"):
-        convert = pipeline.pixel_lengths_nm
-    lengths = convert(FAST_PARAMS, 2.0, 3.0)
-    assert lengths["spur_length_nm"] == pytest.approx(FAST_PARAMS.spur_length * 2.0)
-    assert lengths["area_min_nm2"] == pytest.approx(FAST_PARAMS.area_min * 6.0)
 
 
 def test_the_bundle_records_the_excess_each_kink_was_judged_by(pipeline_result):

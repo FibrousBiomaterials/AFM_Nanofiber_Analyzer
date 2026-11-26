@@ -705,23 +705,19 @@ AFM Nanofiber Analyzer の主な変更は、すべてこのファイルに記録
   （13 と 14）。**連結したフィブリルのキンク数・角度・密度は、GUI04 でも、保存された連結ファイルを
   読む GUI03 でも、この版から変わりうる。**
 
-### 非推奨
-
-- `afm_nanofiber_analyzer.centerline.HALF_MAX_CENTERLINE` は `HALF_MAX_025W_CENTERLINE` になった。すべての線の名前が
-  その平滑化を示すようにするためである。古い名前は今も動作し `DeprecationWarning` を出す。3.0.0 で
-  削除する。
-- `afm_nanofiber_analyzer.bundle_schema.PIXEL_LENGTHS_KEY`、`afm_nanofiber_analyzer.pipeline.pixel_lengths_nm`、
-  `PipelineResult.pixel_lengths_nm` フィールドは非推奨である。パイプラインがこれらの値を書かず報告も
-  しなくなったためである（「変更」を参照）。2 つの名前は今も動作して `DeprecationWarning` を出し、
-  フィールドは `None` のまま残る。3 つとも 3.0.0 で削除する。
-- `afm_nanofiber_analyzer.measure.fiber_kink_angle` は非推奨である。キンク角のファイバーごとの中央値はファイバーの特性を
-  何も述べず、解析内で呼ぶものも無くなった（「変更」を参照）。名前は今も動作し
-  `DeprecationWarning` を出す。3.0.0 で削除する。
-- `afm_nanofiber_analyzer.measure.collect_skeleton_height_profiles` は非推奨である。これが支えていた長さ重み付きの
-  高さ分布を GUI03 が提供しなくなったためである（「削除」を参照）。名前は今も動作し
-  `DeprecationWarning` を出す。3.0.0 で削除する。
-
 ### 削除
+
+- `centerline.HALF_MAX_CENTERLINE` は `HALF_MAX_025W_CENTERLINE` になった。すべての線の名前が
+  その平滑化を示すようにするためである。古い名前は別名を残さずに削除した。
+- `bundle_schema.PIXEL_LENGTHS_KEY`、`pipeline.pixel_lengths_nm`、`PipelineResult.pixel_lengths_nm`
+  フィールドを削除した。パイプラインがこれらの値を書かず報告もしなくなったためである（「変更」を参照）。
+- `measure.fiber_kink_angle` を削除した。キンク角のファイバーごとの中央値はファイバーの特性を
+  何も述べず、解析内で呼ぶものも無くなっていた（「変更」を参照）。
+- `measure.collect_skeleton_height_profiles` を削除した。これが支えていた長さ重み付きの
+  高さ分布を GUI03 が提供しなくなったためである（下の集計単位 `length` を参照）。
+- `measure.MIN_HEIGHT_SAMPLES`。ファイバーの高さ統計が、標本がこの数を下回るときに切断端や
+  橋渡し部の近くの標本を戻すための最少標本数であった。高さ統計はそれらを戻さなくなった
+  （「修正」を参照）。
 
 - `Main.py` と `cli.py` を起動していたコンソールコマンド `afm-analyzer` と
   `afm-analyzer-cli`。どちらのファイルもインストールされなくなったためである（「変更」を参照）。

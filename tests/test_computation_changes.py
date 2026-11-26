@@ -89,6 +89,43 @@ def test_a_new_public_definition_other_project_code_calls_is_reported():
     assert d.computation_changes(RECORDED, private, external={"_private"}) == []
 
 
+ALIASED = (
+    BASE + '\ndef _old(x):\n    return x\n\n'
+    '_DEPRECATED_ALIASES = {"old": ("_old", "3.0.0")}\n\n'
+    "def __getattr__(name):\n    return globals()[_DEPRECATED_ALIASES[name][0]]\n"
+)
+
+
+def test_removing_a_deprecated_alias_with_its_target_passes():
+    """Nothing that remains names the alias, its table or the function behind it."""
+    assert d.computation_changes(d.code_symbol_digests(ALIASED), BASE) == []
+    assert d.computation_changes(d.code_symbol_digests(ALIASED), BASE, external=set()) == []
+
+
+def test_a_removed_definition_remaining_code_names_is_reported():
+    """Removing a private helper a remaining function calls breaks that function."""
+    base = "def _h(x):\n    return x\n\ndef g(x):\n    return _h(x)\n"
+    after = "def g(x):\n    return _h(x)\n"
+    assert d.computation_changes(d.code_symbol_digests(base), after) == ["removed _h"]
+
+
+def test_a_removed_public_definition_is_reported_unless_other_code_is_known():
+    """Without the names other code uses, a removed public function may still be called."""
+    base = "def g(x):\n    return x\n\ndef h(x):\n    return x\n"
+    after = "def g(x):\n    return x\n"
+    recorded = d.code_symbol_digests(base)
+    assert d.computation_changes(recorded, after) == ["removed h"]
+    assert d.computation_changes(recorded, after, external={"h"}) == ["removed h"]
+    assert d.computation_changes(recorded, after, external=set()) == []
+
+
+def test_a_removed_import_is_always_reported():
+    base = "import numpy as np\nimport os\n\ndef g(x):\n    return np.abs(x)\n"
+    after = "import numpy as np\n\ndef g(x):\n    return np.abs(x)\n"
+    assert d.computation_changes(d.code_symbol_digests(base), after,
+                                 external=set()) == ["removed import:os"]
+
+
 TYPED_BASE = (
     "import numpy as np\n\n"
     "def g(x, scale=2, *rest, **opts):\n"

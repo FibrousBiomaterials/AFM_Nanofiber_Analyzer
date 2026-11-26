@@ -60,8 +60,7 @@ from .kink_detector import KinkDetector
 from .processed_image import ProcessedImage
 from .segmenter import Segmenter
 from .skeletonizer import (
-    DEFAULT_BORDER_PAD, DEFAULT_HOOK_LENGTH, DEFAULT_MAX_LOOP_AREA,
-    DEFAULT_SPUR_LENGTH, Skeletonizer,
+    DEFAULT_MAX_LOOP_AREA, DEFAULT_SPUR_LENGTH, Skeletonizer,
 )
 
 
@@ -1315,12 +1314,6 @@ class PipelineResult:
     elapsed_s
         Wall-clock processing time in seconds.
         処理に要した実時間 (秒)。
-    pixel_lengths_nm
-        Deprecated and always ``None``; removed in 3.0.0. What a pixel-unit
-        setting amounts to in nanometres follows from the bundle's ``params``
-        and ``spatial_calibration``.
-        非推奨で、常に ``None``。3.0.0 で削除する。画素単位の設定が何 nm に
-        あたるかは、バンドルの ``params`` と ``spatial_calibration`` から求まる。
     background_warnings
         Reasons the background calibration may have lowered fiber heights
         (`background_warnings`); empty when none applies.
@@ -1338,7 +1331,6 @@ class PipelineResult:
     bundle_path: str
     param_path: str
     elapsed_s: float
-    pixel_lengths_nm: Optional[Dict[str, float]] = None  # remove-in: 3.0.0
     background_warnings: List[BackgroundWarning] = field(default_factory=list)
     noise_warnings: List[NoiseWarning] = field(default_factory=list)
 
@@ -1827,107 +1819,3 @@ def process_file(
         background_warnings=background_warnings(params, image, stages.bg_calibrator),
         noise_warnings=noise_warnings(image),
     )
-
-
-def _pixel_lengths_nm(
-    params: ProcParams,
-    x_nm_per_px: float,
-    y_nm_per_px: Optional[float] = None,
-) -> Dict[str, float]:
-    """
-    Convert the pixel-unit stage settings to nanometres for one scan.
-    画素単位の各段の設定を、1 つの走査についてナノメートルへ換算する。
-
-    Parameters
-    ----------
-    params
-        Parameters the analysis ran with.
-        解析に使ったパラメータ。
-    x_nm_per_px
-        Pixel size along X (columns) in nanometres.
-        X（列）方向のサンプリング間隔（nm/px）。
-    y_nm_per_px
-        Pixel size along Y (rows) in nanometres; ``None`` reuses X.
-        Y（行）方向のサンプリング間隔（nm/px）。``None`` なら X を流用する。
-
-    Returns
-    -------
-    dict
-        The pixel size per axis, every `ProcParams` length given in pixels
-        as ``<field>_nm`` (measured along X), every area given in pixels as
-        ``<field>_nm2``, and the skeleton cleanup's fixed pixel constants
-        (`skeletonizer.DEFAULT_BORDER_PAD`, `skeletonizer.DEFAULT_HOOK_LENGTH`)
-        the same way.
-        軸ごとのサンプリング間隔（nm/px）、画素で与える `ProcParams` の長さのすべてを
-        ``<field>_nm``（X 方向で換算）として、面積のすべてを ``<field>_nm2``
-        として、および骨格クリーニングの固定画素定数
-        （`skeletonizer.DEFAULT_BORDER_PAD`、`skeletonizer.DEFAULT_HOOK_LENGTH`）
-        を同様に換算したもの。
-
-    Notes
-    -----
-    Kept only behind the deprecated public name `pixel_lengths_nm`, which is
-    removed in 3.0.0. Nothing in the analysis calls it: the bundle records
-    ``params`` and ``spatial_calibration``, from which these values follow.
-    非推奨の公開名 `pixel_lengths_nm`（3.0.0 で削除）の実体としてだけ残す。
-    解析からは呼ばない。バンドルには ``params`` と ``spatial_calibration`` が
-    記録され、これらの値はそこから求まる。
-    """
-    x = float(x_nm_per_px)
-    y = x if y_nm_per_px is None else float(y_nm_per_px)
-    area = x * y
-    return {
-        "pixel_size_x_nm": x,
-        "pixel_size_y_nm": y,
-        "savgol_window_nm": float(params.savgol_window) * x,
-        "mask_dilation_nm": float(params.mask_dilation) * x,
-        "tophat_se_size_nm": float(params.tophat_se_size) * x,
-        "wsize_localbin_nm": float(params.wsize_localbin) * x,
-        "area_min_nm2": float(params.area_min) * area,
-        "h_length_nm": float(params.h_length) * x,
-        "branch_length_nm": float(params.branch_length) * x,
-        "min_area_nm2": float(params.min_area) * area,
-        "max_loop_area_nm2": float(params.max_loop_area) * area,
-        "spur_length_nm": float(params.spur_length) * x,
-        "border_pad_nm": float(DEFAULT_BORDER_PAD) * x,
-        "hook_length_nm": float(DEFAULT_HOOK_LENGTH) * x,
-    }
-
-
-# Deprecated public names that stay importable, mapped to (the object they
-# resolve to, the release that removes them). `pixel_lengths_nm` converts the
-# pixel-unit settings to nanometres; nothing in the analysis calls it, because a
-# bundle's ``params`` and ``spatial_calibration`` determine those values.
-# `scripts/release.py prepare` refuses a release at or above each `remove-in`
-# version until the entry is deleted.
-# import できるように残す非推奨の公開名と、(解決先, 削除するリリース) の対応。
-# `pixel_lengths_nm` は画素単位の設定を nm に換算する。解析からは呼ばない。
-# バンドルの ``params`` と ``spatial_calibration`` から値が決まるためである。
-# `scripts/release.py prepare` は、各 `remove-in` 印の版以上のリリースを、
-# 項目が消されるまで拒む。
-_DEPRECATED_ALIASES = {
-    "pixel_lengths_nm": ("_pixel_lengths_nm", "3.0.0"),  # remove-in: 3.0.0
-}
-
-
-def __getattr__(name: str):
-    """
-    Resolve a deprecated name with a `DeprecationWarning` (PEP 562).
-    非推奨の名前を `DeprecationWarning` 付きで解決する（PEP 562）。
-
-    Raises
-    ------
-    AttributeError
-        If `name` is neither defined nor a deprecated name.
-    """
-    if name in _DEPRECATED_ALIASES:
-        import warnings
-        current, removed_in = _DEPRECATED_ALIASES[name]
-        warnings.warn(
-            f"afm_nanofiber_analyzer.pipeline.{name} is deprecated and will be removed in "
-            f"{removed_in}; the values follow from a bundle's params and "
-            f"spatial_calibration",
-            DeprecationWarning, stacklevel=2,
-        )
-        return globals()[current]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

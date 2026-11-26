@@ -21,16 +21,18 @@ and neither language version of the document is part of the same change, and,
 in ``--staged`` mode, when a code excerpt quoted by either document no longer
 matches the staged code (`scripts/doc_excerpts.py`). "Changes what it
 computes" is decided definition by definition
-(`doc_excerpts.computation_changes`): comments, docstrings, and new
-definitions that no existing code uses do not count, so a deprecated alias or
-a comment fix commits without touching the document and without
-``--no-verify``, which would skip every other check as well.
+(`doc_excerpts.computation_changes`): comments, docstrings, new definitions
+that no existing code uses, and removed definitions that nothing left uses do
+not count, so adding or deleting a deprecated alias, or a comment fix, commits
+without touching the document and without ``--no-verify``, which would skip
+every other check as well.
 アルゴリズムモジュールの計算を変えたのに文書のどちらの言語版も同じ変更に含まれない
 場合、および ``--staged`` モードでは、どちらかの文書が引用したコード片が
 ステージ済みのコードと一致しない場合に、コミットを中止する。「計算を変えた」は
 定義ごとに判定する（`doc_excerpts.computation_changes`）。コメント・docstring・
-既存のコードが使わない新しい定義は数えないため、非推奨の別名やコメントの修正は、
-文書に触れず、他の検査まで飛ばしてしまう ``--no-verify`` も使わずにコミットできる。
+既存のコードが使わない新しい定義・残ったものが使わない削除された定義は数えないため、
+非推奨の別名の追加や削除、コメントの修正は、文書に触れず、他の検査まで飛ばして
+しまう ``--no-verify`` も使わずにコミットできる。
 
 This hook is the early warning, not the enforcement. It is opt-in per clone and
 can be bypassed, so ``tests/test_algorithm_docs.py`` carries the same rule into

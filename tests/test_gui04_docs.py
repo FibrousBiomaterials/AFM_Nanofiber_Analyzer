@@ -202,8 +202,9 @@ def test_diverging_language_versions_are_detected():
 def test_excerpt_of_unwatched_symbol_is_refused():
     """Quoting a symbol that is not fingerprinted is refused."""
     block = (
-        "\n```python\n# source: afm_nanofiber_analyzer/measure.py::fiber_kink_angle\n"
-        "if not stat.kink_angles_deg:\n    return float(\"nan\")\n```\n"
+        "\n```python\n# source: afm_nanofiber_analyzer/measure.py::contour_length_weights\n"
+        "horizon = np.asarray(horizon, dtype=float)\n"
+        "if horizon.size < 2:\n    return np.zeros(horizon.shape, dtype=float)\n```\n"
     )
     reader = _overlay({"docs/gui04_measurements.md": lambda t: t + block})
     problems = docs.check_documents(reader)

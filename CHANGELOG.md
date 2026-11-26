@@ -932,26 +932,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   connected fibrils, in GUI04 and in GUI03 reading a saved connection file, can
   change from this version.**
 
-### Deprecated
-
-- `afm_nanofiber_analyzer.centerline.HALF_MAX_CENTERLINE` is now `HALF_MAX_025W_CENTERLINE`, so
-  that every line's name states its smoothing. The old name still works and
-  issues a `DeprecationWarning`; it will be removed in 3.0.0.
-- `afm_nanofiber_analyzer.bundle_schema.PIXEL_LENGTHS_KEY`, `afm_nanofiber_analyzer.pipeline.pixel_lengths_nm` and
-  the `PipelineResult.pixel_lengths_nm` field are deprecated, because the
-  pipeline no longer writes or reports those values (see Changed). The two
-  names still work and issue a `DeprecationWarning`, and the field stays as
-  `None`; all three will be removed in 3.0.0.
-- `afm_nanofiber_analyzer.measure.fiber_kink_angle` is deprecated: a per-fiber median of kink
-  angles describes no property of the fiber, and nothing in the analysis calls
-  it any more (see Changed). The name still works and issues a
-  `DeprecationWarning`; it will be removed in 3.0.0.
-- `afm_nanofiber_analyzer.measure.collect_skeleton_height_profiles` is deprecated, because GUI03
-  no longer offers the length-weighted height distribution it backed (see
-  Removed). The name still works and issues a `DeprecationWarning`; it will be
-  removed in 3.0.0.
-
 ### Removed
+
+- `centerline.HALF_MAX_CENTERLINE` is now `HALF_MAX_025W_CENTERLINE`, so
+  that every line's name states its smoothing. The old name is removed
+  without an alias.
+- `bundle_schema.PIXEL_LENGTHS_KEY`, `pipeline.pixel_lengths_nm` and the
+  `PipelineResult.pixel_lengths_nm` field are removed, because the pipeline
+  no longer writes or reports those values (see Changed).
+- `measure.fiber_kink_angle` is removed: a per-fiber median of kink angles
+  describes no property of the fiber, and nothing in the analysis called it
+  any more (see Changed).
+- `measure.collect_skeleton_height_profiles` is removed, because GUI03 no
+  longer offers the length-weighted height distribution it backed (see the
+  `length` unit below).
+- `measure.MIN_HEIGHT_SAMPLES`, the fewest height samples below which a
+  fiber's height statistics took back the samples near a cut end or a bridge:
+  the statistics no longer take them back (see Fixed).
 
 - The console commands `afm-analyzer` and `afm-analyzer-cli`, which started
   `Main.py` and `cli.py`: neither file is installed any more (see Changed). Run

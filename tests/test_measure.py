@@ -57,7 +57,6 @@ from afm_nanofiber_analyzer.measure import (
     compute_fiber_stats,
     contour_length_weights,
     fiber_curvature_profile,
-    _fiber_kink_angle,
     fiber_judged_length_um,
     fiber_kink_density,
     fiber_mean_curvature,
@@ -826,40 +825,6 @@ def test_contour_length_weights_single_point_fiber():
     assert contour_length_weights(np.array([0.0])).tolist() == [0.0]
 
 
-def _deprecated_profiles():
-    """
-    Return the deprecated `collect_skeleton_height_profiles`, checking its warning.
-    非推奨の `collect_skeleton_height_profiles` を、その警告を確かめて返す。
-    """
-    with pytest.warns(DeprecationWarning, match="skeleton_height_values"):
-        return measure_module.collect_skeleton_height_profiles
-
-
-def test_collect_skeleton_height_profiles_totals_match_fiber_lengths(measured):
-    """Collected weights total the summed contour length of the bundle."""
-    bundle_path, result = measured
-    per_bundle, errors = _deprecated_profiles()(
-        [bundle_path], scale_um=SCALE_UM,
-    )
-    assert errors == []
-    assert len(per_bundle) == 1
-    path, heights, weights = per_bundle[0]
-    assert path == bundle_path
-    assert heights.shape == weights.shape
-    assert float(weights.sum()) == pytest.approx(
-        sum(s.length_nm for s in result.stats)
-    )
-
-
-def test_collect_skeleton_height_profiles_reports_bundle_without_scan_size(measured):
-    """A bundle with no recorded scan size errors instead of raising."""
-    bundle_path, _result = measured
-    per_bundle, errors = _deprecated_profiles()([bundle_path])
-    assert per_bundle == []
-    assert len(errors) == 1
-    assert errors[0][0] == bundle_path
-
-
 class _StraightTrack:
     """Minimal stand-in exposing the track and length straightness reads."""
 
@@ -1110,25 +1075,19 @@ def test_curvature_leaves_out_windows_that_reach_a_bridge():
     assert float(np.max(profile)) == pytest.approx(0.0, abs=1e-9)
 
 
-def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
+def test_kink_density_of_a_kinkless_fiber_is_zero():
     """
-    A fiber with no kink has no angle but a real density of zero.
-    キンクの無いファイバーは角度を持たないが、密度は 0 という実在の値を持つ。
+    A fiber with no kink has a real density of zero.
+    キンクの無いファイバーの密度は 0 という実在の値を持つ。
 
-    The asymmetry is the point: an undetected kink is not a measured angle of
-    zero, so averaging one in would pull the population toward a value no
-    fiber has; zero kinks over a measured contour length, on the other hand,
-    is a density that was genuinely measured.
-    この非対称性が要点である。キンクが検出されなかったことは「0 度のキンクを
-    計測した」ことではなく、平均に混ぜればどのファイバーも持たない値へ母集団を
-    引っ張る。一方、計測済みの輪郭長に対するキンク 0 本は、実際に計測された密度
-    である。
+    Zero kinks over a measured contour length is a density that was genuinely
+    measured, not a missing value.
+    計測済みの輪郭長に対するキンク 0 本は、欠測ではなく実際に計測された密度である。
     """
     kinkless = FiberStats(
         index=0, length_nm=1000.0, height_median_nm=1.0, height_max_nm=2.0,
         ep_count=2, kink_count=0, kink_angles_deg=(), straightness=1.0,
     )
-    assert np.isnan(_fiber_kink_angle(kinkless))
     assert fiber_kink_density(kinkless) == 0.0
 
     kinked = FiberStats(
@@ -1136,29 +1095,7 @@ def test_kink_angle_and_density_handle_a_kinkless_fiber_differently():
         ep_count=2, kink_count=3, kink_angles_deg=(100.0, 120.0, 170.0),
         straightness=0.8,
     )
-    assert _fiber_kink_angle(kinked) == pytest.approx(120.0)
     assert fiber_kink_density(kinked) == pytest.approx(3.0 / 2.0)
-
-
-def test_fiber_kink_angle_is_a_deprecated_alias():
-    """
-    The public name still resolves, with a warning, to the private function.
-    公開名は警告付きで非公開の関数に解決される。
-
-    A per-fiber median of kink angles describes no property of the fiber, so
-    nothing in the analysis calls it; the name stays importable until 3.0.0
-    so that a script written against 2.x keeps running.
-    ファイバーごとのキンク角の中央値はファイバーの性質を表さないため、解析からは
-    呼ばない。2.x 向けに書かれたスクリプトが動き続けるよう、3.0.0 まで名前は
-    import できる。
-    """
-    import afm_nanofiber_analyzer.measure as measure
-
-    with pytest.warns(DeprecationWarning, match="removed in 3.0.0"):
-        alias = measure.fiber_kink_angle
-    assert alias is _fiber_kink_angle
-    with pytest.raises(AttributeError):
-        measure.no_such_name  # noqa: B018
 
 
 def test_kink_density_divides_by_the_judged_length():

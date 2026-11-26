@@ -222,17 +222,39 @@ def due_removals(files: Dict[str, str], version: str) -> List[str]:
 
     A deprecated alias is kept with such a marker; the release that reaches
     the marked version must delete it rather than carry it silently on.
+    Only comments count: a test that writes a marker inside a string literal,
+    as `tests/test_release.py` does, is not a marker.
     非推奨の別名はこの印付きで残す。印の版に達するリリースは、黙って持ち越さず
-    に削除しなければならない。
+    に削除しなければならない。数えるのはコメントだけで、`tests/test_release.py`
+    のように文字列リテラルの中に印を書いたテストは印ではない。
     """
     target = cv.parse_version(version)
     out = []
     for path in sorted(files):
-        for lineno, line in enumerate(files[path].splitlines(), 1):
-            m = _REMOVE_IN_RE.search(line)
+        lines = files[path].splitlines()
+        for lineno in _marker_lines(files[path]):
+            m = _REMOVE_IN_RE.search(lines[lineno - 1])
             if m and cv.parse_version(m.group(1)) <= target:
-                out.append(f"{path}:{lineno}: {line.strip()}")
+                out.append(f"{path}:{lineno}: {lines[lineno - 1].strip()}")
     return out
+
+
+def _marker_lines(source: str) -> List[int]:
+    """Line numbers whose comment carries a ``remove-in`` marker.
+    コメントに ``remove-in`` 印を持つ行の番号。
+
+    Source that does not tokenize is searched line by line, so a broken file
+    is reported rather than skipped.
+    """
+    import io
+    import tokenize
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return [n for n, line in enumerate(source.splitlines(), 1)
+                if _REMOVE_IN_RE.search(line)]
+    return [tok.start[0] for tok in tokens
+            if tok.type == tokenize.COMMENT and _REMOVE_IN_RE.search(tok.string)]
 
 
 def public_names(source: str) -> set:

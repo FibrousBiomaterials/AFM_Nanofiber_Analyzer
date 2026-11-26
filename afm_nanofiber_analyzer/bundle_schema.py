@@ -461,52 +461,6 @@ FIBER_MASK_KEY = "fiber_mask"
 # 繊維ごとの幅を再計算するためである。
 APPARENT_WIDTH_KEY = "apparent_width"
 
-# vlmeta key under which bundles written by 2.0.x record what the pixel-unit
-# settings amounted to in nanometres on that scan. The pipeline does not write
-# it: the values follow from `params` and `spatial_calibration`, and
-# nothing reads it. A bundle that has it still validates and loads; the entry
-# is ignored. The public name `PIXEL_LENGTHS_KEY` is deprecated (see
-# `_DEPRECATED_ALIASES` below).
-# 2.0.x が書いたバンドルが、画素単位の設定がその走査で何 nm にあたったかを
-# 記録している vlmeta キー。パイプラインはこれを書かない。値は `params` と
-# `spatial_calibration` から求まり、読む側も無いからである。この項目を持つ
-# バンドルも検証を通って読み込まれ、項目は無視される。公開名
-# `PIXEL_LENGTHS_KEY` は非推奨である（下の `_DEPRECATED_ALIASES`）。
-_PIXEL_LENGTHS_KEY = "pixel_lengths_nm"
-
-# Deprecated public names that stay importable, mapped to (the object they
-# resolve to, the release that removes them). `scripts/release.py prepare`
-# refuses a release at or above each `remove-in` version until the entry is
-# deleted.
-# import できるように残す非推奨の公開名と、(解決先, 削除するリリース) の対応。
-# `scripts/release.py prepare` は、各 `remove-in` 印の版以上のリリースを、
-# 項目が消されるまで拒む。
-_DEPRECATED_ALIASES = {
-    "PIXEL_LENGTHS_KEY": ("_PIXEL_LENGTHS_KEY", "3.0.0"),  # remove-in: 3.0.0
-}
-
-
-def __getattr__(name: str):
-    """
-    Resolve a deprecated name with a `DeprecationWarning` (PEP 562).
-    非推奨の名前を `DeprecationWarning` 付きで解決する（PEP 562）。
-
-    Raises
-    ------
-    AttributeError
-        If `name` is neither defined nor a deprecated name.
-    """
-    if name in _DEPRECATED_ALIASES:
-        import warnings
-        current, removed_in = _DEPRECATED_ALIASES[name]
-        warnings.warn(
-            f"afm_nanofiber_analyzer.bundle_schema.{name} is deprecated and will be removed in "
-            f"{removed_in}; new bundles no longer record this entry",
-            DeprecationWarning, stacklevel=2,
-        )
-        return globals()[current]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
 # vlmeta key holding the `ProcParams` dictionary the analysis ran with, the
 # same content as the `<input_stem>_param.json` sidecar. It is provenance for
 # every field but two: a reader that recomputes kink points on a track the
