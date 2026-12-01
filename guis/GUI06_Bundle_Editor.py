@@ -2767,14 +2767,19 @@ class LayerRow(ttk.Frame):
                           bg=f"#{red:02x}{green:02x}{blue:02x}")
         swatch.pack(side=tk.LEFT, padx=(2, 4))
         self.name_label = ttk.Label(head, text=layer_label(layer.key))
-        self.name_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
         # Always in place and empty unless the layer is stale: showing and
         # hiding a widget of a row is what `App._pack_layer_rows` avoids.
         # 常に置いておき、レイヤーが古くない間は空にする。行のウィジェットを表示・
         # 非表示で切り替えることは、`App._pack_layer_rows` が避けている操作である。
         self.stale_var = tk.StringVar(value="")
-        ttk.Label(head, textvariable=self.stale_var, foreground=STALE_COLOR).pack(
-            side=tk.RIGHT)
+        stale_label = ttk.Label(head, textvariable=self.stale_var, foreground=STALE_COLOR)
+        # Packed before the name, so that when a long name and a wide font
+        # leave no room the name is cut short rather than the stale mark
+        # being given no width, which pack shows as an unmapped widget.
+        # 名前より先にパックする。長い名前と幅の広いフォントで場所が足りないとき、
+        # 「古い」の印に幅が割り当てられず非表示になるのではなく、名前の方が切れる。
+        stale_label.pack(side=tk.RIGHT)
+        self.name_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         tail = ttk.Frame(self)
         tail.pack(side=tk.TOP, fill=tk.X, padx=(18, 0))
