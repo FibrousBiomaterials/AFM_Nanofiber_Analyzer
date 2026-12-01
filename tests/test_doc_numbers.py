@@ -21,6 +21,12 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
+# scripts/measure_docs.py follows the executed code with sys.monitoring (3.12+).
+# scripts/measure_docs.py は実行されたコードを sys.monitoring（3.12 以上）で追う。
+requires_sys_monitoring = pytest.mark.skipif(
+    sys.version_info < (3, 12),
+    reason="scripts/measure_docs.py needs Python 3.12 or later (sys.monitoring)")
+
 
 def _checker():
     sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
@@ -233,6 +239,7 @@ def test_a_stale_recording_blocks_only_a_release(checker, capsys):
     assert len(blocking) == 1 and "measurement 'e' is stale" in blocking[0]
 
 
+@requires_sys_monitoring
 def test_a_measurement_lists_the_definitions_it_ran(tmp_path, monkeypatch):
     """
     ``record`` lists the project definitions an experiment executed.
@@ -275,6 +282,7 @@ def test_a_measurement_lists_the_definitions_it_ran(tmp_path, monkeypatch):
     assert "depends" not in data["experiments"]["spawns"]
 
 
+@requires_sys_monitoring
 def test_a_measurement_records_the_goldens_it_was_made_beside(tmp_path, monkeypatch, checker):
     """
     ``record`` writes the digest of the goldens beside an experiment's values.

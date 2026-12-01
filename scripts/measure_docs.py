@@ -155,13 +155,26 @@ def traced_run(func: Callable[[], dict]):
         （`dependencies`）。実験が子プロセスを起動したときは、そのコードが見えないため
         ``None``。
 
+    Raises
+    ------
+    RuntimeError
+        On Python older than 3.12, which has no `sys.monitoring`.
+
     Notes
     -----
     `sys.monitoring` reports the first start of each code object and is then
     told to stop reporting it, so following the calls costs almost nothing.
     `sys.monitoring` は各コードオブジェクトの最初の開始だけを知らせ、その後は
     知らせないよう指示されるため、呼び出しを追う費用はほとんど掛からない。
+    This script is a maintainer tool, so it requires Python 3.12 or later
+    while the package itself supports 3.11.
+    このスクリプトは保守用の道具なので、パッケージ本体が 3.11 に対応していても、
+    Python 3.12 以上を必要とする。
     """
+    if sys.version_info < (3, 12):
+        raise RuntimeError(
+            "scripts/measure_docs.py needs Python 3.12 or later (sys.monitoring); "
+            f"this is Python {sys.version_info.major}.{sys.version_info.minor}.")
     mon = sys.monitoring
     tool = next(i for i in range(6) if mon.get_tool(i) is None)
     started: set = set()
