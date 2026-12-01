@@ -41,7 +41,7 @@ instrument background, segments and skeletonizes the fibers, detects sharp
 bends ("kinks"), and reports per-fiber statistics such as length, height, and
 kink geometry (\autoref{fig:pipeline}).
 
-The same analysis is exposed through a tkinter launcher with five interactive
+The same analysis is exposed through a tkinter launcher with seven interactive
 tools and a command-line interface for batch processing, both built on one
 shared analysis library. Results are written as one compressed bundle
 per input (`.b2z`) whose keys, shapes, units, and coordinate convention are
@@ -71,9 +71,7 @@ segmentation, skeletonization, and kink detection, and turns them into a
 maintained, tested library with both interactive and batch front ends. Its
 processing has since diverged from those scripts, so its results can differ from
 the values published with them; the changelog marks the changes that alter
-results from version 1.0.0 on. It gives researchers a scriptable batch interface
-and a bundle format whose layout is versioned, documented, and validated when a
-bundle is written and before it is measured.
+results from version 1.0.0 on.
 
 # State of the field
 
@@ -90,8 +88,7 @@ FiberApp [@Usov2015] tracks fibrous objects in microscopy images and computes
 distributions of length, height, curvature and kink angle, the persistence
 length from fits to the bond correlation function and the mean-squared
 end-to-end distance, and a two-dimensional order parameter, several of which
-this project does not compute. It differs from this project in three respects:
-the platform, how fibers are traced, and the input files it reads. FiberApp runs
+this project does not compute. FiberApp runs
 in MATLAB, a commercially licensed environment, whereas this project is written
 in Python on openly licensed dependencies, installs from source, can be
 scripted, and can be built with PyInstaller into a standalone Windows
@@ -103,12 +100,6 @@ segments and skeletonizes the whole image without per-fiber interaction and
 processes folders of scans in batch, trading FiberApp's per-object control for
 throughput, and leaves crossings and overlaps to fragment reconnection and
 manual exclusion in the Fiber Tracker.
-FiberApp reads Bruker NanoScope and `.flt` files, taking the scan size from
-their headers, and TIFF images, for which it assumes one nanometre per pixel
-until the user draws a scale bar and enters its length; this project reads
-instrument text and CSV exports, Gwyddion Export Text, and native `.gwy` files,
-takes the physical scan size from the file where the export records it or from
-a value the user enters, and records it in the bundle.
 
 TopoStats [@Beton2021] is an open-source Python program for automated
 processing of AFM images — flattening them, detecting grains and tracing
@@ -129,11 +120,7 @@ AnalyzeSkeleton plugin [@ArgandaCarreras2010] distributed with Fiji
 second-harmonic-generation images of collagen. Each solves the extraction step for
 its own modality, but neither ingests calibrated AFM height data nor carries
 height in nanometers through to per-fiber statistics, which is the quantity of
-interest for nanocellulose morphology. The scientific-Python ecosystem supplies
-the lower-level building blocks [@Harris2020; @vanderWalt2014; @Virtanen2020;
-@Bradski2000]; this project assembles them into a fiber-centric pipeline with
-shared GUI and CLI front ends, a recorded parameter file per run, and an explicit, versioned data contract, so the same
-analysis can be scripted, audited, and rerun with the settings it recorded.
+interest for nanocellulose morphology.
 
 # Software design
 
@@ -150,7 +137,12 @@ the *Plot Profiler* (GUI02), the *Fiber Morphology Statistics* (GUI03), and the
 statistics, and per-fiber tracking and measurement, respectively. A tkinter
 launcher discovers these tools in `guis/`, together with the *Format Converter*
 (GUI00), which converts files GUI01 cannot read into `.gwy` by running the
-separately installed, optional `gwyconvert` converter.
+separately installed, optional `gwyconvert` converter. It also lists two tools
+that open finished bundles: the *Thumbnail Viewer* (GUI05), which lays out their
+calibrated images as PNG or PDF sheets, and the *Bundle Editor* (GUI06), which
+corrects one bundle's masks, skeleton, and kinks by hand and saves the result as
+a new bundle that records the edit, leaving the bundle the analysis wrote
+unchanged.
 
 Modules in `afm_nanofiber_analyzer/` implement the input handling, background calibration,
 segmentation, skeletonization, kink detection, and per-fiber measurement. A
@@ -187,14 +179,8 @@ fiber heights reported in three nanocellulose studies [@Ito2022; @Ito2025;
 Bruker text formats, Gwyddion Export Text and native `.gwy` files exported from
 one of them, and regression tests that run the full analysis on these scans and
 compare the results with recorded baselines. These tests check that the
-software installs, reads real instrument exports and writes valid bundles. On
-the machine that recorded the baselines they detect any change in the arrays
-the analysis stores for two of the scans under each background method, and in
-the per-fiber CSV table, the traced heights and each fiber's mean curvature of
-all three at the default settings and with each skeleton cleanup turned off; on
-continuous integration,
-one bundled scan is analyzed and its pixel and kink counts are compared within
-5%. They do not measure accuracy against an independent reference. Evaluations of the individual stages on these scans and
+software installs, reads real instrument exports and writes valid bundles.
+They do not measure accuracy against an independent reference. Evaluations of the individual stages on these scans and
 on synthetic images of known geometry are documented in `docs/validation.md`.
 The reference kink detection was developed against was marked by an AI coding
 agent (see the AI usage disclosure), so its scores on that reference in

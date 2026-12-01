@@ -77,7 +77,7 @@
    "ja": "テキスト/CSV で書き出された、または Gwyddion 形式の `.gwy` ファイルに保存された AFM 高さ像を読み込み、装置由来の背景を除去し、繊維を領域分割・細線化し、急な曲がり（「キンク」）を検出して、長さ・高さ・キンクの形状などの繊維ごとの統計量を出力する（\\autoref{fig:pipeline}）。"
   },
   {
-   "sentence": "The same analysis is exposed through a tkinter launcher with five interactive tools and a command-line interface for batch processing, both built on one shared analysis library.",
+   "sentence": "The same analysis is exposed through a tkinter launcher with seven interactive tools and a command-line interface for batch processing, both built on one shared analysis library.",
    "status": "verified",
    "sources": [
     {
@@ -94,10 +94,25 @@
      "kind": "code",
      "path": "guis/GUI01_Image_Preprocessor.py",
      "quote": "process_file"
+    },
+    {
+     "kind": "code",
+     "path": "Main.py",
+     "quote": "guis_dir.glob(\"*.py\")"
+    },
+    {
+     "kind": "code",
+     "path": "guis/GUI05_Thumbnail_Viewer.py",
+     "symbol": "PLUGIN_INFO"
+    },
+    {
+     "kind": "code",
+     "path": "guis/GUI06_Bundle_Editor.py",
+     "symbol": "PLUGIN_INFO"
     }
    ],
-   "note": "Five tracked plugins: git ls-files guis lists GUI00-GUI04.",
-   "ja": "同じ解析は、5 つの対話型ツールを備えた tkinter のランチャーと一括処理用のコマンドラインインターフェースの両方から使え、両者は一つの共通の解析ライブラリの上に構築されている。"
+   "note": "Seven tracked plugins: `git ls-files 'guis/GUI*.py'` lists GUI00-GUI06 (2026-12-01). guis/GUI01B_Image_Preprocessor.py exists only locally and is ignored by .gitignore.",
+   "ja": "同じ解析は、7 つの対話型ツールを備えた tkinter のランチャーと一括処理用のコマンドラインインターフェースの両方から使え、両者は一つの共通の解析ライブラリの上に構築されている。"
   },
   {
    "sentence": "Results are written as one compressed bundle per input (`.b2z`) whose keys, shapes, units, and coordinate convention are governed by an executable schema validated when the bundle is written and before it is measured.",
@@ -334,41 +349,6 @@
    "ja": "その後、処理はそれらのスクリプトから変わっているため、結果はそれらとともに公表された値と異なりうる。結果を変える変更は、バージョン 1.0.0 以降について変更履歴に明記している。"
   },
   {
-   "sentence": "It gives researchers a scriptable batch interface and a bundle format whose layout is versioned, documented, and validated when a bundle is written and before it is measured.",
-   "status": "verified",
-   "sources": [
-    {
-     "kind": "code",
-     "path": "cli.py",
-     "symbol": "cmd_process"
-    },
-    {
-     "kind": "code",
-     "path": "afm_nanofiber_analyzer/bundle_schema.py",
-     "symbol": "BUNDLE_FORMAT_VERSION"
-    },
-    {
-     "kind": "doc",
-     "path": "README.md",
-     "quote": "## Data Format"
-    },
-    {
-     "kind": "code",
-     "path": "afm_nanofiber_analyzer/pipeline.py",
-     "symbol": "process_file",
-     "quote": "problems = validate_bundle(arrays, require=REQUIRED_BUNDLE_KEYS)"
-    },
-    {
-     "kind": "code",
-     "path": "afm_nanofiber_analyzer/measure.py",
-     "symbol": "_load_validated_arrays",
-     "quote": "problems = validate_bundle(arrays, meta=meta, require=keys)"
-    }
-   ],
-   "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
-   "ja": "本ツールは研究者に、スクリプトから使える一括処理のインターフェースと、レイアウトが版管理・文書化され、バンドルの書き込み時と測定前に検証されるバンドル形式を提供する。"
-  },
-  {
    "sentence": "Gwyddion [@Necas2012] is a modular, open-source package for scanning probe microscopy data processing, with functions for levelling and background subtraction, grain and particle analysis, and other image-level operations.",
    "status": "verified",
    "sources": [
@@ -517,29 +497,6 @@
    "ja": "FiberApp [@Usov2015] は、顕微鏡像中の繊維状物体を追跡し、長さ・高さ・曲率・キンク角の分布、結合相関関数と平均二乗末端間距離へのフィットから求める持続長、および二次元の秩序パラメータを計算する。これらのうちいくつかは本ツールでは計算しない。"
   },
   {
-   "sentence": "It differs from this project in three respects: the platform, how fibers are traced, and the input files it reads.",
-   "status": "verified",
-   "sources": [
-    {
-     "kind": "doc",
-     "path": "paper.md",
-     "quote": "FiberApp runs in MATLAB"
-    },
-    {
-     "kind": "doc",
-     "path": "paper.md",
-     "quote": "FiberApp tracks fibers semi-automatically"
-    },
-    {
-     "kind": "doc",
-     "path": "paper.md",
-     "quote": "FiberApp reads Bruker NanoScope and `.flt` files"
-    }
-   ],
-   "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
-   "ja": "FiberApp は本ツールと、動作環境、繊維の追跡方法、読み込める入力ファイルの 3 点で異なる。"
-  },
-  {
    "sentence": "FiberApp runs in MATLAB, a commercially licensed environment, whereas this project is written in Python on openly licensed dependencies, installs from source, can be scripted, and can be built with PyInstaller into a standalone Windows application that runs without a separate Python installation.",
    "status": "verified",
    "sources": [
@@ -628,54 +585,6 @@
     }
    ],
    "ja": "これに対し `AFM Nanofiber Analyzer` は、繊維ごとの操作なしに画像全体を領域分割・細線化し、スキャンをフォルダ単位で一括処理する。FiberApp の物体ごとの制御と引き換えに処理量を得ており、交差や重なりは Fiber Tracker での断片の再連結と手動除外に委ねる。"
-  },
-  {
-   "sentence": "FiberApp reads Bruker NanoScope and `.flt` files, taking the scan size from their headers, and TIFF images, for which it assumes one nanometre per pixel until the user draws a scale bar and enters its length; this project reads instrument text and CSV exports, Gwyddion Export Text, and native `.gwy` files, takes the physical scan size from the file where the export records it or from a value the user enters, and records it in the bundle.",
-   "status": "verified",
-   "sources": [
-    {
-     "kind": "external",
-     "ref": "https://raw.githubusercontent.com/ivan-usov/FiberApp/master/+FiberAppGUI/OpenImage.m",
-     "locator": "OpenImage.m",
-     "quote": "'*.flt', 'FLT image file (*.flt)'"
-    },
-    {
-     "kind": "external",
-     "ref": "https://raw.githubusercontent.com/ivan-usov/FiberApp/master/+FiberAppGUI/OpenImage.m",
-     "locator": "OpenImage.m, TIFF branch",
-     "quote": "sizeX_nm = sizeX; sizeY_nm = sizeY; scaleXY = 1;"
-    },
-    {
-     "kind": "external",
-     "ref": "https://raw.githubusercontent.com/ivan-usov/FiberApp/master/+utility/readNanoScopeImage.m",
-     "locator": "readNanoScopeImage.m",
-     "quote": "sizeX_nm = sscanf(sHeader{ind}, '\\\\Scan Size: %u nm');"
-    },
-    {
-     "kind": "external",
-     "ref": "https://raw.githubusercontent.com/ivan-usov/FiberApp/master/+utility/readFltImage.m",
-     "locator": "readFltImage.m",
-     "quote": "sizeX_nm = sscanf(sHeader{strncmp(sHeader, 'ScanRangeX', 10)}, 'ScanRangeX=%f') * 1e3;"
-    },
-    {
-     "kind": "external",
-     "ref": "https://raw.githubusercontent.com/ivan-usov/FiberApp/master/+FiberAppGUI/ScaleBarImage.m",
-     "locator": "ScaleBarImage.m",
-     "quote": "inputdlg('Scale Bar size (nm):')"
-    },
-    {
-     "kind": "doc",
-     "path": "README.md",
-     "quote": "The physical scan size is read from the input when present"
-    },
-    {
-     "kind": "code",
-     "path": "cli.py",
-     "quote": "scan_size_source=\"manual\","
-    }
-   ],
-   "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
-   "ja": "FiberApp は Bruker NanoScope ファイルと `.flt` ファイルを読み込んでそのヘッダからスキャンサイズを取り、TIFF 画像はユーザーがスケールバーを引いてその長さを入力するまで 1 画素を 1 nm とみなす。本ツールは装置のテキスト・CSV 出力、Gwyddion Export Text、Gwyddion 形式の `.gwy` ファイルを読み込み、物理的なスキャンサイズを、出力ファイルに記録された値またはユーザーの入力値から取り、バンドルに記録する。"
   },
   {
    "sentence": "TopoStats [@Beton2021] is an open-source Python program for automated processing of AFM images — flattening them, detecting grains and tracing molecules — developed for biomolecules; it runs from the command line with a default configuration that users can replace with their own YAML file.",
@@ -867,39 +776,6 @@
    "ja": "いずれもそれぞれの撮像法に対して抽出の段階を担うが、どちらも補正済みの AFM 高さデータを取り込まず、ナノメートル単位の高さを繊維ごとの統計量まで引き継がない。その高さこそ、ナノセルロースの形態において注目される量である。"
   },
   {
-   "sentence": "The scientific-Python ecosystem supplies the lower-level building blocks [@Harris2020; @vanderWalt2014; @Virtanen2020; @Bradski2000]; this project assembles them into a fiber-centric pipeline with shared GUI and CLI front ends, a recorded parameter file per run, and an explicit, versioned data contract, so the same analysis can be scripted, audited, and rerun with the settings it recorded.",
-   "status": "verified",
-   "sources": [
-    {
-     "kind": "code",
-     "path": "afm_nanofiber_analyzer/pipeline.py",
-     "symbol": "param_path_for"
-    },
-    {
-     "kind": "code",
-     "path": "cli.py",
-     "quote": "analysis-parameter JSON file"
-    },
-    {
-     "kind": "code",
-     "path": "afm_nanofiber_analyzer/bundle_schema.py",
-     "symbol": "BUNDLE_FORMAT_VERSION"
-    },
-    {
-     "kind": "code",
-     "path": "guis/GUI01_Image_Preprocessor.py",
-     "quote": "process_file"
-    },
-    {
-     "kind": "code",
-     "path": "cli.py",
-     "symbol": "cmd_process"
-    }
-   ],
-   "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
-   "ja": "科学技術計算用の Python の生態系は下位の構成要素を提供しており [@Harris2020; @vanderWalt2014; @Virtanen2020; @Bradski2000]、本ツールはそれらを、GUI と CLI の共通のフロントエンド、実行ごとに記録されるパラメータファイル、明示的で版管理されたデータ契約を備えた、繊維中心のパイプラインに組み上げている。そのため同じ解析を、スクリプトで実行し、監査し、記録された設定で再実行できる。"
-  },
-  {
    "sentence": "Shared preprocessing and analysis workflow from AFM height input to downstream GUI analyses and a compressed bundle.",
    "status": "verified",
    "sources": [
@@ -1009,6 +885,49 @@
     }
    ],
    "ja": "tkinter のランチャーは、これらのツールを *Format Converter*（GUI00）とともに `guis/` から見つけ出す。*Format Converter* は、別途インストールする任意の変換ツール `gwyconvert` を実行して、GUI01 が読めないファイルを `.gwy` に変換する。"
+  },
+  {
+   "sentence": "It also lists two tools that open finished bundles: the *Thumbnail Viewer* (GUI05), which lays out their calibrated images as PNG or PDF sheets, and the *Bundle Editor* (GUI06), which corrects one bundle's masks, skeleton, and kinks by hand and saves the result as a new bundle that records the edit, leaving the bundle the analysis wrote unchanged.",
+   "status": "verified",
+   "sources": [
+    {
+     "kind": "code",
+     "path": "Main.py",
+     "symbol": "GUIS_DIR_NAME"
+    },
+    {
+     "kind": "code",
+     "path": "guis/GUI05_Thumbnail_Viewer.py",
+     "quote": "SHEET_FILETYPES = [(\"PNG\", \"*.png\"), (\"PDF\", \"*.pdf\")]"
+    },
+    {
+     "kind": "code",
+     "path": "afm_nanofiber_analyzer/ui_tools.py",
+     "symbol": "read_height_image"
+    },
+    {
+     "kind": "code",
+     "path": "afm_nanofiber_analyzer/bundle_edit.py",
+     "symbol": "PAINTABLE"
+    },
+    {
+     "kind": "code",
+     "path": "afm_nanofiber_analyzer/bundle_edit.py",
+     "symbol": "KinkEditor"
+    },
+    {
+     "kind": "code",
+     "path": "afm_nanofiber_analyzer/bundle_edit.py",
+     "quote": "meta[MANUAL_EDIT_KEY] = history + [record]"
+    },
+    {
+     "kind": "code",
+     "path": "afm_nanofiber_analyzer/bundle_edit.py",
+     "quote": "raise ValueError(\"an edit is not saved over the bundle the analysis wrote\")"
+    }
+   ],
+   "note": "Masks are the ridge mask and the binarized image (PAINTABLE); the skeleton is erased by hand; kinks are added, removed and moved by KinkEditor. Drafted 2026-12-01; wording and translation to be read by the authors.",
+   "ja": "ランチャーは、解析を終えたバンドルを開く 2 つのツールも並べる。それらのバンドルの補正済み画像を PNG または PDF のシートに並べる *Thumbnail Viewer*（GUI05）と、1 つのバンドルのマスク・細線化画像・キンクを手で修正し、編集を記録した新しいバンドルとして保存して、解析が書いたバンドルは変えずに残す *Bundle Editor*（GUI06）である。"
   },
   {
    "sentence": "Modules in `afm_nanofiber_analyzer/` implement the input handling, background calibration, segmentation, skeletonization, kink detection, and per-fiber measurement.",
@@ -1281,55 +1200,6 @@
    ],
    "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
    "ja": "これらのテストは、ソフトウェアがインストールでき、実際の装置の出力を読み込み、有効なバンドルを書き出すことを確かめる。"
-  },
-  {
-   "sentence": "On the machine that recorded the baselines they detect any change in the arrays the analysis stores for two of the scans under each background method, and in the per-fiber CSV table, the traced heights and each fiber's mean curvature of all three at the default settings and with each skeleton cleanup turned off; on continuous integration, one bundled scan is analyzed and its pixel and kink counts are compared within 5%.",
-   "status": "verified",
-   "sources": [
-    {
-     "kind": "code",
-     "path": "tests/test_strict_regression.py",
-     "symbol": "_pipeline_signatures",
-     "quote": "for method in BG_METHODS:"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_strict_regression.py",
-     "quote": "because the exact-byte baseline reproduces only on the machine that generated"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_measurement_regression.py",
-     "symbol": "SETTINGS",
-     "quote": "\"spur_length_0\": {\"spur_length\": 0},"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_measurement_regression.py",
-     "symbol": "_measure_signatures",
-     "quote": "\"fiber_csv_sha256\": _sha256(csv_bytes),"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_integration.py",
-     "symbol": "RELATIVE_TOLERANCE",
-     "quote": "RELATIVE_TOLERANCE = 0.05"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_measurement_regression.py",
-     "symbol": "_measure_signatures",
-     "quote": "\"curvature_sha256\": _sha256( np.ascontiguousarray(curvature, dtype=np.float64).tobytes()),"
-    },
-    {
-     "kind": "code",
-     "path": "tests/test_measurement_regression.py",
-     "symbol": "_measure_signatures",
-     "quote": "fiber_mean_curvature(f, result.image.size_per_pixel, result.image.y_size_per_pixel)"
-    }
-   ],
-   "note": "Adopted by the user on 2026-10-22 after fact-check rounds 1-6.",
-   "ja": "基準値を記録したマシンでは、そのうち 2 つのスキャンについて背景補正法ごとに解析が保存する配列の変化を、3 つすべてについて既定の設定とスケルトンのクリーニングを一つずつ止めた設定での繊維ごとの CSV 表・追跡した高さ・各繊維の平均曲率の変化を、すべて検出する。継続的インテグレーションでは、同梱スキャンの 1 つを解析し、その画素数とキンク数を 5% の範囲で照合する。"
   },
   {
    "sentence": "They do not measure accuracy against an independent reference.",
