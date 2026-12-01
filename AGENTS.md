@@ -1661,6 +1661,55 @@ fingerprints with `.venv\Scripts\python.exe scripts\check_gui03_docs.py --update
 only after rereading the affected sections of both documents. The two
 documents are a synchronized pair on the same terms as the README pair.
 
+### 8.22 Citations and `tests/citation_records.json`
+
+Every literature citation in `docs/` and in the comments and docstrings of
+`afm_nanofiber_analyzer/` and `guis/` has a record in
+`tests/citation_records.json`, and `scripts/check_citations.py` checks them.
+`paper.md` is not covered: §8.17 already records each of its sentences. The
+reason is what happened without it: comments and `docs/gui04_measurements.md`
+attributed the chain-code weights 0.948 and 1.340, and the figures +8.2% and
++5.5% beside them, to Kulpa (1977), and the record was marked verified after
+only 0.948 had been found in the paper. Kulpa's diagonal weight is
+0.948 × √2 = 1.3407; 1.340 is 0.948 + 0.392 from Vossepoel and Smeulders (1982,
+Table 3); and neither paper states the two percentages. The bibliographic record
+was correct, so nothing looked wrong.
+
+- A citation is recorded twice: the cited work under `references` (its
+  bibliographic record and what the record was checked against), and each place
+  it is cited under `occurrences` (the text around it, what it is cited for,
+  and the evidence that the work supports that). A correct bibliographic record
+  does not verify an attribution; only evidence about what the work says does.
+- **Check the citing sentence claim by claim, number by number.** Each evidence
+  entry names the `claim` it supports, and every number of the citing sentence
+  other than the years, volumes and pages of the works it cites has to appear in
+  an entry. A number that is not the work's (a computation, another source) is
+  recorded as an entry saying where it comes from, and the sentence must not
+  present it as the work's. Finding the work and one matching passage verifies
+  nothing else in the sentence.
+- A verification found wrong is taken back by setting `status: unverified` with a
+  `downgraded` reason; the staged check accepts it when HEAD had that occurrence
+  verified. Never keep a wrong `verified` because the honest record would block
+  a commit.
+- An occurrence is `verified` only with evidence from the work itself (its
+  text, abstract or publisher's record) or from the documentation of software
+  that implements the method and cites the work. A blog, lecture notes or a
+  citing paper is a secondary source: such an occurrence stays `unverified`,
+  with a `note` naming the source.
+- **Never take a citation already in the code or the documents as checked.**
+  Copying one into another file means checking it first, against its source.
+- Editing the text around a citation detaches its record, so the citation has
+  to be checked again; `--add-missing` records new citations as unverified for
+  filling in. The staged check refuses a commit that raises the number of
+  unverified occurrences of a work in a file, or of unverified references, so
+  the unverified set only shrinks.
+- A Japanese document (`*.ja.md`) has no records of its own and must cite the
+  same works as its English counterpart, the same number of times. A match that
+  is not a citation goes under `ignored`, with its reason.
+
+Enforced by `.githooks/pre-commit` (`--staged`) and `tests/test_citations.py`
+(CI). Do not bypass either with `--no-verify`.
+
 ## 9. Index
 
 Where each rule is. The rules themselves are stated once, in their section.
@@ -1693,3 +1742,4 @@ Where each rule is. The rules themselves are stated once, in their section.
 | Running the tests | §8.19 |
 | Steps that change what is compared | §8.20 |
 | GUI03 statistics document | §8.21 |
+| Literature citations in `docs/` and code comments | §8.22 |

@@ -735,12 +735,11 @@ def fiber_real_end_count(stat: "FiberStats") -> Optional[int]:
 
     Notes
     -----
-    A fiber whose skeleton touches the frame away from its ends leaves the
-    scan there, so at most one of its ends starts a length that is not cut
-    short; it is counted with at most one end of its own.
-    端以外の場所でスケルトンが枠に触れるファイバーは、そこで走査範囲の外へ出る
-    ため、短く切れていない長さの起点になれる端は多くても 1 つである。自身の端は
-    多くても 1 つとして数える。
+    A fiber whose skeleton reaches the outermost row or column only at pixels
+    inside its chain, with neither end on it, is counted with at most one end
+    of its own.
+    スケルトンの鎖の途中の画素だけが最外周の行・列にあり、どちらの端も最外周に
+    ないファイバーは、自身の端を多くても 1 つとして数える。
     """
     if (stat.touches_frame is None or stat.cut_end_count is None
             or stat.frame_end_count is None):
@@ -787,20 +786,27 @@ def kaplan_meier_length_weights(
     fiber with both ends its own gives two complete observations, one with a
     single own end gives one observation cut short (right-censored) at its
     measured length, and one with no own end gives none, since nothing
-    measured on it starts at a fiber end. A cut or the frame stops an
+    measured on it starts at a fiber end. A crossing or the frame stops an
     observation independently of the fiber's length as long as the fibers
-    are spread evenly over a region larger than the scan and the crossings
-    along a fiber do not depend on its length, which is what Kaplan-Meier
-    needs. The weights are the estimate's steps, each shared among the
+    are spread evenly over a region larger than the scan with an orientation
+    that does not depend on their length, their shape measured from an end
+    (how much they bend per unit length) does not depend on their total
+    length, and the distance from an own end to the first crossing does not
+    depend on the fiber's length (as when crossings fall at the same rate per
+    unit length on short and long fibers); this is what Kaplan-Meier needs,
+    and all three are assumed, not checked on the data. The weights are the estimate's steps, each shared among the
     complete fibers at that length and scaled by half the number of
     observations, so they count fibers and pool across sources.
     自身の端の 1 つずつが、ファイバーの端から測った長さの観測の起点になる。両端
     とも自身の端であるファイバーは完全な観測を 2 つ与え、自身の端が 1 つだけの
     ファイバーは、計測した長さで打ち切られた（右側打ち切り）観測を 1 つ与える。
     自身の端の無いファイバーは、そこで測ったものがファイバーの端から始まらない
-    ため、何も与えない。ファイバーが走査範囲より広い領域に一様に散らばり、
-    ファイバーに沿った交差がその長さによらなければ、切断や枠による打ち切りは
-    ファイバーの長さと独立に起き、これが Kaplan-Meier の前提である。重みは推定の
+    ため、何も与えない。ファイバーが走査範囲より広い領域に一様に散らばって向きが
+    長さによらず、端から測った形（単位長さあたりの曲がり方）が全長によらず、自身の
+    端から最初の交差までの距離がファイバーの長さによらなければ（交差が短い
+    ファイバーにも長いファイバーにも単位長さあたり同じ頻度で現れる場合など）、交差や
+    枠による打ち切りはファイバーの長さと独立に起きる。これが Kaplan-Meier の前提で
+    あり、3 つともデータで確かめたものではなく仮定である。重みは推定の
     各段を、その長さの完全なファイバーで分け、観測数の半分を掛けたもので、
     ファイバーの本数を数えるため、ソースをまたいでまとめられる。
 

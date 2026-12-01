@@ -668,7 +668,9 @@ this section and the next.
 
 **Why the half-maximum midpoint.** The obvious alternative is the crest of each
 cross-section, but a fibril with an anisotropic cross-section turns its tallest
-edge to alternating sides as it twists. On the 5<!--m:synthetic_centerline.ribbons.anisotropic_count--> twisted ribbons of the
+edge to alternating sides as it twists; twisted cellulose nanofibrils have been
+imaged by AFM, and in AFM amplitude images the twist is observable only where
+the cross-section has distinct corners (Usov et al., 2015<!--n:citation-->, *Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->). On the 5<!--m:synthetic_centerline.ribbons.anisotropic_count--> twisted ribbons of the
 synthetic suite (rectangular sections of 4<!--n:value tried-->×2<!--n:value tried--> to 16<!--n:value tried-->×3<!--n:value tried--> nm on a straight
 axis, drawn with a 10<!--c:scripts/synthetic_suite.py::RIBBON_TIP_NM--> nm probe), the crest strayed farthest from the axis of
 the three lines measured (the default line, the quarter-height midpoint and the

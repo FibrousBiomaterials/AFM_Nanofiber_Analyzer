@@ -99,11 +99,12 @@ SCALE_UM = 1.92
 EXPECTED_SIZE_PER_PIXEL = 10.0
 
 # Corrected chain-code step weights used by convert_track_to_distance
-# (Kulpa 1977; Vossepoel & Smeulders 1982). Pinned here so an accidental
-# change to the documented constants fails these tests.
+# (orthogonal: Kulpa 1977; diagonal: Vossepoel & Smeulders 1982, Table 3).
+# Pinned here so an accidental change to the documented constants fails
+# these tests.
 # convert_track_to_distance が使う補正済みチェーンコード重み
-# (Kulpa 1977; Vossepoel & Smeulders 1982)。文書化された定数が誤って変わったら
-# テストが失敗するよう、ここに値を固定する。
+# (直交: Kulpa 1977、斜め: Vossepoel & Smeulders 1982, Table 3)。文書化された
+# 定数が誤って変わったらテストが失敗するよう、ここに値を固定する。
 STEP_ORTHOGONAL = 0.948
 STEP_DIAGONAL = 1.340
 
@@ -347,11 +348,12 @@ def test_measure_bundle_rejects_invalid_scale(measured):
 
 
 def test_convert_track_to_distance_isotropic_corrected_weights():
-    """Isotropic steps carry the Kulpa-corrected chain-code weights."""
-    # Orthogonal steps count as 0.948 * pixel size (naive weight 1 would
-    # overestimate digital curve length by ~5.5% on average).
-    # 直交ステップは 0.948 × ピクセルサイズ（素朴な重み 1 はデジタル曲線長を
-    # 平均約 5.5% 過大評価する）。
+    """Isotropic steps carry the corrected chain-code weights."""
+    # Orthogonal steps count as 0.948 * pixel size, Kulpa's factor for the
+    # 5.5% by which the naive weights (1, sqrt(2)) overestimate straight lines
+    # averaged over orientations.
+    # 直交ステップは 0.948 × ピクセルサイズ。素朴な重み (1, sqrt(2)) が直線の
+    # 長さを方位平均で 5.5% 過大評価する分に対する Kulpa の係数である。
     horizon = imp_tools.convert_track_to_distance(
         np.array([0, 1, 2, 3]), np.array([0, 0, 0, 0]), 10.0
     )

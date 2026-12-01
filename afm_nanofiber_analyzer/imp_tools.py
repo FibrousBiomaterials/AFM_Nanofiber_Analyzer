@@ -458,18 +458,24 @@ def tracking(skeleton_image: NDArray[np.uint8]) -> tuple[NDArray, NDArray]:
 
 # Corrected chain-code step weights for digital curve length estimation.
 # Summing naive weights (1 for orthogonal, sqrt(2) for diagonal steps) along
-# an 8-connected pixel chain systematically overestimates the length of the
-# underlying continuous curve: up to +8.2% for a straight line at 22.5 deg
-# and about +5.5% averaged over orientations. The corrected weights below
-# (diagonal = orthogonal * sqrt(2) to 3 decimals) make the estimate unbiased
-# on average for straight segments of uniformly distributed orientation
-# (Kulpa 1977; Vossepoel & Smeulders 1982).
+# an 8-connected pixel chain overestimates the length of a straight line at
+# angle t (0-45 deg) by the factor cos(t) + (sqrt(2) - 1) sin(t): 1.082 at
+# 22.5 deg and 1.055 averaged over orientations (computed from that factor).
+# Kulpa (1977) multiplies the naive length by pi / (8 (sqrt(2) - 1)) = 0.948,
+# a factor compensating that excess on average for uniformly distributed
+# slopes, which gives 0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407
+# per diagonal step. The diagonal weight used here, 1.340, is instead
+# 0.948 + 0.392, the coefficients Vossepoel & Smeulders (1982, Table 3) list
+# for 8-connectivity without a corner term.
 # デジタル曲線長推定のための補正済みチェーンコード重み。8 連結画素チェーンを
-# 素朴な重み (直交 1、斜め sqrt(2)) で積算すると、元の連続曲線の長さを系統的に
-# 過大評価する (22.5 度の直線で最大 +8.2%、方位平均で約 +5.5%)。下記の補正
-# 重み (斜め = 直交 × sqrt(2)、小数 3 桁精度) を使うと、方位が一様分布する
-# 直線分に対して平均的に不偏な推定になる
-# (Kulpa 1977; Vossepoel & Smeulders 1982)。
+# 素朴な重み (直交 1、斜め sqrt(2)) で積算すると、角度 t (0〜45 度) の直線の
+# 長さを cos(t) + (sqrt(2) - 1) sin(t) 倍に過大評価する。この倍率は 22.5 度で
+# 1.082、方位で平均すると 1.055 である (この式から計算した値)。Kulpa (1977) は
+# 素朴な長さに pi / (8 (sqrt(2) - 1)) = 0.948 を掛ける。傾きが一様に分布する
+# とき、この過大分を平均として補う係数であり、直交ステップ 0.948、斜めステップ
+# 0.948 × sqrt(2) = 1.3407 になる。ここで使う斜めの重み 1.340 はこれとは別に、
+# Vossepoel & Smeulders (1982, Table 3) が角の項なしの 8 連結について挙げる
+# 係数の和 0.948 + 0.392 である。
 _CHAIN_STEP_ORTHOGONAL = 0.948
 _CHAIN_STEP_DIAGONAL = 1.340
 
@@ -518,18 +524,25 @@ def convert_track_to_distance(xtrack: np.ndarray,
     Each step is then rescaled by the corrected chain-code weight for its
     type: on a square grid, orthogonal steps count as
     ``0.948 * pixel_step_size`` and diagonal steps as
-    ``1.340 * pixel_step_size``. The naive weights (1, ``sqrt(2)``) are known
-    to overestimate digital curve length by up to +8.2% (about +5.5% averaged
-    over orientations); the corrected weights remove that bias on average
-    (Kulpa 1977; Vossepoel & Smeulders 1982). The correction constants are
+    ``1.340 * pixel_step_size``. The naive weights (1, ``sqrt(2)``)
+    overestimate the length of a straight line by 8.2% at 22.5 deg and by 5.5%
+    averaged over orientations (computed from the factor
+    ``cos(t) + (sqrt(2) - 1) sin(t)``). The orthogonal weight is the factor
+    Kulpa (1977) derives to remove that excess on average for uniformly
+    distributed slopes; the diagonal weight is 0.948 + 0.392 from Vossepoel &
+    Smeulders (1982, Table 3), where Kulpa's factor gives 0.948 * sqrt(2) =
+    1.3407. The correction constants are
     derived for square grids; on anisotropic grids they are applied per step
     type as an approximation.
     各ステップはその種別に応じた補正済みチェーンコード重みで再スケールする。
     正方格子では直交ステップが ``0.948 * pixel_step_size``、斜めステップが
-    ``1.340 * pixel_step_size`` になる。素朴な重み (1, ``sqrt(2)``) はデジタル
-    曲線長を最大 +8.2% (方位平均で約 +5.5%) 過大評価することが知られており、
-    補正重みはこのバイアスを平均的に除去する
-    (Kulpa 1977; Vossepoel & Smeulders 1982)。補正定数は正方格子で導出された
+    ``1.340 * pixel_step_size`` になる。素朴な重み (1, ``sqrt(2)``) は直線の
+    長さを 22.5 度で 8.2%、方位平均で 5.5% 過大評価する (倍率
+    ``cos(t) + (sqrt(2) - 1) sin(t)`` から計算した値)。直交の重みは、傾きが一様に
+    分布するときこの過大分を平均として取り除くよう Kulpa (1977) が導いた係数
+    である。斜めの重みは Vossepoel & Smeulders (1982, Table 3) の
+    0.948 + 0.392 であり、Kulpa の係数からは 0.948 × sqrt(2) = 1.3407 になる。
+    補正定数は正方格子で導出された
     ものであり、異方性格子ではステップ種別ごとの近似として適用する。
 
     Examples

@@ -182,7 +182,8 @@ else:
 
 **Savitzky–Golay フィルタによる平滑化**
 
-Savitzky–Golay フィルタは、少しずつずらした小さな窓の中で多項式を当てはめて、
+Savitzky–Golay フィルタ（Savitzky と Golay、1964<!--n:citation-->、*Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->。
+`scipy.signal.savgol_filter`）は、少しずつずらした小さな窓の中で多項式を当てはめて、
 データをなめらかにするフィルタである。どの方式も、見積もった背景をこのフィルタで
 なめらかにする。窓の幅は `savgol_window`（既定 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 画素。1024<!--n:example--> 画素四方の画像なら、
 横幅のおよそ 3<!--x:31 / 1024 * 100--> %）、窓の中で当てはめる多項式の次数は `savgol_polyorder`（既定 1<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_polyorder-->、
@@ -989,8 +990,10 @@ return out_binary_image.astype(bool)
   置かれたかたまりでは、長方形の辺はかたまりより最大 $\sqrt{2}$ 倍短くなり、同じ形でも
   角度によって通ったり落ちたりする。
 - それ以外のかたまりは、囲む長方形の周りに 1<!--n:literal in the quoted code--> 画素の余白を付けて Canny 法（画像の縁を
-  取り出す標準的な方法）で輪郭を取り出し、Hough 変換で直線を探す。Hough 変換は、直線を
-  「原点から直線までの距離」と「直線の傾きの角度」の 2<!--n:count--> つの値で表し、考えられる
+  取り出す方法。Canny、1986<!--n:citation-->、*IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->）で
+  輪郭を取り出し、Hough 変換で直線を探す。Hough 変換は、直線を
+  「原点から直線までの距離」と「直線の傾きの角度」の 2<!--n:count--> つの値で表し（Duda と Hart の
+  表し方。1972<!--n:citation-->、*Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->）、考えられる
   直線ごとに、その上に乗る輪郭の点の数を数える方法で、この数を「投票数」と呼ぶ。
   投票数が多い直線（Hough ピーク）ほど、輪郭のうち多くの点がその直線に乗って
   いる。`h_length` より長い直線を拾い（投票数を長さとして読む方法は下で、互いに近すぎる
@@ -1159,17 +1162,19 @@ return out_binary_image
 長さ（nm）で書かれているからである。サンプリング間隔（nm/px）は、スキャンの大きさが入力
 ファイルなどに記録されているときに分かる。
 
-1. **Frangi** フィルタ（血管のような細長い構造を強調するフィルタ）を、複数の
+1. **Frangi** フィルタ（血管のような細長い構造を強調するフィルタ。Frangi ら、1998<!--n:citation-->、
+   MICCAI, *Lect. Notes Comput. Sci.* 1496<!--n:citation-->, 130–137<!--n:citation-->）を、複数の
    スケール（見る構造の太さの目安）でかける。スケールは、`ridge_min_width_nm` から
    `ridge_max_width_nm` までを画素に換算した範囲を、等比で 5<!--n:literal in the quoted code--> 通りに分けたもので
    ある。実際の長さで指定するので、1<!--n:count--> つの設定値が、どのサンプリング間隔（nm/px）のスキャンでも
    同じ大きさの構造を指す。
 2. フィルタの出力を**ヒステリシス**（高いしきい値を超えた部分と、そこから
-   低いしきい値の上でつながった部分を残す方法）で二値化する。高いしきい値は
+   低いしきい値の上でつながった部分を残す方法。Canny、1986<!--n:citation-->）で二値化する。高いしきい値は
    大津法（ヒストグラムを 2<!--n:count--> つのグループに分けたとき、2<!--n:count--> つが最もはっきり分かれる
-   位置をしきい値にする方法）、低いしきい値は三角法（ヒストグラムの山の頂点と
+   位置をしきい値にする方法。Otsu、1979<!--n:citation-->、*IEEE Trans. Syst. Man Cybern.* 9<!--n:citation-->(1<!--n:citation-->), 62–66<!--n:citation-->）、
+   低いしきい値は三角法（ヒストグラムの山の頂点と
    分布の端を直線で結び、その直線からヒストグラムがいちばん離れる位置をしきい値に
-   する方法）で決める。コードでは `skimage.filters.threshold_otsu` と
+   する方法。Zack ら、1977<!--n:citation-->、*J. Histochem. Cytochem.* 25<!--n:citation-->(7<!--n:citation-->), 741–753<!--n:citation-->）で決める。コードでは `skimage.filters.threshold_otsu` と
    `skimage.filters.threshold_triangle` を使う。
 3. すでに繊維とされた画素を**先に**除いてから、残りをつながったかたまりに分ける。
    こうすれば、すでに見つかった繊維に一点だけ触れている長い繊維も拾える。逆に、
@@ -1183,7 +1188,8 @@ return out_binary_image
    経路は、8<!--n:definition--> 連結の画素上の 2<!--n:count--> 回の最短経路探索で求める（任意の画素から
    最も遠い画素へ、そこからさらに最も遠い画素へ）。そのため、幅のある領域を細線化すると
    端の近くに生え、本数がリッジの向きで変わる横枝は数えない。経路に沿った長さは
-   Vossepoel と Smeulders（1982<!--n:citation-->）の角数え推定で、縦横の一歩を 0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL-->、斜めの一歩を
+   Vossepoel と Smeulders（1982<!--n:citation-->、*Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->), 347–364<!--n:citation-->）の
+   角数え推定で、縦横の一歩を 0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL-->、斜めの一歩を
    1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> と数え、一つ前と向きの違う一歩ごとに 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> を引く。この引き算が、軸と対角の
    間の向きの直線が作る階段を補正する。画素の数で数えると、斜めの区間はおよそ
    $\sqrt{2}$ 分の 1<!--n:definition--> に短く読まれるが、この長さではそうならない。ただし、画素から
@@ -2275,7 +2281,9 @@ for i in range(np.sum(imgcopy)):
    - 山の高さ（頂点とふもとの差）が、この繊維の断面での中央値の
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> 倍に届かない断面（信号が弱すぎる）
 
-   各点のオフセットは、Whittaker 平滑化で、トラックに沿ってなめらかにつなぐ。これは、
+   各点のオフセットは、Whittaker 平滑化（Whittaker、1922<!--n:citation-->、*Proc. Edinburgh Math. Soc.*
+   41<!--n:citation-->, 63–75<!--n:citation-->。Eilers、2003<!--n:citation-->、*Anal. Chem.* 75<!--n:citation-->(14<!--n:citation-->), 3631–3636<!--n:citation-->）で、トラックに沿って
+   なめらかにつなぐ。これは、
    測ったオフセット $y_i$ から、ならしたオフセット $z_i$ が離れることと、$z_i$ が隣り合う
    点どうしで変わることの両方を小さくする計算である。
 
@@ -2438,7 +2446,9 @@ return (pixel_size_nm(scan_size_um[1], rows)
   いちばん高い値を使う）が、既定の方式と違うことがある。
 
 断面の形が向きによって違う（異方的な）繊維は、ねじれるにつれて、断面のいちばん
-高い部分を左右交互に向ける。そのため、頂点の位置（`"crest"`）を中心線にすると、
+高い部分を左右交互に向ける。ねじれたセルロースナノファイバーは AFM で観察されており、
+AFM の振幅像でそのねじれが見えるのは断面に明確な角がある場合だけである（Usov ら、2015<!--n:citation-->、*Nat. Commun.* 6<!--n:citation-->,
+7564<!--n:citation-->）。そのため、頂点の位置（`"crest"`）を中心線にすると、
 繊維の軸から左右に揺れる。既定の方式が頂点ではなく半値の中点を使うのは、この
 ためである（[個別データでの評価](validation.ja.md) §4.2）。探針が太いと、この左右の揺れ
 （ねじれにつれて断面の高い部分が左右に移ること）は
@@ -3079,7 +3089,8 @@ GUI03、およびプランを渡された `afm_nanofiber_analyzer/measure.py` �
 ### 4.6 古い形式（1.0）のバンドルで使う折れ線の規則
 
 形式 1.0<!--n:bundle format version--> のバンドルのキンクは、スケルトントラックの上で、折れ線規則によって
-判定されている。`KinkDetector._binary_decompose_simple` が、**Douglas–Peucker** 法の
+判定されている。`KinkDetector._binary_decompose_simple` が、**Douglas–Peucker** 法
+（Douglas と Peucker、1973<!--n:citation-->、*Cartographica* 10<!--n:citation-->(2<!--n:citation-->), 112–122<!--n:citation-->）の
 考え方でトラックを折れ線に単純化する。弦（折れ線の辺）から
 `kink_decompose_px`（既定 3.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px）以上離れたトラックの点があれば、そこに頂点を
 加える。`KinkDetector._detect_kink_from_decomposed_indices` は、頂点のうち、内角

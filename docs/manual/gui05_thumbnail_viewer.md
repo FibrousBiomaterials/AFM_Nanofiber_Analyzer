@@ -89,3 +89,47 @@ With four or more bundles selected, **Open in GUI02** and **Open in GUI04** ask
 first, since each opens a window of its own.
 
 **Save Log** saves the log as a text file.
+
+## Details
+
+The gallery is drawn as the pages of the sheet it will save: the paper
+orientation and the columns and rows of a page lay out the screen as they lay
+out the sheet, with the page breaks shown. "Display" sets the size
+the pages are drawn at — fitted to the gallery's width, a whole page, or a
+percentage of the paper size — and Ctrl with the mouse wheel changes it in
+steps. Bundles appear in the order they were added, a later addition going to
+the end. Dragging a thumbnail moves it — together with the other selected
+thumbnails when it is one of several — to the gap a blue line marks, and the
+"Sort" menu puts the current gallery into name or date order once.
+
+Each thumbnail is drawn with the physical aspect ratio of its scan, so a
+rectangular scan or a scan-line-range analysis appears as the strip it is. The
+file name stands above it. Images are reduced by averaging the pixels each
+thumbnail pixel covers, because keeping every n-th pixel would drop a fiber a
+few pixels wide wherever it falls between them.
+
+Each image is colored over its own automatic range
+(`afm_nanofiber_analyzer.ui_tools.compute_auto_vrange`, computed with the bundle's skeleton),
+which shows the fibers of every image clearly but makes the colors of two
+thumbnails mean different heights. To change the range, select thumbnails and
+enter vmin / vmax; with every thumbnail selected (Ctrl+A) all images get one
+range and can be compared by color. With several selected, an entry is blank
+where their values differ, and an entry left blank keeps each image's own
+value, so one bound can be set alone. "Auto" returns the selected images to
+their automatic range.
+
+"Open in GUI02" and "Open in GUI04" open each selected bundle in Plot Profiler
+or Fiber Tracker, in a window of its own; with four or more selected the
+window asks first. "Open in GUI03" opens one Fiber Morphology Statistics window
+with every selected bundle registered in one group.
+
+Two lines under each image state its size and the heights its colors stand
+for: a scale bar aligned with the image's left edge, the longest of 1, 2 or 5
+times a power of ten within 30 % of the image width, and a color bar, a strip
+of the colormap between the two heights its ends stand for. They are drawn
+below the image rather than on it, so they cover no part of the scan. A bundle
+that records no scan size gets no scale bar. Both are shown from the start,
+and "Scale bar" and "Colorbar" turn them off. "Font Sizes…" sets the text size
+of the file name and of the labels of the two bars, in points on the saved
+sheet; a line of a cell is as tall as its font needs, and the image takes the
+height that is left.

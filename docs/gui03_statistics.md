@@ -103,7 +103,7 @@ return None if not np.isfinite(value) else value
 return None
 ```
 
-A fiber's height is the median of the height samples along its centerline
+A fiber's height is the median of the heights read along its centerline
 (`FiberStats.height_median_nm`, see [GUI04 fiber measurements](gui04_measurements.md)
 §3.3–§3.4). A fiber whose height or straightness is undefined (NaN) contributes
 no sample rather than a zero. Curvature is collected separately
@@ -289,17 +289,18 @@ $$s = \sqrt{\frac{1}{n-1}\sum_{i=1}^{n}(x_i - \bar x)^2},$$
 and is undefined (NaN) for a single value. The quartiles are those of
 `numpy.percentile` with its default method, `linear`, which NumPy's
 documentation identifies as definition 7 of Hyndman and Fan (1996):
-with the $n$ values sorted, quantile $q$ lies at position $(n-1)q$ counted from
-0, interpolated linearly between the neighbouring values.
+with the $n$ values sorted, the quantile at level $q$ lies at position $(n-1)q$
+counted from 0, interpolated linearly between the neighbouring values.
 
 **Weighted samples** (the frame corrections of §3). The mean and the standard
 deviation divide by the total weight $W = \sum_i w_i$:
 
 $$\bar x_w = \frac{1}{W}\sum_i w_i x_i, \qquad s_w = \sqrt{\frac{1}{W}\sum_i w_i (x_i - \bar x_w)^2}.$$
 
-For the quartiles, the sorted values are placed at the midpoints of the weight
-intervals they occupy, $p_i = (\sum_{j \le i} w_j - w_i/2)/W$, and quantile $q$ is
-read by linear interpolation between those positions. The results table names
+For the quartiles, the values are sorted, the $i$-th value is placed at the
+midpoint of the weight interval it occupies, $u_i = (\sum_{j \le i} w_j - w_i/2)/W$,
+and the quantile at level $q$ is read by linear interpolation between those
+points. The results table names
 which standard deviation it holds (`SD (n-1)` or `weighted SD`). The code keeps
 the two branches apart instead of passing weights of one to the weighted
 branch, because the two quantile definitions do not agree exactly.
@@ -331,7 +332,7 @@ The summary statistics are computed from every sample, also those outside the
 entered range; the log states the share of the total weight that falls outside
 the bins. Under the Kaplan-Meier estimate (§3.3) the bars are fractions of every
 fiber the estimate stands for, so they sum to less than one by the share the
-estimate could not place, and no mode is reported. GUI03 also notes when a
+estimate could not assign a length to, and no mode is reported. GUI03 also notes when a
 group has fewer than `MIN_SAMPLES_FOR_SHAPE` samples, below which the
 histogram shows no distribution shape:
 
@@ -344,7 +345,7 @@ MIN_SAMPLES_FOR_SHAPE = 8
 
 The ECDF plots, for each group, the cumulative fraction of samples (or of
 weight) at or below each value, so it needs no bin width. Under Kaplan-Meier it
-stops below one by the share the estimate could not place.
+stops below one by the share the estimate could not assign a length to.
 
 ```python
 # source: guis/GUI03_Fiber_Morphology_Statistics.py::App._draw_ecdf
@@ -375,7 +376,9 @@ measured length is a lower bound. Because a long fiber is more likely to reach
 the frame than a short one, both keeping and dropping such fibers bias the
 length distribution towards short fibers. GUI03 offers four treatments
 (`FRAME_MODES`). They apply to `contour length` only: the height, curvature and
-kinks of the part inside the scan are still measurements of that part.
+kinks of the part inside the scan are still measurements of that part. Below, an
+end of a fiber that is neither cut at a crossing nor on the frame, where the
+fiber actually ends, is called its own end.
 
 | Mode | What it does |
 |---|---|
@@ -410,24 +413,25 @@ outermost row or column of the analysis array (`FiberStats.touches_frame`). A
 bundle whose fibers do not record this test is kept unfiltered under `include`
 and left out whole under the other modes; the log names it either way. Under
 `include`, `exclude` and `Miles-Lantuejoul` the log also reports how many of the
-fibers that do not reach the frame have an end that is a cut rather than a
-fiber end (`cut_end_count`), for example at a crossing: their lengths are lower
-bounds too, which only the Kaplan-Meier estimate takes into account.
+fibers that do not reach the frame have an end cut at a crossing
+(`cut_end_count`): their lengths are lower bounds too, which only the Kaplan-Meier estimate takes into account.
 
 ### 3.2 `Miles-Lantuejoul`: weighting by the chance of fitting
 
 The mode is named after the edge correction of Miles and Lantuéjoul
-(Miles 1974): when only the objects lying wholly inside a
-sampling window are kept, each kept object is weighted by the inverse of the
-chance that an object of its extent lies wholly inside the window.
-<!-- TODO(review): Lantuéjoul's publication of this correction has not been
-identified; add the reference after checking it. -->
-GUI03 uses the skeleton track's bounding box as the extent. For an image of
-$W \times H$ pixels and a box of $w \times h$ pixels, a box that avoids the
-outermost row and column can be placed at $(W-1-w)(H-1-h)$ positions, and the
-weight is normalized so that a single pixel weighs 1:
+(Miles 1974; Lantuéjoul 1978): when only the objects lying wholly inside an
+observation window (here the scan area) are kept, each kept object is weighted
+by the inverse of the chance that an object of its extent lies wholly inside the
+window. GUI03 uses the skeleton track's bounding box as the extent. For an image
+$N_x$ pixels wide and $N_y$ high and a box $n_x$ pixels wide and $n_y$ high, a box
+that avoids the outermost row and column can be placed at
+$(N_x-1-n_x)(N_y-1-n_y)$ positions. The weight $w$ is the inverse of that count,
+normalized so that a box of a single pixel weighs 1:
 
-$$\omega = \frac{(W-2)(H-2)}{(W-1-w)(H-1-h)}.$$
+$$w = \frac{(N_x-2)(N_y-2)}{(N_x-1-n_x)(N_y-1-n_y)}.$$
+
+At the `fiber` unit, this $w$ is the weight $w_i$ of §2.1 carried by the fiber's
+value.
 
 ```python
 # source: afm_nanofiber_analyzer/measure.py::_frame_weight
@@ -459,7 +463,7 @@ carry most of a group's weight. GUI03 therefore logs, per group, the effective
 sample size of the weights (Kish 1965) and the share of the total
 weight held by the heaviest fiber:
 
-$$n_\text{eff} = \frac{\left(\sum_i \omega_i\right)^2}{\sum_i \omega_i^2}.$$
+$$n_\text{eff} = \frac{\left(\sum_i w_i\right)^2}{\sum_i w_i^2}.$$
 
 ```python
 # source: guis/GUI03_Fiber_Morphology_Statistics.py::App._run_comparison
@@ -481,8 +485,7 @@ the total weight is an estimated fiber count, not an observed one.
 The Kaplan-Meier estimator (Kaplan and Meier 1958) estimates a
 distribution from observations some of which are known only to exceed the
 value recorded (right-censored). GUI03 applies it to fiber lengths by counting
-how many of a fiber's two ends are its own, that is, neither a cut at a
-crossing nor on the frame:
+how many of a fiber's ends are its own (§3, opening):
 
 ```python
 # source: afm_nanofiber_analyzer/measure.py::fiber_real_end_count
@@ -496,13 +499,21 @@ own = min(own, 1)
 return own
 ```
 
-A fiber whose skeleton touches the frame away from its ends leaves the scan
-there, so at most one of its ends is counted as its own.
+A fiber whose skeleton reaches the outermost row or column of the scan only at
+pixels inside its chain, with neither end on it, is counted with at most one
+end of its own.
 
-Each own end starts one observation of the length, measured from a fiber end. A
-fiber with both ends its own gives two complete observations at its length; a
-fiber with one own end gives one observation censored at its measured length;
-a fiber with no own end gives none. With $d_j$ complete observations at length
+Each own end starts one observation of the length. A fiber with both ends its
+own is cut neither at the frame nor at a crossing and is imaged from end to end
+(below, a *fiber seen end to end*); it gives two complete observations at its
+length. A fiber with one own end gives one observation censored at its measured
+length; a fiber with no own end gives none. Starting one observation at each own
+end is the idea of the Kaplan-Meier estimator of Pawlas and Zikmundová (2019),
+which takes an endpoint of each segment as its reference point and uses only the
+segments whose reference point lies inside the window. That paper averages the
+estimates made with either endpoint as the reference; this software pools the
+observations of both into one estimate. Treating an end cut at a crossing as a
+censoring is outside that paper. With $d_j$ complete observations at length
 $\ell_j$ and $r_j$ observations still at risk there (every observation of
 length $\ell_j$ or longer), the estimate of the share of fibers longer than
 $\ell$ is
@@ -540,22 +551,57 @@ i = j
 return weights, max(survival, 0.0)
 ```
 
-The step at each length is shared among the fibers seen whole at that length
-and multiplied by half the number of observations, so a weight counts fibers.
-The second value returned is what is left of $\hat S$ after the longest fiber
-seen whole: the share of fibers the estimate places beyond it without knowing
-where. For example, two fibers seen whole at lengths 1 and 3 and one fiber cut
-at one end at length 2 receive the weights 1, 1.5 and 0: the cut fiber is longer
-than 2, so its share goes to the fiber seen whole beyond it.
+The number of observations (`observations`) is the total of the fibers' own
+ends. A fiber with both ends its own gives two observations and a fiber with one
+own end gives one, so half the number of observations is the number of fibers,
+counting the former as one fiber and the latter as half. The observations
+starting at either end are pooled into one estimate, so a fiber seen end to end
+is counted twice, and dividing by 2 returns the number of fibers; a fiber cut at
+one end has only the observation that starts at its end inside the image, so
+dividing by 2 makes it half a fiber. The code shares the step at each length
+among the fibers seen end to end at that length and multiplies it by half the
+number of observations, so a weight counts fibers rather than a share, and the
+weights sum to half the number of observations times the share the estimate
+assigned a length to (one minus the second value returned). The second value
+returned is what is left of $\hat S$ after the longest fiber seen end to end:
+the share of fibers known only to be longer than it, to which the estimate
+cannot assign a length.
 
-The code states the assumption the estimate rests on: a cut or the frame stops
-an observation independently of the fiber's length as long as the fibers are
-spread evenly over a region larger than the scan and the crossings along a
-fiber do not depend on its length. How the estimate fared on cut random
-segments is in [Evaluation on particular data](validation.md) §6.3.
+For example, with two fibers seen end to end at lengths 1 and 3 and one fiber
+cut at one end at length 2, there are 2 + 2 + 1 = 5 observations, half of which
+is 2.5. At length 1, 2 complete observations of the 5 end, so the step is 2/5
+and the weight 2/5 × 2.5 = 1. The censored observation at length 2 leaves the
+observations still at risk there. At length 3 both remaining observations are
+complete, so the remaining share 3/5 goes to this fiber, with the weight
+3/5 × 2.5 = 1.5. The fiber cut at one end gets the weight 0: its share, known to
+be longer than 2, goes to the longer fiber seen end to end. The weights sum to
+2.5, half the number of observations, and no share is left without a length.
+
+The estimate rests on three assumptions. First, the fibers are spread evenly
+over a region larger than the scan, with an orientation that does not depend on
+their length. Second, the shape of a fiber measured from an end, that is, how
+much it bends per unit length, does not depend on its total length. That a long
+fiber bends more in total does not violate this; the assumption fails, and the
+estimate is biased, when long fibers bend more per unit length or are aligned
+in a particular direction. Third, the distance from an own end to the first
+crossing, measured along the fiber, does not depend on the fiber's length; it
+holds, for example, when crossings fall at the same rate per unit length on
+short and long fibers. Under the three, where a crossing or the frame stops an
+observation is independent of the fiber's length. None of them was checked on
+the data. This independence does not contradict that a long fiber is more
+likely to reach the frame (§3, opening). It means that the distance from an own
+end to the frame or a crossing is set without regard to the fiber's length.
+Whether a fiber is cut depends on which is larger, that distance or the fiber's
+length: a fiber longer than the distance reaches the frame or a crossing and is
+cut, and a shorter one ends before it and is seen whole. For example, with 5 µm
+from an own end to the frame, a fiber 3 µm long is seen whole and a fiber 7 µm
+long is cut. The distance to the frame is spread the same way for every fiber,
+so the longer a fiber, the more often it is longer than this distance and is
+cut. How the estimate fared on cut random segments is in
+[Evaluation on particular data](validation.md) §6.3.
 
 GUI03 makes one estimate per group, over all of its bundles together; only the
-fibers seen whole carry a weight into the statistics:
+fibers seen end to end carry a weight into the statistics:
 
 ```python
 # source: guis/GUI03_Fiber_Morphology_Statistics.py::_apply_kaplan_meier
@@ -577,14 +623,16 @@ report["beyond"] = rest * sum(own) / 2.0
 ```
 
 The mode is offered for the `fiber` unit only: the median of one image could
-itself lie beyond what was seen whole.
+itself lie beyond the range of lengths of the fibers seen end to end.
 
 ### 3.4 Quartiles the estimate leaves undetermined
 
-When the estimate places part of the distribution beyond the longest fiber seen
-whole, a quartile can depend on where that part lies. GUI03 computes, for each
-quartile, the range it can lie in: the upper end places the unplaced share at
-infinity, the lower end just above the longest fiber seen whole.
+Under the Kaplan-Meier estimate, part of the distribution can be left beyond the
+longest fiber seen end to end without a length assigned to it, and a quartile
+can change with where that part actually lies. GUI03 computes, for each
+quartile, the range it can take: the upper end is the quartile with that part
+placed at infinity, the lower end with it placed just after the length of the
+longest fiber seen end to end.
 
 ```python
 # source: guis/GUI03_Fiber_Morphology_Statistics.py::_kaplan_meier_bounds
@@ -622,8 +670,9 @@ return stats
 
 ### 3.5 The resampling interval of the quartiles
 
-The bounds of §3.4 cover only where the unplaced share might lie; the fibers
-measured are themselves a sample. GUI03 therefore resamples each group's fibers
+The bounds of §3.4 cover only where the part without an assigned length might
+lie. The set of fibers measured is itself a chance outcome: measured again, it
+would be a different set. GUI03 therefore resamples each group's fibers
 with replacement, the bootstrap of Efron (1979), recomputes the
 estimate and its bounds `KM_RESAMPLES` times, and logs for each quartile the
 interval from the 2.5th percentile of its lower bound to the 97.5th percentile
@@ -706,14 +755,16 @@ only at the `fiber` and `image` units:
 For a pair of groups A and B with $n_A$ and $n_B$ samples:
 
 - The **Mann-Whitney U test** (Mann and Whitney 1947) uses
-  $U = R_A - n_A(n_A+1)/2$, where $R_A$ is the sum of the ranks of A's samples
-  in the pooled sample (tied values take the mean of their ranks). The two-sided
+  $U = R_A - n_A(n_A+1)/2$, where $R_A$ is the sum of the ranks of A's values
+  among the pooled values (tied values take the mean of their ranks). The two-sided
   statistic is $|U - n_A n_B/2|$. It responds to one group tending to lie above
   the other.
-- The **two-sample Kolmogorov-Smirnov test** (Smirnov 1948) uses
-  $D = \max_x |F_A(x) - F_B(x)|$, the largest gap between the two empirical
-  distribution functions. It responds to any difference in shape, including two
-  groups with the same median and different spread.
+- The **Kolmogorov-Smirnov test comparing two groups** (Smirnov 1939; its table
+  reprinted in Smirnov 1948) uses
+  $D = \max_x |F_A(x) - F_B(x)|$, the largest absolute gap between the two
+  empirical distribution functions. It responds to any difference between the
+  distributions, including two groups with the same median and different
+  spread.
 
 In the first two ways of computing a p-value (§4.3), both statistics are
 computed on an integer scale, $2|U - n_A n_B/2|$ and $n_A n_B D$, so equal
@@ -739,10 +790,12 @@ return u_stat, d_stat
 
 GUI03 takes the Mann-Whitney U test as the primary test: the comparison table
 shows its p-value after the correction of §4.4, with the uncorrected value in
-parentheses, and shows the KS p-value uncorrected, as a reference for a
-difference in shape. Reading whichever of the
-two came out smaller would test each pair twice, which the correction of §4.4
-does not cover. The note under the comparison table says so
+parentheses. The KS p-value is a reference, and only the primary test is what a
+conclusion rests on, so the comparison table on the screen shows the KS p-value
+uncorrected. Its corrected value is computed too, by the procedure of §4.4, and
+the CSV export holds both (the columns `KS p` and `KS p (Holm)`). A user who
+takes whichever of Mann-Whitney and KS came out smaller tests each pair twice,
+which the correction of §4.4 does not cover. The note under the comparison table says so
 (`_primary_test_note`).
 
 ### 4.3 How a p-value is computed
@@ -785,7 +838,8 @@ ks_p = float(ks_2samp(a, b).pvalue)
    $\binom{n_A+n_B}{n_A}$, every split is formed and the p-value is the share
    of splits whose statistic is at least as extreme as the observed one. This
    is the permutation distribution of each statistic given the values observed,
-   so it is exact with tied values too. Two groups of 9 make 48,620
+   an exact discrete null distribution (Phipson and Smyth 2010), so it is exact
+   with tied values too. Two groups of 9 make 48,620
    arrangements and are counted; two groups of 10 make 184,756 and are not.
 
    ```python
@@ -805,7 +859,8 @@ ks_p = float(ks_2samp(a, b).pvalue)
    `_SAMPLED_MAX_VALUES` values is tested on `_SAMPLED_SPLITS` random splits
    drawn with the fixed seed `_SAMPLED_SEED`. The observed split counts as one
    of them, so the p-value is $(1+k)/(1+N)$ for $k$ splits at least as extreme
-   among $N$, never 0 and never below $1/(1+N)$.
+   among $N$, never 0 and never below $1/(1+N)$; a p-value read from randomly
+   drawn permutations should never be zero (Phipson and Smyth 2010).
 
    ```python
    # source: afm_nanofiber_analyzer/group_compare.py::_sampled_pvalues
@@ -835,8 +890,8 @@ three can reach (§4.6).
 
 ### 4.4 Correcting for many pairs: Holm
 
-Comparing $k$ groups makes $k(k-1)/2$ pairs. Each p-value is corrected across
-all pairs of the run, separately for each test, by the step-down procedure of
+Comparing $k$ groups makes $k(k-1)/2$ pairs. The Mann-Whitney and the KS
+p-values are corrected across all pairs of the run, separately for each test, by the step-down procedure of
 Holm (1979). With the $m$ p-values sorted,
 $p_{(1)} \le \dots \le p_{(m)}$, the corrected values are
 
@@ -924,8 +979,8 @@ return MAGNITUDE_LARGE
 
 With few samples, two groups that do not overlap at all still cannot reach a
 small p-value. Each tested pair records the smallest p-value either test returns
-at its sample sizes, found by running the tests on two separated samples
-without tied values:
+at its sample sizes, found by running the tests on two sets of values that hold
+no equal values and do not overlap:
 
 ```python
 # source: afm_nanofiber_analyzer/group_compare.py::_min_attainable_p
@@ -999,22 +1054,34 @@ the fingerprints:
 - Efron, B. (1979). Bootstrap methods: Another look at the jackknife. *The
   Annals of Statistics*, 7(1), 1–26. doi:10.1214/aos/1176344552
 - Holm, S. (1979). A simple sequentially rejective multiple test procedure.
-  *Scandinavian Journal of Statistics*, 6(2), 65–70.
+  *Scandinavian Journal of Statistics*, 6, 65–70.
 - Hyndman, R. J., & Fan, Y. (1996). Sample quantiles in statistical packages.
   *The American Statistician*, 50(4), 361–365.
   doi:10.1080/00031305.1996.10473566
 - Kaplan, E. L., & Meier, P. (1958). Nonparametric estimation from incomplete
   observations. *Journal of the American Statistical Association*, 53(282),
-  457–481. doi:10.1080/01621459.1958.10501452
+  457–481. https://www.jstor.org/stable/2281868
 - Kish, L. (1965). *Survey Sampling*. Wiley.
+- Lantuéjoul, C. (1978). Computation of the histograms of the number of edges
+  and neighbours of cells in a tessellation. In *Geometrical Probability and
+  Biological Structures: Buffon's 200th Anniversary* (Lecture Notes in
+  Biomathematics, pp. 323–329). Springer. doi:10.1007/978-3-642-93089-8_27
 - Mann, H. B., & Whitney, D. R. (1947). On a test of whether one of two random
   variables is stochastically larger than the other. *The Annals of
   Mathematical Statistics*, 18(1), 50–60. doi:10.1214/aoms/1177730491
 - Miles, R. E. (1974). On the elimination of edge effects in planar sampling.
   In E. F. Harding & D. G. Kendall (Eds.), *Stochastic Geometry*
   (pp. 228–247). Wiley.
-  <!-- TODO(review): the page range was taken from citing works, which also
-  give 227–247 and 229–247; check it against the volume. -->
+  <!-- TODO(review): the first page, 228, is the one Lantuéjoul (1978) gives
+  in its reference list; the last page, 247, comes from citing works, some of
+  which give 227 or 229 as the first; check the range against the volume. -->
+- Pawlas, Z., & Zikmundová, M. (2019). A comparison of nonparametric estimators
+  for length distribution in line segment processes. *Image Analysis &
+  Stereology*, 38(2), 121–130. doi:10.5566/ias.1889
+- Phipson, B., & Smyth, G. K. (2010). Permutation p-values should never be
+  zero: Calculating exact p-values when permutations are randomly drawn.
+  *Statistical Applications in Genetics and Molecular Biology*, 9(1), Article
+  39. doi:10.2202/1544-6115.1585
 - Romano, J., Kromrey, J. D., Coraggio, J., & Skowronek, J. (2006). Appropriate
   statistics for ordinal level data: Should we really be using t-test and
   Cohen's d for evaluating group differences on the NSSE and other surveys?
@@ -1022,6 +1089,9 @@ the fingerprints:
   Institutional Research, Cocoa Beach, Florida.
   <!-- TODO(review): this entry follows citing works; the paper itself was not
   consulted. -->
+- Smirnov, N. (1939). On the estimation of the discrepancy between empirical
+  curves of distribution for two independent samples. *Bulletin Mathématique
+  de l'Université de Moscou*, 2(2).
 - Smirnov, N. (1948). Table for estimating the goodness of fit of empirical
   distributions. *The Annals of Mathematical Statistics*, 19(2), 279–281.
   doi:10.1214/aoms/1177730256

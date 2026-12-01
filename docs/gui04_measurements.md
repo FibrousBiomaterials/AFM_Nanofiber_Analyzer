@@ -391,45 +391,21 @@ if not np.isfinite(width) or width <= 0.0:
 return max(width, _MIN_WIDTH_PX), single_frac
 ```
 
-Step by step:
-
-1. At each skeleton point the normal comes from a centered difference over ±3
-   points of the skeleton track. A height profile is sampled along it every 0.25 px, out to
-   ±12 px at first (step 5), by bilinear interpolation.
-2. Each profile has its own base, the 10th percentile of its samples, so a fiber
-   on a residual background slope is measured against its local base. The level
-   is halfway between that base and the fiber's own crest: the maximum reached
-   by climbing uphill from the skeleton point to the first maximum
-   (`_climb_to_maximum`, §2.3), not the highest sample of the profile, so a
-   taller fiber elsewhere within the ±12 px does not set the level as long as
-   the fiber has a maximum of its own. A faint fiber that is only a shoulder on
-   a taller fiber's flank climbs to the taller fiber's maximum. A bundle of
-   format 1.1 to 1.3 is read with the profile's highest sample
-   (`centerline.WIDTH_PEAK_GLOBAL`), the maximum its format reads the width
-   from (§1.2).
-3. The run above that level is grown outward from the skeleton point. It stops
-   where the profile first drops below the level, so a second fiber further
-   along the normal cannot widen it, provided the profile between them falls
-   below the level; a fiber so close that it does not is included in the run.
-   A run that reaches the end of the search range never came back down and is
-   not used. For a bundle of format 1.4, a skeleton point that lies below the
-   level itself is not used either: it is on the flank, not on the fiber. The
-   run is grown from the point's neighbours, so it would not be this fiber's
-   width; it can be empty, a width of 0 that pulls the median down.
-4. W is the **median** over the usable points. A width is a property of the
-   fiber, so one value is used along the whole fiber.
-5. If the range read is shorter than 1.25 W, the profiles are read again over
-   2 W (at most 96 px) and steps 2–4 repeated. The base is the 10th percentile
-   of the profile, which lies on the background only while the range reaches
-   well beyond the fiber; a fiber spread over many pixels, as at a fine pixel
-   size, would otherwise take its base on its own skirt and read narrow. The
-   longer reading is kept only if, in at least half the usable sections, the
-   run holds a single crest: from the crest outward the profile never rises
-   again by more than 0.1 of the crest's height above the base. A longer range
-   also lowers the base beside a neighbouring fiber, whose crest the run could
-   then take in; when that is what happened, the reading at the shorter range
-   is kept. A bundle of format 1.4 or older is read over the fixed ±12 px, as it
-   was judged (§1.2).
+What these steps measure, and why the width is read this way, is explained in
+[Analysis algorithms](algorithms.md) §4.2, step 1. In the code, the normal comes
+from `_unit_tangents` over ±3 points of the skeleton track; `offsets` samples
+each profile every 0.25 px out to `search`; `base` is the 10th percentile of
+each profile and `top` the maximum `_climb_to_maximum` climbs to (§2.3); the run
+above `level` is grown outward from the skeleton point; and W is the median of
+the runs over the `usable` points. A run that reaches the end of the range is
+not usable, and when `top` comes from the climb, neither is a skeleton point
+that lies below `level` (`usable &= above[:, centre]`): its run is grown from
+its neighbours and would not be this fiber's width. The `while` loop reads the
+profiles again over 2 W (at most 96 px) while the range is shorter than
+1.25 W, and keeps the longer reading only while at least half the usable
+sections hold a single crest (`single`). A bundle of format 1.1 to 1.3 is read
+with the profile's highest sample (`centerline.WIDTH_PEAK_GLOBAL`), and one of
+format 1.4 or older over the fixed ±12 px, as each was judged (§1.2).
 
 If fewer than half the points are usable, or the median is zero or not finite,
 `FALLBACK_WIDTH_PX` (8 px) is used instead. A fiber measured narrower than
@@ -619,7 +595,9 @@ reliable = weight > 0.0
 ```
 
 The offsets are then joined along the skeleton track by a weighted first-order
-Whittaker smoother, in which unreliable points have zero weight:
+Whittaker smoother (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75;
+Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636), in which unreliable points have
+zero weight:
 
 $$
 \min_z \; \sum_i w_i\,(z_i - \text{offset}_i)^2 \;+\; \lambda \sum_i (z_{i+1} - z_i)^2,
@@ -728,8 +706,11 @@ def length(self) -> float:
 On the skeleton track of an older bundle, and on the `skeleton_pixels`
 centerline (§2.8), which is the same pixel chain,
 `imp_tools.convert_track_to_distance` is used instead. Its corrected chain-code
-weights remove the length overestimate of an 8-connected pixel chain, which a
-sub-pixel centerline does not have.
+weights, 0.948 per orthogonal step (Kulpa, 1977, *Comput. Graph. Image Process.*
+6(5), 434–451) and 1.340 per diagonal step (Vossepoel and Smeulders, 1982,
+*Comput. Graph. Image Process.* 20(4), 347–364, Table 3), remove on average the
+length overestimate of an 8-connected pixel chain, which a sub-pixel centerline
+does not have.
 
 ### 2.8 Other centerlines an analysis can be run on
 

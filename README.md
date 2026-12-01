@@ -21,6 +21,30 @@ provide the fiber-centric skeleton tracing, kink detection, and grouped
 statistical comparison of nanofiber heights that this workflow targets; AFM Nanofiber Analyzer fills
 that gap with a documented, reproducible pipeline and a stable data format.
 
+## For reviewers
+
+The repository holds more documentation than a review needs. The items of a
+software review are found here:
+
+- **Paper:** [paper.md](paper.md), with its references in
+  [paper.bib](paper.bib) and its AI usage disclosure.
+- **Installation:** [Installation and Usage](#installation-and-usage).
+- **Example usage:** the notebook
+  [docs/manual/notebooks/quickstart.ipynb](docs/manual/notebooks/quickstart.ipynb)
+  and the user manual [docs/manual/overview.md](docs/manual/overview.md).
+- **Functionality:** [GUI Tools](#gui-tools) and
+  [Analysis Pipeline](#analysis-pipeline), which includes the command line.
+- **Automated tests:** [Running tests](#running-tests).
+- **Community guidelines:** [CONTRIBUTING.md](CONTRIBUTING.md) and
+  [Getting Help and Support](#getting-help-and-support).
+
+The documents that explain the algorithms
+([docs/algorithms.md](docs/algorithms.md),
+[docs/gui04_measurements.md](docs/gui04_measurements.md),
+[docs/gui03_statistics.md](docs/gui03_statistics.md)) and the evaluation on
+test data ([docs/validation.md](docs/validation.md)) are references for checking
+a number against the code that computes it; they need not be read in full.
+
 ## Demo
 
 ![The four GUI plugins: (a) Image Preprocessor, (b) Plot Profiler, (c) Fiber Morphology Statistics, and (d) Fiber Tracker.](figures/guis.png)
@@ -315,12 +339,8 @@ names a bundle after its input less only the last extension, so a plain
 scans are added. The table shows each file's outcome and the Gwyddion module
 that read it. "Open in GUI01" opens the folder in Image Preprocessor, which
 lists every `.txt` and `.gwy` file directly inside it; it is unavailable while
-no folder is selected and while a conversion runs.
-
-A converted file is kept only when it contains a channel with a length unit:
-Gwyddion also opens ordinary images such as PNG screenshots, which would
-otherwise be analyzed as height maps. The converter is the optional `convert`
-dependency (see Dependencies); `cli.py convert` runs the same conversion.
+no folder is selected and while a conversion runs. The manual page is
+[docs/manual/gui00_format_converter.md](docs/manual/gui00_format_converter.md).
 
 ### Image Preprocessor — `guis/GUI01_Image_Preprocessor.py`
 
@@ -334,62 +354,7 @@ by editing the X/Y cells in the file table — including paste from a spreadshee
 — via the batch scale fields, or from a CSV manifest), stored in the bundle for
 reproducible length measurements.
 
-Selecting a folder also screens every scan for feedback glitches: a lost
-feedback loop displaces whole scan lines, and several analysis steps derive a
-threshold from a statistic over the whole image, so one glitch band can
-suppress detection across the rest of the field. The stripe-noise-rate column shows
-the percentage of scan lines affected, the log lists the glitch-free scan-line
-ranges, and those lines are shaded on the Original preview panel. The screening
-is a diagnostic only — it changes nothing the pipeline computes.
-
-When a scan is only partly usable, the scan-line-range column analyzes just the
-ranges you enter (`473-696,709-842`); "Split by stripe noise" fills it from the
-screening and "Undo split" collapses the entries back.
-Each range becomes its own entry and its own `.b2z`, and is analyzed as its own
-image, which is the point: the stages take thresholds from statistics over the
-whole array, so excluding the disturbed lines changes what the rest is compared
-against. The recorded scan size is scaled to the range, so a fiber measures the
-same whether or not the scan was cropped. The CLI equivalent is
-`cli.py process --rows`.
-
-After each file, the log warns when the background calibration may have
-lowered fiber heights, and names the setting to analyze again with
-(`cli.py process` prints the same warning). Every length the background methods
-use is fixed in pixels, so a scan whose fibers span many pixels — a small scan
-area at a fine pixel size — can lose fiber height to the background. The
-warning compares the analysis with the limits each method was checked to:
-for `tophat`, a `tophat_se_size` below 2.5 times the fibers' apparent width; for
-`trendfill` and `spline1d`, fiber flanks that step little against the noise, or
-an apparent width above 19 px. It also measures, on the fibers the analysis
-found, how much of their relief went into the subtracted background compared
-with the background just beside them, and warns at a tenth or more; when no
-fiber width could be measured, it says that the background could not be
-checked, because a calibration that removed the fibers leaves exactly that.
-For such scans choose `tophat` with `tophat_se_size` about three times the
-apparent width. `tophat` removes less of the height steps between scan lines
-than `trendfill`, so horizontal stripes of the raw scan may remain (§1.11 of the
-evaluation document). How the limits were set, on zoomed copies of the bundled scans,
-is in [Evaluation on particular data](docs/validation.md) §1.8, and how both
-kinds of warning fared in §1.10.
-
-The log also warns when the typical fiber height (the median calibrated height
-under the skeleton) is less than 20 times the pixel noise of the calibrated
-background. A fiber's height is the crest of each cross-section, the largest of
-the samples near its top, so noise lifts it, and noise can make the apparent
-width of a wide fiber read narrow (Known Limitations below); such a scan should
-be measured again with less noise against the fibers. How the limit was set, on
-synthetic fibers, is in §4.15–§4.17 of the evaluation document.
-
-The results open in the measuring tools without choosing the files again.
-"Open in GUI02", "Open in GUI04" and "Open in GUI06", above the preview, open
-the bundle the preview shows in Plot Profiler, Fiber Tracker or Bundle Editor.
-At the head of the file list, "Analyze in GUI03" opens Fiber Morphology
-Statistics with every bundle directly inside the folder registered in its first
-group, where bundles to compare with are added, and "Open in GUI05" shows those
-bundles in Thumbnail Viewer. Each
-press opens a new window. The five buttons are unavailable while an analysis
-runs, the two at the head of the list while no file in the folder has been
-analyzed, and the three preview ones while the preview shows no image.
+The full description is in the Details section of [docs/manual/gui01_image_preprocessor.md](docs/manual/gui01_image_preprocessor.md#details).
 
 ### Plot Profiler — `guis/GUI02_PlotProfiler.py`
 
@@ -404,7 +369,8 @@ pixel values, never values interpolated between pixels. The line width is an
 odd number of pixels, so one sample lies on the line and the others whole pixels
 to either side; with a line width above one, the samples across the line are
 combined by the selected aggregation (max, min, or mean), leaving out the
-samples that lie beyond the image edge.
+samples that lie beyond the image edge. The manual page is
+[docs/manual/gui02_plot_profiler.md](docs/manual/gui02_plot_profiler.md).
 
 ### Fiber Morphology Statistics — `guis/GUI03_Fiber_Morphology_Statistics.py`
 
@@ -428,220 +394,7 @@ fragments, and the log reports how many bundles in each group carried those
 settings. Connection settings are per bundle, so a group can be curated one
 bundle at a time; the count is what makes a partially curated group visible.
 
-The quantity selector offers `height`, `contour length`, `straightness`,
-`curvature`, and `kink density` (kinks per micrometer of contour). All of them but `height` per `pixel` come from the same per-fiber
-measurement `cli.py measure` and the Fiber Tracker use. `height` per `pixel`
-reads the skeleton pixels without tracing (see below), so it is the one
-combination that works on a bundle with no recorded scan size; the rest need
-the scan size to turn track steps into nanometers.
-
-The log warns when one group pools bundles whose length floors differ, as
-bundles of different resolution (the length of one pixel, nm/px) or analysis
-settings do. Binarization
-removes components shorter than `h_length` pixels in every direction and those
-of `area_min` pixels or fewer, so the shortest fiber that remains grows with the
-pixel size, and a coarse scan contains none of the short fibers a fine scan
-keeps (`measure.length_floor_nm`; see
-[Evaluation on particular data](docs/validation.md) §2.8). Such a group's
-distribution mixes imaging conditions. No fiber is left out for it, and groups
-are not compared for it, because each specimen may be imaged at the resolution
-its fibers need. `height` per `pixel` measures no fiber length and is not
-checked. Kinks are counted at the threshold each
-bundle was analyzed with, and the log warns when the compared bundles differ;
-to compare them on one rule, analyze them again at one `kinkangle_deg`.
-
-Every quantity here describes the shape of an individual fiber. Coverage-type
-quantities are deliberately absent: the specimen is a dispersion drop-cast onto
-the substrate and dried, so how densely it covers the scan is set by the
-dilution, the drop volume, and where in the dried droplet the scan was taken,
-not by the material.
-
-Every fiber is measured along its **centerline**: the skeleton decides which
-pixels form one fiber, and each skeleton point is then moved to the midpoint of
-the fiber's height cross-section at half its maximum (see
-`docs/algorithms.md`, §4.2). Contour length is the Euclidean length of that
-line, and the heights are read along it. A bundle analyzed before format 1.1 is
-measured along its skeleton track until it is re-analyzed, and the log says so.
-
-The centerline is an analysis parameter, `centerline_method` (GUI01's
-Kinkdetector group, or `cli.py process --centerline`). The default, `half_max_025w`,
-is the line described above. Seven alternatives compared while choosing it can
-be selected to check that choice on your own images: the half-maximum line
-smoothed over half a width (`half_max_05w`), the skeleton pixels themselves
-(`skeleton_pixels`), the skeleton smoothed over 0.5 or 1 apparent width
-(`smoothed_skeleton_05w`, `smoothed_skeleton_1w`), the quarter-maximum midpoint
-(`quarter_max`), the height-weighted centroid (`centroid`), and the section
-crest (`crest`). Kinks are judged on the chosen line and every measurement reads
-it, so results from different lines are not comparable; the bundle records the
-line, GUI04 names a non-default one when it opens the bundle, and GUI03 names
-the lines of each group whenever one is not the default and warns when the
-compared bundles were analyzed on different lines; the between-group test
-still runs. How each line is
-placed is in `docs/algorithms.md` §4.2 and `docs/gui04_measurements.md` §2.8,
-and what it did worse than the default in the comparison is in
-`docs/validation.md` §4.3.
-
-`straightness` divides the Euclidean distance between a fiber's two ends by its
-contour length. A straight fiber reads 1.0 up to the small lateral noise of the
-line (0.9994 on a synthetic straight fiber). On a bundle older than format 1.1
-it divides the length of a digitised straight line between the endpoints by the
-contour length, both measured with the same corrected chain-code metric, which
-puts a straight skeleton track at exactly 1.0.
-
-`curvature` is the mean turning rate along a fiber, measured over an arc window
-set by the "Curvature window" entry. The window is not optional: over a few pixels the
-turning angle is set by the line's own lateral noise rather than by the fiber's
-shape, most of all on the skeleton track, whose steps are orthogonal or
-diagonal only. How closely each window recovers the curvature of synthetic
-arcs is in [Evaluation on particular data](docs/validation.md) §4.22.
-Raising the window smooths the estimate but drops
-every fiber shorter than it, so the log reports how many fibers that excluded.
-
-`contour length` has one more setting, "Fibers at frame". A
-fiber that reaches the edge of the scan continues outside it, so its measured
-length is only a lower bound, while its height, curvature and kinks remain valid
-for the part inside; the setting therefore applies to length only. `include`
-(the default) aggregates every fiber, and the figure, the log and the statistics
-CSV report what share of each group's fibers reach the frame; `exclude` leaves
-out the fibers whose skeleton reaches the outermost row or column. Excluding them
-alone biases the distribution toward short fibers, because a long fiber is more
-likely to reach the frame. Under either setting the shift depends on how long the
-fibers are against the scan, so the log warns when the bundles compared under
-`include` or `exclude` differ in scan size by more than 1 %. `Miles-Lantuejoul`
-reduces the bias: it also weights each remaining fiber by the
-inverse of its chance of fitting inside the frame —
-(W − 2)(H − 2) / ((W − 1 − w)(H − 1 − h)) for a W × H pixel image and a w × h
-skeleton bounding box. The weights have no upper bound — a fiber whose box
-nearly fills the frame weighs many fibers — so the log and the figure report the
-effective sample size (Σw)²/Σw² and the log the share of the total weight the
-heaviest fiber carries. Weighted fiber samples are not tested between groups,
-because Mann-Whitney U and KS take no weights; at the `image` unit
-each sample is the weighted median of one scan, an unweighted value,
-so that unit is tested with the correction in place. The weights restore only
-lengths that were seen: a length approaching the scan size fits inside the frame
-at few orientations or none, so the distribution still reads short there. The
-correction covers the frame only: a
-fragment cut at a crossing is still counted as a whole fiber, and the log
-reports how many of the remaining lengths are such lower bounds.
-
-`Kaplan-Meier` also takes in the fibers cut at a crossing. It estimates the
-distribution of fiber lengths from every fiber with an end of its own
-(`afm_nanofiber_analyzer.measure.kaplan_meier_length_weights`): a fiber whose two ends are both its
-own — neither cut at a crossing nor on the frame — is a length seen whole, one
-with a single end of its own is known only to be at least as long as measured
-and enters as a censored observation, and one with neither is not used. The
-figure shows the fibers seen whole, weighted by the estimate, and the log says
-how many fibers of each kind there were and what share of the distribution lies
-beyond the longest fiber seen whole, where it cannot be estimated. On straight
-segments scattered at random and cut at crossings and at the scan border, the
-estimate recovered the quartiles and the 90th percentile of the true length
-distribution within 2 %, while the fibers seen whole alone read up to 30 % short
-([Evaluation on particular data](docs/validation.md) §6.3). The estimate assumes
-that where a fiber is cut does not depend on its length; in that simulation the
-segments were spread evenly over a region larger than the scan and the
-crossings fell along each segment at random. It is computed per group
-and offered for the `fiber` unit only, because the median of one scan
-can itself lie beyond what was seen whole. The part of the distribution
-beyond the longest fiber seen whole is never filled in. A median or quartile
-that falls there is shown, instead of a number, as
-"> the longest fiber seen whole". The log and the statistics CSV also give a
-95 % interval for each quartile from resampling the fibers,
-which covers the sampling of the fibers as well. The mean, standard deviation
-and mode are left blank because they depend on the unplaced part, the
-histogram bars and the ECDF fall short of one by its share, and the figure
-states the share.
-
-A separate aggregation-unit selector decides what counts as one sample:
-`pixel` (one skeleton pixel), `fiber` (one fiber, using
-the median within that fiber for height), or `image` (one scan). An `image` sample
-pools the fibers of that scan: the median of their values, and its total kink
-count divided by the total judged length for `kink density`. Kink density is
-offered at `image` only: one fiber's density takes the values 0, 1/L, 2/L... of
-its judged length L, so a per-fiber distribution is shaped by the fragment
-lengths rather than by the fibers, and the rate a specimen has is the pooled
-kinks over the pooled judged length, with the scan as the replicate. It is
-pooled rather than taken as a median of per-fiber densities, because when more
-than half of an image's fibers carry no kink that median is 0 whatever the
-others do. GUI03 does not compare kink angles; the Fiber Tracker shows each
-fiber's kinks and the fiber CSV exports their angles. This distinction
-is reported, not just applied: pooled skeleton pixels are not independent
-observations — a long fiber contributes more pixels than a short one — so
-the statistics table and the figure annotation give the sample count broken
-down into samples, fibers, and images.
-
-`height` per `pixel` reads the calibrated image at the skeleton pixels without
-tracing fibers, so it is the one combination that works on a bundle with no
-recorded scan size. It leaves out the pixels where fibers cross or branch: the
-3×3 square cleared around each branch point, and the skeleton closer to it than
-one apparent width (the median the analysis recorded), where the other fiber's
-skirt still raises the height. Every pixel counts once, so a scan sampled at a
-finer pixel size contributes more pixels per micrometer of fiber; the log warns
-when one group pools bundles of different pixel sizes.
-
-The plot selector offers `histogram`, `ECDF`, and `box`. The ECDF places every
-group on one axes without a bin width to choose, so a difference cannot be made
-to appear or disappear by rebinning; the box summarises each group from the same
-quartiles the table reports, weighted ones included, which Matplotlib's own
-boxplot cannot compute.
-
-The statistics table and the comparison table are shown in a separate window,
-opened with the "Statistics" button to the right of "Save Values". Creating the
-plot again while the window is open refreshes its contents, and the
-statistics and the comparison are saved from that window.
-
-Below the statistics table, a comparison table tests every pair of groups with
-a two-sided Mann-Whitney U test, Holm-corrected across all pairs, and reports
-Cliff's delta as an effect size that does not grow with sample size. Mann-Whitney
-U is the primary test. A two-sample Kolmogorov-Smirnov p-value is shown beside it
-uncorrected, as a reference for differences in the shape of the distribution,
-because reading whichever of the two came out smaller would test each pair
-twice; the comparison CSV also holds its Holm-corrected value. The correction
-covers one quantity at a time, so testing several quantities is a further
-multiple comparison, left to the reader, and a note under the table says so.
-Under `include` and `exclude` the same note says that a length comparison also
-holds a difference in frame bias: the frame shortens long fibers more, even at
-one scan size. The tests are offered only for the `fiber`
-and `image` units: skeleton pixels and
-several kinks from one fiber are not independent observations, so a p-value
-over them would measure how finely the images were sampled rather than whether
-the specimens differ. The two testable units differ in what they count as
-independent. `fiber` counts the fibers of one image as independent samples, so
-its p-value shrinks with the number of fibers, and a note under the table
-says so. `image` takes one sample per scan, so the comparison allows for the
-difference between places on a specimen; a group then needs at least three scans to be
-tested. Three is the fewest at which a p-value is computed, not the fewest at
-which one can be significant: two groups of three scans that do not overlap
-at all and hold no equal values give p = 0.10, and two groups of four give
-p = 0.029. A note under the
-table names every pair too small to reach p < 0.05. For `kink density`, kinks
-judged at different thresholds are different definitions of a kink, so the log
-warns when the compared bundles differ in it and the test still runs; entering
-a kink threshold applies one to every bundle. The table shows each group's median
-apparent width W (the scale its kinks were judged at, also in the statistics
-CSV), the log gives each group's median pixel noise, and it warns when the
-bundles differ in pixel size or format or when a bundle's fibers stand below the
-noise limit of the analysis warning. When a pair's values can
-be split between the two groups in at most 100,000 ways, both p-values are
-computed by counting every split, which stays exact when values are tied, so
-two groups of three still cannot get below p = 0.10. A larger pair with equal
-values and at most 5,000 values is tested on 20,000 random splits with a fixed
-seed, so its p-value cannot read below 1 in 20,001. Any other pair uses scipy's
-Mann-Whitney U with a tie correction and its two-sample KS test, whose p-value is
-conservative when values are equal.
-
-Each group reports median and interquartile range alongside mean, standard
-deviation, and mode, because fiber morphology distributions are right-skewed
-and the mode moves with the histogram bin width. The standard deviation of an
-unweighted sample is the sample standard deviation (divided by n − 1, blank for
-a single sample); a weighted one (`Miles-Lantuejoul` or
-`Kaplan-Meier` per fiber) is divided by the total weight. The table heading and the `std definition`
-column of the statistics CSV say which. Samples outside the plotted
-range are reported in the log as a percentage rather than dropped silently;
-the summary statistics always describe the whole sample. A group with fewer
-than eight samples is flagged as one whose histogram shape cannot be read —
-the normal situation for `image`, where a group holds as many
-samples as it holds scans, and where the table's median and IQR are
-the output to read.
+The full description is in the Details section of [docs/manual/gui03_fiber_morphology_statistics.md](docs/manual/gui03_fiber_morphology_statistics.md#details).
 
 ### Fiber Tracker — `guis/GUI04_Tracking_fiber.py`
 
@@ -652,160 +405,7 @@ rebuild tracked `Fiber` objects, inspect individual fibers, export plots, and
 export fiber statistics to CSV. One bundle is open at a time, and the window
 title names it.
 
-The fiber table lists length, median, maximum and 90th-percentile height,
-`straightness`, `curvature`, endpoint and kink counts, `kink density`, the
-number of bends measured but not judged (`unjudged`), the apparent width `W`
-the kink rule was scaled by, and the fraction of the fiber's line that was
-actually located on the fiber (`reliable`), for each fiber. Those values are
-the same ones GUI03 histograms, computed by the same `afm_nanofiber_analyzer.measure` functions
-and shown here beside the fiber they describe, because a pooled distribution
-gives no way to tell whether an individual value is right. Select a row and
-the overview highlights that fiber, so a number can be read against the shape
-it came from. The table scrolls horizontally, which keeps every column
-reachable without squeezing the overview. A `≥` in front of a length marks a
-lower bound: the fiber reaches the frame, or has an end cut at a crossing or by
-the height filter, so it continues past what was measured.
-
-Heights are the crest of each height cross-section, not the image read at the
-line, and the median, maximum and 90th percentile leave out the last width of
-an end that is a cut at a crossing rather than a fiber end, and any bridge the
-fiber connector interpolated; the height profile draws those samples dashed.
-`kink density` divides by the judged length — the contour less 1.5 widths at
-each end, where the kink rule judges nothing — so a fiber too short to judge
-shows a blank cell rather than 0. A blank `W` cell means the fiber's sections
-gave no usable width and the fixed fallback was used; the log says how many.
-
-Kink angles have no column. A cell holds one number, but the kinks along a
-fiber are distinct defect events rather than repeated measurements of a single
-fiber property the way height pixels are, so a per-fiber summary of them
-describes no property of the fiber — and for most fibers it would degenerate,
-since a fiber usually carries zero or one kink. The individual angles are
-exported in full by the CSV, in the `kink_angles_deg` column.
-
-A curvature cell can be blank: a fiber shorter than the curvature window has no
-curvature, and showing 0 would read as perfectly straight. A kink density of 0
-is not blank, because zero kinks over a judged contour length is a real
-measurement. The log reports how many fibers the curvature window excluded.
-That window is the `afm_nanofiber_analyzer.measure` default, which is also GUI03's default.
-
-Kinks are drawn as filled cyan points on the fiber's line, in the fiber view
-and in the overview. A bend closer than 1.5 apparent widths to an end of a
-fiber is drawn as a grey hollow circle instead: the kink rule measures it but
-does not judge it, because too little fiber lies on one side, and it is not
-counted in any kink number (see `docs/algorithms.md`, §4.4). The reference
-kink detection was developed against was marked by an AI coding agent
-(`docs/validation.md`, §4.4). Against the kinks two of the authors marked on the
-same scans, independently and without having seen the detector's output, it
-found 64 of the 76 both marked as clear (`docs/validation.md`, §4.19). Check
-kink counts against the drawn points before relying on them.
-
-Skeleton fragments split at crossings and branches can be reconnected into
-whole fibrils before measurement. "Auto Connect" searches for continuations and
-adopts what it finds; "Connect Manually" offers, for one selected fiber, the
-candidates near its ends — with the distance, the angle, and whether the
-automatic search's gates accept each one — so a continuation the automatic
-gates declined can still be joined by eye; each partner fiber is listed once.
-"Disconnect" lists every junction in the image and cuts the chosen ones, or
-all of them. "Undo" walks back one connection operation (an automatic run,
-a manual join, or a disconnection), so undoing a disconnection joins the
-fibril again. These are buttons rather than a mode switch because what they
-produce is a result that is kept: pressing "Auto Connect" again discards the
-current connection (it asks first), and editing a threshold changes nothing
-until the next press. Connection and the height filter compose in "connect,
-then filter" order: with both in effect the height filter slices each
-connected fibril by its own height profile (including bridge heights), so the
-two are not mutually exclusive.
-
-"Save Curation" writes the exclusion set and the connection result together,
-to `<stem>_excluded.json` and `<stem>_connect.json` beside the bundle, so the
-Fiber Morphology Statistics can aggregate the same population this window is
-showing. One press writes both and there is no way to write only one: while
-they had separate buttons, saving the connection, turning it off, curating as
-fragments and saving the exclusions left the pair on disk describing a state
-that was never on screen, and GUI03 then aggregated 29 whole fibrils where the
-window showed 56 fragments with nothing to say so. What is stored is which
-fragments are joined, in what order and orientation — not the settings that
-produced them, and not whether a join was automatic or manual. Storing the
-result is what stops an exclusion from *creating* a connection: with `A-B-C`
-recorded and `B` excluded, `A` and `C` stay separate, where re-running the
-search would have joined them because `C` had become `A`'s only remaining
-candidate. Fragments are named by an anchor pixel on their track and the file
-carries a fingerprint of the skeleton it was built on, so re-analyzing the
-bundle in the Image Preprocessor makes the measurement refuse the file rather
-than silently measure against a skeleton that no longer exists. Loading a
-bundle that carries such a file restores its connection, and the save button is
-enabled exactly when the file no longer matches what the window shows. Unlike
-the exclusion sidecar, saving with nothing connected records an empty result
-rather than deleting the file, which keeps the thresholds that were tuned.
-
-Fibers can also be excluded by hand: select one, check it in the overview, and
-"Exclude selected" drops it from the table, the overview, and the CSV export.
-"Undo last" undoes the last exclusion, and pressing it repeatedly walks back
-through them in reverse order. Changes take effect in the views at once but
-reach the sidecars only when "Save Curation" is pressed, because those files are an
-analysis input — GUI03 aggregates over what it says — and a mis-click should
-not rewrite it on its own. Leaving a dataset with unsaved changes (opening
-another bundle or closing the window) offers to save, discard, or cancel, so
-the choice is never made silently. Since GUI01 opens a new window at each
-press, one bundle can be open in two windows: a save over sidecars that another
-window wrote after this one loaded them asks before overwriting, and opening
-the bundle again loads what was written. This is
-what makes a dense network analyzable at all — nearly every fiber there touches
-a crossing, so no automatic filter can separate debris and scan-line artifacts
-from real fibrils. Exclusions are written to `<stem>_excluded.json` beside the
-bundle, so they survive the session, travel with the data, and can be audited or
-edited outside the app. Each exclusion records an anchor pixel on the excluded
-fiber's track rather than its row number, because turning fiber connection on or
-off renumbers the list while the pixel keeps its meaning. "Exclusion settings" opens a
-window listing them, where any one or all of them can be restored.
-
-"Exclude non-isolated" is the bulk counterpart of "Exclude selected": it excludes, in one
-press, every fiber whose whole length could not be measured
-(`afm_nanofiber_analyzer.measure.isolated_fiber_flags`) — one that touches another fiber somewhere
-along its path, one that runs off the edge of the scan, or one the connector
-can see a continuation past. A fiber cut where it crosses another one has a
-truncated length rather than a short one, so leaving those fragments in the
-population biases length statistics low. The fibers that remain are not an
-unbiased sample of fiber lengths either: among straight segments placed at
-random, the median length of the isolated ones was 9 % to 23 % below that of
-all of them, the more so the denser the scene
-([Evaluation on particular data](docs/validation.md) §6.2). The `Kaplan-Meier`
-length estimate of Fiber Morphology Statistics uses the cut fibers as well. The excluded fibers are recorded like
-any hand-picked exclusion, with the note `not isolated`, so one press of
-"Undo last" takes them all back and "Exclusion settings" shows why each one went.
-
-Because this is an exclusion rather than a view filter, the verdict is taken
-once, on the fibers as they were traced, and the height filter can then be
-applied to the isolated population. Nothing may be connected: isolation is
-defined on the fragments as traced, and connection joins a fiber across a
-crossing into the network so that it stops being isolated. The two are
-alternative answers to fragmentation — measure only what is whole, or make it
-whole — so the button reports the precondition instead of taking the
-connection apart on its own. In a dense network
-most fibers reach a crossing, so a small remainder is the expected outcome
-rather than a detection failure. Note that the test is about fiber topology,
-not about whether an object is a fiber: a scan-line artifact touches nothing
-and survives it, which is what GUI01's stripe-noise screening is for.
-
-The AFM overview carries the same pan/zoom toolbar as the Plot Profiler, plus
-a reset button, a "zoom to selection" button, and a toggle for the fiber
-numbers and boxes. Zoom is what makes a dense scan legible: at full view the
-per-fiber numbers overlap into noise, and they are also the largest single cost
-in a redraw, so switching them off or zooming in (which draws only the numbers
-inside the visible region) makes panning noticeably more responsive. Changing
-vmin/vmax, a filter, or the display mode keeps the current view; switching the
-tick unit or the scan size rescales the axes and resets it. Selecting a fiber
-that lies outside a zoomed-in view pans to it without changing the zoom level.
-Saving the overview image exports exactly the region on screen.
-
-In the individual-fiber window, the enlarged image keeps an adjustable margin
-around the tracked range (default 10 px; 0 restores the tight crop) and marks
-that range with a dashed box. The tracked bounding box fits the fiber exactly,
-so without a margin both ends of the fiber sit on the frame and the image
-cannot show whether tracking stopped at a real end point or where the fiber
-crosses a neighbor — the very distinction the two filters above are about. The
-margin re-crops the same calibrated image for display only; no measured value
-depends on it.
+The full description is in the Details section of [docs/manual/gui04_fiber_tracker.md](docs/manual/gui04_fiber_tracker.md#details).
 
 ### Thumbnail Viewer — `guis/GUI05_Thumbnail_Viewer.py`
 
@@ -819,54 +419,7 @@ with the reason instead of stopping the others. The window writes nothing to
 the bundles and deletes no file: "Delete" and "Delete All" only take tiles out
 of the window.
 
-The gallery is drawn as the pages of the sheet it will save: the paper
-orientation and the columns and rows of a page lay out the screen as they lay
-out the sheet, with the page breaks shown. "Display" sets the size
-the pages are drawn at — fitted to the gallery's width, a whole page, or a
-percentage of the paper size — and Ctrl with the mouse wheel changes it in
-steps. Bundles appear in the order they were added, a later addition going to
-the end. Dragging a thumbnail moves it — together with the other selected
-thumbnails when it is one of several — to the gap a blue line marks, and the
-"Sort" menu puts the current gallery into name or date order once.
-
-Each thumbnail is drawn with the physical aspect ratio of its scan, so a
-rectangular scan or a scan-line-range analysis appears as the strip it is. The
-file name stands above it. Images are reduced by averaging the pixels each
-thumbnail pixel covers, because keeping every n-th pixel would drop a fiber a
-few pixels wide wherever it falls between them.
-
-Each image is colored over its own automatic range
-(`afm_nanofiber_analyzer.ui_tools.compute_auto_vrange`, computed with the bundle's skeleton),
-which shows the fibers of every image clearly but makes the colors of two
-thumbnails mean different heights. To change the range, select thumbnails and
-enter vmin / vmax; with every thumbnail selected (Ctrl+A) all images get one
-range and can be compared by color. With several selected, an entry is blank
-where their values differ, and an entry left blank keeps each image's own
-value, so one bound can be set alone. "Auto" returns the selected images to
-their automatic range.
-
-"Open in GUI02" and "Open in GUI04" open each selected bundle in Plot Profiler
-or Fiber Tracker, in a window of its own; with four or more selected the
-window asks first. "Open in GUI03" opens one Fiber Morphology Statistics window
-with every selected bundle registered in one group.
-
-Two lines under each image state its size and the heights its colors stand
-for: a scale bar aligned with the image's left edge, the longest of 1, 2 or 5
-times a power of ten within 30 % of the image width, and a color bar, a strip
-of the colormap between the two heights its ends stand for. They are drawn
-below the image rather than on it, so they cover no part of the scan. A bundle
-that records no scan size gets no scale bar. Both are shown from the start,
-and "Scale bar" and "Colorbar" turn them off. "Font Sizes…" sets the text size
-of the file name and of the labels of the two bars, in points on the saved
-sheet; a line of a cell is as tall as its font needs, and the image takes the
-height that is left.
-
-"Save Sheet" writes the pages as they appear on the screen. A PDF holds all
-pages in one file; a PNG is one file per page, and with more than one page
-`_p01`, `_p02`, … is appended to the chosen name. The images are read again
-from the bundles for the sheet rather than enlarged from the thumbnails. The
-window has no print command: with "Open after saving" the saved sheet opens in
-the system's default application, and it is printed from there.
+The full description is in the Details section of [docs/manual/gui05_thumbnail_viewer.md](docs/manual/gui05_thumbnail_viewer.md#details).
 
 ### Bundle Editor — `guis/GUI06_Bundle_Editor.py`
 
@@ -877,87 +430,7 @@ the skeleton and the kinks be edited, runs the stages again on the edited
 results, and saves the outcome as a new bundle that records that a person
 changed it. The bundle the analysis wrote is never overwritten.
 
-The layers are, from the top, the kinks (with the bends the kink rule measured
-and did not judge, drawn hollow), the centerlines, the skeletonized image, the
-binarized image, the ridge mask, the background-corrected image and the
-original data; the binarized image, the ridge mask and the original data start
-hidden. Each row of the layer list has a checkbox that shows or hides the
-layer and an opacity slider, and dragging a row changes the stacking order.
-Height images are drawn in grey, and a mask is drawn in one color where it is
-set and is transparent elsewhere. The mouse wheel zooms, dragging with the
-right or middle button moves the view, and "Show Whole Image" returns to the
-full image.
-
-The ridge mask is the fiber mask the background calibration excludes from its
-fill (`trendfill` and `spline1d`; `tophat` uses none). A bundle written by
-GUI01 does not store it, and stores the original data only when "Save original
-data during analysis" was on. The original data is taken from the bundle's
-`original` key or, without one, from the input file the bundle records, when a
-file of that name is in the bundle's folder; a file whose SHA-256 digest
-differs from the recorded one is refused. The ridge mask is then obtained by
-repeating the background calibration with the recorded settings, and the log
-says when the repeated calibration does not reproduce the stored `calibrated`
-image, because the mask shown is then not the one the analysis used. Without
-the original data its layer is left out, the ridge mask cannot be detected
-again, and the background calibration cannot be run again.
-
-Clicking the name of a layer makes it the one the tools act on. The kinks, the
-skeletonized image, the binarized image and the ridge mask can be edited; the
-original data, the background-corrected image and the centerlines are shown
-only. "Pencil" adds the pixels dragged over to the ridge mask or the binarized
-image and "Eraser" removes them, with a brush 1 to 99 pixels across. The
-skeletonized image takes the eraser only, so that its lines stay one pixel
-wide. After the skeleton changes, the fibers are traced again in the
-background. "Undo" and "Redo" step through every change, including a stage
-that was run again and a change of settings.
-
-Kinks are added, erased and moved on the skeleton pixels of a traced fiber,
-which is where a bundle stores them; the first and last pixel of a fiber take
-none. "Erase Kink" also removes a bend the kink rule did not judge, and a kink
-added on such a bend replaces it. "Edit Kink" shows, in red, the two end
-points that set the angle of the kink that is clicked, and they are dragged
-along the skeleton. The angle is the one between two arms, measured on the
-centerline: each arm starts half an apparent width W from the kink (nearer
-when its end point is closer than W) and runs to its end point. The end points
-start 1.5 W from the kink, or at the end of the fiber or at the next kink or
-unjudged bend when that comes first. A kink the analysis found keeps the angle
-and the excess turning the kink rule stored (`ka`, `ke`) until one of its end
-points is moved; its end points are drawn dashed until then. For a kink whose
-angle was set by its end points, `ka` is the angle between the arms and `ke`
-is π minus it. The two angles are defined differently, so the saved bundle
-lists the kinks of the second kind (`kink_arms`, see Data Format).
-
-The buttons after "Re-run" run one stage again on the results as they stand:
-"Ridge mask detection" (from the original data), "Background correction" (from
-the original data, with the current ridge mask for the methods that use one),
-"Binarization" (from the background-corrected image), "Skeletonization" (from
-the binarized image) and "Kink detection" (from the skeletonized and the
-background-corrected image). "Settings…" beside background correction and
-binarization changes the parameters of that stage, which are the ones GUI01
-offers for it. A result is marked "Stale" in the layer list when something it
-is computed from has changed and its stage has not been run since. A stage
-that would replace changes made by hand asks first.
-
-"Save As…" (Ctrl+Shift+S) writes a bundle and its `_param.json` under a name
-of the user's choice, by default the opened bundle's name followed by
-`_edited`, and then opens the saved bundle. "Save" (Ctrl+S) writes the edits
-over the opened bundle, after a confirmation, when that bundle is an edited
-one, including one just saved, and something has changed since it was opened
-or saved; the bundle the analysis wrote is never saved over, and while it is
-being edited Ctrl+S opens "Save As…" instead. Only a bundle of the current format can be edited; an
-older one is shown, and is analyzed again in GUI01 to be edited. The saved
-bundle has the array keys of a GUI01 bundle, with the branch points and end
-points of the skeleton as edited, so the other tools and `cli.py` read it as
-they read any bundle; they do not mark it as edited. Its metadata records the
-edit (`manual_edit`, see Data Format), with the name entered under "Editor
-(optional)" when there is one. Results still marked "Stale" can be saved after
-a confirmation, and the record names them.
-
-GUI03 and GUI04 keep a kink placed by hand on a fiber they take from the
-bundle as stored. They judge the kinks again by the kink rule on a track the
-bundle does not contain — a fibril reconnected from fragments, or a sub-fiber
-cut out by the height filter — so a kink placed by hand on such a fiber is not
-carried over.
+The full description is in the Details section of [docs/manual/gui06_bundle_editor.md](docs/manual/gui06_bundle_editor.md#details).
 
 ## Supported Input Formats
 

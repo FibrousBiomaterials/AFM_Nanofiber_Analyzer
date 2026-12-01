@@ -5,7 +5,8 @@ It opens one bundle written by Image Preprocessor (GUI01), shows the result of
 every analysis stage as a layer, lets the masks, the skeleton and the kinks be
 edited, runs single stages again on the edited results, and saves the outcome
 as a new bundle that records that a person changed it. The bundle the analysis
-wrote is never overwritten. The README describes every rule in detail.
+wrote is never overwritten. The Details section below describes
+every rule.
 
 ![Bundle Editor zoomed in on a kink: the kink chosen with Edit Kink is circled
 in red, with the two arms that set its angle; the status line gives its
@@ -95,3 +96,87 @@ before replacing it (**Undo** brings the changes back).
 
 The saved bundle is read by the other tools and `cli.py` like any bundle.
 **Save Log** saves the log as a text file.
+
+## Details
+
+The layers are, from the top, the kinks (with the bends the kink rule measured
+and did not judge, drawn hollow), the centerlines, the skeletonized image, the
+binarized image, the ridge mask, the background-corrected image and the
+original data; the binarized image, the ridge mask and the original data start
+hidden. Each row of the layer list has a checkbox that shows or hides the
+layer and an opacity slider, and dragging a row changes the stacking order.
+Height images are drawn in grey, and a mask is drawn in one color where it is
+set and is transparent elsewhere. The mouse wheel zooms, dragging with the
+right or middle button moves the view, and "Show Whole Image" returns to the
+full image.
+
+The ridge mask is the fiber mask the background calibration excludes from its
+fill (`trendfill` and `spline1d`; `tophat` uses none). A bundle written by
+GUI01 does not store it, and stores the original data only when "Save original
+data during analysis" was on. The original data is taken from the bundle's
+`original` key or, without one, from the input file the bundle records, when a
+file of that name is in the bundle's folder; a file whose SHA-256 digest
+differs from the recorded one is refused. The ridge mask is then obtained by
+repeating the background calibration with the recorded settings, and the log
+says when the repeated calibration does not reproduce the stored `calibrated`
+image, because the mask shown is then not the one the analysis used. Without
+the original data its layer is left out, the ridge mask cannot be detected
+again, and the background calibration cannot be run again.
+
+Clicking the name of a layer makes it the one the tools act on. The kinks, the
+skeletonized image, the binarized image and the ridge mask can be edited; the
+original data, the background-corrected image and the centerlines are shown
+only. "Pencil" adds the pixels dragged over to the ridge mask or the binarized
+image and "Eraser" removes them, with a brush 1 to 99 pixels across. The
+skeletonized image takes the eraser only, so that its lines stay one pixel
+wide. After the skeleton changes, the fibers are traced again in the
+background. "Undo" and "Redo" step through every change, including a stage
+that was run again and a change of settings.
+
+Kinks are added, erased and moved on the skeleton pixels of a traced fiber,
+which is where a bundle stores them; the first and last pixel of a fiber take
+none. "Erase Kink" also removes a bend the kink rule did not judge, and a kink
+added on such a bend replaces it. "Edit Kink" shows, in red, the two end
+points that set the angle of the kink that is clicked, and they are dragged
+along the skeleton. The angle is the one between two arms, measured on the
+centerline: each arm starts half an apparent width W from the kink (nearer
+when its end point is closer than W) and runs to its end point. The end points
+start 1.5 W from the kink, or at the end of the fiber or at the next kink or
+unjudged bend when that comes first. A kink the analysis found keeps the angle
+and the excess turning the kink rule stored (`ka`, `ke`) until one of its end
+points is moved; its end points are drawn dashed until then. For a kink whose
+angle was set by its end points, `ka` is the angle between the arms and `ke`
+is π minus it. The two angles are defined differently, so the saved bundle
+lists the kinks of the second kind (`kink_arms`, see Data Format).
+
+The buttons after "Re-run" run one stage again on the results as they stand:
+"Ridge mask detection" (from the original data), "Background correction" (from
+the original data, with the current ridge mask for the methods that use one),
+"Binarization" (from the background-corrected image), "Skeletonization" (from
+the binarized image) and "Kink detection" (from the skeletonized and the
+background-corrected image). "Settings…" beside background correction and
+binarization changes the parameters of that stage, which are the ones GUI01
+offers for it. A result is marked "Stale" in the layer list when something it
+is computed from has changed and its stage has not been run since. A stage
+that would replace changes made by hand asks first.
+
+"Save As…" (Ctrl+Shift+S) writes a bundle and its `_param.json` under a name
+of the user's choice, by default the opened bundle's name followed by
+`_edited`, and then opens the saved bundle. "Save" (Ctrl+S) writes the edits
+over the opened bundle, after a confirmation, when that bundle is an edited
+one, including one just saved, and something has changed since it was opened
+or saved; the bundle the analysis wrote is never saved over, and while it is
+being edited Ctrl+S opens "Save As…" instead. Only a bundle of the current format can be edited; an
+older one is shown, and is analyzed again in GUI01 to be edited. The saved
+bundle has the array keys of a GUI01 bundle, with the branch points and end
+points of the skeleton as edited, so the other tools and `cli.py` read it as
+they read any bundle; they do not mark it as edited. Its metadata records the
+edit (`manual_edit`, see Data Format), with the name entered under "Editor
+(optional)" when there is one. Results still marked "Stale" can be saved after
+a confirmation, and the record names them.
+
+GUI03 and GUI04 keep a kink placed by hand on a fiber they take from the
+bundle as stored. They judge the kinks again by the kink rule on a track the
+bundle does not contain — a fibril reconnected from fragments, or a sub-fiber
+cut out by the height filter — so a kink placed by hand on such a fiber is not
+carried over.

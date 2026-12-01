@@ -185,7 +185,8 @@ Two consequences follow, and they set the design of this whole stage:
 The methods estimate the background in different ways, which §1.3–§1.5 explain
 one method at a time. This section covers only what every method uses.
 
-**Savitzky–Golay smoothing.** The Savitzky–Golay filter smooths data by fitting
+**Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay,
+1964<!--n:citation-->, *Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->; `scipy.signal.savgol_filter`) smooths data by fitting
 a polynomial within a small window slid along it. Every method smooths its
 estimated background with this filter. The window is `savgol_window` pixels
 wide (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->; on an image 1024<!--n:example--> pixels square, about 3<!--x:31 / 1024 * 100--> % of its
@@ -1035,9 +1036,11 @@ Fibers do; contamination particles and tip artefacts do not.
   component lying diagonally its sides are up to $\sqrt{2}$ times shorter than
   the component, so the same shape would pass or fail depending on its angle.
 - Otherwise the component's bounding box, with a one-pixel margin added, is
-  Canny-edged (Canny's method is the standard way to extract an image's edges)
+  Canny-edged (Canny's method extracts an image's edges;
+  Canny, 1986<!--n:citation-->, *IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->)
   and run through a Hough line transform. The Hough transform describes a
-  straight line by two numbers, its distance from the origin and the angle of
+  straight line by two numbers (the parametrization of Duda and Hart, 1972<!--n:citation-->,
+  *Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->), its distance from the origin and the angle of
   its tilt, and counts, for every candidate straight line, the edge points
   lying on it; that count is the line's "votes", and a line with many votes (a
   Hough peak) has many of the outline's points on it. Lines longer than
@@ -1221,17 +1224,20 @@ is known, because its settings are physical lengths. The pixel size is known
 when the scan size is recorded, for example in the input file.
 
 1. A **Frangi** filter (a filter that emphasizes elongated structures such as
-   blood vessels) runs at several scales (the thickness of structure looked
+   blood vessels; Frangi et al., 1998<!--n:citation-->, MICCAI, *Lect. Notes Comput. Sci.*
+   1496<!--n:citation-->, 130–137<!--n:citation-->) runs at several scales (the thickness of structure looked
    for): five scales geometrically spaced between `ridge_min_width_nm` and
    `ridge_max_width_nm` converted to pixels. Working in physical units means
    one setting describes the same structure at any scan resolution.
 2. The response is thresholded by **hysteresis** (keeping the parts above a high
-   threshold and the parts connected to them above a low threshold), with the
-   high level from
+   threshold and the parts connected to them above a low threshold; Canny,
+   1986<!--n:citation-->), with the high level from
    Otsu's method (the level at which the histogram splits into the two most
-   clearly separated groups) and the low level from the triangle method (draw
+   clearly separated groups; Otsu, 1979<!--n:citation-->, *IEEE Trans. Syst. Man Cybern.*
+   9<!--n:citation-->(1<!--n:citation-->), 62–66<!--n:citation-->) and the low level from the triangle method (draw
    a line from the histogram's peak to the end of the distribution and take
-   the level where the histogram lies farthest from that line). The code uses
+   the level where the histogram lies farthest from that line; Zack et al.,
+   1977<!--n:citation-->, *J. Histochem. Cytochem.* 25<!--n:citation-->(7<!--n:citation-->), 741–753<!--n:citation-->). The code uses
    `skimage.filters.threshold_otsu` and `skimage.filters.threshold_triangle`.
 3. The pixels already accepted as fiber are removed **before** the rest is split
    into connected components. A long fiber that touches an already-found fiber
@@ -1247,7 +1253,8 @@ when the scan size is recorded, for example in the input file.
    (from any pixel to the farthest one, and from there to the farthest again),
    so the side branches that thinning grows near the ends of a wide region,
    whose number changes with the ridge's direction, are not counted. Along the
-   path it is the corner-count estimate of Vossepoel and Smeulders (1982<!--n:citation-->):
+   path it is the corner-count estimate of Vossepoel and Smeulders (1982<!--n:citation-->,
+   *Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->), 347–364<!--n:citation-->):
    0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL--> per orthogonal step and 1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> per diagonal step, less 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> per
    step whose direction differs from the one before, which corrects for the
    staircase a line between the axes and the diagonal forms. A count of its
@@ -2410,7 +2417,9 @@ in five steps:
    - sections whose hill height (crest minus base) is below
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median over this fiber's sections (too faint).
 
-   The offsets are joined along the track by Whittaker smoothing: the smoothed
+   The offsets are joined along the track by Whittaker smoothing (Whittaker,
+   1922<!--n:citation-->, *Proc. Edinburgh Math. Soc.* 41<!--n:citation-->, 63–75<!--n:citation-->; Eilers, 2003<!--n:citation-->, *Anal. Chem.*
+   75<!--n:citation-->(14<!--n:citation-->), 3631–3636<!--n:citation-->): the smoothed
    offsets $z_i$ are kept close to the measured offsets $y_i$ and change little
    from one point to the next, by minimizing
 
@@ -2593,7 +2602,10 @@ Besides where the point is placed, they differ as follows:
 
 A fibril with an anisotropic cross-section (one whose shape differs with
 direction) turns the highest part of its cross-section to alternating sides as
-it twists. A centerline placed at the crest (`"crest"`) therefore swings from
+it twists. Twisted cellulose nanofibrils have been imaged by AFM, and in AFM
+amplitude images the twist is observable only where the cross-section has
+distinct corners (Usov et al., 2015<!--n:citation-->,
+*Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->). A centerline placed at the crest (`"crest"`) therefore swings from
 side to side of the fiber's axis; that is why the default uses the half-maximum
 midpoint rather than the crest ([Evaluation on particular data](validation.md)
 §4.2). With a blunt probe that swing is in the image itself, and no centerline
@@ -3315,7 +3327,8 @@ a kink can be audited against the threshold without re-running the rule.
 
 The kinks of a bundle of format 1.0<!--n:bundle format version--> are judged by a polyline rule, on the
 skeleton track. `KinkDetector._binary_decompose_simple` reduces the track to a
-polyline by the **Douglas–Peucker** idea, inserting a vertex wherever a track
+polyline by the **Douglas–Peucker** idea (Douglas and Peucker, 1973<!--n:citation-->,
+*Cartographica* 10<!--n:citation-->(2<!--n:citation-->), 112–122<!--n:citation-->), inserting a vertex wherever a track
 point lies at least `kink_decompose_px` (default 3.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px) from its chord, and
 `KinkDetector._detect_kink_from_decomposed_indices` keeps a vertex whose
 interior angle $\phi$ is at most `kinkangle_deg` and whose distance below

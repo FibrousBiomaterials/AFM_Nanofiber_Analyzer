@@ -611,7 +611,9 @@ y_branch_kink）。
 既定の中心線 `"half_max_025w"` は、この節と次の節の比較から選んだ。
 
 **なぜ半値中点か。** すぐ思いつく代替案は各断面の頂点（最大値の位置）だが、
-断面が異方的なフィブリルは、ねじれに伴って最も高い縁を左右交互に向ける。合成
+断面が異方的なフィブリルは、ねじれに伴って最も高い縁を左右交互に向ける。ねじれた
+セルロースナノファイバーは AFM で観察されており、AFM の振幅像でそのねじれが見えるのは
+断面に明確な角がある場合だけである（Usov ら、2015<!--n:citation-->、*Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->）。合成
 データ一式のねじれリボン 5<!--m:synthetic_centerline.ribbons.anisotropic_count--> 本（直線の軸に沿った 4<!--n:value tried-->×2<!--n:value tried-->〜16<!--n:value tried-->×3<!--n:value tried--> nm の
 長方形断面、探針 10<!--c:scripts/synthetic_suite.py::RIBBON_TIP_NM--> nm で描画）では、測った 3<!--n:count--> 本の線（既定の線、1/4 高さの
 中点、頂点）のうち頂点が 4<!--m:synthetic_centerline.ribbons.crest_farthest_of_three--> 本で軸から最も離れた。頂点の横方向のずれの二乗平均平方根は

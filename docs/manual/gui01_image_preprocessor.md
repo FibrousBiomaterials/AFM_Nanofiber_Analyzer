@@ -79,8 +79,8 @@ Each analysis writes two files beside its input:
 
 After each file the log may warn that the background calibration may have
 lowered the fiber heights, naming the setting to try instead, or that the
-pixel noise is large against the fiber height. The README explains both
-warnings.
+pixel noise is large against the fiber height. The Details section
+below explains both warnings.
 
 ## Settings
 
@@ -167,3 +167,63 @@ three above the preview while the preview shows nothing.
 
 **Save Log** saves the log as a text file. `cli.py process` runs the same
 analysis from the command line.
+
+## Details
+
+Selecting a folder also screens every scan for feedback glitches: a lost
+feedback loop displaces whole scan lines, and several analysis steps derive a
+threshold from a statistic over the whole image, so one glitch band can
+suppress detection across the rest of the field. The stripe-noise-rate column shows
+the percentage of scan lines affected, the log lists the glitch-free scan-line
+ranges, and those lines are shaded on the Original preview panel. The screening
+is a diagnostic only — it changes nothing the pipeline computes.
+
+When a scan is only partly usable, the scan-line-range column analyzes just the
+ranges you enter (`473-696,709-842`); "Split by stripe noise" fills it from the
+screening and "Undo split" collapses the entries back.
+Each range becomes its own entry and its own `.b2z`, and is analyzed as its own
+image, which is the point: the stages take thresholds from statistics over the
+whole array, so excluding the disturbed lines changes what the rest is compared
+against. The recorded scan size is scaled to the range, so a fiber measures the
+same whether or not the scan was cropped. The CLI equivalent is
+`cli.py process --rows`.
+
+After each file, the log warns when the background calibration may have
+lowered fiber heights, and names the setting to analyze again with
+(`cli.py process` prints the same warning). Every length the background methods
+use is fixed in pixels, so a scan whose fibers span many pixels — a small scan
+area at a fine pixel size — can lose fiber height to the background. The
+warning compares the analysis with the limits each method was checked to:
+for `tophat`, a `tophat_se_size` below 2.5 times the fibers' apparent width; for
+`trendfill` and `spline1d`, fiber flanks that step little against the noise, or
+an apparent width above 19 px. It also measures, on the fibers the analysis
+found, how much of their relief went into the subtracted background compared
+with the background just beside them, and warns at a tenth or more; when no
+fiber width could be measured, it says that the background could not be
+checked, because a calibration that removed the fibers leaves exactly that.
+For such scans choose `tophat` with `tophat_se_size` about three times the
+apparent width. `tophat` removes less of the height steps between scan lines
+than `trendfill`, so horizontal stripes of the raw scan may remain (§1.11 of the
+evaluation document). How the limits were set, on zoomed copies of the bundled scans,
+is in [Evaluation on particular data](../validation.md) §1.8, and how both
+kinds of warning fared in §1.10.
+
+The log also warns when the typical fiber height (the median calibrated height
+under the skeleton) is less than 20 times the pixel noise of the calibrated
+background. A fiber's height is the crest of each cross-section, the largest of
+the samples near its top, so noise lifts it, and noise can make the apparent
+width of a wide fiber read narrow (Known Limitations in the
+README); such a scan should
+be measured again with less noise against the fibers. How the limit was set, on
+synthetic fibers, is in §4.15–§4.17 of the evaluation document.
+
+The results open in the measuring tools without choosing the files again.
+"Open in GUI02", "Open in GUI04" and "Open in GUI06", above the preview, open
+the bundle the preview shows in Plot Profiler, Fiber Tracker or Bundle Editor.
+At the head of the file list, "Analyze in GUI03" opens Fiber Morphology
+Statistics with every bundle directly inside the folder registered in its first
+group, where bundles to compare with are added, and "Open in GUI05" shows those
+bundles in Thumbnail Viewer. Each
+press opens a new window. The five buttons are unavailable while an analysis
+runs, the two at the head of the list while no file in the folder has been
+analyzed, and the three preview ones while the preview shows no image.

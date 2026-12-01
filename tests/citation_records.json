@@ -1,0 +1,1743 @@
+{
+ "_comment": "Every literature citation in docs/ and in the package's comments, with what it was checked against. Checked by scripts/check_citations.py (AGENTS.md §8.22).",
+ "references": {
+  "SavitzkyGolay1964": {
+   "authors": [
+    "Savitzky",
+    "Golay"
+   ],
+   "year": 1964,
+   "title": "Smoothing and differentiation of data by simplified least squares procedures",
+   "venue": "Analytical Chemistry",
+   "volume": "36",
+   "issue": "8",
+   "pages": "1627–1639",
+   "doi": "10.1021/ac60214a047",
+   "record_status": "verified",
+   "record_source": "MaRDI portal record (DOI 10.1021/AC60214A047) and PubMed 22324618"
+  },
+  "Canny1986": {
+   "authors": [
+    "Canny"
+   ],
+   "year": 1986,
+   "title": "A computational approach to edge detection",
+   "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+   "volume": "8",
+   "issue": "6",
+   "pages": "679–698",
+   "doi": "10.1109/TPAMI.1986.4767851",
+   "record_status": "verified",
+   "record_source": "Scilit record; scikit-image 0.26.0 API reference, https://scikit-image.org/docs/stable/api/skimage.filters.html#apply_hysteresis_threshold (References)"
+  },
+  "DudaHart1972": {
+   "authors": [
+    "Duda",
+    "Hart"
+   ],
+   "year": 1972,
+   "title": "Use of the Hough transformation to detect lines and curves in pictures",
+   "venue": "Communications of the ACM",
+   "volume": "15",
+   "pages": "11–15",
+   "doi": "10.1145/361237.361242",
+   "record_status": "verified",
+   "record_source": "scikit-image gallery example plot_line_hough_transform, reference [1]"
+  },
+  "Frangi1998": {
+   "authors": [
+    "Frangi",
+    "Niessen",
+    "Vincken",
+    "Viergever"
+   ],
+   "year": 1998,
+   "title": "Multiscale vessel enhancement filtering",
+   "venue": "MICCAI'98, Lecture Notes in Computer Science",
+   "volume": "1496",
+   "pages": "130–137",
+   "doi": "10.1007/BFb0056195",
+   "record_status": "verified",
+   "record_source": "Springer record via doi.org; scikit-image 0.26.0 API reference, https://scikit-image.org/docs/stable/api/skimage.filters.html#frangi (References)"
+  },
+  "Otsu1979": {
+   "authors": [
+    "Otsu"
+   ],
+   "year": 1979,
+   "title": "A threshold selection method from gray-level histograms",
+   "venue": "IEEE Transactions on Systems, Man, and Cybernetics",
+   "volume": "9",
+   "issue": "1",
+   "pages": "62–66",
+   "doi": "10.1109/TSMC.1979.4310076",
+   "record_status": "verified",
+   "record_source": "Scilit and BibBase records"
+  },
+  "Zack1977": {
+   "authors": [
+    "Zack",
+    "Rogers",
+    "Latt"
+   ],
+   "year": 1977,
+   "title": "Automatic measurement of sister chromatid exchange frequency",
+   "venue": "Journal of Histochemistry and Cytochemistry",
+   "volume": "25",
+   "issue": "7",
+   "pages": "741–753",
+   "doi": "10.1177/25.7.70454",
+   "record_status": "verified",
+   "record_source": "scikit-image 0.26.0 API reference, https://scikit-image.org/docs/stable/api/skimage.filters.html#threshold_triangle (References)"
+  },
+  "VossepoelSmeulders1982": {
+   "authors": [
+    "Vossepoel",
+    "Smeulders"
+   ],
+   "year": 1982,
+   "title": "Vector code probability and metrication error in the representation of straight lines of finite length",
+   "venue": "Computer Graphics and Image Processing",
+   "volume": "20",
+   "issue": "4",
+   "pages": "347–364",
+   "doi": "10.1016/0146-664X(82)90057-0",
+   "record_status": "verified",
+   "record_source": "Crossref https://api.crossref.org/works/10.1016/0146-664X(82)90057-0"
+  },
+  "GuoHall1989": {
+   "authors": [
+    "Guo",
+    "Hall"
+   ],
+   "year": 1989,
+   "title": "Parallel thinning with two-subiteration algorithms",
+   "venue": "Communications of the ACM",
+   "volume": "32",
+   "issue": "3",
+   "pages": "359–373",
+   "doi": "10.1145/62065.62074",
+   "record_status": "verified",
+   "record_source": "Scilit record; PDF of the article read on 2026-11-30 (not in the repository) (authors Zicheng Guo and Richard W. Hall)"
+  },
+  "ZhangSuen1984": {
+   "authors": [
+    "Zhang",
+    "Suen"
+   ],
+   "year": 1984,
+   "title": "A fast parallel algorithm for thinning digital patterns",
+   "venue": "Communications of the ACM",
+   "volume": "27",
+   "issue": "3",
+   "pages": "236–239",
+   "doi": "10.1145/357994.358023",
+   "record_status": "verified",
+   "record_source": "Crossref https://api.crossref.org/works/10.1145/357994.358023"
+  },
+  "Whittaker1922": {
+   "authors": [
+    "Whittaker"
+   ],
+   "year": 1922,
+   "title": "On a new method of graduation",
+   "venue": "Proceedings of the Edinburgh Mathematical Society",
+   "volume": "41",
+   "pages": "63–75",
+   "doi": "10.1017/S0013091500077853",
+   "record_status": "verified",
+   "record_source": "Crossref https://api.crossref.org/works/10.1017/S0013091500077853 (published-print 1922-02)"
+  },
+  "Eilers2003": {
+   "authors": [
+    "Eilers"
+   ],
+   "year": 2003,
+   "title": "A perfect smoother",
+   "venue": "Analytical Chemistry",
+   "volume": "75",
+   "issue": "14",
+   "pages": "3631–3636",
+   "doi": "10.1021/ac034173t",
+   "record_status": "verified",
+   "record_source": "Scilit record"
+  },
+  "Usov2015NatCommun": {
+   "authors": [
+    "Usov",
+    "Nyström",
+    "Adamcik",
+    "Handschin",
+    "Schütz",
+    "Fall",
+    "Bergström",
+    "Mezzenga"
+   ],
+   "year": 2015,
+   "title": "Understanding nanocellulose chirality and structure–properties relationship at the single fibril level",
+   "venue": "Nature Communications",
+   "volume": "6",
+   "pages": "7564",
+   "doi": "10.1038/ncomms8564",
+   "record_status": "verified",
+   "record_source": "PubMed Central PMC4491835 article page"
+  },
+  "DouglasPeucker1973": {
+   "authors": [
+    "Douglas",
+    "Peucker"
+   ],
+   "year": 1973,
+   "title": "Algorithms for the reduction of the number of points required to represent a digitized line or its caricature",
+   "venue": "Cartographica",
+   "volume": "10",
+   "issue": "2",
+   "pages": "112–122",
+   "doi": "10.3138/FM57-6770-U75U-7727",
+   "record_status": "verified",
+   "record_source": "MaRDI portal record and BibTeX record"
+  },
+  "HyndmanFan1996": {
+   "authors": [
+    "Hyndman",
+    "Fan"
+   ],
+   "year": 1996,
+   "title": "Sample quantiles in statistical packages",
+   "venue": "The American Statistician",
+   "volume": "50",
+   "issue": "4",
+   "pages": "361–365",
+   "doi": "10.1080/00031305.1996.10473566",
+   "record_status": "verified",
+   "record_source": "Scilit and BibBase records; NumPy numpy.percentile documentation (References)"
+  },
+  "Tukey1977": {
+   "authors": [
+    "Tukey"
+   ],
+   "year": 1977,
+   "title": "Exploratory Data Analysis",
+   "venue": "Addison-Wesley",
+   "record_status": "verified",
+   "record_source": "reference lists of MedCalc and Statistics How To"
+  },
+  "Miles1974": {
+   "authors": [
+    "Miles"
+   ],
+   "year": 1974,
+   "title": "On the elimination of edge effects in planar sampling",
+   "venue": "Stochastic Geometry (eds. E. F. Harding and D. G. Kendall), Wiley",
+   "pages": "228–247",
+   "record_status": "unverified",
+   "note": "first page 228 is printed in the bibliography of Lantuéjoul (1978), ref. 6 ('R.E. MILES, Stochastic Geometry ... (1974) 228-'); the last page comes from citing works only; the volume was not available"
+  },
+  "Lantuejoul1978": {
+   "authors": [
+    "Lantuéjoul",
+    "Lantuejoul"
+   ],
+   "year": 1978,
+   "title": "Computation of the histograms of the number of edges and neighbours of cells in a tessellation",
+   "venue": "Geometrical Probability and Biological Structures: Buffon's 200th Anniversary (Lecture Notes in Biomathematics), Springer",
+   "pages": "323–329",
+   "doi": "10.1007/978-3-642-93089-8_27",
+   "record_status": "verified",
+   "record_source": "Crossref https://api.crossref.org/works/10.1007/978-3-642-93089-8_27"
+  },
+  "Kish1965": {
+   "authors": [
+    "Kish"
+   ],
+   "year": 1965,
+   "title": "Survey Sampling",
+   "venue": "Wiley",
+   "record_status": "verified",
+   "record_source": "R package svyweight documentation of eff_n (References)"
+  },
+  "KaplanMeier1958": {
+   "authors": [
+    "Kaplan",
+    "Meier"
+   ],
+   "year": 1958,
+   "title": "Nonparametric estimation from incomplete observations",
+   "venue": "Journal of the American Statistical Association",
+   "volume": "53",
+   "issue": "282",
+   "pages": "457–481",
+   "record_status": "verified",
+   "record_source": "JSTOR copy of the article (PDF of the article read on 2026-11-30 (not in the repository)): authors, title, journal, volume, issue and pages",
+   "url": "https://www.jstor.org/stable/2281868"
+  },
+  "Efron1979": {
+   "authors": [
+    "Efron"
+   ],
+   "year": 1979,
+   "title": "Bootstrap methods: Another look at the jackknife",
+   "venue": "The Annals of Statistics",
+   "volume": "7",
+   "issue": "1",
+   "pages": "1–26",
+   "doi": "10.1214/aos/1176344552",
+   "record_status": "verified",
+   "record_source": "Project Euclid record"
+  },
+  "MannWhitney1947": {
+   "authors": [
+    "Mann",
+    "Whitney"
+   ],
+   "year": 1947,
+   "title": "On a test of whether one of two random variables is stochastically larger than the other",
+   "venue": "The Annals of Mathematical Statistics",
+   "volume": "18",
+   "issue": "1",
+   "pages": "50–60",
+   "doi": "10.1214/aoms/1177730491",
+   "record_status": "verified",
+   "record_source": "Project Euclid record"
+  },
+  "Smirnov1939": {
+   "authors": [
+    "Smirnov"
+   ],
+   "year": 1939,
+   "title": "On the estimation of the discrepancy between empirical curves of distribution for two independent samples",
+   "venue": "Bulletin Mathématique de l'Université de Moscou",
+   "volume": "2",
+   "issue": "2",
+   "record_status": "verified",
+   "record_source": "reference [1] of the editorial note in Smirnov (1948), p. 279 (PDF of the article read on 2026-11-30 (not in the repository)); pages are not given there and are not recorded"
+  },
+  "Smirnov1948": {
+   "authors": [
+    "Smirnov"
+   ],
+   "year": 1948,
+   "title": "Table for estimating the goodness of fit of empirical distributions",
+   "venue": "The Annals of Mathematical Statistics",
+   "volume": "19",
+   "issue": "2",
+   "pages": "279–281",
+   "doi": "10.1214/aoms/1177730256",
+   "record_status": "verified",
+   "record_source": "Project Euclid record; PDF of the article read on 2026-11-30 (not in the repository)"
+  },
+  "PhipsonSmyth2010": {
+   "authors": [
+    "Phipson",
+    "Smyth"
+   ],
+   "year": 2010,
+   "title": "Permutation p-values should never be zero: Calculating exact p-values when permutations are randomly drawn",
+   "venue": "Statistical Applications in Genetics and Molecular Biology",
+   "volume": "9",
+   "issue": "1",
+   "pages": "Article 39",
+   "doi": "10.2202/1544-6115.1585",
+   "record_status": "verified",
+   "record_source": "De Gruyter record and arXiv:1603.05766"
+  },
+  "Holm1979": {
+   "authors": [
+    "Holm"
+   ],
+   "year": 1979,
+   "title": "A simple sequentially rejective multiple test procedure",
+   "venue": "Scandinavian Journal of Statistics",
+   "volume": "6",
+   "pages": "65–70",
+   "record_status": "verified",
+   "record_source": "PDF of the article read on 2026-11-30 (not in the repository): p. 65 header 'Scand J Statist 6: 65-70, 1979', title and author; the issue number was not found in any source that could be opened and is not recorded"
+  },
+  "Cliff1993": {
+   "authors": [
+    "Cliff"
+   ],
+   "year": 1993,
+   "title": "Dominance statistics: Ordinal analyses to answer ordinal questions",
+   "venue": "Psychological Bulletin",
+   "volume": "114",
+   "issue": "3",
+   "pages": "494–509",
+   "doi": "10.1037/0033-2909.114.3.494",
+   "record_status": "verified",
+   "record_source": "R package DMAR documentation of cliff_delta (References)"
+  },
+  "Romano2006": {
+   "authors": [
+    "Romano",
+    "Kromrey",
+    "Coraggio",
+    "Skowronek"
+   ],
+   "year": 2006,
+   "title": "Appropriate statistics for ordinal level data: Should we really be using t-test and Cohen's d for evaluating group differences on the NSSE and other surveys?",
+   "venue": "Annual meeting of the Florida Association of Institutional Research",
+   "record_status": "unverified",
+   "note": "record follows citing works (R effsize and rstatix documentation); the paper itself could not be retrieved"
+  },
+  "Kulpa1977": {
+   "authors": [
+    "Kulpa"
+   ],
+   "year": 1977,
+   "title": "Area and perimeter measurement of blobs in discrete binary pictures",
+   "venue": "Computer Graphics and Image Processing",
+   "volume": "6",
+   "issue": "5",
+   "pages": "434–451",
+   "doi": "10.1016/s0146-664x(77)80021-x",
+   "record_status": "verified",
+   "record_source": "Scilit record; PDF of the article read on 2026-11-30 (not in the repository)"
+  },
+  "ShakedBruckstein1998": {
+   "authors": [
+    "Shaked",
+    "Bruckstein"
+   ],
+   "year": 1998,
+   "title": "Pruning medial axes",
+   "venue": "Computer Vision and Image Understanding",
+   "volume": "69",
+   "issue": "2",
+   "pages": "156–169",
+   "doi": "10.1006/cviu.1997.0598",
+   "record_status": "verified",
+   "record_source": "PDF of the article read on 2026-11-30 (not in the repository); DOI from the Scilit record"
+  },
+  "Saha2016": {
+   "authors": [
+    "Saha",
+    "Borgefors",
+    "Sanniti di Baja"
+   ],
+   "year": 2016,
+   "title": "A survey on skeletonization algorithms and their applications",
+   "venue": "Pattern Recognition Letters",
+   "volume": "76",
+   "pages": "3–12",
+   "doi": "10.1016/j.patrec.2015.04.006",
+   "record_status": "verified",
+   "record_source": "PDF of the article read on 2026-11-30 (not in the repository); DOI from university repository records"
+  },
+  "UsovMezzenga2015": {
+   "authors": [
+    "Usov",
+    "Mezzenga"
+   ],
+   "year": 2015,
+   "title": "FiberApp: An open-source software for tracking and analyzing polymers, filaments, biomacromolecules, and fibrous objects",
+   "venue": "Macromolecules",
+   "volume": "48",
+   "issue": "5",
+   "pages": "1269–1280",
+   "doi": "10.1021/ma502264c",
+   "record_status": "verified",
+   "record_source": "PDF of the article read on 2026-11-30 (not in the repository) (first page: Macromolecules 2015, 48, 1269-1280, DOI 10.1021/ma502264c)"
+  },
+  "PawlasZikmundova2019": {
+   "authors": [
+    "Pawlas",
+    "Zikmundová"
+   ],
+   "year": 2019,
+   "title": "A comparison of nonparametric estimators for length distribution in line segment processes",
+   "venue": "Image Analysis & Stereology",
+   "volume": "38",
+   "issue": "2",
+   "pages": "121–130",
+   "doi": "10.5566/ias.1889",
+   "record_status": "verified",
+   "record_source": "Crossref record of doi:10.5566/ias.1889 (title, authors, journal, volume 38, issue 2, first page 121); last page 130 from the PDF's running head 'Image Anal Stereol 2019;38:121-130' (PDF of the article read on 2026-12-01 (not in the repository))"
+  }
+ },
+ "occurrences": [
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Cliff1993",
+   "context": "adratic in the sample sizes. 値はペアを数え上げるのではなく Mann-Whitney U 統計量から導く。数え上げは 標本数に対して二次のコストになるためである。 The statistic is defined in [Cliff1993]_. この統計量の定義は [Cliff1993]_ による。 References ---------- .. [Cliff1993] N. Cliff, \"Dominance statistics: Ordinal analyses to answer ordinal questions,\" Psychological Bulletin, vol. 114, p",
+   "supports": "Cliff's delta, its definition and reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Cliff's delta compares how often a value of one group exceeds one of the other with the reverse: delta = P(a > b) - P(a < b)",
+     "source": "Cliff (1993), abstract (OpenAlex record of doi:10.1037/0033-2909.114.3.494)",
+     "quote": "d compares the number of times a score from one group or condition is higher than one from the other, compared with the reverse."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Cliff1993",
+   "context": "pairs, which would be quadratic in the sample sizes. 値はペアを数え上げるのではなく Mann-Whitney U 統計量から導く。数え上げは 標本数に対して二次のコストになるためである。 The statistic is defined in [Cliff1993]_. この統計量の定義は [Cliff1993]_ による。 References ---------- .. [Cliff1993] N. Cliff, \"Dominance statistics: Ordinal analyses to answer ordinal questions,\" Psychologic",
+   "supports": "Cliff's delta, its definition and reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Cliff's delta compares how often a value of one group exceeds one of the other with the reverse: delta = P(a > b) - P(a < b)",
+     "source": "Cliff (1993), abstract (OpenAlex record of doi:10.1037/0033-2909.114.3.494)",
+     "quote": "d compares the number of times a score from one group or condition is higher than one from the other, compared with the reverse."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Cliff1993",
+   "context": "く Mann-Whitney U 統計量から導く。数え上げは 標本数に対して二次のコストになるためである。 The statistic is defined in [Cliff1993]_. この統計量の定義は [Cliff1993]_ による。 References ---------- .. [Cliff1993] N. Cliff, \"Dominance statistics: Ordinal analyses to answer ordinal questions,\" Psychological Bulletin, vol. 114, pp. 494-509, 1993. Examples -------- >>> fro",
+   "supports": "the reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the reference entry: authors, title, journal, volume, pages and year",
+     "source": "Crossref record of doi:10.1037/0033-2909.114.3.494",
+     "observed": "the entry agrees with the record of Cliff1993 in this file's references"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Holm1979",
+   "context": "h of them at 0.05 on its own finds a \"difference\" somewhere more often than 5% of the time when no difference is present. Holm's step-down procedure [Holm1979]_ controls the family-wise error rate while staying uniformly more powerful than Bonferroni. k 群を比較すると k(k-1)/2 組のペアができ、それぞれを単独に 0.05 で検定すると、 差が無くてもどこかに「差」が見つか",
+   "supports": "that Holm's procedure controls the family-wise error rate and is uniformly more powerful than Bonferroni",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Holm's procedure controls the family-wise error rate",
+     "source": "Holm (1979), abstract and definition p. 65, Theorem 1 p. 67; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "It is shown that the test has a prescribed level of significance protection against error of the first kind for any combination of true hypotheses."
+    },
+    {
+     "claim": "it is uniformly more powerful than the Bonferroni test",
+     "source": "Holm (1979), p. 67; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "This means that the probability of rejecting any set of (false) hypotheses using the classical Bonferroni test is smaller than or equal to the same probability using the sequentially rejective Bonferroni test based on the same test statistics."
+    },
+    {
+     "claim": "testing each of k(k-1)/2 pairs at 0.05 on its own finds a difference somewhere more often than 5% of the time when none is present: follows from the number of tests, not taken from the paper",
+     "source": "probability: with several tests each at level 0.05 the chance of at least one false rejection exceeds 0.05",
+     "observed": "for m > 1 independent tests it is 1 - 0.95^m"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Holm1979",
+   "context": "te while staying uniformly more powerful than Bonferroni. k 群を比較すると k(k-1)/2 組のペアができ、それぞれを単独に 0.05 で検定すると、 差が無くてもどこかに「差」が見つかる確率は 5% を超える。Holm の段階的手順 [Holm1979]_ はファミリーワイズ誤り率を制御しつつ、Bonferroni より一様に 検出力が高い。 References ---------- .. [Holm1979] S. Holm, \"A simple sequentially rejective multiple test procedure,\" Scandinav",
+   "supports": "that Holm's procedure controls the family-wise error rate and is uniformly more powerful than Bonferroni",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Holm's procedure controls the family-wise error rate",
+     "source": "Holm (1979), abstract and definition p. 65, Theorem 1 p. 67; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "It is shown that the test has a prescribed level of significance protection against error of the first kind for any combination of true hypotheses."
+    },
+    {
+     "claim": "it is uniformly more powerful than the Bonferroni test",
+     "source": "Holm (1979), p. 67; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "This means that the probability of rejecting any set of (false) hypotheses using the classical Bonferroni test is smaller than or equal to the same probability using the sequentially rejective Bonferroni test based on the same test statistics."
+    },
+    {
+     "claim": "testing each of k(k-1)/2 pairs at 0.05 on its own finds a difference somewhere more often than 5% of the time when none is present: follows from the number of tests, not taken from the paper",
+     "source": "probability: with several tests each at level 0.05 the chance of at least one false rejection exceeds 0.05",
+     "observed": "for m > 1 independent tests it is 1 - 0.95^m"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Holm1979",
+   "context": "ができ、それぞれを単独に 0.05 で検定すると、 差が無くてもどこかに「差」が見つかる確率は 5% を超える。Holm の段階的手順 [Holm1979]_ はファミリーワイズ誤り率を制御しつつ、Bonferroni より一様に 検出力が高い。 References ---------- .. [Holm1979] S. Holm, \"A simple sequentially rejective multiple test procedure,\" Scandinavian Journal of Statistics, vol. 6, pp. 65-70, 1979. Examples -------- >>> from af",
+   "supports": "the reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the reference entry: authors, title, journal, volume, pages and year",
+     "source": "PDF of the article, p. 65 header 'Scand J Statist 6: 65-70, 1979'",
+     "observed": "the entry agrees with the record of Holm1979 in this file's references"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "MannWhitney1947",
+   "context": "hem. 検定するには小さすぎるグループのペアも、NaN の p 値を持つ項目として結果に 残す。表を描く呼び出し側が全ペアを表示し、検定できなかったものを落とさずに 報告できるようにするためである。 The tests are the two-sided Mann-Whitney U test [MannWhitney1947]_ and the two-sample Kolmogorov-Smirnov test [Smirnov1939]_, whose table is reprinted in [Smirnov1948]_. A pair whose groups can be arranged in at most `_EXACT",
+   "supports": "the Mann-Whitney U test and its reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the Mann-Whitney U test: a statistic U from the relative ranks of the two samples, testing that their distributions are equal",
+     "source": "Mann and Whitney (1947), abstract (OpenAlex record of doi:10.1214/aoms/1177730491)",
+     "quote": "A statistic $U$ depending on the relative ranks of the $x$'s and $y$'s is proposed for testing the hypothesis $f = g$."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "MannWhitney1947",
+   "context": "nnot read below ``1 / (1 + _SAMPLED_SPLITS)``. Any other pair goes to `scipy.stats.mannwhitneyu` and `scipy.stats.ks_2samp`. 検定は両側 Mann-Whitney U 検定 [MannWhitney1947]_ と 2 標本 Kolmogorov-Smirnov 検定 [Smirnov1939]_（その数表は [Smirnov1948]_ に再録）である。群の並べ方が `_EXACT_ARRANGEMENT_LIMIT` 通り以下のペアは全ての並べ方を数えて検定し、これは 同順位があっても厳密である。それより大きく、同順",
+   "supports": "the Mann-Whitney U test and its reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the Mann-Whitney U test: a statistic U from the relative ranks of the two samples, testing that their distributions are equal",
+     "source": "Mann and Whitney (1947), abstract (OpenAlex record of doi:10.1214/aoms/1177730491)",
+     "quote": "A statistic $U$ depending on the relative ranks of the $x$'s and $y$'s is proposed for testing the hypothesis $f = g$."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "MannWhitney1947",
+   "context": "と保守的になり、差が無いときに名目の水準より少なくしか棄却しない。 したがって小さい KS の p 値はそのまま有効だが、大きい値は実在の差を見逃して いることがある。そこでの Mann-Whitney の p 値は同順位の補正を入れて計算する。 References ---------- .. [MannWhitney1947] H. B. Mann and D. R. Whitney, \"On a test of whether one of two random variables is stochastically larger than the other,\" The Annals of Mathematical Statistic",
+   "supports": "the reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the reference entry: authors, title, journal, volume, pages and year",
+     "source": "Crossref record of doi:10.1214/aoms/1177730491",
+     "observed": "the entry agrees with the record of MannWhitney1947 in this file's references"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Romano2006",
+   "context": "; an empty string for a NaN input. `MAGNITUDE_THRESHOLDS` または `MAGNITUDE_LARGE` のいずれかのラベル。 入力が NaN の場合は空文字列。 Notes ----- The thresholds are those of [Romano2006]_. しきい値は [Romano2006]_ による。 References ---------- .. [Romano2006] J. Romano, J. D. Kromrey, J. Coraggio and J. Skowronek, \"Appropriate statistics for ordinal l",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Romano2006",
+   "context": "GNITUDE_LARGE` のいずれかのラベル。 入力が NaN の場合は空文字列。 Notes ----- The thresholds are those of [Romano2006]_. しきい値は [Romano2006]_ による。 References ---------- .. [Romano2006] J. Romano, J. D. Kromrey, J. Coraggio and J. Skowronek, \"Appropriate statistics for ordinal level data,\" Annual meeting of the Florida Association of Institut",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Romano2006",
+   "context": "a NaN input. `MAGNITUDE_THRESHOLDS` または `MAGNITUDE_LARGE` のいずれかのラベル。 入力が NaN の場合は空文字列。 Notes ----- The thresholds are those of [Romano2006]_. しきい値は [Romano2006]_ による。 References ---------- .. [Romano2006] J. Romano, J. D. Kromrey, J. Coraggio and J. Skowronek, \"Appropriate statistics for ordinal level data,\" Annual me",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Romano2006",
+   "context": "holds (Romano et al., 2006), reported verbatim, so they stay fixed English like every other exported label in this project. 効果量の大きさラベルと |delta| のしきい値（Romano et al., 2006）。そのまま 出力されるため、本プロジェクトの他の出力ラベルと同様に固定英語とする。 negligible small medium large Below this many observations a rank test says nothing useful, so the pair is reported a",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Romano2006",
+   "context": "の決定は呼び出し側の責任である。 ===== Standard library ===== ===== Numerical / scientific libraries ===== Effect-size magnitude labels and their |delta| thresholds (Romano et al., 2006), reported verbatim, so they stay fixed English like every other exported label in this project. 効果量の大きさラベルと |delta| のしきい値（Romano et al., 2006）。そのまま 出力されるため、本プ",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1939",
+   "context": "ny other pair goes to `scipy.stats.mannwhitneyu` and `scipy.stats.ks_2samp`. 検定は両側 Mann-Whitney U 検定 [MannWhitney1947]_ と 2 標本 Kolmogorov-Smirnov 検定 [Smirnov1939]_（その数表は [Smirnov1948]_ に再録）である。群の並べ方が `_EXACT_ARRANGEMENT_LIMIT` 通り以下のペアは全ての並べ方を数えて検定し、これは 同順位があっても厳密である。それより大きく、同順位があり、値が `_SAMPLED_MAX_VALUES` 個以下のペアは `_SAMP",
+   "supports": "the two-sample Kolmogorov-Smirnov test and the limiting distribution of its statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the two-sample Kolmogorov-Smirnov test, whose table was first published in Smirnov (1939) and is reprinted in Smirnov (1948)",
+     "source": "Smirnov (1948), editorial note, p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The table presented on pp. 280-281 was originally published in [1].",
+     "observed": "[1] is N. Smirnov, 'On the estimation of the discrepancy between empirical curves of distribution for two independent samples', Bulletin Mathématique de l'Université de Moscou, Vol. 2 (1939), fasc. 2"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1939",
+   "context": "variables is stochastically larger than the other,\" The Annals of Mathematical Statistics, vol. 18, pp. 50-60, 1947. doi:10.1214/aoms/1177730491 .. [Smirnov1939] N. Smirnov, \"On the estimation of the discrepancy between empirical curves of distribution for two independent samples,\" Bulletin Mathématique de l'Université",
+   "supports": "the reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the reference entry: authors, title, journal, volume, pages and year",
+     "source": "reference [1] of Smirnov (1948), p. 279 (page image)",
+     "observed": "the entry agrees with the record of Smirnov1939 in this file's references"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1939",
+   "context": "を表示し、検定できなかったものを落とさずに 報告できるようにするためである。 The tests are the two-sided Mann-Whitney U test [MannWhitney1947]_ and the two-sample Kolmogorov-Smirnov test [Smirnov1939]_, whose table is reprinted in [Smirnov1948]_. A pair whose groups can be arranged in at most `_EXACT_ARRANGEMENT_LIMIT` ways is tested by counting every arran",
+   "supports": "the two-sample Kolmogorov-Smirnov test and the limiting distribution of its statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the two-sample Kolmogorov-Smirnov test, whose table was first published in Smirnov (1939) and is reprinted in Smirnov (1948)",
+     "source": "Smirnov (1948), editorial note, p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The table presented on pp. 280-281 was originally published in [1].",
+     "observed": "[1] is N. Smirnov, 'On the estimation of the discrepancy between empirical curves of distribution for two independent samples', Bulletin Mathématique de l'Université de Moscou, Vol. 2 (1939), fasc. 2"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1948",
+   "context": "`scipy.stats.mannwhitneyu` and `scipy.stats.ks_2samp`. 検定は両側 Mann-Whitney U 検定 [MannWhitney1947]_ と 2 標本 Kolmogorov-Smirnov 検定 [Smirnov1939]_（その数表は [Smirnov1948]_ に再録）である。群の並べ方が `_EXACT_ARRANGEMENT_LIMIT` 通り以下のペアは全ての並べ方を数えて検定し、これは 同順位があっても厳密である。それより大きく、同順位があり、値が `_SAMPLED_MAX_VALUES` 個以下のペアは `_SAMPLED_SPLITS` 個の無作為な分け方",
+   "supports": "the reprinted table of the limiting distribution of the two-sample statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "D = max |F_A - F_B| between the empirical distributions of two independent samples, and the table of its limiting distribution",
+     "source": "Smirnov (1948), p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "If D_{m,n} is the maximum of the difference |F*_m(z) - F**_n(z)| between the empirical distributions of two independent samples of sizes m and n, respectively, then L(z) is also the limiting cumulative distribution function of (mn/(m+n))^{1/2} D_{m,n}."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1948",
+   "context": "cy between empirical curves of distribution for two independent samples,\" Bulletin Mathématique de l'Université de Moscou, vol. 2, fasc. 2, 1939. .. [Smirnov1948] N. Smirnov, \"Table for estimating the goodness of fit of empirical distributions,\" The Annals of Mathematical Statistics, vol. 19, no. 2, pp. 279-281, 1948. d",
+   "supports": "the reference entry",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the reference entry: authors, title, journal, volume, pages and year",
+     "source": "Crossref record of doi:10.1214/aoms/1177730256",
+     "observed": "the entry agrees with the record of Smirnov1948 in this file's references"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/group_compare.py",
+   "key": "Smirnov1948",
+   "context": "ests are the two-sided Mann-Whitney U test [MannWhitney1947]_ and the two-sample Kolmogorov-Smirnov test [Smirnov1939]_, whose table is reprinted in [Smirnov1948]_. A pair whose groups can be arranged in at most `_EXACT_ARRANGEMENT_LIMIT` ways is tested by counting every arrangement, which is exact with tied values too.",
+   "supports": "the reprinted table of the limiting distribution of the two-sample statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "D = max |F_A - F_B| between the empirical distributions of two independent samples, and the table of its limiting distribution",
+     "source": "Smirnov (1948), p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "If D_{m,n} is the maximum of the difference |F*_m(z) - F**_n(z)| between the empirical distributions of two independent samples of sizes m and n, respectively, then L(z) is also the limiting cumulative distribution function of (mn/(m+n))^{1/2} D_{m,n}."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "Kulpa1977",
+   "context": "at 22.5 deg and by 5.5% averaged over orientations (computed from the factor ``cos(t) + (sqrt(2) - 1) sin(t)``). The orthogonal weight is the factor Kulpa (1977) derives to remove that excess on average for uniformly distributed slopes; the diagonal weight is 0.948 + 0.392 from Vossepoel & Smeulders (1982, Table 3), wh",
+   "supports": "the orthogonal chain-code weight 0.948 and Kulpa's diagonal 1.3407",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Kulpa multiplies the naive (Freeman) length (v + h) + sqrt(2) s by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating the excess on average for slopes uniformly distributed in [0, pi/4)",
+     "source": "Kulpa (1977), Section 3.2, eqs. (4) and (5), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "p. 437: 'one has to multiply Freeman's length l_F by some factor compensating on the average (over all possible segment lengths and slopes) for the excess arising due to the staircase approximation of the original polygon sides'; eq. (4): l_F = (v + h) + sqrt(2) s; eq. (5): l_E = pi / (8 (sqrt(2) - 1)) l_F = 0.948 l_F, for slopes (modulo pi/4) uniformly distributed (transcribed from the OCR text of the page)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "1.082 (+8.2%) at 22.5 deg, the maximum over 0-45 deg, and 1.055 (+5.5%) averaged over orientations: computed from the factor cos(t) + (sqrt(2) - 1) sin(t), not stated in the paper",
+     "source": "computation, 2026-11-30: cos(22.5 deg) + (sqrt(2) - 1) sin(22.5 deg) = 1.0824; its mean over 0..45 deg = 1.05479 = 1 / 0.948059",
+     "observed": "the paper states only the errors of the corrected estimate, +2.5% and -5.3% (p. 437)"
+    },
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "Kulpa1977",
+   "context": "t angle t (0-45 deg) by the factor cos(t) + (sqrt(2) - 1) sin(t): 1.082 at 22.5 deg and 1.055 averaged over orientations (computed from that factor). Kulpa (1977) multiplies the naive length by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating that excess on average for uniformly distributed slopes, which gives 0.94",
+   "supports": "the orthogonal chain-code weight 0.948 and Kulpa's diagonal 1.3407",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Kulpa multiplies the naive (Freeman) length (v + h) + sqrt(2) s by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating the excess on average for slopes uniformly distributed in [0, pi/4)",
+     "source": "Kulpa (1977), Section 3.2, eqs. (4) and (5), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "p. 437: 'one has to multiply Freeman's length l_F by some factor compensating on the average (over all possible segment lengths and slopes) for the excess arising due to the staircase approximation of the original polygon sides'; eq. (4): l_F = (v + h) + sqrt(2) s; eq. (5): l_E = pi / (8 (sqrt(2) - 1)) l_F = 0.948 l_F, for slopes (modulo pi/4) uniformly distributed (transcribed from the OCR text of the page)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "1.082 (+8.2%) at 22.5 deg, the maximum over 0-45 deg, and 1.055 (+5.5%) averaged over orientations: computed from the factor cos(t) + (sqrt(2) - 1) sin(t), not stated in the paper",
+     "source": "computation, 2026-11-30: cos(22.5 deg) + (sqrt(2) - 1) sin(22.5 deg) = 1.0824; its mean over 0..45 deg = 1.05479 = 1 / 0.948059",
+     "observed": "the paper states only the errors of the corrected estimate, +2.5% and -5.3% (p. 437)"
+    },
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "Kulpa1977",
+   "context": "る。素朴な重み (1, ``sqrt(2)``) は直線の 長さを 22.5 度で 8.2%、方位平均で 5.5% 過大評価する (倍率 ``cos(t) + (sqrt(2) - 1) sin(t)`` から計算した値)。直交の重みは、傾きが一様に 分布するときこの過大分を平均として取り除くよう Kulpa (1977) が導いた係数 である。斜めの重みは Vossepoel & Smeulders (1982, Table 3) の 0.948 + 0.392 であり、Kulpa の係数からは 0.948 × sqrt(2) = 1.3407 になる。 補正定数は正方格子で導出された ものであり、異方性格子ではステップ種別ごとの近",
+   "supports": "the orthogonal chain-code weight 0.948 and Kulpa's diagonal 1.3407",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Kulpa multiplies the naive (Freeman) length (v + h) + sqrt(2) s by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating the excess on average for slopes uniformly distributed in [0, pi/4)",
+     "source": "Kulpa (1977), Section 3.2, eqs. (4) and (5), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "p. 437: 'one has to multiply Freeman's length l_F by some factor compensating on the average (over all possible segment lengths and slopes) for the excess arising due to the staircase approximation of the original polygon sides'; eq. (4): l_F = (v + h) + sqrt(2) s; eq. (5): l_E = pi / (8 (sqrt(2) - 1)) l_F = 0.948 l_F, for slopes (modulo pi/4) uniformly distributed (transcribed from the OCR text of the page)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "1.082 (+8.2%) at 22.5 deg, the maximum over 0-45 deg, and 1.055 (+5.5%) averaged over orientations: computed from the factor cos(t) + (sqrt(2) - 1) sin(t), not stated in the paper",
+     "source": "computation, 2026-11-30: cos(22.5 deg) + (sqrt(2) - 1) sin(22.5 deg) = 1.0824; its mean over 0..45 deg = 1.05479 = 1 / 0.948059",
+     "observed": "the paper states only the errors of the corrected estimate, +2.5% and -5.3% (p. 437)"
+    },
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "Kulpa1977",
+   "context": "ェーンを 素朴な重み (直交 1、斜め sqrt(2)) で積算すると、角度 t (0〜45 度) の直線の 長さを cos(t) + (sqrt(2) - 1) sin(t) 倍に過大評価する。この倍率は 22.5 度で 1.082、方位で平均すると 1.055 である (この式から計算した値)。Kulpa (1977) は 素朴な長さに pi / (8 (sqrt(2) - 1)) = 0.948 を掛ける。傾きが一様に分布する とき、この過大分を平均として補う係数であり、直交ステップ 0.948、斜めステップ 0.948 × sqrt(2) = 1.3407 になる。ここで使う斜めの重み 1.340 はこれとは別に、 Vosse",
+   "supports": "the orthogonal chain-code weight 0.948 and Kulpa's diagonal 1.3407",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Kulpa multiplies the naive (Freeman) length (v + h) + sqrt(2) s by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating the excess on average for slopes uniformly distributed in [0, pi/4)",
+     "source": "Kulpa (1977), Section 3.2, eqs. (4) and (5), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "p. 437: 'one has to multiply Freeman's length l_F by some factor compensating on the average (over all possible segment lengths and slopes) for the excess arising due to the staircase approximation of the original polygon sides'; eq. (4): l_F = (v + h) + sqrt(2) s; eq. (5): l_E = pi / (8 (sqrt(2) - 1)) l_F = 0.948 l_F, for slopes (modulo pi/4) uniformly distributed (transcribed from the OCR text of the page)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "1.082 (+8.2%) at 22.5 deg, the maximum over 0-45 deg, and 1.055 (+5.5%) averaged over orientations: computed from the factor cos(t) + (sqrt(2) - 1) sin(t), not stated in the paper",
+     "source": "computation, 2026-11-30: cos(22.5 deg) + (sqrt(2) - 1) sin(22.5 deg) = 1.0824; its mean over 0..45 deg = 1.05479 = 1 / 0.948059",
+     "observed": "the paper states only the errors of the corrected estimate, +2.5% and -5.3% (p. 437)"
+    },
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "eight is the factor Kulpa (1977) derives to remove that excess on average for uniformly distributed slopes; the diagonal weight is 0.948 + 0.392 from Vossepoel & Smeulders (1982, Table 3), where Kulpa's factor gives 0.948 * sqrt(2) = 1.3407. The correction constants are derived for square grids; on anisotropic grids they are applied pe",
+   "supports": "the diagonal chain-code weight 1.340 = 0.948 + 0.392",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step. The diagonal weight used here, 1.340, is instead 0.948 + 0.392, the coefficients Vossepoel & Smeulders (1982, Table 3) list for 8-connectivity without a corner term. デジタル曲線長推定のための補正済みチェーンコード重み。8 連結画素チェーンを 素朴な重み (直交 1、斜め sqrt(2)) で積算すると、角度 t (0〜45 度) の直線の 長さを cos(t) +",
+   "supports": "the diagonal chain-code weight 1.340 = 0.948 + 0.392",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "さを 22.5 度で 8.2%、方位平均で 5.5% 過大評価する (倍率 ``cos(t) + (sqrt(2) - 1) sin(t)`` から計算した値)。直交の重みは、傾きが一様に 分布するときこの過大分を平均として取り除くよう Kulpa (1977) が導いた係数 である。斜めの重みは Vossepoel & Smeulders (1982, Table 3) の 0.948 + 0.392 であり、Kulpa の係数からは 0.948 × sqrt(2) = 1.3407 になる。 補正定数は正方格子で導出された ものであり、異方性格子ではステップ種別ごとの近似として適用する。 Examples -------- One orthogonal step",
+   "supports": "the diagonal chain-code weight 1.340 = 0.948 + 0.392",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/imp_tools.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "朴な長さに pi / (8 (sqrt(2) - 1)) = 0.948 を掛ける。傾きが一様に分布する とき、この過大分を平均として補う係数であり、直交ステップ 0.948、斜めステップ 0.948 × sqrt(2) = 1.3407 になる。ここで使う斜めの重み 1.340 はこれとは別に、 Vossepoel & Smeulders (1982, Table 3) が角の項なしの 8 連結について挙げる 係数の和 0.948 + 0.392 である。 Convert traced pixel coordinates to cumulative path distance. 追跡された画素座標を累積経路距離に変換する。 Parameters ---------",
+   "supports": "the diagonal chain-code weight 1.340 = 0.948 + 0.392",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/segmenter.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "tion differs from the one before. For a skeleton of several pieces, the longest of their paths; 0 for fewer than two pixels. スケルトンの 2 画素を結ぶ最も長い経路に沿った、Vossepoel & Smeulders (1982) の角数え推定 ``0.980 n_e + 1.406 n_o - 0.091 n_c``。``n_e`` と ``n_o`` はその縦横と斜めの歩数、``n_c`` は一つ前と向きの違う歩数。 スケルトンが複数の断片なら、それぞれの経路のうち最も長いもの。画素が 2 つ未満なら 0。 Notes ----- Onl",
+   "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "0.980 per step, 1.406 = 0.980 + 0.426 per diagonal step and -0.091 per corner, for 8-connectivity",
+     "source": "Vossepoel and Smeulders (1982), Section 7 (Discussion), p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'by using the length estimate K = 0.980 n + 0.426 m - 0.091 n_c, with c = 8, rather than K = 0.948 n - 0.278 n_c, with c = 4, the accuracy is improved by a factor greater than 3' (read from the page; the sum 1.406 is computed)"
+    },
+    {
+     "claim": "the coefficients are least-squares values for straight lines",
+     "source": "Vossepoel and Smeulders (1982), Section 7, p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'One method is of the form K = a_n n + b_n m + c_n n_c, and is found by solving the normal equations of a least-squares fit', in a paper on straight line segments"
+    },
+    {
+     "claim": "a corner is a step whose direction differs from the one before",
+     "source": "Vossepoel and Smeulders (1982), p. 348; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'A corner count n_c is defined as the number of consecutive and different code pairs.'"
+    },
+    {
+     "claim": "the estimate is taken along the longest path between 2 pixels of the skeleton; that path is this code's choice, not the paper's",
+     "source": "afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px",
+     "observed": "the paper estimates the length of one chain-code string; which path of the skeleton is coded is chosen by the code"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/segmenter.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "xels form a staircase; the corner term corrects for the staircase, and the weights are the published least-squares values for straight lines. 角数え長さ推定（Vossepoel & Smeulders 1982）の重み。縦横の一歩、斜めの一歩、 向きの変わり目 1 つごとの値。一歩を 1 と sqrt(2) で数えると、軸と対角の間の 向きの直線は画素が階段になるため、軸や対角に沿う直線より長く読まれる。角の項が その階段を補正する。重みは論文が直線について最小二乗で求めた値をそのまま使う。 Length of the lo",
+   "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "0.980 per step, 1.406 = 0.980 + 0.426 per diagonal step and -0.091 per corner, for 8-connectivity",
+     "source": "Vossepoel and Smeulders (1982), Section 7 (Discussion), p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'by using the length estimate K = 0.980 n + 0.426 m - 0.091 n_c, with c = 8, rather than K = 0.948 n - 0.278 n_c, with c = 4, the accuracy is improved by a factor greater than 3' (read from the page; the sum 1.406 is computed)"
+    },
+    {
+     "claim": "the coefficients are least-squares values for straight lines",
+     "source": "Vossepoel and Smeulders (1982), Section 7, p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'One method is of the form K = a_n n + b_n m + c_n n_c, and is found by solving the normal equations of a least-squares fit', in a paper on straight line segments"
+    },
+    {
+     "claim": "a corner is a step whose direction differs from the one before",
+     "source": "Vossepoel and Smeulders (1982), p. 348; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'A corner count n_c is defined as the number of consecutive and different code pairs.'"
+    },
+    {
+     "claim": "the estimate is taken along the longest path between 2 pixels of the skeleton; that path is this code's choice, not the paper's",
+     "source": "afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px",
+     "observed": "the paper estimates the length of one chain-code string; which path of the skeleton is coded is chosen by the code"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/segmenter.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "うしの最長距離。行に沿った ``n`` 画素の並びはおよそ ``n``、斜めの並びはおよそ ``n * sqrt(2)`` と測る。軸に平行な外接矩形の辺と 違い、成分が格子にどう置かれているかによらない。 Weights of the corner-count length estimator (Vossepoel & Smeulders 1982): per orthogonal step, per diagonal step, and per change of direction. Counting 1 and sqrt(2) per step reads a straight line between the axes and the diagonal",
+   "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "0.980 per step, 1.406 = 0.980 + 0.426 per diagonal step and -0.091 per corner, for 8-connectivity",
+     "source": "Vossepoel and Smeulders (1982), Section 7 (Discussion), p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'by using the length estimate K = 0.980 n + 0.426 m - 0.091 n_c, with c = 8, rather than K = 0.948 n - 0.278 n_c, with c = 4, the accuracy is improved by a factor greater than 3' (read from the page; the sum 1.406 is computed)"
+    },
+    {
+     "claim": "the coefficients are least-squares values for straight lines",
+     "source": "Vossepoel and Smeulders (1982), Section 7, p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'One method is of the form K = a_n n + b_n m + c_n n_c, and is found by solving the normal equations of a least-squares fit', in a paper on straight line segments"
+    },
+    {
+     "claim": "a corner is a step whose direction differs from the one before",
+     "source": "Vossepoel and Smeulders (1982), p. 348; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'A corner count n_c is defined as the number of consecutive and different code pairs.'"
+    },
+    {
+     "claim": "the estimate is taken along the longest path between 2 pixels of the skeleton; that path is this code's choice, not the paper's",
+     "source": "afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px",
+     "observed": "the paper estimates the length of one chain-code string; which path of the skeleton is coded is chosen by the code"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/segmenter.py",
+   "key": "VossepoelSmeulders1982",
+   "context": "ンを通る最も長い経路の長さ（画素）。 Parameters ---------- skeleton Boolean one-pixel-wide skeleton. 1 画素幅の真偽値スケルトン。 Returns ------- float The corner-count estimate of Vossepoel & Smeulders (1982), ``0.980 n_e + 1.406 n_o - 0.091 n_c``, along the longest path between two pixels of the skeleton: ``n_e`` and ``n_o`` count its orthogonal and diagonal steps",
+   "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "0.980 per step, 1.406 = 0.980 + 0.426 per diagonal step and -0.091 per corner, for 8-connectivity",
+     "source": "Vossepoel and Smeulders (1982), Section 7 (Discussion), p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'by using the length estimate K = 0.980 n + 0.426 m - 0.091 n_c, with c = 8, rather than K = 0.948 n - 0.278 n_c, with c = 4, the accuracy is improved by a factor greater than 3' (read from the page; the sum 1.406 is computed)"
+    },
+    {
+     "claim": "the coefficients are least-squares values for straight lines",
+     "source": "Vossepoel and Smeulders (1982), Section 7, p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'One method is of the form K = a_n n + b_n m + c_n n_c, and is found by solving the normal equations of a least-squares fit', in a paper on straight line segments"
+    },
+    {
+     "claim": "a corner is a step whose direction differs from the one before",
+     "source": "Vossepoel and Smeulders (1982), p. 348; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'A corner count n_c is defined as the number of consecutive and different code pairs.'"
+    },
+    {
+     "claim": "the estimate is taken along the longest path between 2 pixels of the skeleton; that path is this code's choice, not the paper's",
+     "source": "afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px",
+     "observed": "the paper estimates the length of one chain-code string; which path of the skeleton is coded is chosen by the code"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "Saha2016",
+   "context": "gate mirrors `collapse_skeleton_loops`' ratio guard. 境界形状の摂動が偽の末端スケルトンセグメントを生み、それを枝刈りで除去 するという構図は、細線化文献の古典的なアーティファクト類型である (Shaked & Bruckstein 1998; Saha et al. 2016)。ただし二値形状のみの有意性 測度はここでは役に立たない。（誤りを含む）マスクを所与とすればフックは 裾の忠実な medial axis であり、欠けている情報は高さデータだからである。 切除基準はグレースケール誘導の繊維トレース（例: FiberApp, Usov & Mezzenga 2015）に従う。繊維の中心",
+   "supports": "pruning of spurious branches by a binary shape-significance measure",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "spurious branches removed by pruning with a shape-significance measure",
+     "source": "Saha et al. (2016), list of the steps of skeletonization (printed page 5); PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "remove noisy or spurious branches using some measure of global shape significance factor."
+    },
+    {
+     "claim": "boundary noise produces medial-axis artifacts that pruning removes, a classic problem of skeletonization",
+     "source": "Shaked and Bruckstein (1998), abstract; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The medial axis is an attractive shape feature; however, its high sensitivity to boundary noise hinders its use in many applications.",
+     "observed": "the abstract continues that pruning is a family of medial axis regularization processes incorporated in most skeletonization and thinning algorithms"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "Saha2016",
+   "context": "terminal skeleton segments, and their removal by pruning, are the classic artifact class of the skeletonization literature (Shaked & Bruckstein 1998; Saha et al. 2016). Those binary-shape significance measures cannot help here, though: relative to the (flawed) mask the hook is a faithful medial axis of the admitted skirt, so",
+   "supports": "pruning of spurious branches by a binary shape-significance measure",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "spurious branches removed by pruning with a shape-significance measure",
+     "source": "Saha et al. (2016), list of the steps of skeletonization (printed page 5); PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "remove noisy or spurious branches using some measure of global shape significance factor."
+    },
+    {
+     "claim": "boundary noise produces medial-axis artifacts that pruning removes, a classic problem of skeletonization",
+     "source": "Shaked and Bruckstein (1998), abstract; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The medial axis is an attractive shape feature; however, its high sensitivity to boundary noise hinders its use in many applications.",
+     "observed": "the abstract continues that pruning is a family of medial axis regularization processes incorporated in most skeletonization and thinning algorithms"
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "ShakedBruckstein1998",
+   "context": "ations producing spurious terminal skeleton segments, and their removal by pruning, are the classic artifact class of the skeletonization literature (Shaked & Bruckstein 1998; Saha et al. 2016). Those binary-shape significance measures cannot help here, though: relative to the (flawed) mask the hook is a faithful medial axis of the",
+   "supports": "terminal skeleton artifacts from boundary noise, removed by pruning, as a classic problem of skeletonization",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "boundary noise produces medial-axis artifacts that pruning removes, a classic problem of skeletonization",
+     "source": "Shaked and Bruckstein (1998), abstract; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The medial axis is an attractive shape feature; however, its high sensitivity to boundary noise hinders its use in many applications.",
+     "observed": "the abstract continues that pruning is a family of medial axis regularization processes incorporated in most skeletonization and thinning algorithms"
+    },
+    {
+     "claim": "spurious branches removed by pruning with a shape-significance measure",
+     "source": "Saha et al. (2016), list of the steps of skeletonization (printed page 5); PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "remove noisy or spurious branches using some measure of global shape significance factor."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "ShakedBruckstein1998",
+   "context": "real geometry. The height gate mirrors `collapse_skeleton_loops`' ratio guard. 境界形状の摂動が偽の末端スケルトンセグメントを生み、それを枝刈りで除去 するという構図は、細線化文献の古典的なアーティファクト類型である (Shaked & Bruckstein 1998; Saha et al. 2016)。ただし二値形状のみの有意性 測度はここでは役に立たない。（誤りを含む）マスクを所与とすればフックは 裾の忠実な medial axis であり、欠けている情報は高さデータだからである。 切除基準はグレースケール誘導の繊維トレース（例: FiberApp, Usov & Mezze",
+   "supports": "terminal skeleton artifacts from boundary noise, removed by pruning, as a classic problem of skeletonization",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "boundary noise produces medial-axis artifacts that pruning removes, a classic problem of skeletonization",
+     "source": "Shaked and Bruckstein (1998), abstract; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The medial axis is an attractive shape feature; however, its high sensitivity to boundary noise hinders its use in many applications.",
+     "observed": "the abstract continues that pruning is a family of medial axis regularization processes incorporated in most skeletonization and thinning algorithms"
+    },
+    {
+     "claim": "spurious branches removed by pruning with a shape-significance measure",
+     "source": "Saha et al. (2016), list of the steps of skeletonization (printed page 5); PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "remove noisy or spurious branches using some measure of global shape significance factor."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "UsovMezzenga2015",
+   "context": "98; Saha et al. 2016)。ただし二値形状のみの有意性 測度はここでは役に立たない。（誤りを含む）マスクを所与とすればフックは 裾の忠実な medial axis であり、欠けている情報は高さデータだからである。 切除基準はグレースケール誘導の繊維トレース（例: FiberApp, Usov & Mezzenga 2015）に従う。繊維の中心線は高さの稜線上になければならないため、 背景レベルを走る反転末端は除去し、繊維高さを保つ反転末端は実在の形状と して保持する。高さゲートは `collapse_skeleton_loops` の比率ガードと同じ 設計である。 The trim is capped at the deepest re",
+   "supports": "grayscale-guided fiber tracing in FiberApp: the centerline follows the height ridge",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "FiberApp's tracing follows the bright ridge of a fiber in the image; that the centerline must lie on the height ridge is this code's criterion",
+     "source": "Usov and Mezzenga (2015), p. 1273; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "the path will preferably go along a bright ridge of a fiber-like object in the image, which is a good first approximation of the object's midline position."
+    }
+   ]
+  },
+  {
+   "file": "afm_nanofiber_analyzer/skeletonizer.py",
+   "key": "UsovMezzenga2015",
+   "context": "admitted skirt, so the missing information is the height data. The trimming criterion instead follows grayscale-guided fiber tracing (e.g. FiberApp, Usov & Mezzenga 2015): a fiber centerline must lie on the height ridge, so a reversed end segment running at background level is removed, while a reversed end at fiber height is ke",
+   "supports": "grayscale-guided fiber tracing in FiberApp: the centerline follows the height ridge",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "FiberApp's tracing follows the bright ridge of a fiber in the image; that the centerline must lie on the height ridge is this code's criterion",
+     "source": "Usov and Mezzenga (2015), p. 1273; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "the path will preferably go along a bright ridge of a fiber-like object in the image, which is a good first approximation of the object's midline position."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Canny1986",
+   "context": "ding on its angle. - Otherwise the component's bounding box, with a one-pixel margin added, is Canny-edged (Canny's method extracts an image's edges; Canny, 1986, *IEEE Trans. Pattern Anal. Mach. Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers",
+   "supports": "Canny's edge detector, and hysteresis thresholding",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Canny's method extracts an image's edges",
+     "source": "Canny (1986), abstract (OpenAlex record of doi:10.1109/TPAMI.1986.4767851); skimage.feature.canny cites it",
+     "quote": "This paper describes a computational approach to edge detection."
+    },
+    {
+     "claim": "hysteresis keeps the parts above the high threshold and the parts above the low threshold connected to them",
+     "source": "scikit-image documentation of skimage.filters.apply_hysteresis_threshold, whose only reference is Canny (1986)",
+     "quote": "This algorithm finds regions where image is greater than high OR image is greater than low and that region is connected to a region greater than high."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Canny1986",
+   "context": "on. 2. The response is thresholded by **hysteresis** (keeping the parts above a high threshold and the parts connected to them above a low threshold; Canny, 1986), with the high level from Otsu's method (the level at which the histogram splits into the two most clearly separated groups; Otsu, 1979, *IEEE Trans. Syst. Ma",
+   "supports": "Canny's edge detector, and hysteresis thresholding",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Canny's method extracts an image's edges",
+     "source": "Canny (1986), abstract (OpenAlex record of doi:10.1109/TPAMI.1986.4767851); skimage.feature.canny cites it",
+     "quote": "This paper describes a computational approach to edge detection."
+    },
+    {
+     "claim": "hysteresis keeps the parts above the high threshold and the parts above the low threshold connected to them",
+     "source": "scikit-image documentation of skimage.filters.apply_hysteresis_threshold, whose only reference is Canny (1986)",
+     "quote": "This algorithm finds regions where image is greater than high OR image is greater than low and that region is connected to a region greater than high."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "DouglasPeucker1973",
+   "context": "d by a polyline rule, on the skeleton track. `KinkDetector._binary_decompose_simple` reduces the track to a polyline by the **Douglas–Peucker** idea (Douglas and Peucker, 1973, *Cartographica* 10(2), 112–122), inserting a vertex wherever a track point lies at least `kink_decompose_px` (default 3.0 px) from its chord, and `KinkDetecto",
+   "supports": "the Douglas–Peucker polyline simplification",
+   "status": "unverified",
+   "downgraded": "re-check 2026-11-30: the abstract confirms point reduction of a digitized line; the principle described ('a vertex wherever a point lies at least kink_decompose_px from its chord') was not checked against the paper, and scikit-image and shapely cite Wikipedia"
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "DudaHart1972",
+   "context": "Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers (the parametrization of Duda and Hart, 1972, *Comm. ACM* 15, 11–15), its distance from the origin and the angle of its tilt, and counts, for every candidate straight line, the edge points lying on it; th",
+   "supports": "the distance-angle parametrization of a line in the Hough transform skimage.transform.hough_line uses",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a straight line described by its distance from the origin and its angle",
+     "source": "Duda and Hart (1972), abstract (Crossref record of doi:10.1145/361237.361242)",
+     "quote": "This paper points out that the use of angle-radius rather than slope-intercept parameters simplifies the computation further."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Eilers2003",
+   "context": "fiber's sections (too faint). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i$ and change little from one point to the next, by min",
+   "supports": "the penalized least-squares (Whittaker) smoother",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a penalized least-squares smoother extending Whittaker's, which interpolates where data are missing",
+     "source": "Eilers (2003), abstract (OpenAlex record of doi:10.1021/ac034173t)",
+     "quote": "A very attractive alternative is a smoother based on penalized least squares, extending ideas presented by Whittaker 80 years ago. This smoother is extremely fast, gives continuous control over smoothness, interpolates automatically, and allows fast leave-one-out cross-validation."
+    },
+    {
+     "claim": "Whittaker smoothing: a sequence kept close to the observed one but with regular differences",
+     "source": "Whittaker (1922), abstract (Crossref record of doi:10.1017/S0013091500077853)",
+     "observed": "we must find another sequence u1', u2', u3', ..., un', whose terms differ as little as possible from the terms of the sequence u1, u2, ... un, but which has regular differences."
+    },
+    {
+     "claim": "the minimized sum of squared terms (power 2); the first-order difference and the 0/1 weights are this code's choices",
+     "source": "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order",
+     "observed": "least squares minimizes squared residuals; the code penalizes first differences"
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Frangi1998",
+   "context": "he scan size is recorded, for example in the input file. 1. A **Frangi** filter (a filter that emphasizes elongated structures such as blood vessels; Frangi et al., 1998, MICCAI, *Lect. Notes Comput. Sci.* 1496, 130–137) runs at several scales (the thickness of structure looked for): five scales geometrically spaced between `ri",
+   "supports": "the Frangi vesselness filter skimage.filters.frangi implements",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a filter emphasizing elongated structures such as blood vessels",
+     "source": "scikit-image documentation of skimage.filters.frangi, whose first reference is Frangi et al. (1998)",
+     "quote": "This filter can be used to detect continuous ridges, e.g. vessels, wrinkles, rivers."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "GuoHall1989",
+   "context": "sees only which pixels are fiber and which are background; the heights are never read. `skimage.morphology.thin` implements the parallel thinning of Guo and Hall (1989, *Comm. ACM* 32(3), 359–373). A fiber pixel $P$ is judged from its eight neighbours $x_1, \\dots, x_8$, numbered counterclockwise from the east, with $x_i = 1$",
+   "supports": "skimage.morphology.thin implements Guo and Hall's parallel thinning",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "skimage.morphology.thin implements the parallel thinning of Guo and Hall (1989)",
+     "source": "skimage/morphology/_skeletonize.py of the installed scikit-image (the package's own docstrings and code), docstring of thin and the section heading above it",
+     "quote": "Skeletonization and thinning based on Guo and Hall 1989",
+     "observed": "the References of thin list [1] Z. Guo and R. W. Hall, \"Parallel thinning with two-subiteration algorithms,\" Comm. ACM; this project calls thin without options (afm_nanofiber_analyzer/skeletonizer.py)"
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Otsu1979",
+   "context": "threshold; Canny, 1986), with the high level from Otsu's method (the level at which the histogram splits into the two most clearly separated groups; Otsu, 1979, *IEEE Trans. Syst. Man Cybern.* 9(1), 62–66) and the low level from the triangle method (draw a line from the histogram's peak to the end of the distribution",
+   "supports": "Otsu's threshold, which skimage.filters.threshold_otsu implements",
+   "status": "unverified",
+   "downgraded": "re-check 2026-11-30: 'the level at which the histogram splits into the two most clearly separated groups' matches scikit-image's implementation (maximum between-class variance), but scikit-image cites Wikipedia and the paper's abstract could not be obtained"
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "SavitzkyGolay1964",
+   "context": "ich §1.3–§1.5 explain one method at a time. This section covers only what every method uses. **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay, 1964, *Anal. Chem.* 36(8), 1627–1639; `scipy.signal.savgol_filter`) smooths data by fitting a polynomial within a small window slid along it. Every method smooths i",
+   "supports": "the Savitzky–Golay filter scipy.signal.savgol_filter applies",
+   "status": "unverified",
+   "downgraded": "re-check 2026-11-30: 'fitting a polynomial within a small window slid along it' matches the SciPy documentation of savgol_filter, which does not cite the 1964 paper; only the paper's title was seen, so the description is not verified from the work"
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Usov2015NatCommun",
+   "context": "cellulose nanofibrils have been imaged by AFM, and in AFM amplitude images the twist is observable only where the cross-section has distinct corners (Usov et al., 2015, *Nat. Commun.* 6, 7564). A centerline placed at the crest (`\"crest\"`) therefore swings from side to side of the fiber's axis; that is why the default uses the",
+   "supports": "twisted fibrils imaged by AFM; in amplitude images the twist shows only with corners",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "twisted cellulose nanofibrils have been imaged by AFM",
+     "source": "Usov et al. (2015), caption of Fig. 2 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
+     "quote": "The images are acquired from the AFM amplitude channel"
+    },
+    {
+     "claim": "in AFM amplitude images the twist is observable only where the cross-section has distinct corners",
+     "source": "Usov et al. (2015), Results (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
+     "quote": "We note that a twist in amplitude measurements is observable only if the local microfibril cross-section has distinct corners—for cylindrical fibrils this would be invisible."
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "VossepoelSmeulders1982",
+   "context": "s near the ends of a wide region, whose number changes with the ridge's direction, are not counted. Along the path it is the corner-count estimate of Vossepoel and Smeulders (1982, *Comput. Graph. Image Process.* 20(4), 347–364): 0.980 per orthogonal step and 1.406 per diagonal step, less 0.091 per step whose direction differs from the o",
+   "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "0.980 per step, 1.406 = 0.980 + 0.426 per diagonal step and -0.091 per corner, for 8-connectivity",
+     "source": "Vossepoel and Smeulders (1982), Section 7 (Discussion), p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'by using the length estimate K = 0.980 n + 0.426 m - 0.091 n_c, with c = 8, rather than K = 0.948 n - 0.278 n_c, with c = 4, the accuracy is improved by a factor greater than 3' (read from the page; the sum 1.406 is computed)"
+    },
+    {
+     "claim": "the coefficients are least-squares values for straight lines",
+     "source": "Vossepoel and Smeulders (1982), Section 7, p. 362; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'One method is of the form K = a_n n + b_n m + c_n n_c, and is found by solving the normal equations of a least-squares fit', in a paper on straight line segments"
+    },
+    {
+     "claim": "a corner is a step whose direction differs from the one before",
+     "source": "Vossepoel and Smeulders (1982), p. 348; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "'A corner count n_c is defined as the number of consecutive and different code pairs.'"
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Whittaker1922",
+   "context": "(crest minus base) is below 0.25 of the median over this fiber's sections (too faint). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i",
+   "supports": "Whittaker smoothing (penalized least squares)",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Whittaker smoothing: a sequence kept close to the observed one but with regular differences",
+     "source": "Whittaker (1922), abstract (Crossref record of doi:10.1017/S0013091500077853)",
+     "observed": "we must find another sequence u1', u2', u3', ..., un', whose terms differ as little as possible from the terms of the sequence u1, u2, ... un, but which has regular differences."
+    },
+    {
+     "claim": "a penalized least-squares smoother extending Whittaker's, which interpolates where data are missing",
+     "source": "Eilers (2003), abstract (OpenAlex record of doi:10.1021/ac034173t)",
+     "quote": "A very attractive alternative is a smoother based on penalized least squares, extending ideas presented by Whittaker 80 years ago. This smoother is extremely fast, gives continuous control over smoothness, interpolates automatically, and allows fast leave-one-out cross-validation."
+    },
+    {
+     "claim": "the minimized sum of squared terms (power 2); the first-order difference and the 0/1 weights are this code's choices",
+     "source": "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order",
+     "observed": "least squares minimizes squared residuals; the code penalizes first differences"
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "Zack1977",
+   "context": "gle method (draw a line from the histogram's peak to the end of the distribution and take the level where the histogram lies farthest from that line; Zack et al., 1977, *J. Histochem. Cytochem.* 25(7), 741–753). The code uses `skimage.filters.threshold_otsu` and `skimage.filters.threshold_triangle`. 3. The pixels already acce",
+   "supports": "the triangle threshold skimage.filters.threshold_triangle implements",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the triangle method (line from the histogram peak to the end of the distribution, threshold where the histogram lies farthest from it), as implemented by threshold_triangle",
+     "source": "scikit-image documentation of skimage.filters.threshold_triangle (first reference Zack et al. 1977) and its source in the installed scikit-image",
+     "observed": "the code draws a line from the peak to the end of the longer tail and returns the level of maximum distance between the histogram and that line"
+    }
+   ]
+  },
+  {
+   "file": "docs/algorithms.md",
+   "key": "ZhangSuen1984",
+   "context": "mage ``` `Skeletonizer.__call__` then re-thins the pruned skeleton with `skimage.morphology.skeletonize` (by default for a 2-D image, the thinning of Zhang and Suen, 1984, *Comm. ACM* 27(3), 236–239) to tidy the pruned places back to one pixel wide. Everywhere else the skeleton is already one pixel wide, but it is not guaranteed",
+   "supports": "skimage.morphology.skeletonize uses Zhang and Suen's thinning by default in 2-D",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "skimage.morphology.skeletonize uses the thinning of Zhang and Suen (1984) by default for a 2-D image",
+     "source": "skimage/morphology/_skeletonize.py of the installed scikit-image (the package's own docstrings and code), docstring of skeletonize and its dispatch",
+     "quote": "Zhang's algorithm [Zha84]_ only works for 2D images, and is the default for 2D.",
+     "observed": "[Zha84] is T. Y. Zhang and C. Y. Suen, Communications of the ACM; the code calls _skeletonize_zhang when image.ndim == 2 and method is None; this project calls skeletonize without a method on 2-D images (afm_nanofiber_analyzer/skeletonizer.py)"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Cliff1993",
+   "context": "liff's delta A p-value grows smaller with the sample size while the separation it detects may be negligible, so each pair also reports Cliff's delta (Cliff 1993), $$\\delta = P(a > b) - P(a < b),$$ over all pairs of one sample $a$ of group A and one $b$ of group B. It lies in $[-1, 1]$: 0 when the groups overlap symmetr",
+   "supports": "Cliff's delta",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Cliff's delta compares how often a value of one group exceeds one of the other with the reverse: delta = P(a > b) - P(a < b)",
+     "source": "Cliff (1993), abstract (OpenAlex record of doi:10.1037/0033-2909.114.3.494)",
+     "quote": "d compares the number of times a score from one group or condition is higher than one from the other, compared with the reverse."
+    },
+    {
+     "claim": "delta lies in [-1, 1] and is 0 when the groups overlap symmetrically: follows from the definition as a difference of two probabilities, not a statement taken from the paper",
+     "source": "the definition delta = P(a > b) - P(a < b)",
+     "observed": "P(a > b) and P(a < b) are each in [0, 1] and sum to at most 1"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Efron1979",
+   "context": "tself a chance outcome: measured again, it would be a different set. GUI03 therefore resamples each group's fibers with replacement, the bootstrap of Efron (1979), recomputes the estimate and its bounds `KM_RESAMPLES` times, and logs for each quartile the interval from the 2.5th percentile of its lower bound to the 97.5",
+   "supports": "resampling with replacement, the bootstrap",
+   "status": "unverified",
+   "downgraded": "re-check 2026-11-30: the abstract confirms the bootstrap is introduced there; 'resamples ... with replacement' was not checked against the text (Project Euclid refused automated download)"
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Holm1979",
+   "context": "-1)/2$ pairs. The Mann-Whitney and the KS p-values are corrected across all pairs of the run, separately for each test, by the step-down procedure of Holm (1979). With the $m$ p-values sorted, $p_{(1)} \\le \\dots \\le p_{(m)}$, the corrected values are $$\\tilde p_{(i)} = \\min\\left(1,\\ \\max_{j \\le i} (m - j + 1)\\, p_{(j)}",
+   "supports": "Holm's step-down (sequentially rejective) procedure",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a step-down procedure",
+     "source": "Holm (1979), abstract, p. 65; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "hypotheses are rejected one at a time until no further rejections can be done"
+    },
+    {
+     "claim": "Holm's procedure controls the family-wise error rate",
+     "source": "Holm (1979), abstract and definition p. 65, Theorem 1 p. 67; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "It is shown that the test has a prescribed level of significance protection against error of the first kind for any combination of true hypotheses."
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "HyndmanFan1996",
+   "context": "gle value. The quartiles are those of `numpy.percentile` with its default method, `linear`, which NumPy's documentation identifies as definition 7 of Hyndman and Fan (1996): with the $n$ values sorted, the quantile at level $q$ lies at position $(n-1)q$ counted from 0, interpolated linearly between the neighbouring values. **Weig",
+   "supports": "NumPy's default quantile method 'linear' is definition 7 of this paper",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "NumPy's default method 'linear' is definition 7 of Hyndman and Fan: the quantile q at position (n-1)q of the sorted values counted from 0, interpolated linearly",
+     "source": "NumPy documentation of numpy.percentile (method list in H&F order, 'linear' (default) seventh) and numpy.quantile (Notes)",
+     "quote": "where the index j and coefficient g are the integral and fractional components of q * (n-1)"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "KaplanMeier1958",
+   "context": "is an estimated fiber count, not an observed one. ### 3.3 `Kaplan-Meier`: lengths cut at one end as censored observations The Kaplan-Meier estimator (Kaplan and Meier 1958) estimates a distribution from observations some of which are known only to exceed the value recorded (right-censored). GUI03 applies it to fiber lengths by co",
+   "supports": "the Kaplan-Meier estimator",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the Kaplan-Meier estimator estimates the share exceeding a value from observations some of which are cut short (right-censored)",
+     "source": "Kaplan and Meier (1958), abstract, p. 457; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "it is desired to estimate the proportion P(t) of items in the population whose lifetimes would exceed t (in the absence of such losses)"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Kish1965",
+   "context": "fiber whose box nearly fills the image can carry most of a group's weight. GUI03 therefore logs, per group, the effective sample size of the weights (Kish 1965) and the share of the total weight held by the heaviest fiber: $$n_\\text{eff} = \\frac{\\left(\\sum_i w_i\\right)^2}{\\sum_i w_i^2}.$$ ```python # source: guis/GUI0",
+   "supports": "Kish's effective sample size (sum w)^2 / sum w^2",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the effective sample size of weights, (sum w)^2 / sum w^2",
+     "source": "R package svyweight documentation of eff_n, which cites Kish (1965), Survey Sampling",
+     "quote": "Effective sample size is calculated as sum(weights(design))^2 / sum(weights(design)^2) ."
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Lantuejoul1978",
+   "context": "ount. ### 3.2 `Miles-Lantuejoul`: weighting by the chance of fitting The mode is named after the edge correction of Miles and Lantuéjoul (Miles 1974; Lantuéjoul 1978): when only the objects lying wholly inside an observation window (here the scan area) are kept, each kept object is weighted by the inverse of the chance that",
+   "supports": "the edge correction the Miles-Lantuejoul mode is named after, in its bounding-box form",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the Miles edge correction keeps only the objects lying wholly inside the window and weights each by the inverse of the chance that an object of its extent fits (its bounding rectangle for a rectangular window)",
+     "source": "Lantuéjoul (1978), Section 4 'Compensation for edge effects', p. 328 (page image); PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "MILES proposed a procedure to compensate for the edge effect bias in planar sampling",
+     "observed": "cells cutting the edges are not taken into account; eq. (1) weights each cell A_i inside the frame by 1/M(A_i), M(A) being the area of positions where the frame contains A; for a rectangular frame M(A) = M(A*) = (L-e)(H-h), A* the smallest enclosing rectangle"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "MannWhitney1947",
+   "context": "arison_caveat`). ### 4.2 The two tests and their statistics For a pair of groups A and B with $n_A$ and $n_B$ samples: - The **Mann-Whitney U test** (Mann and Whitney 1947) uses $U = R_A - n_A(n_A+1)/2$, where $R_A$ is the sum of the ranks of A's values among the pooled values (tied values take the mean of their ranks). The two-s",
+   "supports": "the Mann-Whitney U test",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the Mann-Whitney U test: a statistic U from the relative ranks of the two samples, testing that their distributions are equal",
+     "source": "Mann and Whitney (1947), abstract (OpenAlex record of doi:10.1214/aoms/1177730491)",
+     "quote": "A statistic $U$ depending on the relative ranks of the $x$'s and $y$'s is proposed for testing the hypothesis $f = g$."
+    },
+    {
+     "claim": "U = R_A - n_A(n_A + 1)/2 with R_A the rank sum of group A",
+     "source": "SciPy documentation of scipy.stats.mannwhitneyu (Notes), which cites Mann and Whitney (1947)",
+     "quote": "R1 = U1 + x.shape[axis] * (x.shape[axis] + 1) / 2"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Miles1974",
+   "context": "kes into account. ### 3.2 `Miles-Lantuejoul`: weighting by the chance of fitting The mode is named after the edge correction of Miles and Lantuéjoul (Miles 1974; Lantuéjoul 1978): when only the objects lying wholly inside an observation window (here the scan area) are kept, each kept object is weighted by the inverse o",
+   "supports": "the edge correction the Miles-Lantuejoul mode is named after",
+   "status": "unverified",
+   "note": "Lantuéjoul (1978, Section 4) attributes the procedure to Miles (1974); Miles' chapter was not available (the Stochastic Geometry PDF provided is Baddeley et al., Lecture Notes in Mathematics 1892, 2007, which does not contain it)"
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "PawlasZikmundova2019",
+   "context": "red at its measured length; a fiber with no own end gives none. Starting one observation at each own end is the idea of the Kaplan-Meier estimator of Pawlas and Zikmundová (2019), which takes an endpoint of each segment as its reference point and uses only the segments whose reference point lies inside the window. That paper averages t",
+   "supports": "counting one observation per own end as in the paper's Kaplan-Meier estimator, and how this software differs",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the paper's Kaplan-Meier estimator takes an endpoint of each segment as its reference point and uses only the segments whose reference point lies inside the window",
+     "source": "Pawlas and Zikmundová (2019), section Kaplan-Meier estimator, p. 124; PDF of the article read on 2026-12-01 (not in the repository)",
+     "quote": "To avoid the sampling bias, let us consider only those segments with reference point inside the window W",
+     "observed": "p. 122: the reference point c(S) is chosen as the lexicographic minimum or maximum point, i.e. an endpoint of the segment"
+    },
+    {
+     "claim": "the paper averages the estimates made with either endpoint as the reference",
+     "source": "Pawlas and Zikmundová (2019), section Simulations, p. 126; PDF of the article read on 2026-12-01 (not in the repository)",
+     "observed": "'We do not consider both estimators separately but we improve them by taking the average 1/2 (F_c + F_e)', for estimators including the Kaplan-Meier estimator (e)"
+    },
+    {
+     "claim": "censoring at a crossing is outside the paper",
+     "source": "Pawlas and Zikmundová (2019), pp. 123-124; PDF of the article read on 2026-12-01 (not in the repository)",
+     "observed": "the censoring considered is the window boundary only: C_i is the distance from the reference point to the boundary of W in the direction of the segment"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "PhipsonSmyth2010",
+   "context": "or $k$ splits at least as extreme among $N$, never 0 and never below $1/(1+N)$; a p-value read from randomly drawn permutations should never be zero (Phipson and Smyth 2010). ```python # source: afm_nanofiber_analyzer/group_compare.py::_sampled_pvalues rng = np.random.default_rng(_SAMPLED_SEED) u_count = d_count = 0 for start in r",
+   "supports": "a p-value from randomly drawn permutations should never be zero",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a p-value read from randomly drawn permutations is never 0",
+     "source": "Phipson and Smyth (2010), title (arXiv:1603.05766)",
+     "quote": "Permutation P-values Should Never Be Zero: Calculating Exact P-values When Permutations Are Randomly Drawn"
+    },
+    {
+     "claim": "the permutation distribution is an exact discrete null distribution",
+     "source": "Phipson and Smyth (2010), abstract (Crossref record of doi:10.2202/1544-6115.1585)",
+     "quote": "We argue instead that permutation should be viewed as generating an exact discrete null distribution."
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "PhipsonSmyth2010",
+   "context": "s extreme as the observed one. This is the permutation distribution of each statistic given the values observed, an exact discrete null distribution (Phipson and Smyth 2010), so it is exact with tied values too. Two groups of 9 make 48,620 arrangements and are counted; two groups of 10 make 184,756 and are not. ```python # source:",
+   "supports": "the permutation distribution as an exact discrete null distribution",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a p-value read from randomly drawn permutations is never 0",
+     "source": "Phipson and Smyth (2010), title (arXiv:1603.05766)",
+     "quote": "Permutation P-values Should Never Be Zero: Calculating Exact P-values When Permutations Are Randomly Drawn"
+    },
+    {
+     "claim": "the permutation distribution is an exact discrete null distribution",
+     "source": "Phipson and Smyth (2010), abstract (Crossref record of doi:10.2202/1544-6115.1585)",
+     "quote": "We argue instead that permutation should be viewed as generating an exact discrete null distribution."
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Romano2006",
+   "context": "d\").statistic return float(2.0 * statistic / (a.size * b.size) - 1.0) ``` The magnitude label beside it applies the thresholds the code attributes to Romano et al. (2006): ```python # source: afm_nanofiber_analyzer/group_compare.py::MAGNITUDE_THRESHOLDS, MAGNITUDE_LARGE MAGNITUDE_THRESHOLDS = ( (0.147, \"negligible\"), (0.330, \"s",
+   "supports": "the |delta| thresholds 0.147, 0.33 and 0.474",
+   "status": "unverified",
+   "note": "the thresholds are attributed to this paper by the R effsize and rstatix documentation; the paper could not be retrieved"
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Smirnov1939",
+   "context": "ided statistic is $|U - n_A n_B/2|$. It responds to one group tending to lie above the other. - The **Kolmogorov-Smirnov test comparing two groups** (Smirnov 1939; its table reprinted in Smirnov 1948) uses $D = \\max_x |F_A(x) - F_B(x)|$, the largest absolute gap between the two empirical distribution functions. It respon",
+   "supports": "the two-sample Kolmogorov-Smirnov test and the limiting distribution of its statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "the two-sample Kolmogorov-Smirnov test, whose table was first published in Smirnov (1939) and is reprinted in Smirnov (1948)",
+     "source": "Smirnov (1948), editorial note, p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The table presented on pp. 280-281 was originally published in [1].",
+     "observed": "[1] is N. Smirnov, 'On the estimation of the discrepancy between empirical curves of distribution for two independent samples', Bulletin Mathématique de l'Université de Moscou, Vol. 2 (1939), fasc. 2"
+    },
+    {
+     "claim": "D = max |F_A - F_B| between the empirical distributions of two independent samples, and the table of its limiting distribution",
+     "source": "Smirnov (1948), p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "If D_{m,n} is the maximum of the difference |F*_m(z) - F**_n(z)| between the empirical distributions of two independent samples of sizes m and n, respectively, then L(z) is also the limiting cumulative distribution function of (mn/(m+n))^{1/2} D_{m,n}."
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Smirnov1948",
+   "context": "It responds to one group tending to lie above the other. - The **Kolmogorov-Smirnov test comparing two groups** (Smirnov 1939; its table reprinted in Smirnov 1948) uses $D = \\max_x |F_A(x) - F_B(x)|$, the largest absolute gap between the two empirical distribution functions. It responds to any difference between the dist",
+   "supports": "the reprinted table of the limiting distribution of the two-sample statistic",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "D = max |F_A - F_B| between the empirical distributions of two independent samples, and the table of its limiting distribution",
+     "source": "Smirnov (1948), p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "If D_{m,n} is the maximum of the difference |F*_m(z) - F**_n(z)| between the empirical distributions of two independent samples of sizes m and n, respectively, then L(z) is also the limiting cumulative distribution function of (mn/(m+n))^{1/2} D_{m,n}."
+    },
+    {
+     "claim": "the two-sample Kolmogorov-Smirnov test, whose table was first published in Smirnov (1939) and is reprinted in Smirnov (1948)",
+     "source": "Smirnov (1948), editorial note, p. 279; PDF of the article read on 2026-11-30 (not in the repository)",
+     "quote": "The table presented on pp. 280-281 was originally published in [1].",
+     "observed": "[1] is N. Smirnov, 'On the estimation of the discrepancy between empirical curves of distribution for two independent samples', Bulletin Mathématique de l'Université de Moscou, Vol. 2 (1939), fasc. 2"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui03_statistics.md",
+   "key": "Tukey1977",
+   "context": "tiles of the results table, not by handing the raw samples to Matplotlib, so the box and the table cannot disagree. The whiskers follow the fences of Tukey (1977): each reaches the furthest sample still within 1.5 interquartile ranges of the box. Samples beyond the fences are not drawn. A group whose quartiles the Kapla",
+   "supports": "the 1.5-interquartile-range fences of the box plot",
+   "status": "unverified",
+   "note": "the book was not consulted; Dodge, The Concise Encyclopedia of Statistics (entry Box Plot, pp. 55-57), a secondary source, describes the 1.5-interquartile-range limits and dates the box plot to Tukey (1972), Some graphical and semigraphical displays"
+  },
+  {
+   "file": "docs/gui04_measurements.md",
+   "key": "Eilers2003",
+   "context": "fsets are then joined along the skeleton track by a weighted first-order Whittaker smoother (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636), in which unreliable points have zero weight: $$ \\min_z \\; \\sum_i w_i\\,(z_i - \\text{offset}_i)^2 \\;+\\; \\lambda \\sum_i (z_{i+1",
+   "supports": "the penalized least-squares (Whittaker) smoother",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "a penalized least-squares smoother extending Whittaker's, which interpolates where data are missing",
+     "source": "Eilers (2003), abstract (OpenAlex record of doi:10.1021/ac034173t)",
+     "quote": "A very attractive alternative is a smoother based on penalized least squares, extending ideas presented by Whittaker 80 years ago. This smoother is extremely fast, gives continuous control over smoothness, interpolates automatically, and allows fast leave-one-out cross-validation."
+    },
+    {
+     "claim": "Whittaker smoothing: a sequence kept close to the observed one but with regular differences",
+     "source": "Whittaker (1922), abstract (Crossref record of doi:10.1017/S0013091500077853)",
+     "observed": "we must find another sequence u1', u2', u3', ..., un', whose terms differ as little as possible from the terms of the sequence u1, u2, ... un, but which has regular differences."
+    },
+    {
+     "claim": "the minimized sum of squared terms (power 2); the first-order difference and the 0/1 weights are this code's choices",
+     "source": "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order",
+     "observed": "least squares minimizes squared residuals; the code penalizes first differences"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui04_measurements.md",
+   "key": "Kulpa1977",
+   "context": "), which is the same pixel chain, `imp_tools.convert_track_to_distance` is used instead. Its corrected chain-code weights, 0.948 per orthogonal step (Kulpa, 1977, *Comput. Graph. Image Process.* 6(5), 434–451) and 1.340 per diagonal step (Vossepoel and Smeulders, 1982, *Comput. Graph. Image Process.* 20(4), 347–364, Tab",
+   "supports": "the orthogonal chain-code weight 0.948",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Kulpa multiplies the naive (Freeman) length (v + h) + sqrt(2) s by pi / (8 (sqrt(2) - 1)) = 0.948, a factor compensating the excess on average for slopes uniformly distributed in [0, pi/4)",
+     "source": "Kulpa (1977), Section 3.2, eqs. (4) and (5), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "p. 437: 'one has to multiply Freeman's length l_F by some factor compensating on the average (over all possible segment lengths and slopes) for the excess arising due to the staircase approximation of the original polygon sides'; eq. (4): l_F = (v + h) + sqrt(2) s; eq. (5): l_E = pi / (8 (sqrt(2) - 1)) l_F = 0.948 l_F, for slopes (modulo pi/4) uniformly distributed (transcribed from the OCR text of the page)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "the weights remove the overestimate on average, not for every line",
+     "source": "Kulpa (1977), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "the corrected length has maximal errors of +2.5% and -5.3% (Fig. 11)"
+    },
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui04_measurements.md",
+   "key": "VossepoelSmeulders1982",
+   "context": "Its corrected chain-code weights, 0.948 per orthogonal step (Kulpa, 1977, *Comput. Graph. Image Process.* 6(5), 434–451) and 1.340 per diagonal step (Vossepoel and Smeulders, 1982, *Comput. Graph. Image Process.* 20(4), 347–364, Table 3), remove on average the length overestimate of an 8-connected pixel chain, which a sub-pixel centerlin",
+   "supports": "the diagonal chain-code weight 1.340",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "1.340 = 0.948 + 0.392, the coefficients listed for 8-connectivity without a corner term",
+     "source": "Vossepoel and Smeulders (1982), Table 3, p. 360; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "Table 3 gives K = a_n n + b_n m + c_n n_c for n = 1000 codes, with a_n the average length per code, b_n the odd (diagonal) code correction and c_n the corner correction; the row for connectivity 8 with c_n = 0 has a_n = 0.948, b_n = 0.392, c_n = 0.000, so a diagonal code counts 0.948 + 0.392 = 1.340 (the sum is computed)"
+    },
+    {
+     "claim": "0.948 per orthogonal step and 0.948 * sqrt(2) = 1.3407 per diagonal step",
+     "source": "Kulpa (1977), eq. (7'), p. 439; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "L = 0.948 (weight(HV) + sqrt(2) weight(Z)): 0.948 per horizontal or vertical contour point and 0.948 x sqrt(2) = 1.3407 per skewed point (the product is computed)"
+    },
+    {
+     "claim": "the weights remove the overestimate on average, not for every line",
+     "source": "Kulpa (1977), p. 437; PDF of the article read on 2026-11-30 (not in the repository)",
+     "observed": "the corrected length has maximal errors of +2.5% and -5.3% (Fig. 11)"
+    }
+   ]
+  },
+  {
+   "file": "docs/gui04_measurements.md",
+   "key": "Whittaker1922",
+   "context": ", lam), -reach, reach) reliable = weight > 0.0 ``` The offsets are then joined along the skeleton track by a weighted first-order Whittaker smoother (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636), in which unreliable points have zero weight: $$ \\min_z \\; \\sum_i w_i\\,",
+   "supports": "Whittaker smoothing (penalized least squares)",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "Whittaker smoothing: a sequence kept close to the observed one but with regular differences",
+     "source": "Whittaker (1922), abstract (Crossref record of doi:10.1017/S0013091500077853)",
+     "observed": "we must find another sequence u1', u2', u3', ..., un', whose terms differ as little as possible from the terms of the sequence u1, u2, ... un, but which has regular differences."
+    },
+    {
+     "claim": "a penalized least-squares smoother extending Whittaker's, which interpolates where data are missing",
+     "source": "Eilers (2003), abstract (OpenAlex record of doi:10.1021/ac034173t)",
+     "quote": "A very attractive alternative is a smoother based on penalized least squares, extending ideas presented by Whittaker 80 years ago. This smoother is extremely fast, gives continuous control over smoothness, interpolates automatically, and allows fast leave-one-out cross-validation."
+    },
+    {
+     "claim": "the minimized sum of squared terms (power 2); the first-order difference and the 0/1 weights are this code's choices",
+     "source": "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order",
+     "observed": "least squares minimizes squared residuals; the code penalizes first differences"
+    }
+   ]
+  },
+  {
+   "file": "docs/validation.md",
+   "key": "Usov2015NatCommun",
+   "context": "cellulose nanofibrils have been imaged by AFM, and in AFM amplitude images the twist is observable only where the cross-section has distinct corners (Usov et al., 2015, *Nat. Commun.* 6, 7564). On the 5 twisted ribbons of the synthetic suite (rectangular sections of 4×2 to 16×3 nm on a straight axis, drawn with a 10 nm probe)",
+   "supports": "twisted fibrils imaged by AFM; in amplitude images the twist shows only with corners",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "twisted cellulose nanofibrils have been imaged by AFM",
+     "source": "Usov et al. (2015), caption of Fig. 2 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
+     "quote": "The images are acquired from the AFM amplitude channel"
+    },
+    {
+     "claim": "in AFM amplitude images the twist is observable only where the cross-section has distinct corners",
+     "source": "Usov et al. (2015), Results (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
+     "quote": "We note that a twist in amplitude measurements is observable only if the local microfibril cross-section has distinct corners—for cylindrical fibrils this would be invisible."
+    }
+   ]
+  }
+ ],
+ "ignored": []
+}

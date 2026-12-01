@@ -618,7 +618,7 @@ def holm_adjusted(pvalues: Sequence[float]) -> List[float]:
     References
     ----------
     .. [Holm1979] S. Holm, "A simple sequentially rejective multiple test
-       procedure," Scandinavian Journal of Statistics, vol. 6, no. 2,
+       procedure," Scandinavian Journal of Statistics, vol. 6,
        pp. 65-70, 1979.
 
     Examples
@@ -678,7 +678,8 @@ def compare_groups(
     報告できるようにするためである。
 
     The tests are the two-sided Mann-Whitney U test [MannWhitney1947]_ and the
-    two-sample Kolmogorov-Smirnov test [Smirnov1948]_. A pair whose groups
+    two-sample Kolmogorov-Smirnov test [Smirnov1939]_, whose table is
+    reprinted in [Smirnov1948]_. A pair whose groups
     can be arranged in at most `_EXACT_ARRANGEMENT_LIMIT` ways is tested by
     counting every arrangement, which is exact with tied values too. A larger
     pair with tied values and at most `_SAMPLED_MAX_VALUES` values is tested on
@@ -686,7 +687,7 @@ def compare_groups(
     ``1 / (1 + _SAMPLED_SPLITS)``. Any other pair goes to
     `scipy.stats.mannwhitneyu` and `scipy.stats.ks_2samp`.
     検定は両側 Mann-Whitney U 検定 [MannWhitney1947]_ と 2 標本
-    Kolmogorov-Smirnov 検定 [Smirnov1948]_ である。群の並べ方が
+    Kolmogorov-Smirnov 検定 [Smirnov1939]_（その数表は [Smirnov1948]_ に再録）である。群の並べ方が
     `_EXACT_ARRANGEMENT_LIMIT` 通り以下のペアは全ての並べ方を数えて検定し、これは
     同順位があっても厳密である。それより大きく、同順位があり、値が
     `_SAMPLED_MAX_VALUES` 個以下のペアは `_SAMPLED_SPLITS` 個の無作為な分け方で検定し、
@@ -712,6 +713,9 @@ def compare_groups(
        one of two random variables is stochastically larger than the other,"
        The Annals of Mathematical Statistics, vol. 18, pp. 50-60, 1947.
        doi:10.1214/aoms/1177730491
+    .. [Smirnov1939] N. Smirnov, "On the estimation of the discrepancy between
+       empirical curves of distribution for two independent samples,"
+       Bulletin Mathématique de l'Université de Moscou, vol. 2, fasc. 2, 1939.
     .. [Smirnov1948] N. Smirnov, "Table for estimating the goodness of fit of
        empirical distributions," The Annals of Mathematical Statistics,
        vol. 19, no. 2, pp. 279-281, 1948. doi:10.1214/aoms/1177730256
