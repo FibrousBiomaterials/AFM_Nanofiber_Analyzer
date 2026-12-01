@@ -1710,6 +1710,68 @@ was correct, so nothing looked wrong.
 Enforced by `.githooks/pre-commit` (`--staged`) and `tests/test_citations.py`
 (CI). Do not bypass either with `--no-verify`.
 
+### 8.23 Project management records
+
+A manager who takes no part in development follows it through this
+repository's issues and milestones and through the private repository
+`FibrousBiomaterials/AFM_Nanofiber_Analyzer-management`, whose `README.md` is
+the manager's guide. Its `scripts/generate_reports.py` writes the daily
+reports, the dashboard and the history from records only — commits and their
+`Verification:` lines, the CHANGELOG, tags, CI runs, issues, milestones — every
+day at 00:05 JST. What is not recorded does not appear, and nothing is
+estimated to fill a gap, so keeping these records is part of each change, not
+a follow-up.
+
+- **Every commit records how it was verified.** The message carries a
+  `Verification:` line naming what was actually run or looked at: the tests
+  and their result, the GUI driven through the real run path (§7.10), the
+  images viewed (§8.12, §8.18). A change that was not verified says
+  `Verification: none (reason)`. `.githooks/commit-msg`
+  (`scripts/check_commit_msg.py`) blocks a message without one; merge commits
+  are exempt. The reports call a commit verified (動作検証済み) only when this
+  line names a check, and implemented (実装済み) otherwise; a passing CI run
+  is shown beside it, not in place of it. Write only checks that were run.
+- **Work is tracked in issues of this repository.** Work that spans more than
+  one commit, or that the manager would want to follow, has an issue with one
+  `area: ...` label for the feature it belongs to and, when it serves a
+  release or goal, that milestone. Add `status: in progress` when work starts
+  and replace it with `status: implemented` when the change is on `main` but
+  not yet verified. Close the issue as completed only once it is verified,
+  with a comment naming the commits and their verification; close it as not
+  planned when it is dropped, with the reason.
+- **The project board follows the labels.** Each such issue, and each issue
+  of the management repository, is added to the private organization project
+  `AFM Nanofiber Analyzer 開発管理`
+  (<https://github.com/orgs/FibrousBiomaterials/projects/1>), and its Status is
+  kept in step with the labels: 未着手, 作業中 (`status: in progress`),
+  実装済み・検証待ち (`status: implemented`), 停滞 (`blocked`),
+  完了（検証済み） (closed as completed). The project's dates are 開始日,
+  予定日, 完了日 and 当初予定日, the last written once like a milestone's.
+  The labels are what the reports count; the board is a view of them.
+- **Problems and stagnation** are marked `blocked`, with a comment saying what
+  blocks the work as far as it is known; an unknown cause is written as
+  unknown. Remove the label when the block is resolved.
+- **Decisions the manager has to make** are issues labeled `needs-decision`
+  in the management repository (template 判断依頼): the background, the
+  options and what each costs, the recommendation, and the date it is needed
+  by. The decision is recorded in that issue before it is closed. An agent
+  records only a decision the user has stated in the conversation.
+- **Plans and their changes.** A milestone's description carries
+  `当初予定日: YYYY-MM-DD` (or `未定`), written once when the plan is set and
+  never edited afterwards. A change to a milestone's due date or scope, or to
+  a specification already agreed, is recorded first as a `plan-change` issue
+  in the management repository (template 計画変更) with its reason; a change
+  users see also goes into `CHANGELOG.md` (§8.11).
+- **The reports are generated.** Never edit `reports/` of the management
+  repository by hand; fix the records or the generator instead.
+- **Public and private.** Issues and milestones of this repository are
+  public. What must not be published — unpublished data, assessments of
+  people, internal deliberations — goes to the management repository. The
+  Editing Rules on unverified statements apply to issues, milestone
+  descriptions and decision requests as they do to documents.
+- An agent creates or edits issues, labels and milestones only as part of a
+  change the user asked for, and names them in its reply.
+
 ## 9. Index
 
 Where each rule is. The rules themselves are stated once, in their section.
@@ -1743,3 +1805,4 @@ Where each rule is. The rules themselves are stated once, in their section.
 | Steps that change what is compared | §8.20 |
 | GUI03 statistics document | §8.21 |
 | Literature citations in `docs/` and code comments | §8.22 |
+| Issues, milestones, verification records, management reports | §8.23 |

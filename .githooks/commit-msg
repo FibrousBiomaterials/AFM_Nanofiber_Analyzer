@@ -13,6 +13,14 @@
 # 記録され、後から直すには履歴の書き換えしかない。メッセージはファイルに書いて
 # "git commit -F <file>" で渡すこと。こちらは両方のシェルで同じ結果になる。
 #
+# It also blocks a message without a "Verification:" line saying how the
+# change was confirmed to work ("Verification: none (reason)" when it was
+# not); the development reports read it (AGENTS.md section 8.23). Merge
+# commits are exempt.
+# また、変更をどう確かめたかを書いた "Verification:" 行(確かめていなければ
+# "Verification: none(理由)")の無いメッセージも中止する。開発レポートが
+# この行を読む(AGENTS.md §8.23)。merge コミットは対象外。
+#
 # Enable once per clone (git never activates hooks automatically):
 # クローンごとに一度だけ有効化する(git はフックを自動では有効化しない):
 #   git config core.hooksPath .githooks

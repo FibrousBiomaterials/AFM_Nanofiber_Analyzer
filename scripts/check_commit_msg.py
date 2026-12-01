@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
-"""Scanner that blocks commit messages carrying leaked shell quoting markers.
-シェルの引用記号が紛れ込んだコミットメッセージを止める安全装置。
+"""Block commit messages with leaked shell quoting or without a verification record.
+シェルの引用記号が紛れ込んだ、または検証記録の無いコミットメッセージを止める。
 
 Invoked by ``.githooks/commit-msg`` (enable it once per clone with
 ``git config core.hooksPath .githooks``).
+
+Two checks run. The first is described below. The second requires a
+``Verification:`` line saying how the change was confirmed to work, or
+``Verification: none (reason)``: the development reports a manager reads
+(AGENTS.md §8.23) call a commit verified only when this line names a check,
+and a record that is not written at commit time cannot be recovered later.
+Merge commits are exempt; their content was recorded in the merged commits.
+検査は 2 つある。2 つ目は、変更が動くことをどう確かめたかを書いた
+``Verification:`` 行（確かめていなければ ``Verification: none（理由）``）を
+求める。管理者が読む開発レポート（AGENTS.md §8.23）は、この行が確認方法を
+書いているコミットだけを「動作検証済み」とし、コミット時に書かれなかった
+記録は後から復元できないためである。merge コミットは対象外とする。
 
 The failure this catches is a quoting mismatch between shells rather than a
 typo. A multi-line message passed with ``git commit -m`` needs a here-string
@@ -27,6 +39,7 @@ error (also blocked; the check fails closed).
 
 from __future__ import annotations
 
+import re
 import sys
 
 # Lines that are a quoting delimiter and nothing else. A real commit message
@@ -95,6 +108,37 @@ def findings(lines: list[str]) -> list[str]:
     return problems
 
 
+VERIFICATION_LINE = re.compile(r"^Verification:(.*)$")
+
+
+def verification_findings(lines: list[str]) -> list[str]:
+    """
+    Report a missing or empty ``Verification:`` line.
+    ``Verification:`` 行が無い、または中身が無いことを報告する。
+
+    Notes
+    -----
+    ``none`` alone is refused: an unverified change has to say why, so the
+    reader can tell "not needed" from "not yet done".
+    ``none`` だけの記録は認めない。「検証不要」と「まだ検証していない」を
+    読み手が区別できるよう、理由を書かせる。
+    """
+    text = [ln for ln in lines if ln.strip()]
+    if not text or text[0].startswith("Merge "):
+        return []
+    values = [m.group(1).strip() for ln in lines
+              if (m := VERIFICATION_LINE.match(ln))]
+    if not values:
+        return ["no 'Verification:' line"]
+    problems = []
+    for value in values:
+        if not value:
+            problems.append("'Verification:' is empty")
+        elif re.fullmatch(r"none[\s.:;,\-—()（）]*", value, flags=re.IGNORECASE):
+            problems.append("'Verification: none' gives no reason")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print(
@@ -112,22 +156,39 @@ def main(argv: list[str]) -> int:
         print(f"commit-msg check: error: {exc}", file=sys.stderr)
         return 2
 
-    problems = findings(message_lines(text))
-    if not problems:
-        print("commit-msg check: OK (no shell quoting markers).")
+    lines = message_lines(text)
+    problems = findings(lines)
+    missing = verification_findings(lines)
+    if not problems and not missing:
+        print("commit-msg check: OK (no shell quoting markers; verification recorded).")
         return 0
 
-    print("commit-msg check: shell quoting leaked into the message.", file=sys.stderr)
-    for problem in problems:
-        print(f"  {problem}", file=sys.stderr)
-    print(
-        "\nWrite the message to a file and pass it with -F, which quotes\n"
-        "identically in PowerShell and sh:\n"
-        "    git commit -F .tmp/commit_msg.txt\n"
-        "Do not reach for --no-verify: the commit would land with the\n"
-        "delimiter as its subject line, and only a history rewrite fixes that.",
-        file=sys.stderr,
-    )
+    if problems:
+        print("commit-msg check: shell quoting leaked into the message.", file=sys.stderr)
+        for problem in problems:
+            print(f"  {problem}", file=sys.stderr)
+        print(
+            "\nWrite the message to a file and pass it with -F, which quotes\n"
+            "identically in PowerShell and sh:\n"
+            "    git commit -F .tmp/commit_msg.txt\n"
+            "Do not reach for --no-verify: the commit would land with the\n"
+            "delimiter as its subject line, and only a history rewrite fixes that.",
+            file=sys.stderr,
+        )
+    if missing:
+        print("commit-msg check: the message does not record how the change was "
+              "verified.", file=sys.stderr)
+        for problem in missing:
+            print(f"  {problem}", file=sys.stderr)
+        print(
+            "\nAdd a line saying what was actually run or looked at, for example\n"
+            "    Verification: pytest tests/test_measure.py (24 passed); GUI04 run via Main.py\n"
+            "or, when the change was not verified, say why:\n"
+            "    Verification: none (comment-only change)\n"
+            "The development reports call a commit verified only from this line\n"
+            "(AGENTS.md §8.23); write only checks that were run.",
+            file=sys.stderr,
+        )
     return 1
 
 

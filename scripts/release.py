@@ -582,7 +582,13 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             return 1
 
     if args.commit:
-        _commit(RELEASE_FILES, f"Release v{version}\n")
+        # The commit-msg hook requires a Verification line (AGENTS.md §8.23).
+        # commit-msg フックが Verification 行を求める（AGENTS.md §8.23）。
+        verification = (
+            "none (release checks skipped with --skip-checks)" if args.skip_checks
+            else "release checks passed: pytest -q, ruff check ., check.py --verify, "
+                 "scripts/check_doc_numbers.py --release")
+        _commit(RELEASE_FILES, f"Release v{version}\n\nVerification: {verification}\n")
         _git("tag", f"v{version}")
         print(f"\nCommitted and tagged v{version}.")
         steps = [f"git push origin main v{version}"]
@@ -614,7 +620,8 @@ def cmd_start_dev(args: argparse.Namespace) -> int:
     print(f"Set {dev} in: " + ", ".join(DEV_FILES)
           + f" ({CITATION} and the READMEs keep the released number).")
     if args.commit:
-        _commit(DEV_FILES, f"Start {args.version} development\n")
+        _commit(DEV_FILES, f"Start {args.version} development\n\n"
+                           "Verification: none (version number change only)\n")
         print("Committed. Push it with: git push origin main")
     return 0
 
