@@ -335,9 +335,29 @@ def test_reordered_layer_rows_stay_drawn(window, workspace):
 
     assert [layer.key for layer in app.layers][:3] == [
         gui06.LAYER_CENTERLINE, gui06.LAYER_SKELETON, gui06.LAYER_KINKS]
-    for row in app._rows.values():
+    # Name every unmapped widget, with the geometry around it, so a failure on
+    # a platform that cannot be run locally says which widget and why.
+    # ローカルで動かせない環境で失敗したときに、どのウィジェットがなぜ表示されて
+    # いないかが分かるよう、表示されていないウィジェットを周囲の寸法とともに挙げる。
+    unmapped = []
+    for key, row in app._rows.items():
         for part in row.winfo_children():
-            assert all(child.winfo_ismapped() for child in part.winfo_children())
+            for child in part.winfo_children():
+                if not child.winfo_ismapped():
+                    text = child.cget("text") if "text" in child.keys() else ""
+                    unmapped.append(
+                        f"{key}: {child.winfo_class()} text={text!r} "
+                        f"manager={child.winfo_manager()!r} "
+                        f"req={child.winfo_reqwidth()}x{child.winfo_reqheight()} "
+                        f"got={child.winfo_width()}x{child.winfo_height()} "
+                        f"part={part.winfo_width()}x{part.winfo_height()} "
+                        f"part_mapped={part.winfo_ismapped()} "
+                        f"row={row.winfo_width()}x{row.winfo_height()} "
+                        f"row_mapped={row.winfo_ismapped()}")
+    assert not unmapped, (
+        f"window {app.winfo_width()}x{app.winfo_height()}, rows frame "
+        f"{app.layer_rows_frame.winfo_width()}x{app.layer_rows_frame.winfo_height()}:\n"
+        + "\n".join(unmapped))
 
 
 def test_save_shortcuts_follow_the_opened_bundle(window, workspace, monkeypatch):
