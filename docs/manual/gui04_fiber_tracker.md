@@ -31,7 +31,7 @@ range of rows and Ctrl+click adds rows one at a time.
 - **Height** / **Color-coded fibers** chooses how the overview is drawn.
 - **Auto**, **vmin** and **vmax** set the color range; the **Font Size**
   entries set the text sizes.
-- The tools under the overview pan and zoom it. **Reset** returns to the whole
+- The tools under the overview pan and zoom it. **Show Whole Image** returns to the whole
   image, **Zoom to Selection** zooms in until the selected fiber fills the
   view, and **Numbers & Boxes** shows or hides the fiber numbers and dashed
   boxes (the yellow frame of the selection stays).
@@ -217,7 +217,7 @@ not about whether an object is a fiber: a scan-line artifact touches nothing
 and survives it, which is what GUI01's stripe-noise screening is for.
 
 The AFM overview carries the same pan/zoom toolbar as the Plot Profiler, plus
-a reset button, a "zoom to selection" button, and a toggle for the fiber
+a "show whole image" button, a "zoom to selection" button, and a toggle for the fiber
 numbers and boxes. Zoom is what makes a dense scan legible: at full view the
 per-fiber numbers overlap into noise, and they are also the largest single cost
 in a redraw, so switching them off or zooming in (which draws only the numbers

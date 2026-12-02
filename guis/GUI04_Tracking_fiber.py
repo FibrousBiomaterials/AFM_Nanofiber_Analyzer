@@ -902,8 +902,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # -- AFM overview pan/zoom view state --
         # Full-view limits captured after each background draw, used by the
-        # reset button and to clamp panning at the image edge.
-        # 背景描画ごとに取得する全体表示の軸範囲。リセットボタンと、画像端で
+        # whole-view button and to clamp panning at the image edge.
+        # 背景描画ごとに取得する全体表示の軸範囲。全体表示ボタンと、画像端で
         # パンを止めるクランプに使う。
         self._afm_home_limits: Optional[tuple] = None
         # Signature of the data extent. A background rebuild keeps the current
@@ -1690,7 +1690,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # toolbar's growable coordinate readout can never squeeze them.
         # ツールバーの座標表示はホバー時に横へ伸びるため、独自コントロールを
         # 先に右側へ確保して押し潰されないようにする。
-        ttk.Button(row, text=_("リセット"),
+        ttk.Button(row, text=_("全体表示"),
                    command=self._reset_overview_view).pack(side="right", padx=(8, 0))
         btn_zoom_sel = ttk.Button(row, text=_("選択へズーム"),
                                   command=self._zoom_to_selected)
@@ -4595,9 +4595,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._rebuild_overview_artists()
 
         ax = self._afm_ax
-        # Capture the full view before restoring, so the reset button and the
-        # pan clamp always refer to the whole image.
-        # 復元前に全体表示を控える。リセットとパンのクランプが常に画像全体を
+        # Capture the full view before restoring, so the whole-view button and
+        # the pan clamp always refer to the whole image.
+        # 復元前に全体表示を控える。全体表示ボタンとパンのクランプが常に画像全体を
         # 基準にするため。
         self._afm_home_limits = (ax.get_xlim(), ax.get_ylim())
         new_key = self._overview_extent_key()

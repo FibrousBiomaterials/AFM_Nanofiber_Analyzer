@@ -512,6 +512,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scale tables are merged into `testdata/scale_table_sample.csv`. The
   regression goldens are keyed by the new paths; their values are unchanged,
   so no analysis result changes.
+- In Plot Profiler (GUI02), the button that returns the height map to the
+  whole image is renamed from 「リセット」 to 「全体表示」 and sits right of the
+  zoom tool, before the coordinate readout. The guide shown before a profile
+  is drawn no longer says that a left click pans, which it does only with the
+  pan tool selected, and shows the right click that places a point in large
+  bold type. The same button of Fiber Tracker (GUI04) is renamed 「全体表示」
+  too, and keeps its place.
 
 ### Fixed
 

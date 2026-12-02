@@ -30,7 +30,7 @@ buttons change only the unit the axes are labelled in.
    the line through all points is drawn on the right.
 2. **Undo Last Point** removes the last point; **Clear All Points** removes
    them all.
-3. The tools under the height map pan and zoom it; **Reset** returns to the
+3. The tools under the height map pan and zoom it; **Show Whole Image** returns to the
    whole image.
 
 How each height of the profile is obtained:

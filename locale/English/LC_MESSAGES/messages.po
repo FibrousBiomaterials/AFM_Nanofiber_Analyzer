@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 15:33+0900\n"
+"POT-Creation-Date: 2026-12-02 16:06+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -115,12 +115,12 @@ msgstr "Press Enter to confirm"
 #: guis/GUI01_Image_Preprocessor.py:3519 guis/GUI01_Image_Preprocessor.py:3536
 #: guis/GUI01_Image_Preprocessor.py:5080 guis/GUI01_Image_Preprocessor.py:5085
 #: guis/GUI01_Image_Preprocessor.py:5189 guis/GUI01_Image_Preprocessor.py:5238
-#: guis/GUI01_Image_Preprocessor.py:5258 guis/GUI02_PlotProfiler.py:1184
-#: guis/GUI02_PlotProfiler.py:1188 guis/GUI02_PlotProfiler.py:1556
-#: guis/GUI02_PlotProfiler.py:1570 guis/GUI02_PlotProfiler.py:1805
-#: guis/GUI02_PlotProfiler.py:2293 guis/GUI02_PlotProfiler.py:2312
-#: guis/GUI02_PlotProfiler.py:2323 guis/GUI02_PlotProfiler.py:2331
-#: guis/GUI02_PlotProfiler.py:2475
+#: guis/GUI01_Image_Preprocessor.py:5258 guis/GUI02_PlotProfiler.py:1208
+#: guis/GUI02_PlotProfiler.py:1212 guis/GUI02_PlotProfiler.py:1580
+#: guis/GUI02_PlotProfiler.py:1594 guis/GUI02_PlotProfiler.py:1829
+#: guis/GUI02_PlotProfiler.py:2317 guis/GUI02_PlotProfiler.py:2336
+#: guis/GUI02_PlotProfiler.py:2347 guis/GUI02_PlotProfiler.py:2355
+#: guis/GUI02_PlotProfiler.py:2499
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4258
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4266
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6122
@@ -136,7 +136,7 @@ msgid "エラー"
 msgstr "Error"
 
 #: afm_nanofiber_analyzer/ui_tools.py:1345
-#: guis/GUI01_Image_Preprocessor.py:2469 guis/GUI02_PlotProfiler.py:1184
+#: guis/GUI01_Image_Preprocessor.py:2469 guis/GUI02_PlotProfiler.py:1208
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4258
 #: guis/GUI04_Tracking_fiber.py:2050 guis/GUI05_Thumbnail_Viewer.py:2711
 msgid "数値を入力してください"
@@ -570,7 +570,7 @@ msgstr "Delete"
 msgid "元に戻す"
 msgstr "Undo"
 
-#: guis/GUI01_Image_Preprocessor.py:1502 guis/GUI02_PlotProfiler.py:735
+#: guis/GUI01_Image_Preprocessor.py:1502 guis/GUI02_PlotProfiler.py:736
 #: guis/GUI04_Tracking_fiber.py:1240
 msgid "AFM 画像の X（幅）方向の実寸"
 msgstr "Actual X (width) size of the AFM image"
@@ -581,12 +581,12 @@ msgstr ""
 "Used for the preview axis ticks and, once applied to files, as the basis "
 "for length measurements."
 
-#: guis/GUI01_Image_Preprocessor.py:1525 guis/GUI02_PlotProfiler.py:757
+#: guis/GUI01_Image_Preprocessor.py:1525 guis/GUI02_PlotProfiler.py:758
 #: guis/GUI04_Tracking_fiber.py:1262
 msgid "AFM 画像の Y（高さ）方向の実寸"
 msgstr "Actual Y (height) size of the AFM image"
 
-#: guis/GUI01_Image_Preprocessor.py:1526 guis/GUI02_PlotProfiler.py:758
+#: guis/GUI01_Image_Preprocessor.py:1526 guis/GUI02_PlotProfiler.py:759
 #: guis/GUI04_Tracking_fiber.py:1263
 msgid "空欄なら X（幅）と同じ（正方スキャン）。"
 msgstr "Leave empty to use the same value as X (width) — a square scan."
@@ -730,8 +730,8 @@ msgstr ""
 "labels, ticks and legend."
 
 #: guis/GUI01_Image_Preprocessor.py:2245 guis/GUI01_Image_Preprocessor.py:5515
-#: guis/GUI02_PlotProfiler.py:281 guis/GUI02_PlotProfiler.py:1018
-#: guis/GUI02_PlotProfiler.py:2497
+#: guis/GUI02_PlotProfiler.py:282 guis/GUI02_PlotProfiler.py:1014
+#: guis/GUI02_PlotProfiler.py:2521
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2439
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6713
 #: guis/GUI04_Tracking_fiber.py:1760 guis/GUI04_Tracking_fiber.py:6203
@@ -787,14 +787,14 @@ msgid "タイトル"
 msgstr "Title"
 
 #: guis/GUI01_Image_Preprocessor.py:2317 guis/GUI01_Image_Preprocessor.py:5485
-#: guis/GUI02_PlotProfiler.py:901
+#: guis/GUI02_PlotProfiler.py:902
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2967
 #: guis/GUI04_Tracking_fiber.py:1786
 msgid "軸ラベル"
 msgstr "Axis Label"
 
 #: guis/GUI01_Image_Preprocessor.py:2318 guis/GUI01_Image_Preprocessor.py:5495
-#: guis/GUI02_PlotProfiler.py:913
+#: guis/GUI02_PlotProfiler.py:914
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2976
 #: guis/GUI04_Tracking_fiber.py:1795 guis/GUI04_Tracking_fiber.py:6686
 #: guis/GUI04_Tracking_fiber.py:6819
@@ -818,19 +818,19 @@ msgid "vmin は vmax 以下にしてください"
 msgstr "vmin must be less than or equal to vmax"
 
 #: guis/GUI01_Image_Preprocessor.py:2417 guis/GUI01_Image_Preprocessor.py:5538
-#: guis/GUI02_PlotProfiler.py:1117
+#: guis/GUI02_PlotProfiler.py:1141
 msgid "フォントサイズは 1〜60 の範囲で入力してください"
 msgstr "Enter a font size in the range 1-60."
 
 #: guis/GUI01_Image_Preprocessor.py:2436 guis/GUI01_Image_Preprocessor.py:2474
-#: guis/GUI02_PlotProfiler.py:719 guis/GUI02_PlotProfiler.py:1152
-#: guis/GUI02_PlotProfiler.py:1189 guis/GUI04_Tracking_fiber.py:1225
+#: guis/GUI02_PlotProfiler.py:720 guis/GUI02_PlotProfiler.py:1176
+#: guis/GUI02_PlotProfiler.py:1213 guis/GUI04_Tracking_fiber.py:1225
 #: guis/GUI04_Tracking_fiber.py:2023 guis/GUI04_Tracking_fiber.py:2055
 msgid "スケール"
 msgstr "Scale"
 
 #: guis/GUI01_Image_Preprocessor.py:2436 guis/GUI01_Image_Preprocessor.py:2474
-#: guis/GUI02_PlotProfiler.py:1152 guis/GUI02_PlotProfiler.py:1189
+#: guis/GUI02_PlotProfiler.py:1176 guis/GUI02_PlotProfiler.py:1213
 msgid "は正の数を入力してください"
 msgstr "must be a positive number"
 
@@ -985,7 +985,7 @@ msgstr ""
 "image)."
 
 #: guis/GUI01_Image_Preprocessor.py:3291 guis/GUI01_Image_Preprocessor.py:3342
-#: guis/GUI01_Image_Preprocessor.py:3419 guis/GUI02_PlotProfiler.py:2037
+#: guis/GUI01_Image_Preprocessor.py:3419 guis/GUI02_PlotProfiler.py:2061
 msgid "注意"
 msgstr "Warning"
 
@@ -1099,7 +1099,7 @@ msgid "プレビュー読み込み失敗"
 msgstr "Failed to load preview"
 
 #: guis/GUI01_Image_Preprocessor.py:4233 guis/GUI01_Image_Preprocessor.py:4261
-#: guis/GUI02_PlotProfiler.py:1311 guis/GUI02_PlotProfiler.py:1326
+#: guis/GUI02_PlotProfiler.py:1335 guis/GUI02_PlotProfiler.py:1350
 #: guis/GUI04_Tracking_fiber.py:3629 guis/GUI04_Tracking_fiber.py:3844
 #: guis/GUI04_Tracking_fiber.py:3902 guis/GUI04_Tracking_fiber.py:3910
 #: guis/GUI04_Tracking_fiber.py:3982 guis/GUI04_Tracking_fiber.py:3987
@@ -1592,12 +1592,12 @@ msgstr "Display"
 msgid "重ね描きしません"
 msgstr "Do not overlay"
 
-#: guis/GUI01_Image_Preprocessor.py:5465 guis/GUI02_PlotProfiler.py:888
+#: guis/GUI01_Image_Preprocessor.py:5465 guis/GUI02_PlotProfiler.py:889
 #: guis/GUI04_Tracking_fiber.py:1777
 msgid "フォントサイズ：タイトル"
 msgstr "Font Size: Title"
 
-#: guis/GUI01_Image_Preprocessor.py:5475 guis/GUI02_PlotProfiler.py:925
+#: guis/GUI01_Image_Preprocessor.py:5475 guis/GUI02_PlotProfiler.py:926
 #: guis/GUI04_Tracking_fiber.py:1804 guis/GUI04_Tracking_fiber.py:6696
 #: guis/GUI05_Thumbnail_Viewer.py:1518 guis/GUI05_Thumbnail_Viewer.py:2976
 msgid "カラーバー"
@@ -1607,91 +1607,91 @@ msgstr "Colorbar"
 msgid "個別表示画像を保存"
 msgstr "Save Individual View Image"
 
-#: guis/GUI02_PlotProfiler.py:154
+#: guis/GUI02_PlotProfiler.py:155
 msgid "Designed graph"
 msgstr "Designed graph"
 
-#: guis/GUI02_PlotProfiler.py:203 guis/GUI04_Tracking_fiber.py:6637
+#: guis/GUI02_PlotProfiler.py:204 guis/GUI04_Tracking_fiber.py:6637
 #: guis/GUI04_Tracking_fiber.py:6777
 msgid "幅"
 msgstr "Width"
 
-#: guis/GUI02_PlotProfiler.py:215 guis/GUI04_Tracking_fiber.py:1742
+#: guis/GUI02_PlotProfiler.py:216 guis/GUI04_Tracking_fiber.py:1742
 #: guis/GUI04_Tracking_fiber.py:6646 guis/GUI04_Tracking_fiber.py:6786
 msgid "高さ"
 msgstr "Height"
 
-#: guis/GUI02_PlotProfiler.py:227
+#: guis/GUI02_PlotProfiler.py:228
 msgid "軸ラベルサイズ"
 msgstr "Axis Label Size"
 
-#: guis/GUI02_PlotProfiler.py:239
+#: guis/GUI02_PlotProfiler.py:240
 msgid "目盛りサイズ"
 msgstr "Tick Size"
 
-#: guis/GUI02_PlotProfiler.py:251 guis/GUI04_Tracking_fiber.py:6846
+#: guis/GUI02_PlotProfiler.py:252 guis/GUI04_Tracking_fiber.py:6846
 msgid "目盛りの向き"
 msgstr "Tick Direction"
 
-#: guis/GUI02_PlotProfiler.py:254 guis/GUI02_PlotProfiler.py:373
+#: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:374
 #: guis/GUI04_Tracking_fiber.py:6445
 msgid "外向き"
 msgstr "Outward"
 
-#: guis/GUI02_PlotProfiler.py:254 guis/GUI02_PlotProfiler.py:375
+#: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:376
 #: guis/GUI04_Tracking_fiber.py:6446
 msgid "内向き"
 msgstr "Inward"
 
-#: guis/GUI02_PlotProfiler.py:254 guis/GUI02_PlotProfiler.py:267
-#: guis/GUI02_PlotProfiler.py:377 guis/GUI02_PlotProfiler.py:391
+#: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:268
+#: guis/GUI02_PlotProfiler.py:378 guis/GUI02_PlotProfiler.py:392
 #: guis/GUI04_Tracking_fiber.py:6447 guis/GUI04_Tracking_fiber.py:6452
 msgid "両方"
 msgstr "Both"
 
-#: guis/GUI02_PlotProfiler.py:265
+#: guis/GUI02_PlotProfiler.py:266
 msgid "グリッド"
 msgstr "Grid"
 
-#: guis/GUI02_PlotProfiler.py:267 guis/GUI02_PlotProfiler.py:382
+#: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:383
 #: guis/GUI04_Tracking_fiber.py:6453
 msgid "無し"
 msgstr "None"
 
-#: guis/GUI02_PlotProfiler.py:267 guis/GUI02_PlotProfiler.py:385
+#: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:386
 #: guis/GUI04_Tracking_fiber.py:6450
 msgid "x軸"
 msgstr "X-axis"
 
-#: guis/GUI02_PlotProfiler.py:267 guis/GUI02_PlotProfiler.py:388
+#: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:389
 #: guis/GUI04_Tracking_fiber.py:6451
 msgid "y軸"
 msgstr "Y-axis"
 
-#: guis/GUI02_PlotProfiler.py:439 guis/GUI02_PlotProfiler.py:1336
+#: guis/GUI02_PlotProfiler.py:440 guis/GUI02_PlotProfiler.py:1360
 msgid "プロファイル画像を保存"
 msgstr "Save Profile Image"
 
-#: guis/GUI02_PlotProfiler.py:671
+#: guis/GUI02_PlotProfiler.py:672
 msgid "参照"
 msgstr "Browse"
 
-#: guis/GUI02_PlotProfiler.py:676
+#: guis/GUI02_PlotProfiler.py:677
 msgid "←このボタンを押してファイルを選んで下さい"
 msgstr "← Click this button to select a file"
 
-#: guis/GUI02_PlotProfiler.py:688
+#: guis/GUI02_PlotProfiler.py:689
 msgid "チャンネル"
 msgstr "Channel"
 
-#: guis/GUI02_PlotProfiler.py:806
+#: guis/GUI02_PlotProfiler.py:807
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2056
 #: guis/GUI04_Tracking_fiber.py:1817 guis/GUI04_Tracking_fiber.py:7640
 #: guis/GUI05_Thumbnail_Viewer.py:1500
 msgid "自動"
 msgstr "Auto"
 
-#: guis/GUI02_PlotProfiler.py:812 guis/GUI04_Tracking_fiber.py:1823
+#: guis/GUI02_PlotProfiler.py:813 guis/GUI04_Tracking_fiber.py:1823
 msgid ""
 "ON時: 画像ごとに vmin/vmax を自動計算。\n"
 "  vmin = 画像最小値 を切り下げ\n"
@@ -1703,11 +1703,11 @@ msgstr ""
 "  vmax = round up the image maximum + 1\n"
 "When OFF: use the fixed vmin / vmax values from the input fields."
 
-#: guis/GUI02_PlotProfiler.py:843
+#: guis/GUI02_PlotProfiler.py:844
 msgid "線幅（ピクセル）:"
 msgstr "Line Width (pixels):"
 
-#: guis/GUI02_PlotProfiler.py:846
+#: guis/GUI02_PlotProfiler.py:847
 msgid ""
 "高さプロファイルを取得する線分の垂直方向の幅（ピクセル数）。\n"
 "1 にすると線分の真上のみ、3 以上にすると周囲数ピクセルも含めて\n"
@@ -1726,11 +1726,11 @@ msgstr ""
 "The chosen width is shown as a blue band on the left heatmap, and the "
 "band's width changes with the view when you zoom in or out."
 
-#: guis/GUI02_PlotProfiler.py:866 guis/GUI04_Tracking_fiber.py:8125
+#: guis/GUI02_PlotProfiler.py:867 guis/GUI04_Tracking_fiber.py:8125
 msgid "計算方法"
 msgstr "Calculation Method"
 
-#: guis/GUI02_PlotProfiler.py:869
+#: guis/GUI02_PlotProfiler.py:870
 msgid ""
 "上の「線幅」が 2 以上のとき、線分垂直方向の複数ピクセルから\n"
 "1 つの高さ値を決める集計方法。\n"
@@ -1747,61 +1747,61 @@ msgstr ""
 "level)\n"
 "\"Average\": use the mean value (when you want to smooth noise)"
 
-#: guis/GUI02_PlotProfiler.py:876 guis/GUI02_PlotProfiler.py:1449
+#: guis/GUI02_PlotProfiler.py:877 guis/GUI02_PlotProfiler.py:1473
 #: guis/GUI04_Tracking_fiber.py:1324
 msgid "最大"
 msgstr "Maximum"
 
-#: guis/GUI02_PlotProfiler.py:876 guis/GUI02_PlotProfiler.py:1451
+#: guis/GUI02_PlotProfiler.py:877 guis/GUI02_PlotProfiler.py:1475
 #: guis/GUI04_Tracking_fiber.py:1316
 msgid "最小"
 msgstr "Minimum"
 
-#: guis/GUI02_PlotProfiler.py:876 guis/GUI02_PlotProfiler.py:1453
+#: guis/GUI02_PlotProfiler.py:877 guis/GUI02_PlotProfiler.py:1477
 msgid "平均"
 msgstr "Average"
 
-#: guis/GUI02_PlotProfiler.py:948
+#: guis/GUI02_PlotProfiler.py:949
 msgid "一点取り消し"
 msgstr "Undo Last Point"
 
-#: guis/GUI02_PlotProfiler.py:953
+#: guis/GUI02_PlotProfiler.py:954
 msgid "全点取り消し"
 msgstr "Clear All Points"
 
-#: guis/GUI02_PlotProfiler.py:1013 guis/GUI04_Tracking_fiber.py:1693
-msgid "リセット"
-msgstr "Reset"
+#: guis/GUI02_PlotProfiler.py:1035 guis/GUI04_Tracking_fiber.py:1693
+msgid "全体表示"
+msgstr "Show Whole Image"
 
-#: guis/GUI02_PlotProfiler.py:1060
-msgid ""
-"左クリックでパン、右クリックで打点。\n"
-"最低2点で高さプロファイルが表示されます。"
-msgstr ""
-"Left-click to pan, right-click to place points.\n"
-"A height profile is displayed once at least two points are placed."
+#: guis/GUI02_PlotProfiler.py:1079
+msgid "ヒートマップ上を右クリックして打点"
+msgstr "Right-click on the heatmap to place points"
 
-#: guis/GUI02_PlotProfiler.py:1311
+#: guis/GUI02_PlotProfiler.py:1086
+msgid "2点以上打つと、その間の高さプロファイルを表示します。"
+msgstr "With two or more points, the height profile between them is shown."
+
+#: guis/GUI02_PlotProfiler.py:1335
 msgid "先にファイルを読み込んでください。"
 msgstr "Please load a file first."
 
-#: guis/GUI02_PlotProfiler.py:1317
+#: guis/GUI02_PlotProfiler.py:1341
 msgid "ヒートマップを保存"
 msgstr "Save Heatmap"
 
-#: guis/GUI02_PlotProfiler.py:1326
+#: guis/GUI02_PlotProfiler.py:1350
 msgid "先に高さプロファイルを描画してください。"
 msgstr "Please draw the height profile first."
 
-#: guis/GUI02_PlotProfiler.py:1378
+#: guis/GUI02_PlotProfiler.py:1402
 msgid "左側に最小値を入力してください"
 msgstr "Please enter the minimum value on the left"
 
-#: guis/GUI02_PlotProfiler.py:1433 tests/test_gui02_profile_state.py:486
+#: guis/GUI02_PlotProfiler.py:1457 tests/test_gui02_profile_state.py:486
 msgid "1 以上の奇数を入力してください。"
 msgstr "Enter an odd integer of 1 or more."
 
-#: guis/GUI02_PlotProfiler.py:1557
+#: guis/GUI02_PlotProfiler.py:1581
 #, python-brace-format
 msgid ""
 "ファイルを読み込めませんでした。\n"
@@ -1812,51 +1812,51 @@ msgstr ""
 "The format may be unsupported or the file may be corrupted.\n"
 "Details: {0}"
 
-#: guis/GUI02_PlotProfiler.py:1559
+#: guis/GUI02_PlotProfiler.py:1583
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4513
 msgid "不明なエラー"
 msgstr "Unknown Error"
 
-#: guis/GUI02_PlotProfiler.py:1571
+#: guis/GUI02_PlotProfiler.py:1595
 #, python-brace-format
 msgid "2 次元配列ではありません (shape={0})。"
 msgstr "Data is not a 2D array (shape={0})."
 
-#: guis/GUI02_PlotProfiler.py:1775
+#: guis/GUI02_PlotProfiler.py:1799
 msgid "AFMデータ"
 msgstr "AFM Data"
 
-#: guis/GUI02_PlotProfiler.py:1776 guis/GUI04_Tracking_fiber.py:2335
+#: guis/GUI02_PlotProfiler.py:1800 guis/GUI04_Tracking_fiber.py:2335
 msgid "バンドル"
 msgstr "Bundle"
 
-#: guis/GUI02_PlotProfiler.py:1777
+#: guis/GUI02_PlotProfiler.py:1801
 msgid ".npy"
 msgstr ".npy"
 
-#: guis/GUI02_PlotProfiler.py:1778
+#: guis/GUI02_PlotProfiler.py:1802
 msgid "テキスト/CSV"
 msgstr "Text/CSV"
 
-#: guis/GUI02_PlotProfiler.py:1779
+#: guis/GUI02_PlotProfiler.py:1803
 msgid "Gwyddion"
 msgstr "Gwyddion"
 
-#: guis/GUI02_PlotProfiler.py:1780
+#: guis/GUI02_PlotProfiler.py:1804
 msgid "すべて"
 msgstr "All"
 
-#: guis/GUI02_PlotProfiler.py:1806
+#: guis/GUI02_PlotProfiler.py:1830
 #, python-brace-format
 msgid "ファイルが見つかりません: {0}"
 msgstr "File not found: {0}"
 
-#: guis/GUI02_PlotProfiler.py:2020
+#: guis/GUI02_PlotProfiler.py:2044
 #, python-brace-format
 msgid "ファイルパス：{}"
 msgstr "File path: {}"
 
-#: guis/GUI02_PlotProfiler.py:2038
+#: guis/GUI02_PlotProfiler.py:2062
 #, python-brace-format
 msgid ""
 "このファイルには走査範囲が記録されていません。\n"
@@ -1866,33 +1866,33 @@ msgstr ""
 "The current scale (X {x} µm, Y {y} µm) is kept. Check the scale before "
 "measuring distances."
 
-#: guis/GUI02_PlotProfiler.py:2047
+#: guis/GUI02_PlotProfiler.py:2071
 msgid "ヒートマップ上を右クリックで打点して下さい。各点を結ぶ線分の高さプロファイルが計算されます。"
 msgstr ""
 "Right-click on the heatmap to place points. The height profile of the "
 "line connecting the points will be calculated."
 
-#: guis/GUI02_PlotProfiler.py:2293 guis/GUI02_PlotProfiler.py:2323
+#: guis/GUI02_PlotProfiler.py:2317 guis/GUI02_PlotProfiler.py:2347
 msgid "打点されていません"
 msgstr "No points placed"
 
-#: guis/GUI02_PlotProfiler.py:2312 guis/GUI02_PlotProfiler.py:2331
+#: guis/GUI02_PlotProfiler.py:2336 guis/GUI02_PlotProfiler.py:2355
 msgid "画像を開いてください"
 msgstr "Please open an image"
 
-#: guis/GUI02_PlotProfiler.py:2475
+#: guis/GUI02_PlotProfiler.py:2499
 msgid "線を引いてください"
 msgstr "Please draw a line"
 
-#: guis/GUI02_PlotProfiler.py:2491
+#: guis/GUI02_PlotProfiler.py:2515
 msgid "csvで保存"
 msgstr "Save as CSV"
 
-#: guis/GUI02_PlotProfiler.py:2503
+#: guis/GUI02_PlotProfiler.py:2527
 msgid "レイアウト調整してグラフ作成"
 msgstr "Create Graph with Layout Adjustment"
 
-#: guis/GUI02_PlotProfiler.py:2634
+#: guis/GUI02_PlotProfiler.py:2658
 msgid "保存先を選んで下さい"
 msgstr "Choose save destination"
 

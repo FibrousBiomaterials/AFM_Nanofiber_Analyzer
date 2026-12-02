@@ -57,6 +57,7 @@ from skimage.measure import profile_line
 
 # ===== GUI libraries =====
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 # ===== Plotting libraries =====
@@ -1000,32 +1001,39 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # Let the heatmap canvas expand with the panel.
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
 
-        # Toolbar plus reset and image-save buttons, kept on a single row.
+        # Toolbar plus whole-view and image-save buttons, kept on a single row.
         heatmap_tb_row = ttk.Frame(self.heatmap_panel)
         heatmap_tb_row.grid(row=1, column=0, sticky="ew", pady=(4, 0))
 
-        # Pack the custom reset/save buttons (side="right") BEFORE the toolbar so the
-        # toolbar's growable coordinate readout can never squeeze them on hover.
+        # Pack the custom save button (side="right") BEFORE the toolbar so the
+        # toolbar's growable coordinate readout can never squeeze it on hover.
         # ツールバーの座標表示はホバー時に横へ伸びるため、独自ボタンを先に右側へ確保し、
         # 押し潰されないようにする。
-        # Custom reset button redraws the heatmap with the current view settings.
-        buttonhome = ttk.Button(
-            heatmap_tb_row, text=_("リセット"), command=self.home)
-        buttonhome.pack(side="right", padx=(8, 0))
-
         # Custom image-save button exports the current heatmap figure.
         button_save_img = ttk.Button(
             heatmap_tb_row, text=_("画像を保存"), command=self.save_heatmap_image)
         button_save_img.pack(side="right", padx=(8, 0))
 
-        # Keep only Pan/Zoom from the matplotlib toolbar; custom buttons handle reset/save.
-        # matplotlib ツールバーは Pan/Zoom だけ残し、リセット/保存は独自ボタンで扱う。
+        # Keep only Pan/Zoom from the matplotlib toolbar; custom buttons handle
+        # the whole view and saving.
+        # matplotlib ツールバーは Pan/Zoom だけ残し、全体表示/保存は独自ボタンで扱う。
         # The shared helper also folds in the pack-propagation, clam-background,
         # and do-not-destroy-Back/Forward workarounds (see afm_nanofiber_analyzer/ui_tools.py).
         # 共通ヘルパーが pack 伝播・clam 背景・Back/Forward を破棄しない回避策も
         # まとめて適用する（afm_nanofiber_analyzer/ui_tools.py 参照）。
-        toolbar_frame, _toolbar = build_pan_zoom_toolbar(
+        toolbar_frame, toolbar = build_pan_zoom_toolbar(
             heatmap_tb_row, self.canvas, clam_bg=self._clam_bg)
+
+        # The whole-view button goes inside the toolbar, right of Zoom. The
+        # toolbar packs its coordinate readout with side="right", so a button
+        # packed with side="left" now lands between Zoom and the readout, and
+        # the readout grows to the right without moving any button.
+        # 全体表示ボタンはツールバー内のズームの右に置く。ツールバーは座標表示を
+        # side="right" で配置済みなので、side="left" で追加したボタンはズームと
+        # 座標表示の間に入り、座標表示が伸びてもボタンは動かない。
+        button_whole_view = ttk.Button(
+            toolbar, text=_("全体表示"), command=self.home)
+        button_whole_view.pack(side="left", padx=(4, 8))
 
         # Place the toolbar last (side="left", no fill/expand) so it occupies only its own
         # width and leaves the rest of the row for the custom buttons packed above.
@@ -1054,16 +1062,32 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         self.profile_canvas_container.rowconfigure(0, weight=1)
         self.profile_canvas_container.columnconfigure(0, weight=1)
 
-        # Placeholder shown while no profile is drawn.
-        self.profile_placeholder = ttk.Label(
-            self.profile_canvas_container,
-            text=_("左クリックでパン、右クリックで打点。\n"
-                   "最低2点で高さプロファイルが表示されます。"),
+        # Placeholder shown while no profile is drawn. Right-clicking is the one
+        # action a first-time user has to discover, so it is set large and bold.
+        # 初めての利用者が見つけるべき操作は右クリックの打点なので、大きく太字で示す。
+        self.profile_placeholder = ttk.Frame(self.profile_canvas_container)
+        self.profile_placeholder.grid(row=0, column=0, sticky="nsew")
+        self.profile_placeholder.rowconfigure(0, weight=1)
+        self.profile_placeholder.rowconfigure(3, weight=1)
+        self.profile_placeholder.columnconfigure(0, weight=1)
+        base_font = tkfont.nametofont("TkDefaultFont")
+        self._placeholder_font = base_font.copy()
+        self._placeholder_font.configure(
+            size=round(base_font.cget("size") * 1.5), weight="bold")
+        ttk.Label(
+            self.profile_placeholder,
+            text=_("ヒートマップ上を右クリックして打点"),
+            font=self._placeholder_font,
+            anchor="center",
+            justify="center",
+        ).grid(row=1, column=0, pady=(0, 6))
+        ttk.Label(
+            self.profile_placeholder,
+            text=_("2点以上打つと、その間の高さプロファイルを表示します。"),
             anchor="center",
             justify="center",
             foreground="gray",
-        )
-        self.profile_placeholder.grid(row=0, column=0, sticky="nsew")
+        ).grid(row=2, column=0)
 
         # Button row for profile export/layout actions, initially empty.
         self.profile_button_row = ttk.Frame(self.profile_panel)
