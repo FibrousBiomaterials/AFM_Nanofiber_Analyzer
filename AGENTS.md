@@ -1747,10 +1747,12 @@ a follow-up.
   実装済み・検証待ち (`status: implemented`), 停滞 (`blocked`),
   完了（検証済み） (closed as completed). The project's dates are 開始日,
   予定日, 完了日 and 当初予定日, the last written once like a milestone's.
-  The labels are what the reports count; the board is a view of them, and
+  The labels are what the reports count; the board is a view of them.
   `scripts/sync_project.py` of the management repository adds missing issues
-  and sets Status from the labels on every report run, so change the label,
-  not the board.
+  and sets Status from the labels on each report run only when the
+  repository has the `PROJECT_TOKEN` secret (a token with the `project`
+  scope); without it the step is skipped with a warning, and whoever changes
+  a label adds the issue to the board and sets its Status by hand.
 - **Problems and stagnation** are marked `blocked`, with a comment saying what
   blocks the work as far as it is known; an unknown cause is written as
   unknown. Remove the label when the block is resolved.
