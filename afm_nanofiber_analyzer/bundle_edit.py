@@ -140,6 +140,21 @@ STAGE_RESULT = {
     STAGE_KINKS: RESULT_KINKS,
 }
 
+# Kinds of undoable change, which `BundleEditor.undo_change` and
+# `BundleEditor.redo_change` report so that a window can name the change an
+# undo or a redo acts on. Fixed English keys, not user-visible text.
+# 元に戻せる変更の種類。`BundleEditor.undo_change` と `BundleEditor.redo_change`
+# が返し、ウィンドウが元に戻す・やり直すの対象となる変更を名指せるようにする。
+# 固定の英語キーで、表示文字列ではない。
+CHANGE_PAINT = "paint"
+CHANGE_ERASE = "erase"
+CHANGE_KINK_ADD = "kink_add"
+CHANGE_KINK_REMOVE = "kink_remove"
+CHANGE_KINK_MOVE = "kink_move"
+CHANGE_KINK_ARM = "kink_arm"
+CHANGE_SETTINGS = "settings"
+CHANGE_STAGE = "stage"
+
 # Masks a person can paint, and whether pixels may be set as well as cleared.
 # The skeleton can only be cleared: a line one pixel wide stays one pixel wide
 # when pixels are taken away, and need not when they are added.
@@ -1694,6 +1709,11 @@ class _Step:
         traced again after it, after undoing it and after redoing it.
         変更がスケルトンを変えるかどうか。変えるなら、実行後・取り消し後・
         やり直し後に、繊維を追跡し直す必要がある。
+    kind, subject
+        What the change was, one of the ``CHANGE_*`` keys, and what it acted
+        on: the painted mask, or the stage run or set; empty for a kink.
+        変更が何だったか（``CHANGE_*`` のキーのいずれか）と、何に働いたか。塗った
+        マスク、または実行・設定した段。キンクでは空。
     """
 
     ident: int
@@ -1706,6 +1726,8 @@ class _Step:
     before: Optional[Dict[str, object]] = None
     after: Optional[Dict[str, object]] = None
     retrace: bool = False
+    kind: str = ""
+    subject: str = ""
 
 
 class BundleEditor:
@@ -1931,6 +1953,27 @@ class BundleEditor:
         return True
 
     @property
+    def undo_change(self) -> Optional[Tuple[str, str]]:
+        """
+        The change an undo takes back, as ``(kind, subject)``, or ``None``.
+        元に戻すが取り消す変更。``(kind, subject)``。無ければ ``None``。
+
+        ``kind`` is one of the ``CHANGE_*`` keys; ``subject`` is the painted
+        mask, or the stage run or set, and empty for a kink.
+        ``kind`` は ``CHANGE_*`` のキーのいずれか。``subject`` は塗ったマスク、
+        または実行・設定した段で、キンクでは空。
+        """
+        return (self._undo[-1].kind, self._undo[-1].subject) if self._undo else None
+
+    @property
+    def redo_change(self) -> Optional[Tuple[str, str]]:
+        """
+        The change a redo applies again, as ``(kind, subject)``, or ``None``.
+        やり直すが再び適用する変更。``(kind, subject)``。無ければ ``None``。
+        """
+        return (self._redo[-1].kind, self._redo[-1].subject) if self._redo else None
+
+    @property
     def modified(self) -> bool:
         """
         Whether anything differs from what was last loaded or saved.
@@ -2075,6 +2118,7 @@ class BundleEditor:
         # 塗ること自体は印に触れないためである。
         step = self._begin()
         step.mask, step.value = name, value
+        step.kind, step.subject = (CHANGE_PAINT if value else CHANGE_ERASE), name
         step.indices = np.unique(np.concatenate(changed))
         step.retrace = name == RESULT_SKELETON
         self._changed(name)
@@ -2083,14 +2127,15 @@ class BundleEditor:
 
     # ----- Kinks -----
 
-    def _kink_change(self, done: bool) -> bool:
+    def _kink_change(self, done: bool, kind: str) -> bool:
         """
-        Record a change the `KinkEditor` has just made.
-        `KinkEditor` がいま行った変更を記録する。
+        Record a change the `KinkEditor` has just made, of one of the kink kinds.
+        `KinkEditor` がいま行った変更を、キンクの種類の 1 つとして記録する。
         """
         if not done:
             return False
         step = self._begin()
+        step.kind = kind
         # The marks before the change are needed, but the change is made: the
         # kink editor never alters them, so they are the ones still standing.
         # 必要なのは変更前の印だが、変更はすでに行われている。キンクエディタは印を
@@ -2105,7 +2150,7 @@ class BundleEditor:
         Put a kink on a fiber pixel (`KinkEditor.add_kink`).
         繊維の画素にキンクを置く（`KinkEditor.add_kink`）。
         """
-        return self._kink_change(self.kinks.add_kink(pixel))
+        return self._kink_change(self.kinks.add_kink(pixel), CHANGE_KINK_ADD)
 
     def remove_mark(self, pixel: Pixel) -> bool:
         """
@@ -2113,21 +2158,21 @@ class BundleEditor:
         ある画素のキンク、または判定しなかった折れを除く
         （`KinkEditor.remove_mark`）。
         """
-        return self._kink_change(self.kinks.remove_mark(pixel))
+        return self._kink_change(self.kinks.remove_mark(pixel), CHANGE_KINK_REMOVE)
 
     def move_kink(self, source: Pixel, target: Pixel) -> bool:
         """
         Move a kink to another fiber pixel (`KinkEditor.move_kink`).
         キンクを、別の繊維の画素へ動かす（`KinkEditor.move_kink`）。
         """
-        return self._kink_change(self.kinks.move_kink(source, target))
+        return self._kink_change(self.kinks.move_kink(source, target), CHANGE_KINK_MOVE)
 
     def set_arm(self, pixel: Pixel, side: int, end: Pixel) -> bool:
         """
         Move one arm end of a kink (`KinkEditor.set_arm`).
         キンクの腕の端の 1 つを動かす（`KinkEditor.set_arm`）。
         """
-        return self._kink_change(self.kinks.set_arm(pixel, side, end))
+        return self._kink_change(self.kinks.set_arm(pixel, side, end), CHANGE_KINK_ARM)
 
     # ----- Settings and stages -----
 
@@ -2159,6 +2204,7 @@ class BundleEditor:
         if params == self.params:
             return
         step = self._begin()
+        step.kind, step.subject = CHANGE_SETTINGS, stage
         step.before, step.after = {"params": self.params}, {"params": params}
         self.params = params
         result = STAGE_RESULT[stage]
@@ -2309,6 +2355,7 @@ class BundleEditor:
         """
         result = STAGE_RESULT[stage]
         step = self._begin()
+        step.kind, step.subject = CHANGE_STAGE, stage
         if stage == STAGE_KINKS:
             self.set_fibers(computed["fibers"])
             self.kinks.replace_marks(computed["kinks"])

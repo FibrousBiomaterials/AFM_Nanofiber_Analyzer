@@ -223,21 +223,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   draws the result of every stage as layers over one another: the kinks, the
   centerlines, the skeletonized image, the binarized image, the ridge mask
   (the fiber mask the background calibration excludes from its fill), the
-  background-corrected image and the original data. Each layer has a checkbox,
-  an opacity slider and a place in the stack that dragging changes. 「鉛筆」
-  and 「消しゴム」 edit the ridge mask and the binarized image, and the
-  skeletonized image takes 「消しゴム」 alone. 「キンク追加」, 「キンク消去」
-  and 「キンク移動」 place kinks on the skeleton pixels of a traced fiber.
-  「キンクの編集」 sets the angle of a kink by two end points dragged along the
-  skeleton: the angle is the one between two arms, each running from the
-  centerline point half an apparent width from the kink to its end point. A
-  kink the analysis found keeps the stored angle until an end point is moved.
-  The buttons after 「再実行」 run one stage again on the results as they stand
-  (ridge mask detection, background correction, binarization, skeletonization,
-  kink detection), and 「設定…」 changes the parameters of background
-  correction and binarization. A result is marked 「古い」 when something it is
-  computed from has changed since. 「元に戻す」 and 「やり直す」 cover every
-  change. 「名前を付けて保存…」 (Ctrl+Shift+S) writes a bundle and its
+  background-corrected image and the original data, the height images in the
+  `afmhot` colors. Each layer has a checkbox, an opacity slider and a place in
+  the stack that dragging changes, and an overview of the background-corrected
+  image frames the part in view and moves the view when the frame is dragged.
+  「表示移動」 and 「ズーム」 move and zoom the view, and with the Space key held a
+  left drag moves the view whatever tool is chosen. 「鉛筆」 and 「消しゴム」
+  edit the ridge mask and the binarized image, and the skeletonized image takes
+  「消しゴム」 alone. Their brush is placed on the pixel grid, as GIMP's pencil
+  is, its outline shows the pixels a click paints, and the `[` and `]` keys
+  change its size. After 「キンク：」, 「追加」, 「消去」 and 「移動」 place
+  kinks on the skeleton pixels of a traced fiber, and 「編集」 sets the angle of
+  a kink by two end points dragged along the skeleton: the angle is the one
+  between two arms, each running from the centerline point half an apparent
+  width from the kink to its end point. A kink the analysis found keeps the
+  stored angle until an end point is moved. The buttons after 「再実行」 run one
+  stage again on the results as they stand (ridge mask detection, background
+  correction, binarization, skeletonization, kink detection). Those of the
+  first three open the parameters of their stage first, with 「設定の保存」,
+  「設定の読み込み」 and 「解析時の値に戻す」, and the last two ask every time. A
+  result is marked 「古い」 when something it is computed from has changed
+  since. 「元に戻す」 and 「やり直す」 cover every change, and their tooltips name
+  the change each acts on next. 「名前を付けて保存…」 (Ctrl+Shift+S) writes a bundle and its
   `_param.json` under another name, by default with `_edited` appended; a
   bundle written by the analysis is never overwritten. 「上書き保存」 (Ctrl+S)
   writes the edits over the opened bundle after a confirmation, only when that

@@ -25,6 +25,7 @@ import pytest
 
 from afm_nanofiber_analyzer.blosc2_io import load_bundle, load_bundle_meta
 from afm_nanofiber_analyzer.bundle_edit import (
+    CHANGE_ERASE, CHANGE_KINK_ADD, CHANGE_SETTINGS, CHANGE_STAGE,
     RESULT_BINARIZED, RESULT_CALIBRATED, RESULT_FIBER_MASK, RESULT_KINKS,
     RESULT_SKELETON, STAGE_BACKGROUND, STAGE_BINARIZE, STAGE_KINKS, STAGE_MASK,
     STAGE_SKELETONIZE, BundleEditor, edited_path_for, fiber_pixels,
@@ -299,16 +300,28 @@ def test_every_change_is_undone_and_redone_exactly(editor):
     flags = (set(editor.stale), set(editor.edited), list(editor.rerun))
     assert not _same(opened, edited)
 
-    steps = 0
-    while editor.undo():
-        steps += 1
-    assert steps == 7
+    # Each change names what it was, so a window can say what an undo takes back.
+    # 各変更は何だったかを名指すので、ウィンドウは元に戻すが取り消すものを示せる。
+    expected = [
+        (CHANGE_KINK_ADD, ""), (CHANGE_STAGE, STAGE_KINKS),
+        (CHANGE_STAGE, STAGE_SKELETONIZE), (CHANGE_STAGE, STAGE_BINARIZE),
+        (CHANGE_SETTINGS, STAGE_BINARIZE), (CHANGE_STAGE, STAGE_BACKGROUND),
+        (CHANGE_ERASE, RESULT_FIBER_MASK),
+    ]
+    undone = []
+    while editor.undo_change is not None:
+        undone.append(editor.undo_change)
+        assert editor.undo()
+    assert undone == expected and not editor.undo()
     assert _same(_results(editor), opened)
     assert not editor.modified
     assert not editor.stale and not editor.edited and not editor.rerun
 
-    while editor.redo():
-        pass
+    redone = []
+    while editor.redo_change is not None:
+        redone.append(editor.redo_change)
+        assert editor.redo()
+    assert redone == expected[::-1] and editor.undo_change == expected[0]
     assert _same(_results(editor), edited)
     assert (set(editor.stale), set(editor.edited), list(editor.rerun)) == flags
     # The skeleton was replaced on the way, so the fibers are traced again.

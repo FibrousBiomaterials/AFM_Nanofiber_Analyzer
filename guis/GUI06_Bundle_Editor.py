@@ -86,8 +86,9 @@ saved bundle records which were stale. Stages run in a worker thread.
 
 Kinks are added, removed and moved by hand, always on a skeleton pixel of a
 traced fiber, where a bundle stores them. The angle of a kink is set by two
-points on its fiber, one on either side, drawn in red when the kink is chosen
-with the kink-editing tool and dragged along the skeleton: they are the ends
+points on its fiber, one on either side, drawn in the color of the kinks when
+the kink is chosen with the kink-editing tool and dragged along the skeleton:
+they are the ends
 of the kink's two arms, each of which starts a set distance from the kink, and
 the angle is the one between the arms (`bundle_edit.KinkEditor`). A kink the
 bundle stores keeps the angle the kink rule gave it until one of its two
@@ -96,7 +97,7 @@ one is shown.
 キンクは手で足す・消す・動かすことができ、置く場所は常に、追跡した繊維の
 スケルトン画素の上である。バンドルがキンクを保存するのもそこである。キンクの角度は、
 その繊維の上で両側に 1 つずつ置く 2 つの点で決める。2 つの点は、キンク編集の
-ツールでキンクを選ぶと赤で描かれ、スケルトンに沿ってドラッグできる。2 つの点は
+ツールでキンクを選ぶとキンクと同じ色で描かれ、スケルトンに沿ってドラッグできる。2 つの点は
 キンクの 2 本の腕の端であり、各腕はキンクから決まった距離だけ離れた位置で始まる。
 角度は 2 本の腕のなす角である（`bundle_edit.KinkEditor`）。バンドルが保存する
 キンクは、2 つの点のどちらかを動かすまで、キンク規則が与えた角度を保つ。編集
@@ -132,11 +133,12 @@ PLUGIN_INFO = {
 }
 
 # ===== Standard library =====
+import json
 import os
 import queue
 import sys
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # ===== Numerical / scientific libraries =====
@@ -153,11 +155,16 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.collections import LineCollection
 from matplotlib.colors import to_rgb
 from matplotlib.figure import Figure
+from matplotlib import patheffects
+from matplotlib.lines import Line2D
+from matplotlib.transforms import Bbox, IdentityTransform
 
 # ===== Project libraries =====
 from afm_nanofiber_analyzer.blosc2_io import BUNDLE_EXT
 from afm_nanofiber_analyzer.bundle_edit import (
-    ARM_AFTER, ARM_BEFORE, MARK_KINK, MASK_BG_METHODS, PAINTABLE,
+    ARM_AFTER, ARM_BEFORE, CHANGE_ERASE, CHANGE_KINK_ADD, CHANGE_KINK_ARM,
+    CHANGE_KINK_MOVE, CHANGE_KINK_REMOVE, CHANGE_PAINT, CHANGE_SETTINGS, CHANGE_STAGE,
+    DOWNSTREAM, MARK_KINK, MASK_BG_METHODS, PAINTABLE,
     RAW_FROM_BUNDLE, RAW_MISSING_CHANGED, RAW_MISSING_NOT_FOUND,
     RAW_MISSING_NOT_RECORDED, RAW_MISSING_SHAPE, RAW_MISSING_UNREADABLE, RESULTS,
     STAGE_BACKGROUND, STAGE_BINARIZE, STAGE_KINKS, STAGE_MASK, STAGE_RESULT,
@@ -165,7 +172,8 @@ from afm_nanofiber_analyzer.bundle_edit import (
     fiber_line, load_edit_session,
 )
 from afm_nanofiber_analyzer.bundle_schema import BUNDLE_FORMAT_VERSION, MANUAL_EDIT_KEY
-from afm_nanofiber_analyzer.pipeline import ProcParams
+from afm_nanofiber_analyzer.bg_calibrator import BG_METHOD_REMOVED
+from afm_nanofiber_analyzer.pipeline import ProcParams, canonical_bg_method
 from afm_nanofiber_analyzer.plugin_launch import call_when_shown
 from afm_nanofiber_analyzer.translator import _
 from afm_nanofiber_analyzer.ui_tools import (
@@ -192,7 +200,8 @@ KIND_POINTS = "points"
 
 # What a left click on the image does. Fixed English keys, not user-visible text.
 # 画像の上での左クリックの働き。固定の英語キーで、表示文字列ではない。
-TOOL_NONE = "none"
+TOOL_PAN = "pan"
+TOOL_ZOOM = "zoom"
 TOOL_PENCIL = "pencil"
 TOOL_ERASER = "eraser"
 TOOL_ADD_KINK = "add_kink"
@@ -213,6 +222,48 @@ LAYER_TOOLS = {
        for name, settable in PAINTABLE.items()},
 }
 EDITABLE_LAYERS = tuple(LAYER_TOOLS)
+# Tools that change only the view, usable whatever layer is chosen, and the
+# tools that paint with the round brush.
+# 表示だけを変えるツール（選んだレイヤーによらず使える）と、丸いブラシで塗るツール。
+VIEW_TOOLS = (TOOL_PAN, TOOL_ZOOM)
+BRUSH_TOOLS = (TOOL_PENCIL, TOOL_ERASER)
+
+# Stages whose button opens their settings dialog, which runs the stage when
+# accepted (`ParamsDialog`); the other stages are run after a confirmation.
+# ボタンが設定ダイアログを開く段。ダイアログで実行を選ぶと段を実行する
+# （`ParamsDialog`）。それ以外の段は、確認のあとに実行する。
+DIALOG_STAGES = (STAGE_MASK, STAGE_BACKGROUND, STAGE_BINARIZE)
+
+# Folder of the tool images drawn by `scripts/make_tool_images.py`: each
+# tool's button icon ``<tool>.png`` with its faded copy ``<tool>_disabled.png``
+# for a disabled button, and the cursor files named below.
+# `scripts/make_tool_images.py` が描いたツールの画像のフォルダ。各ツールのボタンの
+# アイコン ``<tool>.png`` と、無効なボタン用の薄い版 ``<tool>_disabled.png``、
+# および下に挙げるカーソルファイルがある。
+TOOL_IMAGE_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "tools")
+# The pointer shape of each tool over the image: a cursor file in
+# `TOOL_IMAGE_DIR`, and the Tk cursor name used where the file cannot be
+# loaded (Tk reads ``.cur`` files only on Windows). The brush tools hide the
+# pointer and draw the brush's footprint instead (`brush_footprint`).
+# 画像の上での各ツールのポインタの形。`TOOL_IMAGE_DIR` のカーソルファイルと、
+# それを読めない環境で使う Tk のカーソル名（Tk が ``.cur`` ファイルを読めるのは
+# Windows だけである）。ブラシのツールはポインタを隠し、代わりにブラシが塗る範囲を
+# 描く（`brush_footprint`）。
+TOOL_CURSORS = {
+    TOOL_PAN: ("pan.cur", "fleur"),
+    TOOL_ZOOM: ("zoom.cur", "crosshair"),
+    TOOL_ADD_KINK: ("add_kink.cur", "plus"),
+    TOOL_ERASE_KINK: ("erase_kink.cur", "X_cursor"),
+    TOOL_MOVE_KINK: ("move_kink.cur", "sb_h_double_arrow"),
+    TOOL_EDIT_KINK: ("edit_kink.cur", "crosshair"),
+}
+# Pointer while the chosen tool cannot act (its layer hidden, its fibers being
+# traced) and while a stage runs.
+# 選んだツールが働けない間（レイヤーが非表示、繊維を追跡中）と、段の実行中のポインタ。
+CURSOR_BLOCKED = "no"
+CURSOR_BUSY = "watch"
+CURSOR_HIDDEN = "none"
 
 # Brush diameter the pencil and the eraser start with, and its range, in
 # image pixels.
@@ -227,21 +278,41 @@ BRUSH_RANGE_PX = (1, 99)
 RETRACE_DELAY_MS = 600
 
 # The stack a bundle opens with, topmost first: key, kind, color, shown,
-# opacity. A height image is drawn in grey, so every overlay color stays
-# readable on it; a mask is drawn in its color where it is set and left
-# transparent elsewhere, so it never hides the layers below.
+# opacity. A height image is drawn with `HEIGHT_COLORMAP`, and its color here
+# is only the swatch of its layer row; a mask is drawn in its color where it
+# is set and left transparent elsewhere, so it never hides the layers below.
+# The kinks are cyan, as in GUI04, which stands out against the warm colors
+# the fibers take in the height image; the ridge mask is a blue violet, apart
+# from the cyan of the kinks, the magenta of the skeleton and the blue of the
+# centerline, so no two layers share a color.
 # バンドルを開いたときの重なり（上から順）。キー、種類、色、表示するか、不透明度。
-# 高さ画像は灰色で描くので、重ねる色はどれもその上で読める。マスクは、立っている
-# 画素をその色で描き、それ以外は透明にするので、下のレイヤーを隠さない。
+# 高さ画像は `HEIGHT_COLORMAP` で描き、ここでの色はレイヤーの行の色見本にだけ使う。
+# マスクは、立っている画素をその色で描き、それ以外は透明にするので、下のレイヤーを
+# 隠さない。キンクは GUI04 と同じシアンで、高さ画像で繊維が取る暖色の上で目立つ。
+# リッジマスクは青紫で、キンクのシアン、細線化画像のマゼンタ、中心線の青のどれとも
+# 異なり、2 つのレイヤーが同じ色を持たない。
 DEFAULT_STACK = (
-    (LAYER_KINKS, KIND_POINTS, "#FFE600", True, 1.0),
+    (LAYER_KINKS, KIND_POINTS, "#00FFFF", True, 1.0),
     (LAYER_CENTERLINE, KIND_LINES, "#3D7BFF", True, 1.0),
     (LAYER_SKELETON, KIND_MASK, "#EE66FF", True, 1.0),
     (LAYER_BINARIZED, KIND_MASK, "#44DD66", False, 0.45),
-    (LAYER_FIBER_MASK, KIND_MASK, "#33BBEE", False, 0.45),
-    (LAYER_CALIBRATED, KIND_HEIGHT, "#808080", True, 1.0),
-    (LAYER_RAW, KIND_HEIGHT, "#808080", False, 1.0),
+    (LAYER_FIBER_MASK, KIND_MASK, "#8F4FFF", False, 0.45),
+    (LAYER_CALIBRATED, KIND_HEIGHT, "#FF9933", True, 1.0),
+    (LAYER_RAW, KIND_HEIGHT, "#FF9933", False, 1.0),
 )
+
+# Colormap of the height images: the one GUI03, GUI04 and GUI05 draw heights
+# with, over the same automatic range (`ui_tools.compute_auto_vrange`), so a
+# bundle looks alike in every window. It is applied as a table of 256 colors
+# to the levels `height_to_levels` gives.
+# 高さ画像のカラーマップ。GUI03・GUI04・GUI05 が高さを描くものと同じで、自動で
+# 決める範囲（`ui_tools.compute_auto_vrange`）も同じなので、同じバンドルはどの
+# ウィンドウでも同じように見える。`height_to_levels` が与える濃淡に、256 色の表として
+# 当てる。
+HEIGHT_COLORMAP = "afmhot"
+HEIGHT_LUT = np.ascontiguousarray(
+    matplotlib.colormaps[HEIGHT_COLORMAP](np.linspace(0.0, 1.0, 256))[:, :3].T,
+    dtype=np.float32)
 
 # ===== Display constants =====
 FIGURE_FACE_COLOR = "#303030"
@@ -252,20 +323,46 @@ SELECTED_ROW_COLOR = "#cfe6ff"
 # it is computed from changed.
 # 計算の元になるものが変わってから計算し直していないレイヤーに付ける印の文字色。
 STALE_COLOR = "#b45f06"
-# The two arm ends of the chosen kink and the lines from the kink to them.
-# 選んだキンクの 2 つの腕の端と、キンクからそこまでの線。
-ARM_COLOR = "#FF2020"
+# The two arm ends of the chosen kink and the lines from the kink to them,
+# in the color of the kinks: they belong to the kink and set its angle.
+# 選んだキンクの 2 つの腕の端と、キンクからそこまでの線。キンクと同じ色にする。
+# 腕はキンクに属し、その角度を決めるものだからである。
+ARM_COLOR = "#00FFFF"
 ARM_END_MARKER_PT = 7.0
 ARM_LINE_WIDTH_PT = 1.6
 # One wheel notch scales the view by this factor about the pointer.
 # ホイール 1 目盛りで、ポインタの位置を中心に表示をこの倍率だけ拡大・縮小する。
 WHEEL_ZOOM_FACTOR = 1.25
+# A click with the zoom tool scales the view about the pointer by this factor,
+# in with the left button and out with the right one. A press released within
+# `CLICK_TOLERANCE_PX` screen pixels of where it began is a click; a longer
+# drag draws a rectangle (left) or moves the view (right).
+# ズームのツールでクリックすると、ポインタの位置を中心に表示をこの倍率だけ拡大
+# （左ボタン）・縮小（右ボタン）する。押した位置から `CLICK_TOLERANCE_PX` 画面
+# ピクセル以内で離せばクリックとみなす。それより長いドラッグは、矩形を描く（左）か、
+# 表示を動かす（右）。
+ZOOM_CLICK_FACTOR = 2.0
+CLICK_TOLERANCE_PX = 4.0
+# The brush footprint is outlined white over a wider black line, so it stays
+# visible over any color, with a small crosshair at the pointer that stays
+# visible when the footprint is drawn smaller than a few screen pixels.
+# ブラシが塗る範囲は、太い黒の線の上に白の線で縁取る。どの色の上でも見えるように
+# するためである。ポインタの位置には小さな十字を描く。塗る範囲が数画面ピクセル
+# より小さく描かれても、位置が見えるようにするためである。
+BRUSH_OUTLINE_PT = (2.6, 1.0)
+BRUSH_CROSS_PX = (3.0, 8.0)
 # Delay before a requested redraw runs, so a dragged opacity slider redraws
 # once per pause instead of once per pixel moved.
 # 再描画の要求から実行までの待ち時間。不透明度のスライダーをドラッグしたとき、
 # 動かした画素ごとではなく、止まるたびに 1 回だけ描き直すためのもの。
 RENDER_DELAY_MS = 15
 LAYER_PANE_WIDTH = 250
+# Largest side of the overview of the whole image in the layer pane, and the
+# outline of the part of the image the view shows on it.
+# レイヤー欄にある画像全体の縮小図の長いほうの辺と、その上に描く、表示中の部分の枠。
+MINIMAP_SIZE_PX = 220
+MINIMAP_FRAME_COLORS = ("black", "white")
+MINIMAP_FRAME_WIDTHS = (3, 1)
 # How far from the pointer, in screen pixels, a click still reaches a fiber
 # pixel or a mark, and the least that distance is in image pixels, so a click
 # still reaches the pixel under it when the image is drawn very large.
@@ -300,10 +397,10 @@ class Layer:
         Opacity from 0 (transparent) to 1 (opaque).
         不透明度。0（透明）から 1（不透明）。
     data
-        What is drawn: a grey image in 0..1 for a height layer, a boolean
+        What is drawn: display levels in 0..1 for a height layer, a boolean
         array for a mask, a list of ``(N, 2)`` vertex arrays for lines, and a
         ``{"kinks": (x, y), "unjudged": (x, y)}`` dictionary for points.
-        描く内容。高さのレイヤーは 0〜1 の灰色画像、マスクは真偽値の配列、線は
+        描く内容。高さのレイヤーは 0〜1 の表示の濃淡、マスクは真偽値の配列、線は
         ``(N, 2)`` の頂点配列のリスト、点は
         ``{"kinks": (x, y), "unjudged": (x, y)}`` の辞書。
     """
@@ -341,10 +438,10 @@ def layer_label(key: str) -> str:
     return labels.get(key, key)
 
 
-def height_to_grey(image: np.ndarray, mask: Optional[np.ndarray] = None) -> np.ndarray:
+def height_to_levels(image: np.ndarray, mask: Optional[np.ndarray] = None) -> np.ndarray:
     """
-    Scale a height image to grey levels over its automatic display range.
-    高さ画像を、自動で決めた表示範囲にわたる灰色の濃淡へ変換する。
+    Scale a height image to display levels over its automatic display range.
+    高さ画像を、自動で決めた表示範囲にわたる表示の濃淡へ変換する。
 
     Parameters
     ----------
@@ -359,16 +456,18 @@ def height_to_grey(image: np.ndarray, mask: Optional[np.ndarray] = None) -> np.n
     Returns
     -------
     numpy.ndarray
-        ``float32`` levels in 0..1; a non-finite height becomes 0.
-        0〜1 の ``float32`` の濃淡。有限でない高さは 0 になる。
+        ``float32`` levels in 0..1, which `composite_rasters` colors with
+        `HEIGHT_LUT`; a non-finite height becomes 0.
+        0〜1 の ``float32`` の濃淡。`composite_rasters` が `HEIGHT_LUT` で色を
+        付ける。有限でない高さは 0 になる。
     """
     heights = np.asarray(image, dtype=np.float64)
     vmin, vmax = compute_auto_vrange(heights, mask)
     span = float(vmax) - float(vmin)
     if not np.isfinite(span) or span <= 0:
         span = 1.0
-    grey = (heights - float(vmin)) / span
-    return np.clip(np.nan_to_num(grey, nan=0.0, posinf=1.0, neginf=0.0),
+    levels = (heights - float(vmin)) / span
+    return np.clip(np.nan_to_num(levels, nan=0.0, posinf=1.0, neginf=0.0),
                    0.0, 1.0).astype(np.float32)
 
 
@@ -434,16 +533,22 @@ def composite_rasters(
         if alpha <= 0.0 or layer.data is None:
             continue
         if layer.kind == KIND_HEIGHT:
-            grey = np.asarray(layer.data[window], dtype=np.float32)
+            # The levels index the colormap's table; the nearest of its 256
+            # colors is taken.
+            # 濃淡でカラーマップの表を引く。256 色のうち最も近い色を取る。
+            levels = np.asarray(layer.data[window], dtype=np.float32)
+            index = np.clip(levels * np.float32(255.0) + np.float32(0.5),
+                            0.0, 255.0).astype(np.intp)
+            colors = [table[index] for table in HEIGHT_LUT]
             if alpha >= 1.0:
-                for plane in planes:
-                    plane[...] = grey
+                for plane, color in zip(planes, colors):
+                    plane[...] = color
                 covered = True
                 continue
-            scaled = grey * np.float32(alpha)
-            for plane in planes:
+            for plane, color in zip(planes, colors):
                 plane *= np.float32(1.0 - alpha)
-                plane += scaled
+                color *= np.float32(alpha)
+                plane += color
             if not covered:
                 out_alpha *= np.float32(1.0 - alpha)
                 out_alpha += np.float32(alpha)
@@ -538,7 +643,7 @@ def build_layers(session: EditSession) -> List[Layer]:
     kinks = np.asarray(arrays["kp"])
     unjudged = np.asarray(arrays.get("up", np.zeros((2, 0), dtype=np.int64)))
     data: Dict[str, Any] = {
-        LAYER_CALIBRATED: height_to_grey(arrays["calibrated"], skeleton),
+        LAYER_CALIBRATED: height_to_levels(arrays["calibrated"], skeleton),
         LAYER_BINARIZED: np.asarray(arrays["binarized"]).astype(bool),
         LAYER_SKELETON: skeleton,
         LAYER_CENTERLINE: [
@@ -550,7 +655,7 @@ def build_layers(session: EditSession) -> List[Layer]:
         },
     }
     if session.raw_aligned is not None:
-        data[LAYER_RAW] = height_to_grey(session.raw_aligned, skeleton)
+        data[LAYER_RAW] = height_to_levels(session.raw_aligned, skeleton)
     if session.fiber_mask is not None:
         data[LAYER_FIBER_MASK] = np.asarray(session.fiber_mask).astype(bool)
     return [
@@ -558,6 +663,235 @@ def build_layers(session: EditSession) -> List[Layer]:
         for key, kind, color, visible, opacity in DEFAULT_STACK
         if key in data
     ]
+
+
+def brush_footprint(
+    x: float, y: float, diameter: float, shape: Tuple[int, int],
+) -> Optional[Tuple[int, int, np.ndarray]]:
+    """
+    Return the pixels one dab of the brush paints at a pointer position.
+    ポインタの位置でブラシを 1 回置いたときに塗られる画素を返す。
+
+    Parameters
+    ----------
+    x, y
+        Pointer position in image pixels.
+        ポインタの位置（画像の画素単位）。
+    diameter
+        Brush diameter in pixels.
+        ブラシの直径（画素）。
+    shape
+        ``(rows, columns)`` of the image; pixels outside it are not painted.
+        画像の ``(行数, 列数)``。その外の画素は塗られない。
+
+    Returns
+    -------
+    tuple or None
+        ``(row_start, column_start, hit)``, where ``hit`` is a boolean window
+        whose top-left pixel is ``(row_start, column_start)``; ``None`` when
+        the brush lies wholly outside the image.
+        ``(row_start, column_start, hit)``。``hit`` は真偽値の窓で、その左上の
+        画素が ``(row_start, column_start)``。ブラシが画像の外にあれば ``None``。
+
+    Notes
+    -----
+    The rule is that of `bundle_edit.BundleEditor.paint` for a segment whose
+    two ends coincide: a pixel is painted when its center lies within half the
+    diameter of the pointer, and the pixel the pointer is in always is. The
+    outline drawn from it therefore shows exactly the pixels a click changes.
+    規則は、両端が一致する線分に対する `bundle_edit.BundleEditor.paint` と同じで
+    ある。中心がポインタから直径の半分以内にある画素を塗り、ポインタのある画素は
+    必ず塗る。そのため、これから描く輪郭は、クリックで変わる画素をそのまま示す。
+    """
+    rows, columns = int(shape[0]), int(shape[1])
+    radius = max(float(diameter), 1.0) / 2.0
+    row_start = max(int(np.floor(y - radius)), 0)
+    row_stop = min(int(np.ceil(y + radius)) + 1, rows)
+    column_start = max(int(np.floor(x - radius)), 0)
+    column_stop = min(int(np.ceil(x + radius)) + 1, columns)
+    if row_start >= row_stop or column_start >= column_stop:
+        return None
+    yy, xx = np.mgrid[row_start:row_stop, column_start:column_stop].astype(np.float64)
+    hit = (xx - x) ** 2 + (yy - y) ** 2 <= radius ** 2
+    hit |= (xx == round(x)) & (yy == round(y))
+    if not hit.any():
+        return None
+    return row_start, column_start, hit
+
+
+def snap_brush_center(x: float, y: float, diameter: float) -> Tuple[float, float]:
+    """
+    Move a pointer position onto the pixel grid, where the brush is centered.
+    ポインタの位置を、ブラシの中心を置く画素の格子の上へ動かす。
+
+    Parameters
+    ----------
+    x, y
+        Pointer position in image pixels; pixel centers sit at integers.
+        ポインタの位置（画像の画素単位）。画素の中心は整数の位置にある。
+    diameter
+        Brush diameter in whole pixels.
+        ブラシの直径（整数の画素）。
+
+    Returns
+    -------
+    tuple
+        ``(x, y)`` of the brush center: the center of the nearest pixel for an
+        odd diameter, the nearest pixel corner for an even one.
+        ブラシの中心の ``(x, y)``。直径が奇数なら最も近い画素の中心、偶数なら最も
+        近い画素の角。
+
+    Notes
+    -----
+    Centered so, a brush of one diameter always covers the same, symmetric
+    set of pixels and moves one pixel at a time, as GIMP's pencil does: a
+    mask is corrected pixel by pixel, and which pixels a click changes must
+    not depend on where inside a pixel the pointer happens to be. An even
+    brush is centered on a corner because centered on a pixel it would cover
+    the pixels of the next odd diameter.
+    このように中心を置くと、同じ直径のブラシは常に同じ、対称な画素の集まりを覆い、
+    1 画素ずつ動く。GIMP の鉛筆と同じである。マスクは画素単位で直すものであり、
+    クリックでどの画素が変わるかが、ポインタが画素の中のどこにあるかで変わっては
+    ならない。偶数のブラシを角に置くのは、画素の中心に置くと、次の奇数の直径の
+    画素を覆ってしまうためである。
+    """
+    if int(round(diameter)) % 2:
+        return float(np.floor(x + 0.5)), float(np.floor(y + 0.5))
+    return float(np.floor(x)) + 0.5, float(np.floor(y)) + 0.5
+
+
+def footprint_outline(row_start: int, column_start: int,
+                      hit: np.ndarray) -> np.ndarray:
+    """
+    Return the boundary of a set of pixels as line segments in image coordinates.
+    画素の集まりの境界を、画像座標の線分として返す。
+
+    Parameters
+    ----------
+    row_start, column_start
+        Pixel of the top-left corner of ``hit``.
+        ``hit`` の左上の画素。
+    hit
+        Boolean window of the pixels.
+        画素を表す真偽値の窓。
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape ``(n, 2, 2)``: each segment's two ``(x, y)`` ends, along the
+        pixel edges that separate a pixel of the set from one outside it
+        (pixel centers sit at integer coordinates).
+        形状 ``(n, 2, 2)``。各線分の 2 つの端の ``(x, y)``。集まりの画素と、その外の
+        画素とを分ける画素の辺に沿う（画素の中心は整数の座標にある）。
+    """
+    padded = np.pad(np.asarray(hit, dtype=bool), 1)
+    segments = []
+    # A vertical edge lies between two horizontally adjacent pixels that differ,
+    # a horizontal edge between two vertically adjacent ones.
+    # 縦の辺は横に隣り合って値の異なる 2 画素の間に、横の辺は縦に隣り合う 2 画素の
+    # 間にある。
+    rows, columns = np.nonzero(padded[:, 1:] != padded[:, :-1])
+    for row, column in zip(rows.tolist(), columns.tolist()):
+        x = column_start + column - 0.5
+        y = row_start + row - 1
+        segments.append(((x, y - 0.5), (x, y + 0.5)))
+    rows, columns = np.nonzero(padded[1:, :] != padded[:-1, :])
+    for row, column in zip(rows.tolist(), columns.tolist()):
+        y = row_start + row - 0.5
+        x = column_start + column - 1
+        segments.append(((x - 0.5, y), (x + 0.5, y)))
+    return np.asarray(segments, dtype=np.float64).reshape(-1, 2, 2)
+
+
+def layer_row_note() -> str:
+    """
+    Return how a layer row is used, shown as the tooltip of its name.
+    レイヤーの行の使い方を返す。行の名前のツールチップとして表示する。
+
+    Built when called, so it follows the language in use.
+    呼び出し時に作るので、使用中の言語に従う。
+    """
+    return _(
+        "名前をクリックすると、編集するレイヤーを選べます"
+        "（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。"
+        "ドラッグすると重ね順が変わります。"
+        "「古い」と付いたレイヤーは、元になるレイヤーが変わったあと"
+        "計算し直していません。")
+
+
+def describe_change(kind: str, subject: str) -> str:
+    """
+    Name an undoable change of the editor for the user.
+    エディタの、元に戻せる変更を、利用者向けに名指す。
+
+    Parameters
+    ----------
+    kind
+        One of the ``bundle_edit.CHANGE_*`` keys.
+        ``bundle_edit.CHANGE_*`` のキーのいずれか。
+    subject
+        The painted mask, or the stage run or set; empty for a kink.
+        塗ったマスク、または実行・設定した段。キンクでは空。
+
+    Returns
+    -------
+    str
+        The translated name, or ``kind`` itself for a key it does not know.
+        翻訳した名前。知らないキーには ``kind`` をそのまま返す。
+    """
+    if kind == CHANGE_PAINT:
+        return _("{layer} に画素を加えたこと").format(layer=layer_label(subject))
+    if kind == CHANGE_ERASE:
+        return _("{layer} から画素を除いたこと").format(layer=layer_label(subject))
+    if kind == CHANGE_SETTINGS:
+        return _("{stage} の設定の変更").format(stage=stage_label(subject))
+    if kind == CHANGE_STAGE:
+        return _("{stage} の再実行").format(stage=stage_label(subject))
+    names = {
+        CHANGE_KINK_ADD: _("キンクの追加"),
+        CHANGE_KINK_REMOVE: _("キンクの消去"),
+        CHANGE_KINK_MOVE: _("キンクの移動"),
+        CHANGE_KINK_ARM: _("キンクの角度の設定"),
+    }
+    return names.get(kind, kind)
+
+
+def rerun_confirmation(stage: str, edited: bool) -> str:
+    """
+    Return the question asked before a stage without a dialog is run again.
+    ダイアログを持たない段を再実行する前に尋ねる文を返す。
+
+    Parameters
+    ----------
+    stage
+        `STAGE_SKELETONIZE` or `STAGE_KINKS`.
+        `STAGE_SKELETONIZE` または `STAGE_KINKS`。
+    edited
+        Whether the result the stage replaces was changed by hand.
+        段が置き換える結果が、手で変更されているかどうか。
+
+    Returns
+    -------
+    str
+        What the run replaces, whether hand changes are lost, which layers
+        become stale, and that an undo brings the earlier state back.
+        実行が何を置き換えるか、手の変更が失われるか、どのレイヤーが古くなるか、
+        元に戻すで以前の状態に戻せること。
+    """
+    result = STAGE_RESULT[stage]
+    lines = [_("{stage} を実行すると、{layer} を計算し直して置き換えます。").format(
+        stage=stage_label(stage), layer=layer_label(result))]
+    if edited:
+        lines.append(_("手で変更した {layer} の内容は失われます。").format(
+            layer=layer_label(result)))
+    else:
+        lines.append(_("{layer} に、手で変更した箇所はありません。").format(
+            layer=layer_label(result)))
+    for later in DOWNSTREAM[result]:
+        lines.append(_("{layer} は「古い」になります。").format(layer=layer_label(later)))
+    lines.append(_("「元に戻す」で、実行する前の状態に戻せます。"))
+    lines.append(_("実行しますか？"))
+    return "\n".join(lines)
 
 
 def drop_slot(row_centers: Sequence[float], y: float) -> int:
@@ -713,8 +1047,8 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
     Parameters
     ----------
     stage
-        `STAGE_BACKGROUND` or `STAGE_BINARIZE`.
-        `STAGE_BACKGROUND` または `STAGE_BINARIZE`。
+        `STAGE_MASK`, `STAGE_BACKGROUND` or `STAGE_BINARIZE`.
+        `STAGE_MASK`、`STAGE_BACKGROUND`、`STAGE_BINARIZE` のいずれか。
 
     Returns
     -------
@@ -728,6 +1062,18 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
 
     Notes
     -----
+    The settings of the background stage are split between two dialogs by
+    what they act on. Those that detect the ridge mask belong to detecting
+    the mask: the background stage run again here uses the current ridge mask
+    in place of the one they would detect
+    (`bg_calibrator.BGCalibrator.calibrate_with_mask`), so they change nothing
+    there. The background stage offers the rest.
+    背景補正の段の設定は、何に働くかで 2 つのダイアログに分ける。リッジマスクを検出
+    する設定は、マスクの検出に属する。ここで再実行する背景補正は、それらが検出する
+    はずのマスクの代わりに現在のリッジマスクを使う
+    （`bg_calibrator.BGCalibrator.calibrate_with_mask`）ので、そこでは何も変えない
+    ためである。背景補正の段には残りを並べる。
+
     The descriptions are the ones GUI01's settings dialog shows for the same
     fields, word for word, so both windows explain a setting alike and the
     translations are shared. They are built when called, so they follow the
@@ -736,6 +1082,20 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
     してある。2 つのウィンドウが同じ設定を同じように説明し、翻訳も共有するためで
     ある。呼び出し時に作るので、使用中の言語に従う。
     """
+    if stage == STAGE_MASK:
+        return [
+            ("threshold_factor",
+             _("[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"), ()),
+            ("fiber_detect_factor",
+             _("[trendfill, spline1d時] [1,0,-1]の急変を繊維として除外する距離しきい値") + " (px)", ()),
+            ("noise_detect_factor",
+             _("[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値") + " (px)", ()),
+            ("mask_dilation",
+             _("[trendfill, spline1d時] 繊維マスクを膨張させる画素数（0でdilationなし）"), ()),
+            ("min_mask_component_area",
+             _("[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積") + " (px^2)。"
+             + _("1でフィルタ無効"), ()),
+        ]
     if stage == STAGE_BACKGROUND:
         return [
             ("bg_method", _("背景補正の方式"), ("trendfill", "tophat", "spline1d")),
@@ -747,22 +1107,11 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
              ("x", "y")),
             ("spline1d_degree",
              _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"), ()),
-            ("threshold_factor",
-             _("[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"), ()),
-            ("fiber_detect_factor",
-             _("[trendfill, spline1d時] [1,0,-1]の急変を繊維として除外する距離しきい値") + " (px)", ()),
-            ("noise_detect_factor",
-             _("[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値") + " (px)", ()),
             ("savgol_window",
              _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", ()),
             ("savgol_polyorder",
              _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"), ()),
             ("apply_median", _("中央値フィルタを最後にかける（点ノイズに強い）"), ()),
-            ("mask_dilation",
-             _("[trendfill, spline1d時] 繊維マスクを膨張させる画素数（0でdilationなし）"), ()),
-            ("min_mask_component_area",
-             _("[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積") + " (px^2)。"
-             + _("1でフィルタ無効"), ()),
         ]
     return [
         ("wsize_localbin", _("局所しきい値の計算に使う窓サイズ") + " (px)", ()),
@@ -841,11 +1190,11 @@ class App(tk.Tk, LogMixin):
         # 読まない複製の上で、塗る操作は続けられる。
         self._retracing = False
         self._retrace_after: Optional[str] = None
-        # The heights the grey levels of the corrected image were computed
+        # The heights the display levels of the corrected image were computed
         # from, and those levels.
-        # 補正画像の灰色の濃淡を計算した元の高さと、その濃淡。
-        self._grey_source: Optional[np.ndarray] = None
-        self._grey: Optional[np.ndarray] = None
+        # 補正画像の表示の濃淡を計算した元の高さと、その濃淡。
+        self._levels_source: Optional[np.ndarray] = None
+        self._levels: Optional[np.ndarray] = None
         # The image artists as last drawn, each with the layers composited
         # into it and its RGBA array, so a brush stroke can redraw the few
         # pixels it changed.
@@ -883,6 +1232,34 @@ class App(tk.Tk, LogMixin):
         # the axis limits at the press.
         # 表示を動かすドラッグの途中の状態。押した時点のポインタ位置、逆変換、軸の範囲。
         self._pan: Optional[tuple] = None
+        # A rectangle being dragged with the zoom tool: the pointer position at
+        # the press, on the screen and in the image.
+        # ズームのツールでドラッグ中の矩形。押した時点のポインタの位置（画面と画像）。
+        self._zoom_from: Optional[Tuple[float, float, float, float]] = None
+        # The pointer shape set on the image, the shape each tool resolves
+        # to, and the brush outline: its artists, the image they are drawn
+        # over, and the screen box they last covered.
+        # 画像の上に設定したポインタの形、各ツールのポインタの形、ブラシの輪郭
+        # （その描画要素、その下の画像、最後に覆った画面上の範囲）。
+        self._cursor_shown: Any = ""
+        self._cursor_specs: Dict[str, Any] = {}
+        self._tool_icons: List[tk.PhotoImage] = []
+        # Set while the space bar is held over the image, which moves the
+        # view with the left button whatever tool is chosen; and the last
+        # pointer event on the image, to change the pointer shape when a key
+        # is pressed without the pointer moving.
+        # 画像の上でスペースキーを押している間だけ立てる。その間は、どのツールを
+        # 選んでいても左ボタンで表示を動かす。あわせて、画像の上の最後のポインタの
+        # イベントを持つ。ポインタを動かさずにキーを押したとき、ポインタの形を
+        # 変えるためである。
+        self._space_held = False
+        self._last_pointer_event: Any = None
+        self._brush_artists: List[Any] = []
+        self._brush_background: Any = None
+        self._brush_box: Any = None
+        self._brush_at: Optional[Tuple[float, float]] = None
+        self._after_draw_job: Optional[str] = None
+        self._minimap_job: Optional[str] = None
         # A kink being dragged: its pixel and the fiber pixel under the pointer.
         # ドラッグ中のキンク。その画素と、ポインタの下の繊維の画素。
         self._move_source: Optional[Tuple[int, int]] = None
@@ -948,6 +1325,22 @@ class App(tk.Tk, LogMixin):
             "無いときは押せません。解析で書き出したバンドルを編集しているときの"
             "Ctrl+S は「名前を付けて保存…」を開きます。"
         ))
+        # Undo and redo act on every change of the bundle, as saving does:
+        # brush strokes, kink edits, settings and stages run again. They sit
+        # with the saving buttons, not on the row of the stages or the tools,
+        # which would read as if they undid those alone.
+        # 元に戻す・やり直すは、保存と同じくバンドルのあらゆる変更に働く。ブラシの
+        # ストローク、キンクの編集、設定、段の再実行である。段やツールの行に置くと、
+        # それだけを取り消すように読めるので、保存のボタンと並べる。
+        self.redo_button = ttk.Button(top, text=_("やり直す"), command=self.on_redo)
+        self.redo_button.pack(side=tk.RIGHT, padx=(0, 8))
+        self.undo_button = ttk.Button(top, text=_("元に戻す"), command=self.on_undo)
+        self.undo_button.pack(side=tk.RIGHT, padx=(0, 2))
+        # Their tooltips also name the change each acts on next
+        # (`_update_history_tips`).
+        # ツールチップは、それぞれが次に働く変更も名指す（`_update_history_tips`）。
+        self._undo_tip = ToolTip(self.undo_button, "")
+        self._redo_tip = ToolTip(self.redo_button, "")
         self.editor_name_var = tk.StringVar(value="")
         self.editor_entry = ttk.Entry(top, textvariable=self.editor_name_var, width=14)
         self.editor_entry.pack(side=tk.RIGHT, padx=(4, 8))
@@ -980,88 +1373,38 @@ class App(tk.Tk, LogMixin):
         # Shows where a dragged row would be dropped.
         # ドラッグ中の行を離したときに入る位置を示す線。
         self._drop_line = tk.Frame(self.layer_rows_frame, height=2, bg="#1a73e8")
-        ttk.Label(
-            frm_layers, wraplength=LAYER_PANE_WIDTH - 24, justify=tk.LEFT,
-            text=_(
-                "名前をクリックすると、編集するレイヤーを選べます"
-                "（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。"
-                "ドラッグすると重ね順が変わります。"
-                "「古い」と付いたレイヤーは、元になるレイヤーが変わったあと"
-                "計算し直していません。"),
-        ).pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=6)
+        # Packed after the rows, so it takes the height they leave and shrinks
+        # in a short window rather than pushing them out. How the rows are
+        # used is told by the tooltip of each layer's name (`layer_row_note`).
+        # レイヤーの行のあとに詰めるので、行が残す高さを使う。低いウィンドウでは、
+        # 行を押し出さずに縮む。行の使い方は、各レイヤーの名前のツールチップ
+        # （`layer_row_note`）が伝える。
+        self.minimap = Minimap(frm_layers, self, MINIMAP_SIZE_PX)
+        self.minimap.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=6, pady=6)
 
         frm_image = ttk.Frame(body)
         frm_image.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        tool_row = ttk.Frame(frm_image)
-        tool_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4))
-        ttk.Label(tool_row, text=_("ツール")).pack(side=tk.LEFT, padx=(0, 6))
-        self.tool_var = tk.StringVar(value=TOOL_NONE)
-        self.tool_buttons: Dict[str, ttk.Radiobutton] = {}
-        tools = (
-            (TOOL_NONE, _("表示のみ"),
-             _("画像をクリックしても、何も変更しません。")),
-            (TOOL_PENCIL, _("鉛筆"), _(
-                "ドラッグした画素を、選んだマスクに加えます。\n"
-                "リッジマスクと二値化画像で使えます。細線化画像には使えません"
-                "（線の太さを 1 画素に保つためです）。")),
-            (TOOL_ERASER, _("消しゴム"), _(
-                "ドラッグした画素を、選んだマスクから除きます。\n"
-                "リッジマスク・二値化画像・細線化画像で使えます。")),
-            (TOOL_ADD_KINK, _("キンク追加"), _(
-                "繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
-                "角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
-                "端点は「キンクの編集」で動かせます。")),
-            (TOOL_ERASE_KINK, _("キンク消去"), _(
-                "キンク、または判定しなかった折れ（中抜きの印）をクリックすると消します。")),
-            (TOOL_MOVE_KINK, _("キンク移動"), _(
-                "キンクをドラッグすると、繊維の細線化画素の上を動かせます。\n"
-                "動かしたキンクの端点は、自動で置き直されます。")),
-            (TOOL_EDIT_KINK, _("キンクの編集"), _(
-                "キンクをクリックすると、その角度を決める 2 つの端点が赤で表示されます。\n"
-                "端点をドラッグすると、繊維の細線化画素の上を動かせます。\n"
-                "角度は、赤い 2 本の線（腕）のなす角です。各腕は、キンクから見かけ幅の"
-                "半分だけ離れた点から端点までで、中心線の点で測ります。\n"
-                "解析が見つけたキンクは、端点を動かすまで解析の角度を保ちます"
-                "（そのとき端点は破線で表示されます）。")),
-        )
-        for key, text, tip in tools:
-            button = ttk.Radiobutton(
-                tool_row, text=text, value=key, variable=self.tool_var,
-                command=self._on_tool_chosen)
-            button.pack(side=tk.LEFT, padx=(0, 6))
-            ToolTip(button, tip)
-            self.tool_buttons[key] = button
-        self.undo_button = ttk.Button(
-            tool_row, text=_("元に戻す"), command=self.on_undo)
-        self.undo_button.pack(side=tk.LEFT, padx=(12, 2))
-        self.redo_button = ttk.Button(
-            tool_row, text=_("やり直す"), command=self.on_redo)
-        self.redo_button.pack(side=tk.LEFT)
-
-        # The brush and the stages on a second row: with the tools they do
-        # not fit one row in the longer translations.
-        # ブラシと段の再実行は 2 行目に置く。ツールと合わせると、長い翻訳では 1 行に
-        # 収まらないためである。
+        # The stages on the top row, and the tools on the row below, next to
+        # the image they act on.
+        # 段の再実行を上の行に、ツールをその下の、ツールが働く画像のすぐ上の行に置く。
         stage_row = ttk.Frame(frm_image)
         stage_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4))
-        ttk.Label(stage_row, text=_("ブラシの太さ") + " (px)").pack(side=tk.LEFT)
-        self.brush_var = tk.StringVar(value=str(DEFAULT_BRUSH_PX))
-        self.brush_spin = ttk.Spinbox(
-            stage_row, from_=BRUSH_RANGE_PX[0], to=BRUSH_RANGE_PX[1], width=4,
-            textvariable=self.brush_var)
-        self.brush_spin.pack(side=tk.LEFT, padx=(4, 14))
         ttk.Label(stage_row, text=_("再実行")).pack(side=tk.LEFT, padx=(0, 6))
         self.stage_buttons: Dict[str, ttk.Button] = {}
-        self.settings_buttons: Dict[str, ttk.Button] = {}
         stage_tips = {
             STAGE_MASK: _(
-                "現在の設定で、元データからリッジマスクを検出し直します。\n"
+                "リッジマスクの検出の設定画面を開きます。"
+                "「実行」を押すと、その設定で元データからリッジマスクを検出し直します。\n"
                 "手で直したリッジマスクは、検出結果で置き換わります。"),
             STAGE_BACKGROUND: _(
-                "現在のリッジマスクと設定で、元データから背景補正をやり直します。\n"
+                "背景補正の設定画面を開きます。"
+                "「実行」を押すと、その設定と現在のリッジマスクで、元データから"
+                "背景補正をやり直します。\n"
                 "方式が tophat のときは、マスクを使わずに実行します。"),
-            STAGE_BINARIZE: _("現在の背景補正画像と設定から、二値化をやり直します。"),
+            STAGE_BINARIZE: _(
+                "二値化の設定画面を開きます。"
+                "「実行」を押すと、その設定で、現在の背景補正画像から二値化をやり直します。"),
             STAGE_SKELETONIZE: _("現在の二値化画像から、細線化をやり直します。"),
             STAGE_KINKS: _(
                 "現在の細線化画像と背景補正画像から、キンクを検出し直します。\n"
@@ -1069,31 +1412,123 @@ class App(tk.Tk, LogMixin):
         }
         for stage in (STAGE_MASK, STAGE_BACKGROUND, STAGE_BINARIZE,
                       STAGE_SKELETONIZE, STAGE_KINKS):
+            # The ellipsis marks a button that opens a dialog first.
+            # 省略記号は、先にダイアログを開くボタンであることを示す。
+            text = stage_label(stage) + ("…" if stage in DIALOG_STAGES else "")
             button = ttk.Button(
-                stage_row, text=stage_label(stage),
+                stage_row, text=text,
                 command=lambda chosen=stage: self.on_run_stage(chosen))
             button.pack(side=tk.LEFT, padx=(0, 2))
             ToolTip(button, stage_tips[stage])
             self.stage_buttons[stage] = button
-            if stage in (STAGE_BACKGROUND, STAGE_BINARIZE):
-                # A negative width is a minimum: the button stays narrow for a
-                # short label and grows for a longer translation.
-                settings = ttk.Button(
-                    stage_row, text=_("設定…"), width=-6,
-                    command=lambda chosen=stage: self.on_stage_settings(chosen))
-                settings.pack(side=tk.LEFT, padx=(0, 8))
-                ToolTip(settings, _("{stage} の設定を変更します。").format(
-                    stage=stage_label(stage)))
-                self.settings_buttons[stage] = settings
-        # On a row of its own: the tools already fill the row above in the
-        # longer translations.
-        # 専用の行に置く。上の行は、長い翻訳ではツールだけで埋まるためである。
-        self.status_var = tk.StringVar(value="")
-        ttk.Label(frm_image, textvariable=self.status_var, anchor=tk.W).pack(
-            side=tk.TOP, fill=tk.X, pady=(0, 2))
 
-        view_row = ttk.Frame(frm_image)
-        view_row.pack(side=tk.TOP, fill=tk.X)
+        tool_row = ttk.Frame(frm_image)
+        tool_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4))
+        self.tool_var = tk.StringVar(value=TOOL_PAN)
+        self.tool_buttons: Dict[str, ttk.Radiobutton] = {}
+        tools = (
+            (TOOL_PAN, _("表示移動"), _(
+                "ドラッグすると、表示を動かします。画像は変更しません。\n"
+                "どのツールでも、右ボタンまたは中ボタンのドラッグ、または Space キーを"
+                "押しながらの左ボタンのドラッグで、表示を動かせます。")),
+            (TOOL_ZOOM, _("ズーム"), _(
+                "クリックすると拡大し、右クリックすると縮小します。\n"
+                "左ボタンでドラッグすると、囲んだ範囲を拡大します。画像は変更しません。\n"
+                "どのツールでも、マウスホイールで拡大・縮小できます。")),
+            (TOOL_PENCIL, _("鉛筆"), _(
+                "ドラッグした画素を、選んだマスクに加えます。\n"
+                "リッジマスクと二値化画像で使えます。細線化画像には使えません"
+                "（線の太さを 1 画素に保つためです）。")),
+            (TOOL_ERASER, _("消しゴム"), _(
+                "ドラッグした画素を、選んだマスクから除きます。\n"
+                "リッジマスク・二値化画像・細線化画像で使えます。")),
+            (TOOL_ADD_KINK, _("追加"), _(
+                "繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
+                "角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
+                "端点は「キンク：編集」で動かせます。")),
+            (TOOL_ERASE_KINK, _("消去"), _(
+                "キンク、または判定しなかった折れ（中抜きの印）をクリックすると消します。")),
+            (TOOL_MOVE_KINK, _("移動"), _(
+                "キンクをドラッグすると、繊維の細線化画素の上を動かせます。\n"
+                "動かしたキンクの端点は、自動で置き直されます。")),
+            (TOOL_EDIT_KINK, _("編集"), _(
+                "キンクをクリックすると、その角度を決める 2 つの端点がキンクと同じ色で"
+                "表示されます。\n"
+                "端点をドラッグすると、繊維の細線化画素の上を動かせます。\n"
+                "角度は、端点に向かう 2 本の線（腕）のなす角です。各腕は、キンクから見かけ幅の"
+                "半分だけ離れた点から端点までで、中心線の点で測ります。\n"
+                "解析が見つけたキンクは、端点を動かすまで解析の角度を保ちます"
+                "（そのとき端点は破線で表示されます）。")),
+        )
+        # The tools are radio buttons drawn as tool buttons: the chosen one
+        # stays pressed, and each shows its icon, the picture its pointer has
+        # over the image, beside its name. Separators group them: moving the
+        # view, painting a mask with the brush size next to the two brushes,
+        # and placing kinks; "全体を表示" ends the row.
+        # ツールは、ツールボタンの形で描くラジオボタンである。選んだものは押された
+        # ままになり、それぞれ名前の横に、画像の上でのポインタと同じ絵のアイコンを
+        # 表示する。区切り線でまとまりを分ける。表示の操作、マスクを塗る道具（2 つの
+        # ブラシの隣にブラシの太さ）、キンクの道具である。行の右端には「全体を表示」を
+        # 置く。
+        def separator() -> None:
+            ttk.Separator(tool_row, orient=tk.VERTICAL).pack(
+                side=tk.LEFT, fill=tk.Y, padx=6, pady=2)
+
+        for key, text, tip in tools:
+            if key == TOOL_ADD_KINK:
+                # The four kink tools share one label, so their buttons need
+                # only the verb.
+                # キンクの 4 つのツールは 1 つのラベルを共有するので、ボタンには
+                # 動作だけを書けばよい。
+                ttk.Label(tool_row, text=_("キンク：")).pack(side=tk.LEFT, padx=(0, 2))
+            button = ttk.Radiobutton(
+                tool_row, text=text, value=key, variable=self.tool_var,
+                command=self._on_tool_chosen, style="Toolbutton",
+                image=self._tool_icon(key), compound=tk.LEFT)
+            button.pack(side=tk.LEFT, padx=(0, 2))
+            ToolTip(button, tip)
+            self.tool_buttons[key] = button
+            if key == TOOL_ZOOM:
+                separator()
+            elif key == TOOL_ERASER:
+                ttk.Label(tool_row, text=_("ブラシの太さ") + " (px)").pack(
+                    side=tk.LEFT, padx=(4, 0))
+                self.brush_var = tk.StringVar(value=str(DEFAULT_BRUSH_PX))
+                self.brush_spin = ttk.Spinbox(
+                    tool_row, from_=BRUSH_RANGE_PX[0], to=BRUSH_RANGE_PX[1], width=4,
+                    textvariable=self.brush_var)
+                self.brush_spin.pack(side=tk.LEFT, padx=(4, 0))
+                ToolTip(self.brush_spin, _(
+                    "鉛筆と消しゴムの直径（画素）。\n"
+                    "画像の上で [ キーを押すと 1 画素細く、] キーを押すと 1 画素太くなります。"))
+                separator()
+        self.fit_button = ttk.Button(
+            tool_row, text=_("全体を表示"), command=self.on_fit_view)
+        self.fit_button.pack(side=tk.RIGHT)
+        ToolTip(self.fit_button, _(
+            "画像全体が見える表示に戻します。\n"
+            "拡大・縮小はマウスホイール、またはツールの「ズーム」で行えます。\n"
+            "右ボタンまたは中ボタンのドラッグで、表示を動かせます。"
+        ))
+
+        # A status bar under the image, as image editors have one: what the
+        # window says on the left, the pixel under the pointer on the right.
+        # It is packed before the canvas so that the canvas, which expands,
+        # never takes its row.
+        # 画像の下のステータスバー。画像編集ソフトと同じく、左にウィンドウからの
+        # 知らせ、右にポインタの下の画素を表示する。広がるキャンバスに行を取られない
+        # よう、キャンバスより先に詰める。
+        status_bar = ttk.Frame(frm_image)
+        status_bar.pack(side=tk.BOTTOM, fill=tk.X, pady=(2, 0))
+        self.status_var = tk.StringVar(value="")
+        self.status_label = ttk.Label(status_bar, textvariable=self.status_var,
+                                      anchor=tk.W)
+        # Any message set the ordinary way is drawn in the ordinary color;
+        # `_warn` colors its own afterwards.
+        # 通常の方法で設定した知らせは通常の色で描く。`_warn` はそのあとで自分の
+        # 知らせに色を付ける。
+        self.status_var.trace_add(
+            "write", lambda *_args: self.status_label.configure(foreground=""))
 
         self.fig = Figure(figsize=(7, 7), dpi=100, facecolor=FIGURE_FACE_COLOR)
         self.ax = self.fig.add_axes((0.0, 0.0, 1.0, 1.0))
@@ -1105,22 +1540,54 @@ class App(tk.Tk, LogMixin):
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
+        self.canvas.mpl_connect("draw_event", self._on_draw)
+        # The overview's frame follows every change of the view, whatever
+        # made it: the wheel, a tool, a drag on the overview or "全体を表示".
+        # 縮小図の枠は、表示のあらゆる変化に追従する。ホイール、ツール、縮小図の
+        # ドラッグ、「全体を表示」のどれによるものでもよい。
+        self.ax.callbacks.connect("xlim_changed", self._on_view_changed)
+        self.ax.callbacks.connect("ylim_changed", self._on_view_changed)
+        self.canvas.mpl_connect("axes_leave_event", self._on_leave)
+        self.canvas.mpl_connect("figure_leave_event", self._on_leave)
+        self._build_brush_outline()
+        self._resolve_cursors()
+        # Keys that act on the image are bound to the canvas, so they act only
+        # while it has the focus and never while a name is being typed; the
+        # canvas takes the focus when the pointer enters it. ``add`` keeps
+        # matplotlib's own handler of the pointer entering.
+        # 画像に働くキーはキャンバスに割り当てる。キャンバスにフォーカスがある間だけ
+        # 働き、名前を入力している間には働かない。ポインタが入るとキャンバスが
+        # フォーカスを取る。``add`` は、ポインタが入ったときの matplotlib 自身の
+        # 処理を残すためのもの。
+        widget = self.canvas.get_tk_widget()
+        widget.bind("<Enter>", self._focus_image, add="+")
+        widget.bind("<KeyPress-space>", self._on_space_press)
+        widget.bind("<KeyRelease-space>", self._on_space_release)
+        widget.bind("<FocusOut>", self._on_space_release, add="+")
+        widget.bind("<KeyPress-bracketleft>", lambda _event: self._step_brush(-1))
+        widget.bind("<KeyPress-bracketright>", lambda _event: self._step_brush(1))
 
-        # The caller's own button is packed before the toolbar frame, whose
-        # coordinate readout grows while the pointer is over the image.
-        # 独自のボタンは、ツールバーのフレームより先に置く。ツールバーの座標表示は、
-        # ポインタが画像の上にある間に横へ伸びるためである。
-        self.fit_button = ttk.Button(
-            view_row, text=_("全体を表示"), command=self.on_fit_view)
-        self.fit_button.pack(side=tk.RIGHT)
-        ToolTip(self.fit_button, _(
-            "画像全体が見える表示に戻します。\n"
-            "拡大・縮小はマウスホイール、またはツールバーの Zoom で行えます。\n"
-            "右ボタンまたは中ボタンのドラッグで、表示を動かせます。"
-        ))
+        # Only the toolbar's coordinate readout is kept: moving and zooming
+        # the view are tools of this window, so that choosing one deselects
+        # the editing tool and the reverse. It is packed at the right of the
+        # status bar before the message, whose label takes the rest.
+        # ツールバーは座標表示だけを残す。表示の移動とズームはこのウィンドウの
+        # ツールにしてあり、どちらかを選ぶと編集のツールの選択が外れ、その逆も同じ
+        # になるようにするためである。ステータスバーの右に、知らせより先に詰める。
+        # 知らせのラベルが残りの幅を使う。
         toolbar_frame, self._toolbar = build_pan_zoom_toolbar(
-            view_row, self.canvas, clam_bg=self._clam_bg)
-        toolbar_frame.pack(side=tk.LEFT)
+            status_bar, self.canvas, clam_bg=self._clam_bg, keep=())
+        # The toolbar's Pan and Zoom are check buttons, which `keep` does not
+        # reach; they are unmapped here, not destroyed, for the reason given
+        # in `build_pan_zoom_toolbar`.
+        # ツールバーの Pan と Zoom はチェックボタンなので、`keep` では外れない。
+        # ここでレイアウトから外す。破棄しない理由は `build_pan_zoom_toolbar` の
+        # とおりである。
+        for child in self._toolbar.winfo_children():
+            if isinstance(child, tk.Checkbutton):
+                child.pack_forget()
+        toolbar_frame.pack(side=tk.RIGHT)
+        self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
     def _format_coord(self, x: float, y: float) -> str:
         """
@@ -1140,6 +1607,38 @@ class App(tk.Tk, LogMixin):
                 text += f", z={float(heights[row, column]):.2f} nm"
         return text
 
+    def _update_history_tips(self) -> None:
+        """
+        Say in the tooltips of undo and redo which change each acts on next.
+        元に戻す・やり直すのツールチップに、それぞれが次に働く変更を書く。
+        """
+        undo = _(
+            "直前の変更を 1 つ取り消します（Ctrl+Z）。\n"
+            "ブラシで塗ったこと、キンクの編集、設定の変更、再実行のどれも取り消せます。")
+        redo = _("取り消した変更を 1 つやり直します（Ctrl+Y）。")
+        state = self.state
+        if state is not None and state.undo_change is not None:
+            undo += "\n" + _("次に取り消すもの：{change}").format(
+                change=describe_change(*state.undo_change))
+        if state is not None and state.redo_change is not None:
+            redo += "\n" + _("次にやり直すもの：{change}").format(
+                change=describe_change(*state.redo_change))
+        self._undo_tip.text = undo
+        self._redo_tip.text = redo
+
+    def _warn(self, text: str) -> None:
+        """
+        Show why a click did nothing, in the warning color of the status bar.
+        クリックしても何も起きなかった理由を、ステータスバーに警告の色で表示する。
+
+        The status bar is under the image, out of the way of the pointer, so
+        a refusal is colored to be noticed there.
+        ステータスバーは画像の下にあり、ポインタから離れているので、断った知らせは
+        そこで気づかれるよう色を付ける。
+        """
+        self.status_var.set(text)
+        self.status_label.configure(foreground=STALE_COLOR)
+
     def _update_controls(self) -> None:
         """
         Enable the controls that apply to the current state.
@@ -1153,19 +1652,20 @@ class App(tk.Tk, LogMixin):
         self.open_button.configure(state=state(not self._loading and not self._busy))
         self.fit_button.configure(state=state(self.session is not None))
         allowed = LAYER_TOOLS.get(self.active_layer or "", ()) if free else ()
+        if self.session is not None:
+            allowed = VIEW_TOOLS + tuple(allowed)
         for key, button in self.tool_buttons.items():
-            usable = key in allowed or (key == TOOL_NONE and bool(allowed))
-            button.configure(state=state(usable))
-        if self.tool_var.get() not in allowed:
-            self.tool_var.set(TOOL_NONE)
-        painting = any(tool in allowed for tool in (TOOL_PENCIL, TOOL_ERASER))
+            button.configure(state=state(key in allowed))
+        if self.tool_var.get() not in allowed and self.tool_var.get() != TOOL_PAN:
+            self.tool_var.set(TOOL_PAN)
+            self._on_tool_chosen()
+        painting = any(tool in allowed for tool in BRUSH_TOOLS)
         self.brush_spin.configure(state=state(painting))
         self.undo_button.configure(state=state(free and current.can_undo))
         self.redo_button.configure(state=state(free and current.can_redo))
+        self._update_history_tips()
         for stage, button in self.stage_buttons.items():
             button.configure(state=state(free and current.can_run(stage)))
-        for button in self.settings_buttons.values():
-            button.configure(state=state(free))
         self.save_button.configure(state=state(self._can_save_as()))
         self.overwrite_button.configure(state=state(self._can_overwrite()))
         self.editor_entry.configure(state=state(current is not None))
@@ -1388,11 +1888,12 @@ class App(tk.Tk, LogMixin):
             self.after_cancel(self._retrace_after)
             self._retrace_after = None
         self.active_layer = None
-        self.tool_var.set(TOOL_NONE)
+        self.tool_var.set(TOOL_PAN)
         self._move_source = self._move_target = None
         self._selected_kink = None
         self._arm_drag = None
         self._pan = None
+        self._zoom_from = None
         self._shape = tuple(np.asarray(session.arrays["calibrated"]).shape)
         name = os.path.basename(session.bundle_path)
         self.name_var.set(name)
@@ -1402,7 +1903,7 @@ class App(tk.Tk, LogMixin):
         self.ax.set_aspect(session.pixel_aspect)
         self.ax.set_autoscale_on(False)
         self.on_fit_view()
-        self._grey_source = None
+        self._levels_source = None
         self._bind_layers()
         self._rebuild_layer_rows()
         self._render()
@@ -1468,15 +1969,15 @@ class App(tk.Tk, LogMixin):
             self.layers.insert(position, Layer(
                 spec[0], spec[1], to_rgb(spec[2]), True, spec[4]))
             changed = True
-        if self._grey_source is not state.calibrated:
-            # The grey levels follow the heights; recomputed only when the
+        if self._levels_source is not state.calibrated:
+            # The display levels follow the heights; recomputed only when the
             # background stage replaced them.
-            # 灰色の濃淡は高さから決まる。背景補正の段が高さを置き換えたときだけ
+            # 表示の濃淡は高さから決まる。背景補正の段が高さを置き換えたときだけ
             # 計算し直す。
-            self._grey_source = state.calibrated
-            self._grey = height_to_grey(state.calibrated, state.skeleton)
+            self._levels_source = state.calibrated
+            self._levels = height_to_levels(state.calibrated, state.skeleton)
         data = {
-            LAYER_CALIBRATED: self._grey,
+            LAYER_CALIBRATED: self._levels,
             LAYER_FIBER_MASK: state.fiber_mask,
             LAYER_BINARIZED: state.binarized,
             LAYER_SKELETON: state.skeleton,
@@ -1606,12 +2107,116 @@ class App(tk.Tk, LogMixin):
         if event.inaxes is not self.ax or event.xdata is None or event.ydata is None:
             return
         scale = 1.0 / WHEEL_ZOOM_FACTOR if event.button == "up" else WHEEL_ZOOM_FACTOR
+        self._zoom_about(event.xdata, event.ydata, scale)
+
+    def _on_view_changed(self, _axes) -> None:
+        """
+        Move the overview's frame once after the view changed, however many limits did.
+        表示が変わったあと、縮小図の枠を 1 回だけ動かす。変わった範囲がいくつあってもよい。
+        """
+        if self._minimap_job is None:
+            self._minimap_job = self.after_idle(self._update_minimap_frame)
+
+    def _update_minimap_frame(self) -> None:
+        """
+        Frame the visible part of the image on the overview.
+        縮小図の上で、画像の見えている部分を枠で示す。
+        """
+        self._minimap_job = None
+        self.minimap.update_frame()
+
+    def view_center(self) -> Tuple[float, float]:
+        """
+        Return the center of the view in image pixels.
+        表示の中心を返す（画像の画素単位）。
+        """
         x0, x1 = self.ax.get_xlim()
         y0, y1 = self.ax.get_ylim()
-        self.ax.set_xlim(event.xdata + (x0 - event.xdata) * scale,
-                         event.xdata + (x1 - event.xdata) * scale)
-        self.ax.set_ylim(event.ydata + (y0 - event.ydata) * scale,
-                         event.ydata + (y1 - event.ydata) * scale)
+        return (x0 + x1) / 2.0, (y0 + y1) / 2.0
+
+    def center_view(self, x: float, y: float) -> None:
+        """
+        Move the view, keeping its scale, so that a point of the image is at its center.
+        拡大率を保ったまま、画像のある点が中心に来るように表示を動かす。
+
+        The point is kept within the image, so a drag past the overview's edge
+        cannot move the view off the image.
+        点は画像の内側に収める。縮小図の端を越えてドラッグしても、表示が画像から
+        外れないようにするためである。
+        """
+        rows, columns = self._shape
+        x = min(max(float(x), -0.5), columns - 0.5)
+        y = min(max(float(y), -0.5), rows - 0.5)
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        self.ax.set_xlim(x - (x1 - x0) / 2.0, x + (x1 - x0) / 2.0)
+        self.ax.set_ylim(y - (y1 - y0) / 2.0, y + (y1 - y0) / 2.0)
+        self.canvas.draw_idle()
+
+    def view_move_cursor(self) -> Any:
+        """
+        Return the pointer shape of the tool that moves the view.
+        表示を動かすツールのポインタの形を返す。
+        """
+        return self._cursor_specs.get(TOOL_PAN, "fleur")
+
+    def _zoom_about(self, x: float, y: float, scale: float) -> None:
+        """
+        Scale the view about a point of the image.
+        画像のある点を中心に、表示を拡大・縮小する。
+
+        Parameters
+        ----------
+        x, y
+            The point, in image pixels, that stays where it is on the screen.
+            画面上で動かない点（画像の画素単位）。
+        scale
+            Factor the visible extent is multiplied by: below 1 zooms in.
+            見えている範囲に掛ける倍率。1 未満で拡大する。
+        """
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        self.ax.set_xlim(x + (x0 - x) * scale, x + (x1 - x) * scale)
+        self.ax.set_ylim(y + (y0 - y) * scale, y + (y1 - y) * scale)
+        self.canvas.draw_idle()
+
+    def _zoom_to_rectangle(self, xa: float, ya: float, xb: float, yb: float) -> None:
+        """
+        Show a rectangle of the image, widened to the shape of the view.
+        画像の矩形を、表示の縦横比まで広げて表示する。
+
+        Parameters
+        ----------
+        xa, ya, xb, yb
+            Two opposite corners in image pixels.
+            向かい合う 2 つの角（画像の画素単位）。
+
+        Notes
+        -----
+        The axes keep the pixel aspect of the scan, so limits of another
+        shape would resize the drawn image instead of zooming it; the
+        rectangle is therefore widened about its center, along whichever side
+        is short, until it has the shape of the current view.
+        軸は走査の画素の縦横比を保つため、別の形の範囲を与えると、拡大ではなく
+        描画する画像の大きさが変わってしまう。そこで矩形を、短いほうの辺に沿って
+        中心から広げ、現在の表示と同じ形にする。
+        """
+        x0, x1 = self.ax.get_xlim()
+        y0, y1 = self.ax.get_ylim()
+        view_ratio = abs(x1 - x0) / max(abs(y1 - y0), 1e-12)
+        width = max(abs(xb - xa), 1.0)
+        height = max(abs(yb - ya), 1.0)
+        if width / height < view_ratio:
+            width = height * view_ratio
+        else:
+            height = width / view_ratio
+        cx, cy = (xa + xb) / 2.0, (ya + yb) / 2.0
+        # The limits keep their present direction: row 0 stays at the top.
+        # 範囲の向きは今のまま保つ。行 0 は上のままである。
+        x_sign = 1.0 if x1 >= x0 else -1.0
+        y_sign = 1.0 if y1 >= y0 else -1.0
+        self.ax.set_xlim(cx - x_sign * width / 2.0, cx + x_sign * width / 2.0)
+        self.ax.set_ylim(cy - y_sign * height / 2.0, cy + y_sign * height / 2.0)
         self.canvas.draw_idle()
 
     def _schedule_render(self) -> None:
@@ -1641,8 +2246,16 @@ class App(tk.Tk, LogMixin):
         self._kink_artists = None
         self._raster_groups = []
         if self.session is None:
+            self.minimap.show_levels(None, 1.0)
             self.canvas.draw_idle()
             return
+        # The overview always shows the background-corrected image, shown or
+        # hidden; it is drawn again only when that image was replaced.
+        # 縮小図は、表示・非表示によらず、常に背景補正画像を示す。描き直すのは、
+        # その画像が置き換わったときだけである。
+        calibrated = self._layer(LAYER_CALIBRATED)
+        self.minimap.show_levels(None if calibrated is None else calibrated.data,
+                                 self.session.pixel_aspect)
 
         zorder = 1
         run: List[Layer] = []
@@ -1771,13 +2384,24 @@ class App(tk.Tk, LogMixin):
                 [xs[0], xs[4]], [ys[0], ys[4]], linestyle="none", marker="o",
                 markersize=ARM_END_MARKER_PT,
                 markerfacecolor=ARM_COLOR if by_hand else "none",
-                markeredgecolor="white" if by_hand else ARM_COLOR,
+                markeredgecolor="black" if by_hand else ARM_COLOR,
                 markeredgewidth=1.0 if by_hand else 1.6, zorder=1001)
             ring, = self.ax.plot(
                 [self._selected_kink[0]], [self._selected_kink[1]],
                 linestyle="none", marker="o", markersize=KINK_MARKER_PT + 7.0,
                 markerfacecolor="none", markeredgecolor=ARM_COLOR,
                 markeredgewidth=1.4, zorder=1001)
+            # A black edge sets the arms apart from the centerline they run
+            # along and from the bright fibers of the height image.
+            # 黒い縁取りで、腕が沿って走る中心線や、高さ画像の明るい繊維から腕を
+            # 見分けられるようにする。
+            line.set_path_effects([
+                patheffects.Stroke(linewidth=ARM_LINE_WIDTH_PT + 2.0, foreground="black"),
+                patheffects.Normal()])
+            for marks in (ends, ring):
+                marks.set_path_effects([
+                    patheffects.Stroke(linewidth=3.4, foreground="black"),
+                    patheffects.Normal()])
             self._arm_artists = [line, ends, ring]
         self.canvas.draw_idle()
 
@@ -1867,6 +2491,356 @@ class App(tk.Tk, LogMixin):
         """
         return getattr(getattr(self._toolbar, "mode", None), "name", "NONE") == "NONE"
 
+    # ----- Pointer shape and brush outline -----
+
+    def _tool_icon(self, tool: str) -> Any:
+        """
+        Return the image option of a tool button: its icon and its disabled copy.
+        ツールボタンの image オプションを返す。アイコンと、その無効な版である。
+
+        Returns
+        -------
+        tuple or str
+            ``(icon, "disabled", faded)`` for ttk, or ``""`` when the files
+            cannot be loaded, which leaves the button with its name alone.
+            ttk 用の ``(icon, "disabled", faded)``。ファイルを読めないときは
+            ``""`` で、ボタンには名前だけが表示される。
+        """
+        try:
+            icon = tk.PhotoImage(
+                master=self, file=os.path.join(TOOL_IMAGE_DIR, f"{tool}.png"))
+            faded = tk.PhotoImage(
+                master=self, file=os.path.join(TOOL_IMAGE_DIR, f"{tool}_disabled.png"))
+        except tk.TclError:
+            return ""
+        # Tk forgets an image whose last Python reference is dropped.
+        # Python 側の最後の参照が無くなった画像は、Tk から消える。
+        self._tool_icons.extend([icon, faded])
+        return (icon, "disabled", faded)
+
+    def _resolve_cursors(self) -> None:
+        """
+        Find the pointer shape each tool can use on this platform.
+        このプラットフォームで各ツールが使えるポインタの形を決める。
+
+        A cursor file is tried on the canvas first, and the tool falls back
+        to its Tk cursor name when Tk refuses the file.
+        まずカーソルファイルをキャンバスで試し、Tk がファイルを受け付けなければ、
+        そのツールの Tk のカーソル名に切り替える。
+        """
+        widget = self.canvas.get_tk_widget()
+        for tool, (filename, fallback) in TOOL_CURSORS.items():
+            path = os.path.join(TOOL_IMAGE_DIR, filename).replace(os.sep, "/")
+            # A one-element tuple reaches Tk as a one-element list, so a
+            # path with spaces stays one word.
+            # 要素 1 つのタプルは Tk に要素 1 つのリストとして渡るので、空白を含む
+            # パスも 1 語のままになる。
+            spec: Any = ("@" + path,)
+            try:
+                if not os.path.isfile(path):
+                    raise tk.TclError(path)
+                widget.configure(cursor=spec)
+            except tk.TclError:
+                spec = fallback
+            self._cursor_specs[tool] = spec
+        widget.configure(cursor="")
+
+    def _build_brush_outline(self) -> None:
+        """
+        Create the artists that outline the brush at the pointer.
+        ポインタの位置にブラシの輪郭を描く描画要素を作る。
+
+        They are animated: a full redraw leaves them out, and they are drawn
+        over a copy of the last full drawing (`_on_draw`), so following the
+        pointer does not draw the image again.
+        描画要素は animated にしてある。全体の再描画には含まれず、最後の全体描画の
+        写し（`_on_draw`）の上に描く。ポインタを追うたびに画像を描き直さずに済む。
+        """
+        artists = []
+        for color, width in zip(("black", "white"), BRUSH_OUTLINE_PT):
+            outline = LineCollection(
+                [], colors=[color], linewidths=width, capstyle="projecting",
+                animated=True, visible=False)
+            outline.set_transform(self.ax.transData)
+            outline.set_clip_box(self.ax.bbox)
+            artists.append(outline)
+        for color, width in zip(("black", "white"), BRUSH_OUTLINE_PT):
+            # The crosshair is in screen pixels, so it keeps its size at any zoom.
+            # 十字は画面ピクセルで描くので、どの拡大率でも大きさが変わらない。
+            cross = Line2D([], [], color=color, linewidth=width,
+                           solid_capstyle="projecting", animated=True,
+                           visible=False, transform=IdentityTransform())
+            artists.append(cross)
+        for artist in artists:
+            self.fig.add_artist(artist)
+        self._brush_artists = artists
+
+    def _tool_blocked(self, tool: str) -> bool:
+        """
+        Whether a click with an editing tool would be refused now.
+        編集のツールでクリックしても、いまは受け付けられないかどうか。
+
+        Mirrors the checks `_begin_paint` and `_kinks_editable_now` make on a
+        press, without showing their messages.
+        押したときに `_begin_paint` と `_kinks_editable_now` が行う検査と同じことを、
+        メッセージを出さずに調べる。
+        """
+        if tool in VIEW_TOOLS:
+            return False
+        key = self.active_layer or ""
+        layer = self._layer(key)
+        if (self.state is None or layer is None
+                or tool not in LAYER_TOOLS.get(key, ())
+                or not layer.visible or layer.opacity <= 0.0):
+            return True
+        return key == LAYER_KINKS and self.state.tracks_stale
+
+    def _pointer_cursor(self, event) -> Any:
+        """
+        Return the pointer shape for a pointer event.
+        ポインタのイベントに対するポインタの形を返す。
+        """
+        if (self.session is None or event is None or event.inaxes is not self.ax
+                or event.xdata is None):
+            return ""
+        if self._pan is not None or self._space_held:
+            return self._cursor_specs.get(TOOL_PAN, "")
+        tool = self.tool_var.get()
+        if tool in VIEW_TOOLS:
+            return self._cursor_specs.get(tool, "")
+        if self._busy:
+            return CURSOR_BUSY
+        if self._tool_blocked(tool):
+            return CURSOR_BLOCKED
+        if tool in BRUSH_TOOLS:
+            return CURSOR_HIDDEN
+        return self._cursor_specs.get(tool, "")
+
+    def _set_cursor(self, spec: Any) -> None:
+        """
+        Set the pointer shape over the image when it differs from the one shown.
+        画像の上のポインタの形を、表示中のものと違うときだけ設定する。
+        """
+        if spec == self._cursor_shown:
+            return
+        widget = self.canvas.get_tk_widget()
+        try:
+            widget.configure(cursor=spec)
+        except tk.TclError:
+            spec = ""
+            widget.configure(cursor=spec)
+        self._cursor_shown = spec
+
+    def _update_pointer(self, event) -> None:
+        """
+        Show the pointer shape of the chosen tool, and the brush outline for a brush.
+        選んだツールのポインタの形を表示し、ブラシならその輪郭も描く。
+        """
+        spec = self._pointer_cursor(event)
+        self._set_cursor(spec)
+        self._draw_brush((event.x, event.y) if spec == CURSOR_HIDDEN else None)
+
+    def _draw_brush(self, position: Optional[Tuple[float, float]]) -> None:
+        """
+        Outline the pixels a dab of the brush would paint, or hide the outline.
+        ブラシを 1 回置いたときに塗られる画素を縁取る。または輪郭を隠す。
+
+        Parameters
+        ----------
+        position
+            Screen position of the pointer to outline the brush at, or
+            ``None`` to hide it.
+            ブラシを縁取るポインタの画面上の位置。隠す場合は ``None``。
+        """
+        self._brush_at = position
+        if not self._brush_artists:
+            return
+        if position is None:
+            if not any(artist.get_visible() for artist in self._brush_artists):
+                return
+            for artist in self._brush_artists:
+                artist.set_visible(False)
+            self._blit_brush(None)
+            return
+        cx, cy = float(position[0]), float(position[1])
+        # Read through the current view, which a zoom may have changed since
+        # the pointer last moved.
+        # 現在の表示を通して読む。ポインタが最後に動いてから、ズームで表示が
+        # 変わっていることがあるためである。
+        x, y = self.ax.transData.inverted().transform((cx, cy))
+        diameter = self._brush_diameter()
+        x, y = snap_brush_center(float(x), float(y), diameter)
+        found = brush_footprint(x, y, diameter, self._shape)
+        segments = (footprint_outline(*found) if found is not None
+                    else np.zeros((0, 2, 2)))
+        inner, outer = BRUSH_CROSS_PX
+        nan = float("nan")
+        cross_x = [cx - outer, cx - inner, nan, cx + inner, cx + outer, nan,
+                   cx, cx, nan, cx, cx]
+        cross_y = [cy, cy, nan, cy, cy, nan,
+                   cy - outer, cy - inner, nan, cy + inner, cy + outer]
+        for outline in self._brush_artists[:2]:
+            outline.set_segments(segments)
+        for cross in self._brush_artists[2:]:
+            cross.set_data(cross_x, cross_y)
+        for artist in self._brush_artists:
+            artist.set_visible(True)
+        corners = [(cx - outer, cy - outer), (cx + outer, cy + outer)]
+        if len(segments):
+            screen = self.ax.transData.transform(segments.reshape(-1, 2))
+            corners += [tuple(screen.min(axis=0)), tuple(screen.max(axis=0))]
+        corners = np.asarray(corners, dtype=np.float64)
+        pad = 4.0
+        self._blit_brush(Bbox.from_extents(
+            corners[:, 0].min() - pad, corners[:, 1].min() - pad,
+            corners[:, 0].max() + pad, corners[:, 1].max() + pad))
+
+    def _blit_brush(self, box) -> None:
+        """
+        Draw the brush outline over the last full drawing, on the screen only.
+        ブラシの輪郭を、最後の全体描画の上に、画面だけに描く。
+
+        Parameters
+        ----------
+        box
+            Screen box the outline now covers, or ``None`` when it is hidden.
+            The box it covered before is redrawn too, which erases it there.
+            輪郭がいま覆う画面上の範囲。隠した場合は ``None``。以前に覆っていた
+            範囲も描き直し、そこにあった輪郭を消す。
+        """
+        background = self._brush_background
+        if background is None:
+            return
+        boxes = [b for b in (box, self._brush_box) if b is not None]
+        self._brush_box = box
+        if not boxes:
+            return
+        region = Bbox.intersection(Bbox.union(boxes), self.fig.bbox)
+        self.canvas.restore_region(background)
+        for artist in self._brush_artists:
+            if artist.get_visible():
+                self.fig.draw_artist(artist)
+        if region is not None:
+            self.canvas.blit(region)
+
+    def _on_draw(self, _event) -> None:
+        """
+        Keep a copy of each full drawing, and draw the brush outline over it.
+        全体を描くたびにその写しを取り、その上にブラシの輪郭を描く。
+
+        The outline is drawn again once the drawing is on the screen, from the
+        pointer's screen position: a zoom or a pan changes which pixels lie
+        under the pointer.
+        輪郭は、全体描画が画面に出たあと、ポインタの画面上の位置から描き直す。
+        ズームや表示の移動で、ポインタの下にある画素が変わるためである。
+        """
+        self._brush_background = self.canvas.copy_from_bbox(self.fig.bbox)
+        self._brush_box = None
+        if self._after_draw_job is None and (
+                self._brush_at is not None or self._cursor_shown != ""):
+            self._after_draw_job = self.after_idle(self._after_draw)
+
+    def _after_draw(self) -> None:
+        """
+        Restore the pointer shape and redraw the brush outline after a full drawing.
+        全体の描画のあと、ポインタの形を戻し、ブラシの輪郭を描き直す。
+
+        A drawing that starts more than a second after the previous one shows
+        matplotlib's wait cursor and then sets the plain arrow, whatever the
+        tool, so the tool's shape is set again here.
+        前回から 1 秒以上あとに始まる描画では、matplotlib が待ち状態のカーソルを
+        表示し、そのあとツールによらず通常の矢印にする。そこで、ここでツールの形を
+        設定し直す。
+        """
+        self._after_draw_job = None
+        try:
+            self.canvas.get_tk_widget().configure(cursor=self._cursor_shown)
+        except tk.TclError:
+            self._cursor_shown = ""
+        if self._brush_at is not None:
+            self._draw_brush(self._brush_at)
+
+    def _focus_image(self, _event) -> None:
+        """
+        Give the image the keyboard focus when the pointer enters it.
+        ポインタが画像に入ったとき、画像にキーボードのフォーカスを渡す。
+
+        The focus stays where a text is being entered (the editor's name, the
+        brush size), so the space bar and the brackets type there instead.
+        It also keeps the space bar from pressing a button that last had the
+        focus while the pointer is over the image.
+        文字を入力している所（編集者の名前、ブラシの太さ）にあるフォーカスは
+        動かさない。そこではスペースキーや角かっこが文字として入力される。また、
+        ポインタが画像の上にある間に、最後にフォーカスを持っていたボタンを
+        スペースキーが押してしまうことも防ぐ。
+        """
+        try:
+            focus = self.focus_get()
+        except (KeyError, tk.TclError):
+            focus = None
+        if isinstance(focus, (tk.Entry, ttk.Entry, tk.Spinbox, tk.Text)):
+            return
+        self.canvas.get_tk_widget().focus_set()
+
+    def _on_space_press(self, _event) -> str:
+        """
+        Let the left button move the view while the space bar is held.
+        スペースキーを押している間、左ボタンで表示を動かせるようにする。
+
+        Held down, the key repeats its press, which changes nothing more.
+        押し続けるとキーの押下が繰り返されるが、それ以上は何も変えない。
+        """
+        if not self._space_held:
+            self._space_held = True
+            if self._last_pointer_event is not None:
+                self._update_pointer(self._last_pointer_event)
+        return "break"
+
+    def _on_space_release(self, _event) -> None:
+        """
+        Give the left button back to the chosen tool when the space bar is released.
+        スペースキーを離したとき、左ボタンを選んだツールに戻す。
+
+        Also called when the image loses the focus, whose release would then
+        never arrive. A drag already started goes on until the button is
+        released.
+        画像がフォーカスを失ったときにも呼ぶ。そのときは、キーを離したことが
+        届かないためである。すでに始まったドラッグは、ボタンを離すまで続く。
+        """
+        if self._space_held:
+            self._space_held = False
+            if self._last_pointer_event is not None:
+                self._update_pointer(self._last_pointer_event)
+
+    def _step_brush(self, step: int) -> str:
+        """
+        Make the brush one pixel thinner or thicker from the keyboard.
+        キーボードから、ブラシを 1 画素細く、または太くする。
+
+        Parameters
+        ----------
+        step
+            -1 for the ``[`` key, +1 for the ``]`` key.
+            ``[`` キーなら -1、``]`` キーなら +1。
+        """
+        if str(self.brush_spin.cget("state")) == tk.DISABLED:
+            return "break"
+        diameter = int(round(self._brush_diameter())) + int(step)
+        diameter = min(max(diameter, BRUSH_RANGE_PX[0]), BRUSH_RANGE_PX[1])
+        self.brush_var.set(str(diameter))
+        if self._brush_at is not None:
+            self._draw_brush(self._brush_at)
+        return "break"
+
+    def _on_leave(self, _event) -> None:
+        """
+        Hide the brush outline and restore the pointer when it leaves the image.
+        ポインタが画像を離れたとき、ブラシの輪郭を隠し、ポインタの形を元に戻す。
+        """
+        if self._pan is None and self._zoom_from is None:
+            self._set_cursor("")
+            self._draw_brush(None)
+
     def _pick_radius(self) -> float:
         """
         Distance in image pixels within which a click reaches a pixel or a mark.
@@ -1886,28 +2860,34 @@ class App(tk.Tk, LogMixin):
             return False
         layer = self._layer(LAYER_KINKS)
         if layer is None or not layer.visible or layer.opacity <= 0.0:
-            self.status_var.set(_("キンクのレイヤーが非表示です。表示してから編集してください。"))
+            self._warn(_("キンクのレイヤーが非表示です。表示してから編集してください。"))
             return False
         if self.state is not None and self.state.tracks_stale:
             # A kink sits on a fiber pixel, and the fibers of the changed
             # skeleton are not traced yet.
             # キンクは繊維の画素の上に置く。変更したスケルトンの繊維は、まだ追跡
             # されていない。
-            self.status_var.set(_(
+            self._warn(_(
                 "細線化画像が変わったので、繊維を追跡し直しています。少し待ってください。"))
             return False
         return True
 
     def _brush_diameter(self) -> float:
         """
-        Return the brush diameter entered, within its range, in image pixels.
-        入力されたブラシの直径を、範囲内に収めて返す（画像の画素）。
+        Return the brush diameter entered, in whole pixels within its range.
+        入力されたブラシの直径を、範囲内の整数の画素で返す。
+
+        A whole number, so that it is odd or even and the brush is centered on
+        the pixel grid accordingly (`snap_brush_center`).
+        整数にするのは、奇数か偶数かが決まり、それに応じてブラシの中心を画素の
+        格子に置けるようにするためである（`snap_brush_center`）。
         """
         try:
             diameter = float(self.brush_var.get())
         except ValueError:
             diameter = float(DEFAULT_BRUSH_PX)
-        return float(min(max(diameter, BRUSH_RANGE_PX[0]), BRUSH_RANGE_PX[1]))
+        diameter = min(max(diameter, BRUSH_RANGE_PX[0]), BRUSH_RANGE_PX[1])
+        return float(int(round(diameter)))
 
     def _begin_paint(self, tool: str, x: float, y: float) -> None:
         """
@@ -1919,22 +2899,29 @@ class App(tk.Tk, LogMixin):
         if layer is None or tool not in LAYER_TOOLS.get(key or "", ()):
             return
         if not layer.visible or layer.opacity <= 0.0:
-            self.status_var.set(_(
+            self._warn(_(
                 "{layer} が非表示です。表示してから編集してください。"
             ).format(layer=layer_label(key)))
             return
         self.status_var.set("")
         self.state.begin_stroke(key, tool == TOOL_PENCIL)
-        self._stroke_at = (x, y)
+        self._stroke_at = snap_brush_center(x, y, self._brush_diameter())
         self._paint_to(x, y)
 
     def _paint_to(self, x: float, y: float) -> None:
         """
         Paint from where the stroke last was to a pointer position.
         ストロークが最後にあった位置から、ポインタの位置まで塗る。
+
+        Both ends are brush centers on the pixel grid (`snap_brush_center`),
+        so a stroke paints what the outline showed along the way.
+        両端は、画素の格子に置いたブラシの中心（`snap_brush_center`）である。
+        ストロークは、途中で輪郭が示したとおりに塗る。
         """
+        diameter = self._brush_diameter()
+        x, y = snap_brush_center(x, y, diameter)
         x0, y0 = self._stroke_at
-        region = self.state.paint(x0, y0, x, y, self._brush_diameter())
+        region = self.state.paint(x0, y0, x, y, diameter)
         self._stroke_at = (x, y)
         if region is not None:
             self._repaint_region(self.active_layer, region)
@@ -1948,12 +2935,17 @@ class App(tk.Tk, LogMixin):
                 or event.xdata is None or event.ydata is None
                 or not self._toolbar_idle()):
             return
-        if event.button in (2, 3):
+        tool = self.tool_var.get()
+        if event.button in (2, 3) or (
+                event.button == 1 and (tool == TOOL_PAN or self._space_held)):
             self._pan = (event.x, event.y, self.ax.transData.inverted(),
                          self.ax.get_xlim(), self.ax.get_ylim())
+            self._update_pointer(event)
             return
-        tool = self.tool_var.get()
-        if event.button != 1 or tool == TOOL_NONE or self.state is None or self._busy:
+        if event.button == 1 and tool == TOOL_ZOOM:
+            self._zoom_from = (event.x, event.y, event.xdata, event.ydata)
+            return
+        if event.button != 1 or tool in VIEW_TOOLS or self.state is None or self._busy:
             return
         if tool in (TOOL_PENCIL, TOOL_ERASER):
             self._begin_paint(tool, event.xdata, event.ydata)
@@ -1968,7 +2960,7 @@ class App(tk.Tk, LogMixin):
             found = self.editor.nearest_mark(
                 event.xdata, event.ydata, self._pick_radius(), kinks_only=True)
             if found is None:
-                self.status_var.set(_("動かすキンクの上で押してください。"))
+                self._warn(_("動かすキンクの上で押してください。"))
             else:
                 self._move_source = self._move_target = found[1]
         elif tool == TOOL_EDIT_KINK:
@@ -1982,7 +2974,7 @@ class App(tk.Tk, LogMixin):
                 event.xdata, event.ydata, self._pick_radius(), kinks_only=True)
             self._selected_kink = None if found is None else found[1]
             if found is None:
-                self.status_var.set(_("角度を決めるキンクをクリックしてください。"))
+                self._warn(_("角度を決めるキンクをクリックしてください。"))
             self._show_selected_kink()
 
     def _arm_end_at(self, x: float, y: float) -> Optional[int]:
@@ -2015,6 +3007,7 @@ class App(tk.Tk, LogMixin):
         Follow the pointer during a drag of the view, a kink or an arm end.
         表示・キンク・腕の端のいずれかのドラッグの間、ポインタを追う。
         """
+        self._last_pointer_event = event
         if self._pan is not None:
             x0, y0, inverse, xlim, ylim = self._pan
             start = inverse.transform((x0, y0))
@@ -2024,6 +3017,11 @@ class App(tk.Tk, LogMixin):
             self.ax.set_ylim(ylim[0] - dy, ylim[1] - dy)
             self.canvas.draw_idle()
             return
+        if self._zoom_from is not None:
+            self._toolbar.draw_rubberband(
+                event, self._zoom_from[0], self._zoom_from[1], event.x, event.y)
+            return
+        self._update_pointer(event)
         if self.editor is None or event.inaxes is not self.ax or event.xdata is None:
             return
         if self._stroke_at is not None:
@@ -2045,14 +3043,35 @@ class App(tk.Tk, LogMixin):
             self._move_target = pixel
             self._sync_kinks()
 
-    def _on_release(self, _event) -> None:
+    def _on_release(self, event) -> None:
         """
-        End a view drag, or drop a dragged kink or arm end where it was shown.
-        表示を動かすドラッグを終える。または、ドラッグ中のキンクや腕の端を、最後に
-        示した位置に置く。
+        End a view drag or a zoom, or drop a dragged kink or arm end where it was shown.
+        表示を動かすドラッグやズームを終える。または、ドラッグ中のキンクや腕の端を、
+        最後に示した位置に置く。
+
+        With the zoom tool, a left click zooms in and a right click zooms out
+        about the pointer, and a left drag shows the rectangle dragged.
+        ズームのツールでは、左クリックでポインタの位置を中心に拡大し、右クリックで
+        縮小する。左ボタンのドラッグでは、囲んだ矩形を表示する。
         """
         if self._pan is not None:
+            x0, y0 = self._pan[0], self._pan[1]
             self._pan = None
+            clicked = float(np.hypot(event.x - x0, event.y - y0)) <= CLICK_TOLERANCE_PX
+            if (clicked and event.button == 3 and self.tool_var.get() == TOOL_ZOOM
+                    and event.inaxes is self.ax and event.xdata is not None):
+                self._zoom_about(event.xdata, event.ydata, ZOOM_CLICK_FACTOR)
+            self._update_pointer(event)
+            return
+        if self._zoom_from is not None:
+            x0, y0, xa, ya = self._zoom_from
+            self._zoom_from = None
+            self._toolbar.remove_rubberband()
+            if float(np.hypot(event.x - x0, event.y - y0)) <= CLICK_TOLERANCE_PX:
+                self._zoom_about(xa, ya, 1.0 / ZOOM_CLICK_FACTOR)
+            else:
+                xb, yb = self.ax.transData.inverted().transform((event.x, event.y))
+                self._zoom_to_rectangle(xa, ya, float(xb), float(yb))
             return
         if self.editor is None:
             return
@@ -2092,7 +3111,7 @@ class App(tk.Tk, LogMixin):
                     x=source[0], y=source[1], detail=self._describe_kink(target)))
                 self.status_var.set("")
             else:
-                self.status_var.set(_("そこへはキンクを動かせません。"))
+                self._warn(_("そこへはキンクを動かせません。"))
         self._after_edit()
 
     # ----- Editing kinks -----
@@ -2165,10 +3184,10 @@ class App(tk.Tk, LogMixin):
             return False
         pixel = self.editor.nearest_track_pixel(x, y, self._pick_radius())
         if pixel is None:
-            self.status_var.set(_("繊維（細線化画像の線）の上をクリックしてください。"))
+            self._warn(_("繊維（細線化画像の線）の上をクリックしてください。"))
             return False
         if not self.state.add_kink(pixel):
-            self.status_var.set(_("そこにはキンクを置けません。"))
+            self._warn(_("そこにはキンクを置けません。"))
             return False
         self.status_var.set("")
         self._log(_("キンクを追加: {detail}").format(detail=self._describe_kink(pixel)))
@@ -2196,7 +3215,7 @@ class App(tk.Tk, LogMixin):
             return False
         found = self.editor.nearest_mark(x, y, self._pick_radius())
         if found is None:
-            self.status_var.set(_("消す印の上をクリックしてください。"))
+            self._warn(_("消す印の上をクリックしてください。"))
             return False
         kind, pixel = found
         if not self.state.remove_mark(pixel):
@@ -2230,8 +3249,8 @@ class App(tk.Tk, LogMixin):
 
     def on_run_stage(self, stage: str) -> None:
         """
-        Run a stage again on the results as they stand.
-        現在の結果に対して、段を再実行する。
+        Open a stage's settings dialog, or run the stage after a confirmation.
+        段の設定ダイアログを開く。または、確認のあとに段を実行する。
 
         Parameters
         ----------
@@ -2241,35 +3260,45 @@ class App(tk.Tk, LogMixin):
 
         Notes
         -----
-        The stage runs in a worker thread and its result is taken over when
-        it arrives. Where the result it replaces was changed by hand, the
-        user is asked first, because those changes are then lost (an undo
-        brings them back).
-        段はワーカースレッドで動き、結果は届いたときに取り込む。置き換える結果が
-        手で変更されている場合は、先に確認する。その変更が失われるためである
-        （元に戻せば復元できる）。
+        A stage of `DIALOG_STAGES` runs when its dialog is accepted. Any other
+        stage asks first every time, saying what its result replaces
+        (`rerun_confirmation`), so a click never replaces a result unseen.
+        `DIALOG_STAGES` の段は、そのダイアログで実行を選ぶと動く。それ以外の段は、
+        毎回先に確認し、その結果が何を置き換えるかを伝える（`rerun_confirmation`）。
+        クリックしただけで、結果が知らないうちに置き換わることはない。
         """
         state = self.state
         if state is None or self._busy or not state.can_run(stage):
             return
         result = STAGE_RESULT[stage]
-        if result in state.edited and not messagebox.askyesno(
-                _("確認"),
-                _("手で変更した {layer} は、{stage} の結果で置き換わります。続けますか？"
-                  ).format(layer=layer_label(result), stage=stage_label(stage)),
-                parent=self):
+        if stage in DIALOG_STAGES:
+            recorded = (self.session.params if self.session is not None
+                        and self.session.params is not None else ProcParams())
+            ParamsDialog(self, stage, state.params, recorded, result in state.edited)
+            return
+        if not messagebox.askokcancel(
+                _("確認"), rerun_confirmation(stage, result in state.edited),
+                icon=messagebox.WARNING, parent=self):
+            return
+        self.run_stage(stage)
+
+    def run_stage(self, stage: str) -> None:
+        """
+        Run a stage again on the results as they stand.
+        現在の結果に対して、段を再実行する。
+
+        The stage runs in a worker thread and its result is taken over when it
+        arrives; the caller has already asked whatever it replaces may be
+        replaced.
+        段はワーカースレッドで動き、結果は届いたときに取り込む。置き換えてよいかは、
+        呼び出し側がすでに確認している。
+        """
+        state = self.state
+        if state is None or self._busy or not state.can_run(stage):
             return
         self.status_var.set(_("{stage} を実行しています…").format(
             stage=stage_label(stage)))
         self._start_job(self._stage_job, stage)
-
-    def on_stage_settings(self, stage: str) -> None:
-        """
-        Open the settings dialog of a stage.
-        ある段の設定ダイアログを開く。
-        """
-        if self.state is not None and not self._busy:
-            ParamsDialog(self, stage, self.state.params)
 
     def apply_stage_settings(self, stage: str, params: ProcParams) -> Optional[str]:
         """
@@ -2293,35 +3322,33 @@ class App(tk.Tk, LogMixin):
         """
         if self.state is None:
             return None
+        changed = params != self.state.params
         try:
             self.state.set_params(params, stage)
         except ValueError as exc:
             return str(exc)
-        self._log(_("{stage} の設定を変更しました。").format(stage=stage_label(stage)))
+        if changed:
+            self._log(_("{stage} の設定を変更しました。").format(stage=stage_label(stage)))
         self._refresh_rows()
         self._update_controls()
         return None
 
     def _on_tool_chosen(self) -> None:
         """
-        Switch the toolbar's Pan or Zoom off when an editing tool is chosen.
-        編集のツールを選んだとき、ツールバーの Pan・Zoom を切る。
+        Clear what belonged to the tool chosen before.
+        前に選んでいたツールに属していたものを消す。
 
-        Both would otherwise claim the left button.
-        そうしないと、どちらも左ボタンを使おうとする。
+        The pointer shape and the brush outline follow the new tool when the
+        pointer next moves over the image.
+        ポインタの形とブラシの輪郭は、次にポインタが画像の上で動いたときに、新しい
+        ツールに合わせる。
         """
         self.status_var.set("")
         self._arm_drag = None
         # The arm ends are drawn only while the kink-editing tool is chosen.
         # 腕の端を描くのは、キンク編集のツールを選んでいる間だけである。
         self._show_selected_kink()
-        if self.tool_var.get() == TOOL_NONE:
-            return
-        mode = getattr(getattr(self._toolbar, "mode", None), "name", "NONE")
-        if mode == "PAN":
-            self._toolbar.pan()
-        elif mode == "ZOOM":
-            self._toolbar.zoom()
+        self._draw_brush(None)
 
     # ----- Saving -----
 
@@ -2549,10 +3576,10 @@ class App(tk.Tk, LogMixin):
             できないバンドルでは、どのレイヤーも選ばれない。
         """
         if key not in EDITABLE_LAYERS:
-            self.status_var.set(_("このレイヤーは編集できません。"))
+            self._warn(_("このレイヤーは編集できません。"))
             return
         if self.state is None:
-            self.status_var.set(_("このバンドルは表示だけできます。"))
+            self._warn(_("このバンドルは表示だけできます。"))
             return
         self.active_layer = key
         self.status_var.set("")
@@ -2708,7 +3735,8 @@ class App(tk.Tk, LogMixin):
         # 予約されたままの再描画やポーリングは、破棄されたウィンドウに対して
         # 実行され、不明なコマンドとして報告されてしまう。
         self._generation += 1
-        for name in ("_render_job", "_poll_job", "_retrace_after"):
+        for name in ("_render_job", "_poll_job", "_retrace_after", "_after_draw_job",
+                     "_minimap_job"):
             job = getattr(self, name, None)
             if job is not None:
                 try:
@@ -2795,6 +3823,8 @@ class LayerRow(ttk.Frame):
             widget.bind("<B1-Motion>", self._on_motion)
             widget.bind("<ButtonRelease-1>", self._on_release)
         ToolTip(handle, _("ドラッグすると、レイヤーの重ね順を変えられます。"))
+        for widget in (self.name_label, stale_label):
+            ToolTip(widget, layer_row_note())
 
     @staticmethod
     def _percent(opacity: float) -> str:
@@ -2857,21 +3887,276 @@ class LayerRow(ttk.Frame):
         self._app.end_row_drag()
 
 
+class Minimap(tk.Canvas):
+    """
+    Overview of the whole background-corrected image, framing the part the view shows.
+    背景補正画像の全体の縮小図。表示中の部分を枠で示す。
+
+    The overview is drawn whatever layers are shown, in the colors of the
+    image pane, with the scan's pixel aspect. The frame appears once the view
+    shows less than the whole image; dragging it moves the view, and a click
+    outside it centers the view there.
+    縮小図は、どのレイヤーを表示しているかによらず、画像ペインと同じ色で、走査の
+    画素の縦横比で描く。枠は、表示が画像全体より狭くなると現れる。枠をドラッグすると
+    表示が動き、枠の外をクリックすると、そこを中心に表示する。
+    """
+
+    def __init__(self, parent: tk.Misc, app: "App", size: int) -> None:
+        """
+        Build an empty overview.
+        空の縮小図を作る。
+
+        Parameters
+        ----------
+        parent
+            Widget the overview is placed in.
+            縮小図を置くウィジェット。
+        app
+            Window whose view the overview follows and moves.
+            縮小図が追い、動かす表示を持つウィンドウ。
+        size
+            Largest side of the overview in screen pixels; it is drawn smaller
+            when the space it is given is.
+            縮小図の長いほうの辺の上限（画面ピクセル）。与えられた場所がそれより
+            小さければ、小さく描く。
+        """
+        # A small requested size lets the packer give it only the space left;
+        # the pane's own color around the image keeps an empty overview from
+        # showing as a dark block.
+        # 要求する大きさを小さくしておき、パッカーが残りの場所だけを与えるようにする。
+        # 画像のまわりを欄と同じ色にし、空の縮小図が暗い塊に見えないようにする。
+        super().__init__(parent, width=1, height=1, highlightthickness=0,
+                         background=getattr(app, "_clam_bg", None) or FIGURE_FACE_COLOR)
+        self._app = app
+        self._largest = int(size)
+        self._size = 0
+        self._width = 0
+        self._photo: Optional[tk.PhotoImage] = None
+        self._source: Any = None
+        self._aspect = 1.0
+        # The image's shape in pixels and where it is drawn on the overview:
+        # left, top, width and height in screen pixels.
+        # 画像の形状（画素）と、縮小図の上で描かれる位置。左・上・幅・高さ（画面ピクセル）。
+        self._shape = (0, 0)
+        self._box = (0.0, 0.0, 0.0, 0.0)
+        self._frame_shown = False
+        self._drag_offset: Optional[Tuple[float, float]] = None
+        self._frames = [
+            self.create_rectangle(0, 0, 0, 0, outline=color, width=width,
+                                  state=tk.HIDDEN)
+            for color, width in zip(MINIMAP_FRAME_COLORS, MINIMAP_FRAME_WIDTHS)]
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Configure>", self._on_resize)
+        ToolTip(self, _(
+            "画像全体の縮小図です。枠は、いま表示している部分を示します。\n"
+            "枠をドラッグすると、表示する場所が動きます。"
+            "枠の外をクリックすると、そこを中心に表示します。"))
+
+    def show_levels(self, levels: Optional[np.ndarray], aspect: float) -> None:
+        """
+        Draw the overview of an image, unless it already shows these levels.
+        画像の縮小図を描く。すでにこの濃淡を表示していれば何もしない。
+
+        Parameters
+        ----------
+        levels
+            Display levels of the background-corrected image
+            (`height_to_levels`), or ``None`` to clear the overview.
+            背景補正画像の表示の濃淡（`height_to_levels`）。縮小図を消すときは
+            ``None``。
+        aspect
+            Height of a pixel over its width (`EditSession.pixel_aspect`).
+            画素の高さと幅の比（`EditSession.pixel_aspect`）。
+
+        Notes
+        -----
+        Each overview pixel takes the level of the image pixel at its center;
+        the overview only locates the view, so no averaging is needed.
+        縮小図の各画素は、その中心にある画像の画素の濃淡を取る。縮小図は表示の位置を
+        示すだけなので、平均は要らない。
+        """
+        if levels is self._source and aspect == self._aspect:
+            return
+        self._source, self._aspect = levels, float(aspect)
+        self._draw()
+
+    def _on_resize(self, event) -> None:
+        """
+        Draw the overview again at the size of the space it now has.
+        いま与えられている場所の大きさで、縮小図を描き直す。
+        """
+        size = min(int(event.width), int(event.height), self._largest)
+        if size != self._size or int(event.width) != self._width:
+            self._size, self._width = size, int(event.width)
+            self._draw()
+
+    def _draw(self) -> None:
+        """
+        Draw the image of the overview and its frame.
+        縮小図の画像とその枠を描く。
+        """
+        levels = self._source
+        self.delete("image")
+        self._photo = None
+        if levels is None or levels.size == 0 or self._size < 8:
+            self._shape = (0, 0)
+            self.update_frame()
+            return
+        rows, columns = levels.shape
+        physical_height = rows * self._aspect
+        scale = self._size / max(columns, physical_height)
+        width = max(int(round(columns * scale)), 1)
+        height = max(int(round(physical_height * scale)), 1)
+        picked_rows = np.minimum(((np.arange(height) + 0.5) * rows / height).astype(int),
+                                 rows - 1)
+        picked_columns = np.minimum(
+            ((np.arange(width) + 0.5) * columns / width).astype(int), columns - 1)
+        sample = np.asarray(levels)[np.ix_(picked_rows, picked_columns)]
+        index = np.clip(sample * 255.0 + 0.5, 0.0, 255.0).astype(np.intp)
+        rgb = (np.stack([table[index] for table in HEIGHT_LUT], axis=-1) * 255.0
+               + 0.5).astype(np.uint8)
+        header = f"P6 {width} {height} 255\n".encode("ascii")
+        self._photo = tk.PhotoImage(master=self, data=header + rgb.tobytes(), format="PPM")
+        left = (self._width - width) / 2.0
+        self.create_image(left, 0, image=self._photo, anchor=tk.NW, tags="image")
+        self.tag_lower("image")
+        self._shape = (rows, columns)
+        self._box = (left, 0.0, float(width), float(height))
+        self.update_frame()
+
+    def _to_screen(self, x: float, y: float) -> Tuple[float, float]:
+        """
+        Convert image coordinates to overview coordinates.
+        画像の座標を縮小図の座標に変える。
+        """
+        rows, columns = self._shape
+        left, top, width, height = self._box
+        return (left + (x + 0.5) * width / columns, top + (y + 0.5) * height / rows)
+
+    def _to_image(self, sx: float, sy: float) -> Tuple[float, float]:
+        """
+        Convert overview coordinates to image coordinates.
+        縮小図の座標を画像の座標に変える。
+        """
+        rows, columns = self._shape
+        left, top, width, height = self._box
+        return ((sx - left) * columns / width - 0.5, (sy - top) * rows / height - 0.5)
+
+    def update_frame(self) -> None:
+        """
+        Frame the part of the image the view shows, or hide the frame for the whole image.
+        表示中の部分を枠で示す。画像全体を表示しているときは枠を隠す。
+        """
+        rows, columns = self._shape
+        if rows == 0 or columns == 0:
+            self._frame_shown = False
+            for item in self._frames:
+                self.itemconfigure(item, state=tk.HIDDEN)
+            return
+        xlim, ylim = self._app.ax.get_xlim(), self._app.ax.get_ylim()
+        x0, x1 = min(xlim), max(xlim)
+        y0, y1 = min(ylim), max(ylim)
+        whole = (x0 <= -0.5 + 1e-6 and x1 >= columns - 0.5 - 1e-6
+                 and y0 <= -0.5 + 1e-6 and y1 >= rows - 0.5 - 1e-6)
+        self._frame_shown = not whole
+        if whole:
+            for item in self._frames:
+                self.itemconfigure(item, state=tk.HIDDEN)
+            return
+        # The frame is kept inside the overview, so a view that runs past the
+        # image edge still shows where it is.
+        # 枠は縮小図の内側に収める。画像の端を越えた表示でも、位置が分かるように
+        # するためである。
+        left, top, width, height = self._box
+        sx0, sy0 = self._to_screen(x0, y0)
+        sx1, sy1 = self._to_screen(x1, y1)
+        sx0, sx1 = max(sx0, left + 1), min(sx1, left + width - 1)
+        sy0, sy1 = max(sy0, top + 1), min(sy1, top + height - 1)
+        for item in self._frames:
+            self.coords(item, sx0, sy0, max(sx1, sx0 + 2), max(sy1, sy0 + 2))
+            self.itemconfigure(item, state=tk.NORMAL)
+            self.tag_raise(item)
+
+    def _inside_frame(self, sx: float, sy: float) -> bool:
+        """
+        Whether an overview position lies inside the drawn frame.
+        縮小図の位置が、描いた枠の内側にあるかどうか。
+        """
+        if not self._frame_shown:
+            return False
+        x0, y0, x1, y1 = self.coords(self._frames[0])
+        return x0 <= sx <= x1 and y0 <= sy <= y1
+
+    def _on_motion(self, event) -> None:
+        """
+        Show a move pointer over the frame.
+        枠の上では、移動のポインタを表示する。
+        """
+        inside = self._inside_frame(event.x, event.y)
+        self.configure(cursor=self._app.view_move_cursor() if inside else "")
+
+    def _on_press(self, event) -> None:
+        """
+        Start dragging the frame, or center the view where the overview was clicked.
+        枠のドラッグを始める。または、クリックした位置を中心に表示する。
+        """
+        if not self._frame_shown:
+            return
+        x, y = self._to_image(event.x, event.y)
+        if self._inside_frame(event.x, event.y):
+            cx, cy = self._app.view_center()
+            self._drag_offset = (cx - x, cy - y)
+        else:
+            self._drag_offset = (0.0, 0.0)
+            self._app.center_view(x, y)
+
+    def _on_drag(self, event) -> None:
+        """
+        Move the view with the dragged frame.
+        ドラッグした枠に合わせて表示を動かす。
+        """
+        if self._drag_offset is None:
+            return
+        x, y = self._to_image(event.x, event.y)
+        self._app.center_view(x + self._drag_offset[0], y + self._drag_offset[1])
+
+    def _on_release(self, _event) -> None:
+        """
+        End a drag of the frame.
+        枠のドラッグを終える。
+        """
+        self._drag_offset = None
+
+
 class ParamsDialog(tk.Toplevel):
     """
-    Modal dialog for the analysis settings of one stage.
-    1 つの段の解析設定を編集するモーダルダイアログ。
+    Modal dialog for the analysis settings of one stage, which runs the stage with them.
+    1 つの段の解析設定を編集し、その設定で段を実行するモーダルダイアログ。
 
     Each row shows a `ProcParams` field by its name, the value to edit, and the
-    description `stage_fields` gives. Accepting hands the settings to
-    `App.apply_stage_settings`, which checks them; settings that are refused
-    leave the dialog open with the reason shown.
+    description `stage_fields` gives. "実行" hands the settings to
+    `App.apply_stage_settings`, which checks them, and runs the stage
+    (`App.run_stage`); settings that are refused leave the dialog open with
+    the reason shown. "キャンセル" closes it and changes nothing.
     各行は、`ProcParams` のフィールドの名前、編集する値、`stage_fields` が与える説明を
-    表示する。確定すると、設定を `App.apply_stage_settings` に渡し、そこで検査する。
-    受け付けられなかった設定では、理由を表示してダイアログを開いたままにする。
+    表示する。「実行」は、設定を `App.apply_stage_settings` に渡して検査し、段を実行
+    する（`App.run_stage`）。受け付けられなかった設定では、理由を表示してダイアログを
+    開いたままにする。「キャンセル」は何も変えずに閉じる。
+
+    The settings can be saved to a JSON file holding every `ProcParams`
+    field, in the format GUI01 saves and reads, and read from such a file,
+    which takes only this dialog's fields. "解析時の値に戻す" puts back the
+    values the bundle was analyzed with.
+    設定は、`ProcParams` の全フィールドを持つ JSON ファイルに、GUI01 が保存し読み込む
+    形式で保存でき、そのようなファイルから読み込める。読み込むのはこのダイアログの
+    フィールドだけである。「解析時の値に戻す」は、バンドルを解析したときの値に戻す。
     """
 
-    def __init__(self, app: App, stage: str, params: ProcParams) -> None:
+    def __init__(self, app: App, stage: str, params: ProcParams,
+                 recorded: ProcParams, edited: bool) -> None:
         """
         Build the dialog for one stage.
         1 つの段のダイアログを作る。
@@ -2879,14 +4164,22 @@ class ParamsDialog(tk.Toplevel):
         Parameters
         ----------
         app
-            Window that takes the settings over.
-            設定を取り込むウィンドウ。
+            Window that takes the settings over and runs the stage.
+            設定を取り込み、段を実行するウィンドウ。
         stage
-            `STAGE_BACKGROUND` or `STAGE_BINARIZE`.
-            `STAGE_BACKGROUND` または `STAGE_BINARIZE`。
+            One of `DIALOG_STAGES`.
+            `DIALOG_STAGES` のいずれか。
         params
             The settings as they stand.
             現在の設定。
+        recorded
+            The settings the bundle was analyzed with.
+            バンドルを解析したときの設定。
+        edited
+            Whether the result the stage replaces was changed by hand, which
+            the dialog then warns of.
+            段が置き換える結果が手で変更されているかどうか。変更されていれば、
+            ダイアログが警告する。
         """
         super().__init__(app)
         self.title(_("{stage} の設定").format(stage=stage_label(stage)))
@@ -2894,7 +4187,23 @@ class ParamsDialog(tk.Toplevel):
         self._app = app
         self._stage = stage
         self._params = params
+        self._recorded = recorded
         self._vars: Dict[str, tk.Variable] = {}
+
+        notes = []
+        if stage == STAGE_BACKGROUND:
+            notes.append((_(
+                "マスクを使う方式（{methods}）では、現在のリッジマスクを使います。"
+                "リッジマスクが無いときは、「リッジマスクの検出」の設定で検出します。"
+            ).format(methods=", ".join(MASK_BG_METHODS)), "#555"))
+        if edited:
+            notes.append((_(
+                "手で変更した {layer} は、実行すると置き換わります。"
+                "「元に戻す」で取り戻せます。"
+            ).format(layer=layer_label(STAGE_RESULT[stage])), STALE_COLOR))
+        for text, color in notes:
+            ttk.Label(self, text=text, wraplength=760, justify=tk.LEFT,
+                      foreground=color, padding=(10, 8, 10, 0)).pack(fill=tk.X)
 
         body = ttk.Frame(self, padding=10)
         body.pack(fill=tk.BOTH, expand=True)
@@ -2926,8 +4235,19 @@ class ParamsDialog(tk.Toplevel):
 
         buttons = ttk.Frame(self, padding=(10, 0, 10, 10))
         buttons.pack(fill=tk.X)
+        # The file and reset actions on the left, apart from the two that
+        # close the dialog.
+        # ファイルと値を戻す操作は左に置き、ダイアログを閉じる 2 つと分ける。
+        ttk.Button(buttons, text=_("設定の保存"), command=self.on_save).pack(side=tk.LEFT)
+        ttk.Button(buttons, text=_("設定の読み込み"), command=self.on_load).pack(
+            side=tk.LEFT, padx=(6, 0))
+        reset = ttk.Button(buttons, text=_("解析時の値に戻す"), command=self.on_reset)
+        reset.pack(side=tk.LEFT, padx=(6, 0))
+        ToolTip(reset, _(
+            "この画面の設定を、バンドルを解析したときの値に戻します。\n"
+            "「実行」を押すまで、何も変わりません。"))
         ttk.Button(buttons, text=_("キャンセル"), command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(buttons, text=_("OK"), command=self.on_accept).pack(
+        ttk.Button(buttons, text=_("実行"), command=self.on_accept).pack(
             side=tk.RIGHT, padx=(0, 6))
         self.update_idletasks()
         self.geometry("+{0}+{1}".format(app.winfo_rootx() + 60, app.winfo_rooty() + 90))
@@ -2963,10 +4283,107 @@ class ParamsDialog(tk.Toplevel):
                     field=field, value=text)) from None
         return values
 
+    def _show_values(self, source: Dict[str, Any]) -> None:
+        """
+        Put the values of this dialog's fields from a mapping into the entries.
+        対応表にある、このダイアログのフィールドの値を入力欄に入れる。
+        """
+        for field, variable in self._vars.items():
+            if field not in source:
+                continue
+            if isinstance(variable, tk.BooleanVar):
+                variable.set(bool(source[field]))
+            else:
+                variable.set(str(source[field]))
+
+    def on_reset(self) -> None:
+        """
+        Put back the values the bundle was analyzed with.
+        バンドルを解析したときの値に戻す。
+        """
+        self._show_values(asdict(self._recorded))
+
+    def on_save(self) -> None:
+        """
+        Save every setting, with this dialog's values, to a JSON file.
+        このダイアログの値を入れたすべての設定を、JSON ファイルに保存する。
+
+        The file holds every `ProcParams` field, as GUI01 saves its settings,
+        so GUI01 can read it to analyze other scans with these values.
+        ファイルは GUI01 が設定を保存するのと同じく `ProcParams` の全フィールドを
+        持つ。GUI01 で読み込めば、この値で別の走査を解析できる。
+        """
+        try:
+            params = replace(self._params, **self.values())
+        except ValueError as exc:
+            messagebox.showerror(_("入力エラー"), str(exc), parent=self)
+            return
+        session = self._app.session
+        folder = os.path.dirname(session.bundle_path) if session is not None else None
+        stem = (os.path.splitext(os.path.basename(session.bundle_path))[0]
+                if session is not None else "settings")
+        path = filedialog.asksaveasfilename(
+            parent=self, title=_("設定の保存（JSON）"), defaultextension=".json",
+            initialdir=folder, initialfile=f"{stem}_settings.json",
+            filetypes=[(_("JSON"), "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(asdict(params), handle, ensure_ascii=False, indent=2)
+        except OSError as exc:
+            messagebox.showerror(_("エラー"), _("保存に失敗しました。\n%s") % exc,
+                                 parent=self)
+            return
+        self._app._log(_("設定を保存しました: %s") % path)
+
+    def on_load(self) -> None:
+        """
+        Read this dialog's fields from a settings or parameter JSON file.
+        設定またはパラメータの JSON ファイルから、このダイアログのフィールドを読み込む。
+
+        The other fields of the file are not read, and a field the file lacks
+        keeps the value shown. A retired ``bg_method`` spelling is translated
+        (`canonical_bg_method`); a removed method is reported and not taken.
+        Nothing changes until "実行" is pressed.
+        ファイルのそれ以外のフィールドは読まず、ファイルに無いフィールドは表示中の
+        値のままにする。廃止された ``bg_method`` の綴りは変換し
+        （`canonical_bg_method`）、削除された方式は報告して取り込まない。「実行」を
+        押すまで、何も変わらない。
+        """
+        path = filedialog.askopenfilename(
+            parent=self, title=_("設定の読み込み（JSON）"),
+            filetypes=[(_("JSON"), "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            if not isinstance(loaded, dict):
+                raise ValueError(_("設定の JSON ファイルではありません。"))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(_("エラー"), _("読み込みに失敗しました。\n%s") % exc,
+                                 parent=self)
+            return
+        taken = {field: loaded[field] for field in self._vars if field in loaded}
+        if "bg_method" in taken:
+            method = canonical_bg_method(str(taken["bg_method"]))
+            if method in BG_METHOD_REMOVED:
+                messagebox.showerror(_("エラー"), BG_METHOD_REMOVED[method], parent=self)
+                del taken["bg_method"]
+            else:
+                taken["bg_method"] = method
+        self._show_values(taken)
+        self._app._log(_("設定を読み込みました: %s") % path)
+        kept = [field for field in self._vars if field not in taken]
+        if kept:
+            self._app._log(_("ファイルに無い項目は、表示中の値のままにしました: {fields}").format(
+                fields=", ".join(kept)))
+
     def on_accept(self) -> None:
         """
-        Hand the entered settings to the window and close when they are taken.
-        入力された設定をウィンドウに渡し、受け付けられたら閉じる。
+        Hand the entered settings to the window and run the stage when they are taken.
+        入力された設定をウィンドウに渡し、受け付けられたら段を実行する。
         """
         try:
             params = replace(self._params, **self.values())
@@ -2978,6 +4395,7 @@ class ParamsDialog(tk.Toplevel):
             messagebox.showerror(_("入力エラー"), problem, parent=self)
             return
         self.destroy()
+        self._app.run_stage(self._stage)
 
 
 def main() -> None:

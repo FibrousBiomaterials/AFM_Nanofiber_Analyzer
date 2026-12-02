@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-26 11:09+0900\n"
+"POT-Creation-Date: 2026-12-02 15:33+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh\n"
@@ -30,7 +30,7 @@ msgstr "没有可保存的日志。"
 #: guis/GUI01_Image_Preprocessor.py:1616
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2387
 #: guis/GUI04_Tracking_fiber.py:1869 guis/GUI05_Thumbnail_Viewer.py:1609
-#: guis/GUI06_Bundle_Editor.py:964
+#: guis/GUI06_Bundle_Editor.py:1357
 msgid "ログを保存"
 msgstr "保存日志"
 
@@ -79,8 +79,8 @@ msgstr "保存为 CSV"
 
 #: afm_nanofiber_analyzer/ui_tools.py:984
 #: afm_nanofiber_analyzer/ui_tools.py:2518 guis/GUI05_Thumbnail_Viewer.py:2046
-#: guis/GUI05_Thumbnail_Viewer.py:2903 guis/GUI06_Bundle_Editor.py:2448
-#: guis/GUI06_Bundle_Editor.py:2476
+#: guis/GUI05_Thumbnail_Viewer.py:2903 guis/GUI06_Bundle_Editor.py:3475
+#: guis/GUI06_Bundle_Editor.py:3503
 msgid "保存エラー"
 msgstr "保存错误"
 
@@ -129,7 +129,9 @@ msgstr "按 Enter 键确认"
 #: guis/GUI04_Tracking_fiber.py:6933 guis/GUI04_Tracking_fiber.py:6936
 #: guis/GUI04_Tracking_fiber.py:6940 guis/GUI04_Tracking_fiber.py:6975
 #: guis/GUI04_Tracking_fiber.py:6978 guis/GUI05_Thumbnail_Viewer.py:2711
-#: guis/GUI05_Thumbnail_Viewer.py:2726 tests/test_gui02_profile_state.py:486
+#: guis/GUI05_Thumbnail_Viewer.py:2726 guis/GUI06_Bundle_Editor.py:4335
+#: guis/GUI06_Bundle_Editor.py:4365 guis/GUI06_Bundle_Editor.py:4372
+#: tests/test_gui02_profile_state.py:486
 msgid "エラー"
 msgstr "错误"
 
@@ -168,7 +170,7 @@ msgstr ""
 "{e}"
 
 #: afm_nanofiber_analyzer/ui_tools.py:2522 guis/GUI05_Thumbnail_Viewer.py:2034
-#: guis/GUI06_Bundle_Editor.py:2480 guis/GUI06_Bundle_Editor.py:2481
+#: guis/GUI06_Bundle_Editor.py:3507 guis/GUI06_Bundle_Editor.py:3508
 #, python-brace-format
 msgid "保存: {path}"
 msgstr "已保存: {path}"
@@ -227,7 +229,7 @@ msgid "詳細"
 msgstr "详情"
 
 #: guis/GUI00_Format_Converter.py:191 guis/GUI05_Thumbnail_Viewer.py:1605
-#: guis/GUI06_Bundle_Editor.py:960
+#: guis/GUI06_Bundle_Editor.py:1353
 msgid "ログ"
 msgstr "日志"
 
@@ -334,7 +336,7 @@ msgstr "背景校正"
 msgid "二値化/成分処理"
 msgstr "二值化/成分处理"
 
-#: guis/GUI01_Image_Preprocessor.py:344 guis/GUI06_Bundle_Editor.py:702
+#: guis/GUI01_Image_Preprocessor.py:344 guis/GUI06_Bundle_Editor.py:1036
 msgid "細線化"
 msgstr "细线化（骨架化）"
 
@@ -537,7 +539,7 @@ msgid "削除"
 msgstr "删除"
 
 #: guis/GUI01_Image_Preprocessor.py:1404 guis/GUI04_Tracking_fiber.py:1413
-#: guis/GUI06_Bundle_Editor.py:1036
+#: guis/GUI06_Bundle_Editor.py:1337
 msgid "元に戻す"
 msgstr "撤销"
 
@@ -868,9 +870,9 @@ msgstr "没有可合并的分割项目。"
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3538
 #: guis/GUI04_Tracking_fiber.py:4017 guis/GUI04_Tracking_fiber.py:5569
 #: guis/GUI04_Tracking_fiber.py:7892 guis/GUI04_Tracking_fiber.py:8028
-#: guis/GUI05_Thumbnail_Viewer.py:2803 guis/GUI06_Bundle_Editor.py:1183
-#: guis/GUI06_Bundle_Editor.py:2257 guis/GUI06_Bundle_Editor.py:2394
-#: guis/GUI06_Bundle_Editor.py:2461
+#: guis/GUI05_Thumbnail_Viewer.py:2803 guis/GUI06_Bundle_Editor.py:1683
+#: guis/GUI06_Bundle_Editor.py:3280 guis/GUI06_Bundle_Editor.py:3421
+#: guis/GUI06_Bundle_Editor.py:3488 tests/test_gui06_window.py:433
 msgid "確認"
 msgstr "确认"
 
@@ -1154,15 +1156,15 @@ msgstr ""
 "spline1d：二次趋势面去除 + 按行/列进行 1D B 样条插值。两端不做外推，而是保持该行/列自身的基准水平。通过 "
 "spline1d_axis 选择插值方向；'x'（默认）时，若图像的行为扫描线，则同时去除各扫描线的上下偏移（横向条纹）。"
 
-#: guis/GUI01_Image_Preprocessor.py:4796 guis/GUI06_Bundle_Editor.py:743
+#: guis/GUI01_Image_Preprocessor.py:4796 guis/GUI06_Bundle_Editor.py:1103
 msgid "[tophat時のみ] 構造要素直径"
 msgstr "[仅 tophat] 结构元素直径"
 
-#: guis/GUI01_Image_Preprocessor.py:4797 guis/GUI06_Bundle_Editor.py:744
+#: guis/GUI01_Image_Preprocessor.py:4797 guis/GUI06_Bundle_Editor.py:1104
 msgid "最大ファイバー幅の2〜3倍。奇数(偶数は+1)"
 msgstr "设为最大纤维宽度的 2-3 倍。使用奇数（偶数会 +1）。"
 
-#: guis/GUI01_Image_Preprocessor.py:4800 guis/GUI06_Bundle_Editor.py:746
+#: guis/GUI01_Image_Preprocessor.py:4800 guis/GUI06_Bundle_Editor.py:1106
 msgid ""
 "[spline1d時のみ] "
 "補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"
@@ -1170,23 +1172,23 @@ msgstr ""
 "[仅 spline1d] 插值方向。'x' 对各行横向插值；当图像的行为扫描线时，同时去除各扫描线的上下偏移（横向条纹）。'y' "
 "对各列纵向插值，不去除横向条纹。"
 
-#: guis/GUI01_Image_Preprocessor.py:4803 guis/GUI06_Bundle_Editor.py:749
+#: guis/GUI01_Image_Preprocessor.py:4803 guis/GUI06_Bundle_Editor.py:1109
 msgid "[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"
 msgstr "[仅 spline1d] 行/列样条 order。实用范围 1-3（2=旧 pandas 兼容）。点数不足的行会自动回退为线性。"
 
-#: guis/GUI01_Image_Preprocessor.py:4806 guis/GUI06_Bundle_Editor.py:751
+#: guis/GUI01_Image_Preprocessor.py:4806 guis/GUI06_Bundle_Editor.py:1088
 msgid "[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"
 msgstr "[trendfill, spline1d] 决定背景范围（中心 ± sigma * 系数）的系数。"
 
-#: guis/GUI01_Image_Preprocessor.py:4808 guis/GUI06_Bundle_Editor.py:753
+#: guis/GUI01_Image_Preprocessor.py:4808 guis/GUI06_Bundle_Editor.py:1090
 msgid "[trendfill, spline1d時] [1,0,-1]の急変を繊維として除外する距離しきい値"
 msgstr "[trendfill, spline1d] 将 [1,0,-1] 等急变作为纤维排除的距离阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4810 guis/GUI06_Bundle_Editor.py:755
+#: guis/GUI01_Image_Preprocessor.py:4810 guis/GUI06_Bundle_Editor.py:1092
 msgid "[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値"
 msgstr "[trendfill, spline1d] 当 [1,-1] 急变相隔一定距离以上时将其视为结构的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4813 guis/GUI06_Bundle_Editor.py:757
+#: guis/GUI01_Image_Preprocessor.py:4813 guis/GUI06_Bundle_Editor.py:1111
 msgid ""
 "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d "
 "ではライン端に保持する水準の平均本数も兼ねる"
@@ -1194,23 +1196,23 @@ msgstr ""
 "[trendfill, tophat, spline1d] Savitzky-Golay 滤波器的窗口宽度（平滑范围）。在 spline1d "
 "中还决定两端保持水平时的平均样本数。"
 
-#: guis/GUI01_Image_Preprocessor.py:4815 guis/GUI06_Bundle_Editor.py:759
+#: guis/GUI01_Image_Preprocessor.py:4815 guis/GUI06_Bundle_Editor.py:1113
 msgid "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"
 msgstr "[trendfill, tophat, spline1d] Savitzky-Golay 滤波器的多项式次数"
 
-#: guis/GUI01_Image_Preprocessor.py:4818 guis/GUI06_Bundle_Editor.py:760
+#: guis/GUI01_Image_Preprocessor.py:4818 guis/GUI06_Bundle_Editor.py:1114
 msgid "中央値フィルタを最後にかける（点ノイズに強い）"
 msgstr "最后应用中值滤波器（对点噪声鲁棒）"
 
-#: guis/GUI01_Image_Preprocessor.py:4821 guis/GUI06_Bundle_Editor.py:762
+#: guis/GUI01_Image_Preprocessor.py:4821 guis/GUI06_Bundle_Editor.py:1094
 msgid "[trendfill, spline1d時] 繊維マスクを膨張させる画素数（0でdilationなし）"
 msgstr "[trendfill, spline1d] 纤维掩膜膨胀的像素数（0 表示不膨胀）"
 
-#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:764
+#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:1096
 msgid "[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積"
 msgstr "[trendfill, spline1d] dilation 前从掩膜中排除的连通成分最小面积"
 
-#: guis/GUI01_Image_Preprocessor.py:4824 guis/GUI06_Bundle_Editor.py:765
+#: guis/GUI01_Image_Preprocessor.py:4824 guis/GUI06_Bundle_Editor.py:1097
 msgid "1でフィルタ無効"
 msgstr "设为 1 时禁用过滤器"
 
@@ -1218,55 +1220,55 @@ msgstr "设为 1 时禁用过滤器"
 msgid "Segmenter"
 msgstr "Segmenter"
 
-#: guis/GUI01_Image_Preprocessor.py:4835 guis/GUI06_Bundle_Editor.py:768
+#: guis/GUI01_Image_Preprocessor.py:4835 guis/GUI06_Bundle_Editor.py:1117
 msgid "局所しきい値の計算に使う窓サイズ"
 msgstr "计算局部阈值使用的窗口大小"
 
-#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:769
+#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:1118
 msgid "全体一律の2値化しきい値"
 msgstr "全局统一的二值化阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4837 guis/GUI06_Bundle_Editor.py:770
+#: guis/GUI01_Image_Preprocessor.py:4837 guis/GUI06_Bundle_Editor.py:1119
 msgid "小さい連結成分を消す面積しきい値"
 msgstr "删除小连通成分的面积阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4838 guis/GUI06_Bundle_Editor.py:771
+#: guis/GUI01_Image_Preprocessor.py:4838 guis/GUI06_Bundle_Editor.py:1120
 msgid "つながり成分を除くときの面積しきい値"
 msgstr "去除连接成分时的面积阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:772
+#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:1121
 msgid "つながり除去を実行するかどうか"
 msgstr "是否执行连接去除"
 
-#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:773
+#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:1122
 msgid "線分検出で線分とみなす最小長さ"
 msgstr "线段检测中视为线段的最小长度"
 
-#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:774
+#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:1123
 msgid "線っぽさ"
 msgstr "线状程度"
 
-#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:774
+#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:1123
 msgid "のしきい値"
 msgstr "的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:775
+#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:1124
 msgid "高さが低い成分を消すしきい値"
 msgstr "删除高度较低成分的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4851 guis/GUI06_Bundle_Editor.py:777
+#: guis/GUI01_Image_Preprocessor.py:4851 guis/GUI06_Bundle_Editor.py:1126
 msgid "しきい値で拾えなかった繊維をリッジフィルタで検出して追加する。1画像あたり数秒〜30秒遅くなる"
 msgstr "用脊线滤波器检测阈值未能提取的纤维并补充。每张图像会慢数秒～30 秒"
 
-#: guis/GUI01_Image_Preprocessor.py:4854 guis/GUI06_Bundle_Editor.py:780
+#: guis/GUI01_Image_Preprocessor.py:4854 guis/GUI06_Bundle_Editor.py:1129
 msgid "[ridge_recovery時] 追加するセグメントの最小長"
 msgstr "[ridge_recovery] 补充线段的最小长度"
 
-#: guis/GUI01_Image_Preprocessor.py:4856 guis/GUI06_Bundle_Editor.py:782
+#: guis/GUI01_Image_Preprocessor.py:4856 guis/GUI06_Bundle_Editor.py:1131
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の下限"
 msgstr "[ridge_recovery] 脊线滤波器搜索的纤维半宽下限"
 
-#: guis/GUI01_Image_Preprocessor.py:4858 guis/GUI06_Bundle_Editor.py:784
+#: guis/GUI01_Image_Preprocessor.py:4858 guis/GUI06_Bundle_Editor.py:1133
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の上限"
 msgstr "[ridge_recovery] 脊线滤波器搜索的纤维半宽上限"
 
@@ -1346,19 +1348,19 @@ msgstr "解析时保存原始数据"
 msgid "ONのとき、背景補正前の元データも解析後の .b2z に original として同梱します（解析条件には含まれません）"
 msgstr "开启时，背景校正前的原始数据也会作为 original 打包到解析后的 .b2z 中（不包含在解析条件中）"
 
-#: guis/GUI01_Image_Preprocessor.py:4967 guis/GUI06_Bundle_Editor.py:2925
+#: guis/GUI01_Image_Preprocessor.py:4967
 msgid "OK"
 msgstr "确定"
 
-#: guis/GUI01_Image_Preprocessor.py:4968
+#: guis/GUI01_Image_Preprocessor.py:4968 guis/GUI06_Bundle_Editor.py:4241
 msgid "設定の保存"
 msgstr "保存设置"
 
-#: guis/GUI01_Image_Preprocessor.py:4969
+#: guis/GUI01_Image_Preprocessor.py:4969 guis/GUI06_Bundle_Editor.py:4242
 msgid "設定の読み込み"
 msgstr "加载设置"
 
-#: guis/GUI01_Image_Preprocessor.py:4970 guis/GUI06_Bundle_Editor.py:2924
+#: guis/GUI01_Image_Preprocessor.py:4970 guis/GUI06_Bundle_Editor.py:4249
 msgid "キャンセル"
 msgstr "取消"
 
@@ -1428,20 +1430,21 @@ msgstr ""
 msgid "ダイアログを初期値に戻しました（未保存）"
 msgstr "已将对话框恢复为初始值（未保存）"
 
-#: guis/GUI01_Image_Preprocessor.py:5224
+#: guis/GUI01_Image_Preprocessor.py:5224 guis/GUI06_Bundle_Editor.py:4326
 msgid "設定の保存（JSON）"
 msgstr "保存设置（JSON）"
 
 #: guis/GUI01_Image_Preprocessor.py:5228 guis/GUI01_Image_Preprocessor.py:5247
+#: guis/GUI06_Bundle_Editor.py:4328 guis/GUI06_Bundle_Editor.py:4356
 msgid "JSON"
 msgstr "JSON"
 
-#: guis/GUI01_Image_Preprocessor.py:5236
+#: guis/GUI01_Image_Preprocessor.py:5236 guis/GUI06_Bundle_Editor.py:4338
 #, python-format
 msgid "設定を保存しました: %s"
 msgstr "设置已保存: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5238
+#: guis/GUI01_Image_Preprocessor.py:5238 guis/GUI06_Bundle_Editor.py:4335
 #, python-format
 msgid ""
 "保存に失敗しました。\n"
@@ -1450,16 +1453,16 @@ msgstr ""
 "保存失败。\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5246
+#: guis/GUI01_Image_Preprocessor.py:5246 guis/GUI06_Bundle_Editor.py:4355
 msgid "設定の読み込み（JSON）"
 msgstr "加载设置（JSON）"
 
-#: guis/GUI01_Image_Preprocessor.py:5256
+#: guis/GUI01_Image_Preprocessor.py:5256 guis/GUI06_Bundle_Editor.py:4377
 #, python-format
 msgid "設定を読み込みました: %s"
 msgstr "设置已加载: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5258
+#: guis/GUI01_Image_Preprocessor.py:5258 guis/GUI06_Bundle_Editor.py:4365
 #, python-format
 msgid ""
 "読み込みに失敗しました。\n"
@@ -2311,7 +2314,7 @@ msgid "ファイルを追加する先のグループを Treeview で選択して
 msgstr "请在 Treeview 中选择要添加文件的目标组。"
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3561
-#: guis/GUI05_Thumbnail_Viewer.py:1804 guis/GUI06_Bundle_Editor.py:1194
+#: guis/GUI05_Thumbnail_Viewer.py:1804 guis/GUI06_Bundle_Editor.py:1694
 msgid ".b2z バンドルを選択"
 msgstr "选择 .b2z 数据包"
 
@@ -2392,7 +2395,7 @@ msgid "ファイル名をコピーしました: {name}"
 msgstr "已复制文件名：{name}"
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4059
-#: guis/GUI06_Bundle_Editor.py:1214
+#: guis/GUI06_Bundle_Editor.py:1714
 #, python-brace-format
 msgid "読み込み中: {name}"
 msgstr "正在读取: {name}"
@@ -3796,11 +3799,11 @@ msgid "表示："
 msgstr "显示："
 
 #: guis/GUI04_Tracking_fiber.py:6716 guis/GUI04_Tracking_fiber.py:6879
-#: guis/GUI06_Bundle_Editor.py:339
+#: guis/GUI06_Bundle_Editor.py:436
 msgid "キンク"
 msgstr "扭结"
 
-#: guis/GUI04_Tracking_fiber.py:6721 guis/GUI06_Bundle_Editor.py:338
+#: guis/GUI04_Tracking_fiber.py:6721 guis/GUI06_Bundle_Editor.py:435
 msgid "中心線"
 msgstr "中心线"
 
@@ -3944,8 +3947,8 @@ msgstr "必须输入不小于 1 的整数。"
 msgid "0 以上の整数を入力してください。"
 msgstr "必须输入不小于 0 的整数。"
 
-#: guis/GUI04_Tracking_fiber.py:7550 guis/GUI06_Bundle_Editor.py:2969
-#: guis/GUI06_Bundle_Editor.py:2973
+#: guis/GUI04_Tracking_fiber.py:7550 guis/GUI06_Bundle_Editor.py:4319
+#: guis/GUI06_Bundle_Editor.py:4391 guis/GUI06_Bundle_Editor.py:4395
 msgid "入力エラー"
 msgstr "输入错误"
 
@@ -4249,7 +4252,7 @@ msgstr "已按修改时间从旧到新排序。"
 msgid "名前順に並べ替えました。"
 msgstr "已按名称排序。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2021 guis/GUI06_Bundle_Editor.py:1343
+#: guis/GUI05_Thumbnail_Viewer.py:2021 guis/GUI06_Bundle_Editor.py:1843
 #, python-brace-format
 msgid "{name}: 読み込めませんでした ({reason})"
 msgstr "{name}: 无法读取 ({reason})"
@@ -4373,27 +4376,95 @@ msgstr "大小为保存的总览页上的磅值。超出单元格宽度的文件
 msgid "既定に戻す"
 msgstr "恢复默认值"
 
-#: guis/GUI06_Bundle_Editor.py:333
+#: guis/GUI06_Bundle_Editor.py:430
 msgid "元データ"
 msgstr "原始数据"
 
-#: guis/GUI06_Bundle_Editor.py:334
+#: guis/GUI06_Bundle_Editor.py:431
 msgid "背景補正画像"
 msgstr "背景校正图像"
 
-#: guis/GUI06_Bundle_Editor.py:335
+#: guis/GUI06_Bundle_Editor.py:432
 msgid "リッジマスク"
 msgstr "脊线掩膜"
 
-#: guis/GUI06_Bundle_Editor.py:336
+#: guis/GUI06_Bundle_Editor.py:433
 msgid "二値化画像"
 msgstr "二值化图像"
 
-#: guis/GUI06_Bundle_Editor.py:337
+#: guis/GUI06_Bundle_Editor.py:434
 msgid "細線化画像"
 msgstr "细线化图像"
 
-#: guis/GUI06_Bundle_Editor.py:612
+#: guis/GUI06_Bundle_Editor.py:815
+msgid "名前をクリックすると、編集するレイヤーを選べます（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。ドラッグすると重ね順が変わります。「古い」と付いたレイヤーは、元になるレイヤーが変わったあと計算し直していません。"
+msgstr "点击名称可选择要编辑的图层（可编辑的是扭结、细线化图像、二值化图像和脊线掩膜）。拖动可改变叠放顺序。标有“已过期”的图层在其来源图层改变后尚未重新计算。"
+
+#: guis/GUI06_Bundle_Editor.py:843
+#, python-brace-format
+msgid "{layer} に画素を加えたこと"
+msgstr "向{layer}添加像素"
+
+#: guis/GUI06_Bundle_Editor.py:845
+#, python-brace-format
+msgid "{layer} から画素を除いたこと"
+msgstr "从{layer}去除像素"
+
+#: guis/GUI06_Bundle_Editor.py:847
+#, python-brace-format
+msgid "{stage} の設定の変更"
+msgstr "{stage}设置的更改"
+
+#: guis/GUI06_Bundle_Editor.py:849
+#, python-brace-format
+msgid "{stage} の再実行"
+msgstr "{stage}的重新执行"
+
+#: guis/GUI06_Bundle_Editor.py:851
+msgid "キンクの追加"
+msgstr "添加扭结"
+
+#: guis/GUI06_Bundle_Editor.py:852
+msgid "キンクの消去"
+msgstr "删除扭结"
+
+#: guis/GUI06_Bundle_Editor.py:853
+msgid "キンクの移動"
+msgstr "移动扭结"
+
+#: guis/GUI06_Bundle_Editor.py:854
+msgid "キンクの角度の設定"
+msgstr "设置扭结角度"
+
+#: guis/GUI06_Bundle_Editor.py:882
+#, python-brace-format
+msgid "{stage} を実行すると、{layer} を計算し直して置き換えます。"
+msgstr "执行{stage}会重新计算并替换{layer}。"
+
+#: guis/GUI06_Bundle_Editor.py:885 tests/test_gui06_layers.py:280
+#, python-brace-format
+msgid "手で変更した {layer} の内容は失われます。"
+msgstr "对{layer}所做的手动更改将会丢失。"
+
+#: guis/GUI06_Bundle_Editor.py:888 tests/test_gui06_layers.py:282
+#, python-brace-format
+msgid "{layer} に、手で変更した箇所はありません。"
+msgstr "{layer}没有手动更改之处。"
+
+#: guis/GUI06_Bundle_Editor.py:891 tests/test_gui06_layers.py:283
+#, python-brace-format
+msgid "{layer} は「古い」になります。"
+msgstr "{layer}将变为“旧”。"
+
+#: guis/GUI06_Bundle_Editor.py:892
+msgid "「元に戻す」で、実行する前の状態に戻せます。"
+msgstr "可用“撤销”恢复到执行前的状态。"
+
+#: guis/GUI06_Bundle_Editor.py:893 tests/test_gui06_layers.py:289
+msgid "実行しますか？"
+msgstr "是否执行？"
+
+#: guis/GUI06_Bundle_Editor.py:946
 #, python-brace-format
 msgid ""
 "このバンドルは形式 {version} のため、表示だけできます。編集して保存するには、Image Preprocessor で解析し直した形式 "
@@ -4402,67 +4473,67 @@ msgstr ""
 "此数据包的格式为 {version}，因此只能查看。要编辑并保存，请打开用 Image Preprocessor 重新分析得到的格式 "
 "{current} 的数据包。"
 
-#: guis/GUI06_Bundle_Editor.py:619
+#: guis/GUI06_Bundle_Editor.py:953
 #, python-brace-format
 msgid "このバンドルは手で編集されたものです（保存 {n} 回）。"
 msgstr "此数据包经过手动编辑（已保存 {n} 次）。"
 
-#: guis/GUI06_Bundle_Editor.py:625
+#: guis/GUI06_Bundle_Editor.py:959
 #, python-brace-format
 msgid "元データ: バンドル内の {key}"
 msgstr "原始数据: 数据包内的 {key}"
 
-#: guis/GUI06_Bundle_Editor.py:627
+#: guis/GUI06_Bundle_Editor.py:961
 #, python-brace-format
 msgid "元データ: {name}（バンドルと同じフォルダ）"
 msgstr "原始数据: {name}（与数据包位于同一文件夹）"
 
-#: guis/GUI06_Bundle_Editor.py:632
+#: guis/GUI06_Bundle_Editor.py:966
 msgid "バンドルに元データのファイル名が記録されていません。"
 msgstr "数据包中未记录原始数据的文件名。"
 
-#: guis/GUI06_Bundle_Editor.py:634
+#: guis/GUI06_Bundle_Editor.py:968
 #, python-brace-format
 msgid "元データ {name} が、バンドルと同じフォルダにありません。"
 msgstr "原始数据 {name} 不在数据包所在的文件夹中。"
 
-#: guis/GUI06_Bundle_Editor.py:636
+#: guis/GUI06_Bundle_Editor.py:970
 #, python-brace-format
 msgid "バンドルと同じフォルダの {name} は、解析時の元データと内容が異なります。"
 msgstr "数据包所在文件夹中的 {name} 与分析时的原始数据内容不同。"
 
-#: guis/GUI06_Bundle_Editor.py:637
+#: guis/GUI06_Bundle_Editor.py:971
 #, python-brace-format
 msgid "元データを読み込めませんでした: {name}"
 msgstr "无法读取原始数据: {name}"
 
-#: guis/GUI06_Bundle_Editor.py:639
+#: guis/GUI06_Bundle_Editor.py:973
 #, python-brace-format
 msgid "元データ {name} の大きさが、バンドルの画像と合いません。"
 msgstr "原始数据 {name} 的大小与数据包中的图像不一致。"
 
-#: guis/GUI06_Bundle_Editor.py:647
+#: guis/GUI06_Bundle_Editor.py:981
 msgid "元データとリッジマスクは表示できません。"
 msgstr "无法显示原始数据和脊线掩膜。"
 
-#: guis/GUI06_Bundle_Editor.py:649
+#: guis/GUI06_Bundle_Editor.py:983
 msgid "元データは表示できず、背景補正の再実行もできません。"
 msgstr "无法显示原始数据，也无法重新执行背景校正。"
 
-#: guis/GUI06_Bundle_Editor.py:655
+#: guis/GUI06_Bundle_Editor.py:989
 #, python-brace-format
 msgid "バンドルの解析条件を使えないため、リッジマスクは表示できません: {reason}"
 msgstr "由于无法使用数据包的解析条件，无法显示脊线掩膜: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:669
+#: guis/GUI06_Bundle_Editor.py:1003
 msgid "背景補正画像は、保存時に「古い」と記録されています。保存されているリッジマスクと設定から計算し直したものではありません。"
 msgstr "背景校正图像在保存时被记录为“已过期”。它不是根据所保存的脊线掩膜和设置重新计算得到的。"
 
-#: guis/GUI06_Bundle_Editor.py:673
+#: guis/GUI06_Bundle_Editor.py:1007
 msgid "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と大きさが一致しません。"
 msgstr "已按记录的解析条件重新进行背景校正，但其大小与所保存的背景校正图像不一致。"
 
-#: guis/GUI06_Bundle_Editor.py:677
+#: guis/GUI06_Bundle_Editor.py:1011
 #, python-brace-format
 msgid ""
 "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と一致しません（最大の差 {difference} "
@@ -4471,49 +4542,49 @@ msgstr ""
 "已按记录的解析条件重新进行背景校正，但结果与所保存的背景校正图像不一致（最大差值 {difference} "
 "{unit}）。所显示的脊线掩膜可能与分析时使用的不同。"
 
-#: guis/GUI06_Bundle_Editor.py:683
+#: guis/GUI06_Bundle_Editor.py:1017
 #, python-brace-format
 msgid "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と一致しません（最大の差 {difference} {unit}）。"
 msgstr "已按记录的解析条件重新进行背景校正，但结果与所保存的背景校正图像不一致（最大差值 {difference} {unit}）。"
 
-#: guis/GUI06_Bundle_Editor.py:688
+#: guis/GUI06_Bundle_Editor.py:1022
 #, python-brace-format
 msgid "背景補正の方式が {method} のため、リッジマスクはありません。"
 msgstr "背景校正方法为 {method}，因此没有脊线掩膜。"
 
-#: guis/GUI06_Bundle_Editor.py:699
+#: guis/GUI06_Bundle_Editor.py:1033
 msgid "リッジマスクの検出"
 msgstr "脊线掩膜检测"
 
-#: guis/GUI06_Bundle_Editor.py:700
+#: guis/GUI06_Bundle_Editor.py:1034
 msgid "背景補正"
 msgstr "背景校正"
 
-#: guis/GUI06_Bundle_Editor.py:701
+#: guis/GUI06_Bundle_Editor.py:1035
 msgid "二値化"
 msgstr "二值化"
 
-#: guis/GUI06_Bundle_Editor.py:703
+#: guis/GUI06_Bundle_Editor.py:1037
 msgid "キンク検出"
 msgstr "扭结检测"
 
-#: guis/GUI06_Bundle_Editor.py:741
+#: guis/GUI06_Bundle_Editor.py:1101
 msgid "背景補正の方式"
 msgstr "背景校正方法"
 
-#: guis/GUI06_Bundle_Editor.py:918
+#: guis/GUI06_Bundle_Editor.py:1295
 msgid "バンドルを開いてください。"
 msgstr "请打开数据包。"
 
-#: guis/GUI06_Bundle_Editor.py:930
+#: guis/GUI06_Bundle_Editor.py:1307
 msgid "バンドルを開く…"
 msgstr "打开数据包…"
 
-#: guis/GUI06_Bundle_Editor.py:935
+#: guis/GUI06_Bundle_Editor.py:1312
 msgid "名前を付けて保存…"
 msgstr "另存为…"
 
-#: guis/GUI06_Bundle_Editor.py:938
+#: guis/GUI06_Bundle_Editor.py:1315
 msgid ""
 "編集した結果を、名前を付けてバンドルとして保存します（Ctrl+Shift+S）。\n"
 "保存したバンドルには、手で編集したことが記録されます。\n"
@@ -4523,21 +4594,24 @@ msgstr ""
 "保存的数据包中会记录其经过手动编辑。\n"
 "不会覆盖由分析写出的数据包。"
 
-#: guis/GUI06_Bundle_Editor.py:943
+#: guis/GUI06_Bundle_Editor.py:1320
 msgid "上書き保存"
 msgstr "保存"
 
-#: guis/GUI06_Bundle_Editor.py:946
+#: guis/GUI06_Bundle_Editor.py:1323
 msgid ""
 "開いている編集済みのバンドルに、編集を上書きして保存します（Ctrl+S）。\n"
 "解析で書き出したバンドルを開いているとき、または保存していない編集が無いときは押せません。解析で書き出したバンドルを編集しているときのCtrl+S"
 " は「名前を付けて保存…」を開きます。"
 msgstr ""
 "将编辑覆盖保存到当前打开的已编辑包文件（Ctrl+S）。\n"
-"打开的是分析写出的包文件，或没有未保存的编辑时不可用。编辑分析写出的包文件时，Ctrl+S "
-"会打开“另存为…”。"
+"打开的是分析写出的包文件，或没有未保存的编辑时不可用。编辑分析写出的包文件时，Ctrl+S 会打开“另存为…”。"
 
-#: guis/GUI06_Bundle_Editor.py:955
+#: guis/GUI06_Bundle_Editor.py:1335
+msgid "やり直す"
+msgstr "重做"
+
+#: guis/GUI06_Bundle_Editor.py:1348
 msgid ""
 "保存するバンドルに、編集した人の名前として記録します。\n"
 "空欄なら記録しません。"
@@ -4545,141 +4619,43 @@ msgstr ""
 "作为编辑者的姓名记录在保存的数据包中。\n"
 "留空则不记录。"
 
-#: guis/GUI06_Bundle_Editor.py:958
+#: guis/GUI06_Bundle_Editor.py:1351
 msgid "編集者（任意）"
 msgstr "编辑者（可选）"
 
-#: guis/GUI06_Bundle_Editor.py:975
+#: guis/GUI06_Bundle_Editor.py:1368
 msgid "レイヤー"
 msgstr "图层"
 
-#: guis/GUI06_Bundle_Editor.py:986
-msgid "名前をクリックすると、編集するレイヤーを選べます（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。ドラッグすると重ね順が変わります。「古い」と付いたレイヤーは、元になるレイヤーが変わったあと計算し直していません。"
-msgstr "点击名称可选择要编辑的图层（可编辑的是扭结、细线化图像、二值化图像和脊线掩膜）。拖动可改变叠放顺序。标有“已过期”的图层在其来源图层改变后尚未重新计算。"
-
-#: guis/GUI06_Bundle_Editor.py:998
-msgid "ツール"
-msgstr "工具"
-
-#: guis/GUI06_Bundle_Editor.py:1002
-msgid "表示のみ"
-msgstr "仅查看"
-
-#: guis/GUI06_Bundle_Editor.py:1003
-msgid "画像をクリックしても、何も変更しません。"
-msgstr "点击图像不会做任何更改。"
-
-#: guis/GUI06_Bundle_Editor.py:1004
-msgid "鉛筆"
-msgstr "铅笔"
-
-#: guis/GUI06_Bundle_Editor.py:1005
-msgid ""
-"ドラッグした画素を、選んだマスクに加えます。\n"
-"リッジマスクと二値化画像で使えます。細線化画像には使えません（線の太さを 1 画素に保つためです）。"
-msgstr ""
-"将拖过的像素加入所选掩膜。\n"
-"可用于脊线掩膜和二值化图像，不能用于细线化图像（以保持线宽为 1 个像素）。"
-
-#: guis/GUI06_Bundle_Editor.py:1008
-msgid "消しゴム"
-msgstr "橡皮擦"
-
-#: guis/GUI06_Bundle_Editor.py:1009
-msgid ""
-"ドラッグした画素を、選んだマスクから除きます。\n"
-"リッジマスク・二値化画像・細線化画像で使えます。"
-msgstr ""
-"将拖过的像素从所选掩膜中去除。\n"
-"可用于脊线掩膜、二值化图像和细线化图像。"
-
-#: guis/GUI06_Bundle_Editor.py:1011
-msgid "キンク追加"
-msgstr "添加扭结"
-
-#: guis/GUI06_Bundle_Editor.py:1012
-msgid ""
-"繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
-"角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
-"端点は「キンクの編集」で動かせます。"
-msgstr ""
-"点击纤维，在最近的细线化像素上放置扭结。\n"
-"决定角度的 2 个端点会自动放置在扭结的两侧。\n"
-"端点可通过“编辑扭结”移动。"
-
-#: guis/GUI06_Bundle_Editor.py:1015
-msgid "キンク消去"
-msgstr "删除扭结"
-
-#: guis/GUI06_Bundle_Editor.py:1016
-msgid "キンク、または判定しなかった折れ（中抜きの印）をクリックすると消します。"
-msgstr "点击扭结或未判定的弯折（空心标记）即可将其删除。"
-
-#: guis/GUI06_Bundle_Editor.py:1017
-msgid "キンク移動"
-msgstr "移动扭结"
-
-#: guis/GUI06_Bundle_Editor.py:1018
-msgid ""
-"キンクをドラッグすると、繊維の細線化画素の上を動かせます。\n"
-"動かしたキンクの端点は、自動で置き直されます。"
-msgstr ""
-"拖动扭结，可使其沿纤维的细线化像素移动。\n"
-"移动后的扭结，其端点会自动重新放置。"
-
-#: guis/GUI06_Bundle_Editor.py:1020
-msgid "キンクの編集"
-msgstr "编辑扭结"
-
-#: guis/GUI06_Bundle_Editor.py:1021
-msgid ""
-"キンクをクリックすると、その角度を決める 2 つの端点が赤で表示されます。\n"
-"端点をドラッグすると、繊維の細線化画素の上を動かせます。\n"
-"角度は、赤い 2 本の線（腕）のなす角です。各腕は、キンクから見かけ幅の半分だけ離れた点から端点までで、中心線の点で測ります。\n"
-"解析が見つけたキンクは、端点を動かすまで解析の角度を保ちます（そのとき端点は破線で表示されます）。"
-msgstr ""
-"点击扭结后，决定其角度的 2 个端点会以红色显示。\n"
-"拖动端点，可使其沿纤维的细线化像素移动。\n"
-"角度是 2 条红线（臂）之间的夹角。每条臂从距扭结半个表观宽度的点延伸到端点，并在中心线的点上测量。\n"
-"由分析找到的扭结在移动端点之前保持分析给出的角度（此时端点以虚线显示）。"
-
-#: guis/GUI06_Bundle_Editor.py:1039
-msgid "やり直す"
-msgstr "重做"
-
-#: guis/GUI06_Bundle_Editor.py:1048
-msgid "ブラシの太さ"
-msgstr "画笔粗细"
-
-#: guis/GUI06_Bundle_Editor.py:1054
+#: guis/GUI06_Bundle_Editor.py:1393
 msgid "再実行"
 msgstr "重新执行"
 
-#: guis/GUI06_Bundle_Editor.py:1059
+#: guis/GUI06_Bundle_Editor.py:1397
 msgid ""
-"現在の設定で、元データからリッジマスクを検出し直します。\n"
+"リッジマスクの検出の設定画面を開きます。「実行」を押すと、その設定で元データからリッジマスクを検出し直します。\n"
 "手で直したリッジマスクは、検出結果で置き換わります。"
 msgstr ""
-"按当前设置从原始数据重新检测脊线掩膜。\n"
+"打开脊线掩膜检测的设置界面。按“执行”后，按该设置从原始数据重新检测脊线掩膜。\n"
 "手动修正过的脊线掩膜将被检测结果替换。"
 
-#: guis/GUI06_Bundle_Editor.py:1062
+#: guis/GUI06_Bundle_Editor.py:1401
 msgid ""
-"現在のリッジマスクと設定で、元データから背景補正をやり直します。\n"
+"背景補正の設定画面を開きます。「実行」を押すと、その設定と現在のリッジマスクで、元データから背景補正をやり直します。\n"
 "方式が tophat のときは、マスクを使わずに実行します。"
 msgstr ""
-"使用当前的脊线掩膜和设置，从原始数据重新进行背景校正。\n"
+"打开背景校正的设置界面。按“执行”后，使用该设置和当前的脊线掩膜，从原始数据重新进行背景校正。\n"
 "方法为 tophat 时，不使用掩膜执行。"
 
-#: guis/GUI06_Bundle_Editor.py:1064
-msgid "現在の背景補正画像と設定から、二値化をやり直します。"
-msgstr "根据当前的背景校正图像和设置重新进行二值化。"
+#: guis/GUI06_Bundle_Editor.py:1406
+msgid "二値化の設定画面を開きます。「実行」を押すと、その設定で、現在の背景補正画像から二値化をやり直します。"
+msgstr "打开二值化的设置界面。按“执行”后，按该设置对当前的背景校正图像重新进行二值化。"
 
-#: guis/GUI06_Bundle_Editor.py:1065
+#: guis/GUI06_Bundle_Editor.py:1408
 msgid "現在の二値化画像から、細線化をやり直します。"
 msgstr "根据当前的二值化图像重新进行细线化。"
 
-#: guis/GUI06_Bundle_Editor.py:1067
+#: guis/GUI06_Bundle_Editor.py:1410
 msgid ""
 "現在の細線化画像と背景補正画像から、キンクを検出し直します。\n"
 "手で置いたキンクは、検出結果で置き換わります。"
@@ -4687,74 +4663,203 @@ msgstr ""
 "根据当前的细线化图像和背景校正图像重新检测扭结。\n"
 "手动放置的扭结将被检测结果替换。"
 
-#: guis/GUI06_Bundle_Editor.py:1082
-msgid "設定…"
-msgstr "设置…"
+#: guis/GUI06_Bundle_Editor.py:1430
+msgid "表示移動"
+msgstr "平移"
 
-#: guis/GUI06_Bundle_Editor.py:1085
-#, python-brace-format
-msgid "{stage} の設定を変更します。"
-msgstr "更改{stage}的设置。"
+#: guis/GUI06_Bundle_Editor.py:1431
+msgid ""
+"ドラッグすると、表示を動かします。画像は変更しません。\n"
+"どのツールでも、右ボタンまたは中ボタンのドラッグ、または Space キーを押しながらの左ボタンのドラッグで、表示を動かせます。"
+msgstr ""
+"拖动可移动显示范围。不会修改图像。\n"
+"使用任何工具时，都可用右键或中键拖动，或按住 Space 键用左键拖动来移动显示范围。"
 
-#: guis/GUI06_Bundle_Editor.py:1114
+#: guis/GUI06_Bundle_Editor.py:1434
+msgid "ズーム"
+msgstr "缩放"
+
+#: guis/GUI06_Bundle_Editor.py:1435
+msgid ""
+"クリックすると拡大し、右クリックすると縮小します。\n"
+"左ボタンでドラッグすると、囲んだ範囲を拡大します。画像は変更しません。\n"
+"どのツールでも、マウスホイールで拡大・縮小できます。"
+msgstr ""
+"单击放大，右键单击缩小。\n"
+"用左键拖动可放大框选的范围。不会修改图像。\n"
+"使用任何工具时，都可用鼠标滚轮放大或缩小。"
+
+#: guis/GUI06_Bundle_Editor.py:1438
+msgid "鉛筆"
+msgstr "铅笔"
+
+#: guis/GUI06_Bundle_Editor.py:1439
+msgid ""
+"ドラッグした画素を、選んだマスクに加えます。\n"
+"リッジマスクと二値化画像で使えます。細線化画像には使えません（線の太さを 1 画素に保つためです）。"
+msgstr ""
+"将拖过的像素加入所选掩膜。\n"
+"可用于脊线掩膜和二值化图像，不能用于细线化图像（以保持线宽为 1 个像素）。"
+
+#: guis/GUI06_Bundle_Editor.py:1442
+msgid "消しゴム"
+msgstr "橡皮擦"
+
+#: guis/GUI06_Bundle_Editor.py:1443
+msgid ""
+"ドラッグした画素を、選んだマスクから除きます。\n"
+"リッジマスク・二値化画像・細線化画像で使えます。"
+msgstr ""
+"将拖过的像素从所选掩膜中去除。\n"
+"可用于脊线掩膜、二值化图像和细线化图像。"
+
+#: guis/GUI06_Bundle_Editor.py:1445
+msgid "追加"
+msgstr "添加"
+
+#: guis/GUI06_Bundle_Editor.py:1446
+msgid ""
+"繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
+"角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
+"端点は「キンク：編集」で動かせます。"
+msgstr ""
+"点击纤维，在最近的细线化像素上放置扭结。\n"
+"决定角度的 2 个端点会自动放置在扭结的两侧。\n"
+"端点可通过“扭结：编辑”移动。"
+
+#: guis/GUI06_Bundle_Editor.py:1449
+msgid "消去"
+msgstr "删除"
+
+#: guis/GUI06_Bundle_Editor.py:1450
+msgid "キンク、または判定しなかった折れ（中抜きの印）をクリックすると消します。"
+msgstr "点击扭结或未判定的弯折（空心标记）即可将其删除。"
+
+#: guis/GUI06_Bundle_Editor.py:1451
+msgid "移動"
+msgstr "移动"
+
+#: guis/GUI06_Bundle_Editor.py:1452
+msgid ""
+"キンクをドラッグすると、繊維の細線化画素の上を動かせます。\n"
+"動かしたキンクの端点は、自動で置き直されます。"
+msgstr ""
+"拖动扭结，可使其沿纤维的细线化像素移动。\n"
+"移动后的扭结，其端点会自动重新放置。"
+
+#: guis/GUI06_Bundle_Editor.py:1454
+msgid "編集"
+msgstr "编辑"
+
+#: guis/GUI06_Bundle_Editor.py:1455
+msgid ""
+"キンクをクリックすると、その角度を決める 2 つの端点がキンクと同じ色で表示されます。\n"
+"端点をドラッグすると、繊維の細線化画素の上を動かせます。\n"
+"角度は、端点に向かう 2 本の線（腕）のなす角です。各腕は、キンクから見かけ幅の半分だけ離れた点から端点までで、中心線の点で測ります。\n"
+"解析が見つけたキンクは、端点を動かすまで解析の角度を保ちます（そのとき端点は破線で表示されます）。"
+msgstr ""
+"点击扭结后，决定其角度的 2 个端点会以与扭结相同的颜色显示。\n"
+"拖动端点，可使其沿纤维的细线化像素移动。\n"
+"角度是通向端点的 2 条线（臂）之间的夹角。每条臂从距扭结半个表观宽度的点延伸到端点，并在中心线的点上测量。\n"
+"由分析找到的扭结在移动端点之前保持分析给出的角度（此时端点以虚线显示）。"
+
+#: guis/GUI06_Bundle_Editor.py:1483
+msgid "キンク："
+msgstr "扭结："
+
+#: guis/GUI06_Bundle_Editor.py:1494
+msgid "ブラシの太さ"
+msgstr "画笔粗细"
+
+#: guis/GUI06_Bundle_Editor.py:1502
+msgid ""
+"鉛筆と消しゴムの直径（画素）。\n"
+"画像の上で [ キーを押すと 1 画素細く、] キーを押すと 1 画素太くなります。"
+msgstr ""
+"铅笔和橡皮擦的直径（像素）。\n"
+"在图像上按 [ 键变细 1 像素，按 ] 键变粗 1 像素。"
+
+#: guis/GUI06_Bundle_Editor.py:1506
 msgid "全体を表示"
 msgstr "显示全图"
 
-#: guis/GUI06_Bundle_Editor.py:1117
+#: guis/GUI06_Bundle_Editor.py:1509
 msgid ""
 "画像全体が見える表示に戻します。\n"
-"拡大・縮小はマウスホイール、またはツールバーの Zoom で行えます。\n"
+"拡大・縮小はマウスホイール、またはツールの「ズーム」で行えます。\n"
 "右ボタンまたは中ボタンのドラッグで、表示を動かせます。"
 msgstr ""
 "恢复为可看到整幅图像的显示。\n"
-"可用鼠标滚轮或工具栏的 Zoom 进行缩放。\n"
+"可用鼠标滚轮或“缩放”工具进行缩放。\n"
 "用右键或中键拖动可移动显示范围。"
 
-#: guis/GUI06_Bundle_Editor.py:1183
+#: guis/GUI06_Bundle_Editor.py:1616
+msgid ""
+"直前の変更を 1 つ取り消します（Ctrl+Z）。\n"
+"ブラシで塗ったこと、キンクの編集、設定の変更、再実行のどれも取り消せます。"
+msgstr ""
+"撤销上一个更改（Ctrl+Z）。\n"
+"画笔绘制、扭结编辑、设置更改和重新执行都可以撤销。"
+
+#: guis/GUI06_Bundle_Editor.py:1618
+msgid "取り消した変更を 1 つやり直します（Ctrl+Y）。"
+msgstr "重做一个已撤销的更改（Ctrl+Y）。"
+
+#: guis/GUI06_Bundle_Editor.py:1621
+#, python-brace-format
+msgid "次に取り消すもの：{change}"
+msgstr "下一个撤销：{change}"
+
+#: guis/GUI06_Bundle_Editor.py:1624
+#, python-brace-format
+msgid "次にやり直すもの：{change}"
+msgstr "下一个重做：{change}"
+
+#: guis/GUI06_Bundle_Editor.py:1683
 msgid "保存していない編集があります。破棄しますか？"
 msgstr "有未保存的编辑。要放弃吗？"
 
-#: guis/GUI06_Bundle_Editor.py:1266
+#: guis/GUI06_Bundle_Editor.py:1766
 msgid "バンドルを読み込んでいます…"
 msgstr "正在读取数据包…"
 
-#: guis/GUI06_Bundle_Editor.py:1267
+#: guis/GUI06_Bundle_Editor.py:1767
 msgid "元データを探しています…"
 msgstr "正在查找原始数据…"
 
-#: guis/GUI06_Bundle_Editor.py:1268
+#: guis/GUI06_Bundle_Editor.py:1768
 msgid "背景補正をやり直しています…"
 msgstr "正在重新进行背景校正…"
 
-#: guis/GUI06_Bundle_Editor.py:1269
+#: guis/GUI06_Bundle_Editor.py:1769
 msgid "中心線を求めています…"
 msgstr "正在求取中心线…"
 
-#: guis/GUI06_Bundle_Editor.py:1290
+#: guis/GUI06_Bundle_Editor.py:1790
 #, python-brace-format
 msgid "{stage} を再実行しました。"
 msgstr "已重新执行{stage}。"
 
-#: guis/GUI06_Bundle_Editor.py:1309 guis/GUI06_Bundle_Editor.py:1421
+#: guis/GUI06_Bundle_Editor.py:1809 guis/GUI06_Bundle_Editor.py:1922
 #, python-brace-format
 msgid "{n} 個のキンクは、追跡した繊維の画素の上にありません。これらは消去だけできます。"
 msgstr "有 {n} 个扭结不在所追踪纤维的像素上。这些扭结只能删除。"
 
-#: guis/GUI06_Bundle_Editor.py:1320
+#: guis/GUI06_Bundle_Editor.py:1820
 #, python-brace-format
 msgid "繊維を追跡できませんでした: {reason}"
 msgstr "无法追踪纤维: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:1328
+#: guis/GUI06_Bundle_Editor.py:1828
 #, python-brace-format
 msgid "{stage} を実行できませんでした: {reason}"
 msgstr "无法执行{stage}: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:1331
+#: guis/GUI06_Bundle_Editor.py:1831
 msgid "実行エラー"
 msgstr "执行错误"
 
-#: guis/GUI06_Bundle_Editor.py:1332
+#: guis/GUI06_Bundle_Editor.py:1832
 #, python-brace-format
 msgid ""
 "{stage} を実行できませんでした:\n"
@@ -4763,11 +4868,11 @@ msgstr ""
 "无法执行{stage}:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:1346
+#: guis/GUI06_Bundle_Editor.py:1846
 msgid "読み込みエラー"
 msgstr "读取错误"
 
-#: guis/GUI06_Bundle_Editor.py:1347
+#: guis/GUI06_Bundle_Editor.py:1847
 #, python-brace-format
 msgid ""
 "バンドルを読み込めませんでした:\n"
@@ -4776,158 +4881,153 @@ msgstr ""
 "无法读取数据包:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:1412
+#: guis/GUI06_Bundle_Editor.py:1913
 #, python-brace-format
 msgid "読み込み完了: {name}（{columns} × {rows} 画素、繊維 {n_fibers} 本、キンク {n_kinks} 個）"
 msgstr "读取完成: {name}（{columns} × {rows} 像素，纤维 {n_fibers} 根，扭结 {n_kinks} 个）"
 
-#: guis/GUI06_Bundle_Editor.py:1429
+#: guis/GUI06_Bundle_Editor.py:1930
 msgid "警告"
 msgstr "警告"
 
-#: guis/GUI06_Bundle_Editor.py:1565
+#: guis/GUI06_Bundle_Editor.py:2066
 msgid "繊維を追跡し直しています…"
 msgstr "正在重新追踪纤维…"
 
-#: guis/GUI06_Bundle_Editor.py:1836
+#: guis/GUI06_Bundle_Editor.py:2460
 #, python-brace-format
 msgid "内角 {angle} {unit}"
 msgstr "内角 {angle} {unit}"
 
-#: guis/GUI06_Bundle_Editor.py:1840
+#: guis/GUI06_Bundle_Editor.py:2464
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（端点で決めた角度）"
 msgstr "x={x}, y={y}，内角 {angle} {unit}（由端点决定的角度）"
 
-#: guis/GUI06_Bundle_Editor.py:1845
+#: guis/GUI06_Bundle_Editor.py:2469
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（解析の角度。このキンクには端点を置けません）"
 msgstr "x={x}, y={y}，内角 {angle} {unit}（分析给出的角度。此扭结无法放置端点）"
 
-#: guis/GUI06_Bundle_Editor.py:1851
+#: guis/GUI06_Bundle_Editor.py:2475
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（解析の角度。破線の端点を動かすと、端点で決めた角度に置き換わります）"
 msgstr "x={x}, y={y}，内角 {angle} {unit}（分析给出的角度。移动虚线端点后，将替换为由端点决定的角度）"
 
-#: guis/GUI06_Bundle_Editor.py:1889
+#: guis/GUI06_Bundle_Editor.py:2863
 msgid "キンクのレイヤーが非表示です。表示してから編集してください。"
 msgstr "扭结图层已隐藏。请先显示再编辑。"
 
-#: guis/GUI06_Bundle_Editor.py:1897
+#: guis/GUI06_Bundle_Editor.py:2871
 msgid "細線化画像が変わったので、繊維を追跡し直しています。少し待ってください。"
 msgstr "细线化图像已改变，正在重新追踪纤维。请稍候。"
 
-#: guis/GUI06_Bundle_Editor.py:1923
+#: guis/GUI06_Bundle_Editor.py:2903
 #, python-brace-format
 msgid "{layer} が非表示です。表示してから編集してください。"
 msgstr "{layer}已隐藏。请先显示再编辑。"
 
-#: guis/GUI06_Bundle_Editor.py:1971
+#: guis/GUI06_Bundle_Editor.py:2963
 msgid "動かすキンクの上で押してください。"
 msgstr "请在要移动的扭结上按下。"
 
-#: guis/GUI06_Bundle_Editor.py:1985
+#: guis/GUI06_Bundle_Editor.py:2977
 msgid "角度を決めるキンクをクリックしてください。"
 msgstr "请点击要设定角度的扭结。"
 
-#: guis/GUI06_Bundle_Editor.py:2064
+#: guis/GUI06_Bundle_Editor.py:3083
 #, python-brace-format
 msgid "{layer} に画素を加えました。"
 msgstr "已向{layer}添加像素。"
 
-#: guis/GUI06_Bundle_Editor.py:2065
+#: guis/GUI06_Bundle_Editor.py:3084
 #, python-brace-format
 msgid "{layer} から画素を除きました。"
 msgstr "已从{layer}去除像素。"
 
-#: guis/GUI06_Bundle_Editor.py:2081
+#: guis/GUI06_Bundle_Editor.py:3100
 #, python-brace-format
 msgid "キンクの角度を設定: {detail}"
 msgstr "已设定扭结角度: {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:2091
+#: guis/GUI06_Bundle_Editor.py:3110
 #, python-brace-format
 msgid "キンクを移動: x={x}, y={y} → {detail}"
 msgstr "已移动扭结: x={x}, y={y} → {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:2095
+#: guis/GUI06_Bundle_Editor.py:3114
 msgid "そこへはキンクを動かせません。"
 msgstr "扭结无法移动到该处。"
 
-#: guis/GUI06_Bundle_Editor.py:2106
+#: guis/GUI06_Bundle_Editor.py:3125
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}"
 msgstr "x={x}, y={y}，内角 {angle} {unit}"
 
-#: guis/GUI06_Bundle_Editor.py:2110
+#: guis/GUI06_Bundle_Editor.py:3129
 #, python-brace-format
 msgid "、端点 ({x1}, {y1}) と ({x2}, {y2})"
 msgstr "，端点 ({x1}, {y1}) 和 ({x2}, {y2})"
 
-#: guis/GUI06_Bundle_Editor.py:2168
+#: guis/GUI06_Bundle_Editor.py:3187
 msgid "繊維（細線化画像の線）の上をクリックしてください。"
 msgstr "请点击纤维（细线化图像中的线）。"
 
-#: guis/GUI06_Bundle_Editor.py:2171
+#: guis/GUI06_Bundle_Editor.py:3190
 msgid "そこにはキンクを置けません。"
 msgstr "该处无法放置扭结。"
 
-#: guis/GUI06_Bundle_Editor.py:2174
+#: guis/GUI06_Bundle_Editor.py:3193
 #, python-brace-format
 msgid "キンクを追加: {detail}"
 msgstr "已添加扭结: {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:2199
+#: guis/GUI06_Bundle_Editor.py:3218
 msgid "消す印の上をクリックしてください。"
 msgstr "请点击要删除的标记。"
 
-#: guis/GUI06_Bundle_Editor.py:2205
+#: guis/GUI06_Bundle_Editor.py:3224
 #, python-brace-format
 msgid "キンクを消去: x={x}, y={y}"
 msgstr "已删除扭结: x={x}, y={y}"
 
-#: guis/GUI06_Bundle_Editor.py:2206
+#: guis/GUI06_Bundle_Editor.py:3225
 #, python-brace-format
 msgid "判定しなかった折れを消去: x={x}, y={y}"
 msgstr "已删除未判定的弯折: x={x}, y={y}"
 
-#: guis/GUI06_Bundle_Editor.py:2217
+#: guis/GUI06_Bundle_Editor.py:3236
 msgid "元に戻しました。"
 msgstr "已撤销。"
 
-#: guis/GUI06_Bundle_Editor.py:2226
+#: guis/GUI06_Bundle_Editor.py:3245
 msgid "やり直しました。"
 msgstr "已重做。"
 
-#: guis/GUI06_Bundle_Editor.py:2258
-#, python-brace-format
-msgid "手で変更した {layer} は、{stage} の結果で置き換わります。続けますか？"
-msgstr "手动更改过的{layer}将被{stage}的结果替换。是否继续？"
-
-#: guis/GUI06_Bundle_Editor.py:2262
+#: guis/GUI06_Bundle_Editor.py:3299
 #, python-brace-format
 msgid "{stage} を実行しています…"
 msgstr "正在执行{stage}…"
 
-#: guis/GUI06_Bundle_Editor.py:2300
+#: guis/GUI06_Bundle_Editor.py:3331
 #, python-brace-format
 msgid "{stage} の設定を変更しました。"
 msgstr "已更改{stage}的设置。"
 
-#: guis/GUI06_Bundle_Editor.py:2395
+#: guis/GUI06_Bundle_Editor.py:3422 tests/test_gui06_window.py:434
 #, python-brace-format
 msgid "{name} に上書き保存しますか？"
 msgstr "要覆盖保存到 {name} 吗？"
 
-#: guis/GUI06_Bundle_Editor.py:2409
+#: guis/GUI06_Bundle_Editor.py:3436
 msgid "編集したバンドルの保存先"
 msgstr "编辑后数据包的保存位置"
 
-#: guis/GUI06_Bundle_Editor.py:2449
+#: guis/GUI06_Bundle_Editor.py:3476
 msgid "解析で書き出したバンドルには上書きできません。別の名前で保存してください。"
 msgstr "不能覆盖由分析写出的数据包。请用其他名称保存。"
 
-#: guis/GUI06_Bundle_Editor.py:2462
+#: guis/GUI06_Bundle_Editor.py:3489
 #, python-brace-format
 msgid ""
 "次のレイヤーは、元になるレイヤーや設定が変わったあと、計算し直していません:\n"
@@ -4940,16 +5040,16 @@ msgstr ""
 "\n"
 "仍要保存吗？（保存的数据包中会记录这些图层已过期）"
 
-#: guis/GUI06_Bundle_Editor.py:2467
+#: guis/GUI06_Bundle_Editor.py:3494
 msgid "保存しています…"
 msgstr "正在保存…"
 
-#: guis/GUI06_Bundle_Editor.py:2474
+#: guis/GUI06_Bundle_Editor.py:3501
 #, python-brace-format
 msgid "保存できませんでした: {reason}"
 msgstr "无法保存: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:2477
+#: guis/GUI06_Bundle_Editor.py:3504
 #, python-brace-format
 msgid ""
 "バンドルを保存できませんでした:\n"
@@ -4958,31 +5058,74 @@ msgstr ""
 "无法保存数据包:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:2552
+#: guis/GUI06_Bundle_Editor.py:3579
 msgid "このレイヤーは編集できません。"
 msgstr "此图层无法编辑。"
 
-#: guis/GUI06_Bundle_Editor.py:2555
+#: guis/GUI06_Bundle_Editor.py:3582
 msgid "このバンドルは表示だけできます。"
 msgstr "此数据包只能查看。"
 
-#: guis/GUI06_Bundle_Editor.py:2792
+#: guis/GUI06_Bundle_Editor.py:3825
 msgid "ドラッグすると、レイヤーの重ね順を変えられます。"
 msgstr "拖动可改变图层的叠放顺序。"
 
-#: guis/GUI06_Bundle_Editor.py:2815
+#: guis/GUI06_Bundle_Editor.py:3850
 msgid "古い"
 msgstr "已过期"
 
-#: guis/GUI06_Bundle_Editor.py:2887
+#: guis/GUI06_Bundle_Editor.py:3954
+msgid ""
+"画像全体の縮小図です。枠は、いま表示している部分を示します。\n"
+"枠をドラッグすると、表示する場所が動きます。枠の外をクリックすると、そこを中心に表示します。"
+msgstr ""
+"整幅图像的缩略图。框表示当前显示的部分。\n"
+"拖动框可移动显示位置。在框外单击，则以该处为中心显示。"
+
+#: guis/GUI06_Bundle_Editor.py:4185
 #, python-brace-format
 msgid "{stage} の設定"
 msgstr "{stage}的设置"
 
-#: guis/GUI06_Bundle_Editor.py:2957
+#: guis/GUI06_Bundle_Editor.py:4196
+#, python-brace-format
+msgid "マスクを使う方式（{methods}）では、現在のリッジマスクを使います。リッジマスクが無いときは、「リッジマスクの検出」の設定で検出します。"
+msgstr "使用掩膜的方法（{methods}）使用当前的脊线掩膜。没有脊线掩膜时，按“脊线掩膜检测”的设置进行检测。"
+
+#: guis/GUI06_Bundle_Editor.py:4201
+#, python-brace-format
+msgid "手で変更した {layer} は、実行すると置き換わります。「元に戻す」で取り戻せます。"
+msgstr "手动更改过的{layer}在执行后将被替换。可用“撤销”恢复。"
+
+#: guis/GUI06_Bundle_Editor.py:4244
+msgid "解析時の値に戻す"
+msgstr "恢复为分析时的值"
+
+#: guis/GUI06_Bundle_Editor.py:4247
+msgid ""
+"この画面の設定を、バンドルを解析したときの値に戻します。\n"
+"「実行」を押すまで、何も変わりません。"
+msgstr ""
+"将此界面的设置恢复为分析该数据包时的值。\n"
+"在按“执行”之前，不会有任何更改。"
+
+#: guis/GUI06_Bundle_Editor.py:4250
+msgid "実行"
+msgstr "执行"
+
+#: guis/GUI06_Bundle_Editor.py:4282
 #, python-brace-format
 msgid "{field} の値を読み取れません: {value}"
 msgstr "无法读取 {field} 的值: {value}"
+
+#: guis/GUI06_Bundle_Editor.py:4363
+msgid "設定の JSON ファイルではありません。"
+msgstr "这不是设置的 JSON 文件。"
+
+#: guis/GUI06_Bundle_Editor.py:4380
+#, python-brace-format
+msgid "ファイルに無い項目は、表示中の値のままにしました: {fields}"
+msgstr "文件中没有的项目保留了显示中的值：{fields}"
 
 #: guis/GUI00_Format_Converter.py:40
 msgid ""
@@ -5106,7 +5249,7 @@ msgstr ""
 "列表以待保存总览页的页面形式显示，拖动缩略图即可重新排列。可以为每幅图像调节颜色范围，并为每幅图像添加比例尺和颜色条。\n"
 "列表可以保存为按 A4 排版的总览页（PNG 或 PDF）。请在打开所保存文件的应用中打印。"
 
-#: guis/GUI06_Bundle_Editor.py:114
+#: guis/GUI06_Bundle_Editor.py:115
 msgid ""
 "Image Preprocessor で解析した .b2z バンドルを 1 つ読み込み、解析の各段階の結果をレイヤーとして重ねて表示します。\n"
 "レイヤーは、元データ、背景補正に使ったリッジマスク、背景補正画像、二値化画像、細線化画像、中心線、キンクです。レイヤーごとに表示・非表示と不透明度を切り替えられ、ドラッグで重ね順を変えられます。"

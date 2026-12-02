@@ -72,11 +72,14 @@ def window(tk_app, silence_dialogs, monkeypatch):
     gc.collect()
     dialogs = silence_dialogs(gui06)
 
-    def ask(title=None, message=None, *args, **kwargs):
-        dialogs.append(("askyesno", title, message))
-        return True
+    def ask(kind):
+        def _call(title=None, message=None, *args, **kwargs):
+            dialogs.append((kind, title, message))
+            return True
+        return _call
 
-    monkeypatch.setattr(gui06.messagebox, "askyesno", ask)
+    monkeypatch.setattr(gui06.messagebox, "askyesno", ask("askyesno"))
+    monkeypatch.setattr(gui06.messagebox, "askokcancel", ask("askokcancel"))
     return tk_app(gui06.App), dialogs
 
 
@@ -158,20 +161,24 @@ def test_opened_bundle_offers_the_tools_of_the_chosen_layer(window, workspace):
     assert [layer.key for layer in app.layers] == [
         key for key, *_rest in gui06.DEFAULT_STACK]
     assert not dialogs
-    assert not _usable(app.tool_buttons)
+    view = {gui06.TOOL_PAN, gui06.TOOL_ZOOM}
+    assert _usable(app.tool_buttons) == view
     assert _usable(app.stage_buttons) == set(app.stage_buttons)
 
     app.select_layer(gui06.LAYER_CALIBRATED)
     assert app.active_layer is None
 
     app.select_layer(gui06.LAYER_BINARIZED)
-    assert _usable(app.tool_buttons) == {
-        gui06.TOOL_NONE, gui06.TOOL_PENCIL, gui06.TOOL_ERASER}
+    assert _usable(app.tool_buttons) == view | {gui06.TOOL_PENCIL, gui06.TOOL_ERASER}
+    app.tool_var.set(gui06.TOOL_PENCIL)
     app.select_layer(gui06.LAYER_SKELETON)
-    assert _usable(app.tool_buttons) == {gui06.TOOL_NONE, gui06.TOOL_ERASER}
+    assert _usable(app.tool_buttons) == view | {gui06.TOOL_ERASER}
+    # A tool the newly chosen layer does not take gives way to moving the view.
+    # 新しく選んだレイヤーで使えないツールは、表示移動に替わる。
+    assert app.tool_var.get() == gui06.TOOL_PAN
     app.select_layer(gui06.LAYER_KINKS)
-    assert _usable(app.tool_buttons) == {
-        gui06.TOOL_NONE, gui06.TOOL_ADD_KINK, gui06.TOOL_ERASE_KINK,
+    assert _usable(app.tool_buttons) == view | {
+        gui06.TOOL_ADD_KINK, gui06.TOOL_ERASE_KINK,
         gui06.TOOL_MOVE_KINK, gui06.TOOL_EDIT_KINK}
     assert str(app.brush_spin.cget("state")) == "disabled"
 
@@ -233,6 +240,10 @@ def test_eraser_dragged_over_the_image_clears_the_chosen_mask(window, workspace)
     _settle(app)
 
     assert not app.state.binarized[y, x - 8:x + 9].any()
+    # The undo tooltip names the stroke it would take back.
+    # 元に戻すのツールチップは、取り消すストロークを名指す。
+    assert gui06.describe_change(gui06.CHANGE_ERASE, gui06.LAYER_BINARIZED) in (
+        app._undo_tip.text)
     assert app._rows[gui06.LAYER_SKELETON].stale_var.get()
     assert app._rows[gui06.LAYER_KINKS].stale_var.get()
     assert not app._rows[gui06.LAYER_BINARIZED].stale_var.get()
@@ -271,7 +282,8 @@ def test_stage_run_again_is_taken_over_and_redrawn(window, workspace):
     # The stage computed the skeleton afresh; the hand edit is asked about
     # first, and is gone.
     # 段はスケルトンを計算し直す。手の変更については先に確認し、変更は残らない。
-    assert [kind for kind, _title, _message in dialogs] == ["askyesno"]
+    assert [kind for kind, _title, _message in dialogs] == ["askokcancel"]
+    assert dialogs[0][2] == gui06.rerun_confirmation(gui06.STAGE_SKELETONIZE, True)
     assert app.state.skeleton[y, x]
     assert len(app.state.fibers) == fibers
     assert app._layer(gui06.LAYER_SKELETON).data is app.state.skeleton
@@ -468,3 +480,308 @@ def test_saved_edit_is_reopened_with_its_mask(window, workspace):
     # マスクを変更したあと、背景補正を再実行していないためである。
     assert app._rows[gui06.LAYER_CALIBRATED].stale_var.get()
     assert not app._rows[gui06.LAYER_FIBER_MASK].stale_var.get()
+
+
+def _screen_event(app, sequence, point) -> None:
+    """
+    Send a pointer event to the image at a screen position in figure pixels.
+    画像の上の、図のピクセルで指定した画面上の位置へ、ポインタのイベントを送る。
+    """
+    app.canvas.get_tk_widget().event_generate(
+        sequence, x=int(round(point[0])),
+        y=int(round(app.fig.bbox.height - point[1])))
+
+
+def test_view_tools_move_and_zoom_the_view(window, workspace):
+    """
+    The pan tool drags the view; the zoom tool zooms on a click and to a dragged rectangle.
+    表示移動のツールは表示をドラッグで動かし、ズームのツールはクリックで拡大・縮小し、
+    ドラッグした矩形を表示する。
+    """
+    app, _dialogs = window
+    _open(app, workspace)
+    app.canvas.draw()
+    x, y = _fiber_middle(app)
+    assert app.tool_var.get() == gui06.TOOL_PAN
+
+    xlim = app.ax.get_xlim()
+    pixel = app.ax.transData.transform((1.0, 0.0))[0] - app.ax.transData.transform((0.0, 0.0))[0]
+    start = app.ax.transData.transform((x, y))
+    _screen_event(app, "<Button-1>", start)
+    _screen_event(app, "<Motion>", (start[0] + 40, start[1]))
+    _screen_event(app, "<ButtonRelease-1>", (start[0] + 40, start[1]))
+    # Dragging right by 40 screen pixels shows what lay 40 pixels to the left.
+    # 右へ 40 画面ピクセルドラッグすると、40 ピクセル左にあったものが見える。
+    assert app.ax.get_xlim() == pytest.approx(
+        (xlim[0] - 40 / pixel, xlim[1] - 40 / pixel), abs=0.05)
+
+    app.tool_var.set(gui06.TOOL_ZOOM)
+    app._on_tool_chosen()
+    app.canvas.draw()
+    width = abs(app.ax.get_xlim()[1] - app.ax.get_xlim()[0])
+    where = app.ax.transData.transform((x, y))
+    _screen_event(app, "<Button-1>", where)
+    _screen_event(app, "<ButtonRelease-1>", where)
+    assert abs(app.ax.get_xlim()[1] - app.ax.get_xlim()[0]) == pytest.approx(width / 2)
+    # The clicked pixel stays under the pointer.
+    # クリックした画素は、ポインタの下にとどまる。
+    assert app.ax.transData.transform((x, y)) == pytest.approx(where, abs=1.0)
+    _screen_event(app, "<Button-3>", where)
+    _screen_event(app, "<ButtonRelease-3>", where)
+    assert abs(app.ax.get_xlim()[1] - app.ax.get_xlim()[0]) == pytest.approx(width)
+
+    corner_a = app.ax.transData.transform((x - 10, y - 10))
+    corner_b = app.ax.transData.transform((x + 10, y + 10))
+    _screen_event(app, "<Button-1>", corner_a)
+    _screen_event(app, "<Motion>", corner_b)
+    _screen_event(app, "<ButtonRelease-1>", corner_b)
+    (x0, x1), (y0, y1) = app.ax.get_xlim(), app.ax.get_ylim()
+    # The rectangle is shown whole, centered, and widened only along one side.
+    # 矩形は中心に置かれて全体が表示され、広がるのは一方の辺に沿ってだけである。
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((x, y), abs=0.6)
+    assert y0 > y1
+    spans = sorted((abs(x1 - x0), abs(y1 - y0)))
+    assert spans[0] == pytest.approx(20, abs=0.6) and spans[1] >= 20 - 0.6
+
+
+def test_pointer_shows_the_tool_and_the_brush_footprint(window, workspace):
+    """
+    Over the image the pointer takes each tool's shape; a brush is outlined instead.
+    画像の上では、ポインタが各ツールの形になる。ブラシは代わりに輪郭を描く。
+    """
+    app, _dialogs = window
+    _open(app, workspace)
+    app.canvas.draw()
+    x, y = _fiber_middle(app)
+    widget = app.canvas.get_tk_widget()
+
+    _canvas_event(app, "<Motion>", x, y)
+    assert "pan.cur" in str(widget.cget("cursor"))
+
+    # The binarized image opens hidden, so the eraser cannot act on it yet.
+    # 二値化画像は非表示で開くので、まだ消しゴムは働けない。
+    app.select_layer(gui06.LAYER_BINARIZED)
+    app.tool_var.set(gui06.TOOL_ERASER)
+    app._on_tool_chosen()
+    _canvas_event(app, "<Motion>", x, y)
+    assert str(widget.cget("cursor")) == gui06.CURSOR_BLOCKED
+    assert not any(artist.get_visible() for artist in app._brush_artists)
+
+    app.set_layer_visible(gui06.LAYER_BINARIZED, True)
+    app.brush_var.set("5")
+    _settle(app)
+    _canvas_event(app, "<Motion>", x, y)
+    assert str(widget.cget("cursor")) == gui06.CURSOR_HIDDEN
+    assert all(artist.get_visible() for artist in app._brush_artists)
+    # The event lands on a whole screen pixel, so the pointer is read back.
+    # イベントは画面ピクセルの整数位置に届くので、ポインタの位置を読み戻す。
+    at_x, at_y = app.ax.transData.inverted().transform(app._brush_at)
+    center = gui06.snap_brush_center(at_x, at_y, 5.0)
+    found = gui06.brush_footprint(center[0], center[1], 5.0, app._shape)
+    drawn = np.asarray(app._brush_artists[0].get_segments())
+    assert np.allclose(np.sort(drawn.reshape(-1, 4), axis=0),
+                       np.sort(gui06.footprint_outline(*found).reshape(-1, 4), axis=0),
+                       atol=0.01)
+
+    widget.event_generate("<Leave>")
+    assert str(widget.cget("cursor")) == ""
+    assert not any(artist.get_visible() for artist in app._brush_artists)
+
+    app.select_layer(gui06.LAYER_KINKS)
+    app.tool_var.set(gui06.TOOL_ADD_KINK)
+    app._on_tool_chosen()
+    _canvas_event(app, "<Motion>", x, y)
+    assert "add_kink.cur" in str(widget.cget("cursor"))
+
+
+def test_keys_over_the_image_pan_and_resize_the_brush(window, workspace):
+    """
+    Held space makes a left drag move the view; the bracket keys resize the brush.
+    スペースキーを押している間の左ドラッグは表示を動かし、角かっこのキーはブラシの
+    太さを変える。
+    """
+    app, _dialogs = window
+    _open(app, workspace)
+    app.canvas.draw()
+    x, y = _fiber_middle(app)
+    widget = app.canvas.get_tk_widget()
+    assert all(str(button.cget("image")) for button in app.tool_buttons.values())
+
+    app.set_layer_visible(gui06.LAYER_BINARIZED, True)
+    app.select_layer(gui06.LAYER_BINARIZED)
+    app.tool_var.set(gui06.TOOL_ERASER)
+    app._on_tool_chosen()
+    app.brush_var.set("5")
+    _settle(app)
+    before = app.state.binarized.copy()
+    widget.focus_force()
+    app.update()
+
+    widget.event_generate("<KeyPress-bracketright>")
+    assert app.brush_var.get() == "6"
+    widget.event_generate("<KeyPress-bracketleft>")
+    widget.event_generate("<KeyPress-bracketleft>")
+    assert app.brush_var.get() == "4"
+
+    xlim = app.ax.get_xlim()
+    start = app.ax.transData.transform((x, y))
+    widget.event_generate("<KeyPress-space>")
+    _screen_event(app, "<Motion>", start)
+    assert "pan.cur" in str(widget.cget("cursor"))
+    _screen_event(app, "<Button-1>", start)
+    _screen_event(app, "<Motion>", (start[0] + 30, start[1]))
+    _screen_event(app, "<ButtonRelease-1>", (start[0] + 30, start[1]))
+    widget.event_generate("<KeyRelease-space>")
+    _settle(app)
+
+    # The view moved and the eraser, still the chosen tool, changed nothing.
+    # 表示は動き、選んだままの消しゴムは何も変えていない。
+    assert app.ax.get_xlim()[0] < xlim[0]
+    assert np.array_equal(app.state.binarized, before)
+    assert app.tool_var.get() == gui06.TOOL_ERASER
+    _screen_event(app, "<Motion>", start)
+    assert str(widget.cget("cursor")) == gui06.CURSOR_HIDDEN
+
+
+def test_minimap_frames_the_view_and_moves_it(window, workspace):
+    """
+    The overview frames the zoomed view; dragging the frame moves the view, within the image.
+    縮小図は拡大した表示を枠で示し、枠をドラッグすると表示が画像の範囲内で動く。
+    """
+    app, _dialogs = window
+    _open(app, workspace)
+    app.update()
+    minimap = app.minimap
+    rows, columns = app._shape
+    assert minimap._source is app._layer(gui06.LAYER_CALIBRATED).data
+    assert not minimap._frame_shown
+
+    app._zoom_about(columns / 2, rows / 2, 0.25)
+    app.update()
+    assert minimap._frame_shown
+    x0, y0, x1, y1 = minimap.coords(minimap._frames[0])
+    left, top, width, height = minimap._box
+    # A quarter of the image, about its center.
+    # 画像の 4 分の 1 を、その中心のまわりに示す。
+    assert (x1 - x0) == pytest.approx(width / 4, abs=1.5)
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx(
+        (left + width / 2, top + height / 2), abs=1.5)
+
+    start = app.view_center()
+    cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    minimap.event_generate("<ButtonPress-1>", x=cx, y=cy)
+    minimap.event_generate("<B1-Motion>", x=cx + 10, y=cy)
+    minimap.event_generate("<ButtonRelease-1>", x=cx + 10, y=cy)
+    moved = app.view_center()
+    assert moved[0] - start[0] == pytest.approx(10 * columns / width, abs=0.5)
+    assert moved[1] == pytest.approx(start[1], abs=1e-6)
+
+    # A drag far past the overview's edge stops with the center on the image edge.
+    # 縮小図の端を大きく越えるドラッグは、中心が画像の端に来たところで止まる。
+    minimap.event_generate("<ButtonPress-1>", x=cx + 10, y=cy)
+    minimap.event_generate("<B1-Motion>", x=cx + 10 * int(width), y=cy)
+    minimap.event_generate("<ButtonRelease-1>", x=cx + 10 * int(width), y=cy)
+    assert app.view_center()[0] == pytest.approx(columns - 0.5)
+
+    app.on_fit_view()
+    app.update()
+    assert not minimap._frame_shown
+
+
+def _params_dialog(app):
+    """
+    Return the open settings dialog of the window.
+    ウィンドウで開いている設定ダイアログを返す。
+    """
+    found = [child for child in app.winfo_children()
+             if isinstance(child, gui06.ParamsDialog)]
+    assert len(found) == 1
+    return found[0]
+
+
+def test_settings_dialog_runs_its_stage_only_when_accepted(window, workspace):
+    """
+    The binarize button opens its settings; cancel changes nothing, "実行" sets and runs.
+    二値化のボタンは設定を開く。キャンセルは何も変えず、「実行」は設定して実行する。
+    """
+    app, dialogs = window
+    _open(app, workspace)
+    before = app.state.params
+
+    app.on_run_stage(gui06.STAGE_BINARIZE)
+    dialog = _params_dialog(app)
+    assert set(dialog._vars) == {field for field, _d, _c in
+                                 gui06.stage_fields(gui06.STAGE_BINARIZE)}
+    dialog._vars["global_threshold"].set(str(before.global_threshold + 0.5))
+    dialog.destroy()
+    app.update()
+    assert app.state.params == before and not app._busy
+
+    app.on_run_stage(gui06.STAGE_BINARIZE)
+    dialog = _params_dialog(app)
+    dialog._vars["global_threshold"].set(str(before.global_threshold + 0.5))
+    dialog.on_accept()
+    assert app._busy
+    _settle(app)
+
+    assert app.state.params.global_threshold == pytest.approx(before.global_threshold + 0.5)
+    assert gui06.STAGE_BINARIZE in app.state.rerun
+    assert not app._rows[gui06.LAYER_BINARIZED].stale_var.get()
+    assert app._rows[gui06.LAYER_SKELETON].stale_var.get()
+    # The dialog was the confirmation; no question was asked besides it.
+    # ダイアログが確認を兼ねており、ほかに質問はしていない。
+    assert not dialogs
+
+
+def test_settings_dialog_saves_loads_and_resets(window, workspace, tmp_path, monkeypatch):
+    """
+    Saved settings hold every field; loading takes this dialog's fields only.
+    保存した設定は全フィールドを持ち、読み込みはこのダイアログのフィールドだけを取る。
+    """
+    import json
+    from dataclasses import asdict
+
+    app, dialogs = window
+    _open(app, workspace)
+    recorded = app.session.params
+    app.on_run_stage(gui06.STAGE_BACKGROUND)
+    dialog = _params_dialog(app)
+    assert set(dialog._vars) == {field for field, _d, _c in
+                                 gui06.stage_fields(gui06.STAGE_BACKGROUND)}
+    assert "fiber_detect_factor" not in dialog._vars
+
+    saved = os.path.join(tmp_path, "saved.json")
+    monkeypatch.setattr(gui06.filedialog, "asksaveasfilename", lambda **_kw: saved)
+    dialog._vars["savgol_window"].set("41")
+    dialog.on_save()
+    with open(saved, encoding="utf-8") as handle:
+        written = json.load(handle)
+    assert set(written) == set(asdict(ProcParams()))
+    assert written["savgol_window"] == 41
+
+    source = os.path.join(tmp_path, "load.json")
+    with open(source, "w", encoding="utf-8") as handle:
+        json.dump({"bg_method": "inpaint", "savgol_polyorder": 3,
+                   "global_threshold": 99.0}, handle)
+    monkeypatch.setattr(gui06.filedialog, "askopenfilename", lambda **_kw: source)
+    dialog.on_load()
+    # The retired spelling is read as its current name; a field of another
+    # stage in the file is not taken.
+    # 廃止された綴りは現行名として読む。ファイルにある別の段のフィールドは取らない。
+    assert dialog._vars["bg_method"].get() == "trendfill"
+    assert dialog._vars["savgol_polyorder"].get() == "3"
+    assert dialog._vars["savgol_window"].get() == "41"
+    assert "global_threshold" not in dialog._vars
+
+    with open(source, "w", encoding="utf-8") as handle:
+        json.dump({"bg_method": "spline2d"}, handle)
+    dialog.on_load()
+    assert dialog._vars["bg_method"].get() == "trendfill"
+    assert [kind for kind, _title, _message in dialogs] == ["showerror"]
+
+    dialog.on_reset()
+    assert dialog._vars["savgol_window"].get() == str(recorded.savgol_window)
+    assert dialog._vars["savgol_polyorder"].get() == str(recorded.savgol_polyorder)
+    dialog.destroy()
+    app.update()
+    assert app.state.params == recorded
