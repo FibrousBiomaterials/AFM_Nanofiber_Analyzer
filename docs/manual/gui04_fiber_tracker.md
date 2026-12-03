@@ -46,7 +46,10 @@ range of rows and Ctrl+click adds rows one at a time.
   along a fiber, with its length along the centerline (`length_nm`), its height
   (`height_nm`), 0 in `used_in_stats` where the plot draws the line dashed, and
   1 in `kink` at a kink. `fiber_index` is the fiber's number in the list.
-  `python cli.py profiles` writes the same file for many bundles at once.
+  `python cli.py profiles --curated` writes the same file for many bundles at
+  once, with the exclusions and connections saved in this window; its rows
+  match the list when no height filter is applied. Without `--curated` every
+  skeleton fragment is one fiber, numbered differently from the list.
 
 **Height Filter** keeps, of each fiber, the stretches whose height lies
 between **Minimum** and **Maximum** (nm). Checking or clearing it applies at

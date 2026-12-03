@@ -15,12 +15,18 @@ GUI04 and the `measure` command both call `measure_bundle` and
 `write_fiber_csv`, so a complete, unfiltered GUI04 export matches the CLI for
 the same bundle and scale. When GUI04's height filter is active, it deliberately
 exports statistics for only the retained fiber portions. GUI03 and the
-`heights` command share `skeleton_height_values`.
+`heights` command share `skeleton_height_values`. GUI04's profile exports and
+the `profiles` command share `write_profiles_csv`; the command measures through
+`collect_measure_results`, which resolves the saved curation as
+`collect_fiber_stats` does.
 GUI04 と `measure` コマンドは `measure_bundle` と `write_fiber_csv` を共有するため、
 GUI04 で全件をフィルターなしに出力すれば、同じバンドルとスケールに対する CLI
 出力と一致する。GUI04 の高さフィルターが有効な場合は、意図どおり残った
 ファイバー部分だけの統計を出力する。GUI03 と `heights` コマンドは
-`skeleton_height_values` を共有する。
+`skeleton_height_values` を共有する。GUI04 のプロファイル出力と `profiles`
+コマンドは `write_profiles_csv` を共有する。コマンドは `collect_measure_results`
+で計測し、これは保存済みのキュレーションを `collect_fiber_stats` と同じ方法で
+解決する。
 
 Like `afm_nanofiber_analyzer.pipeline`, this module reports errors as fixed English strings and
 keeps gettext out of the analysis layer; callers translate as needed.
