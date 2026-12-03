@@ -1536,21 +1536,41 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             frm_view, text=_("GUI02で開く"),
             command=lambda: self.on_open_selected_in(PROFILER_MODULE, "GUI02"))
         btn_gui02.pack(side=tk.LEFT)
+        one_window_each = _("選択した画像 1 つにつきウィンドウが 1 つ開きます。")
         ToolTip(btn_gui02, _(
-            "選択した画像を Plot Profiler で開きます。1 つにつきウィンドウが 1 つ開きます。"))
+            "Plot Profiler (GUI02)：ヒートマップ上を右クリックして点を打つと、各点を"
+            "結ぶ線分に沿った高さプロファイルを描きます。プロファイルは CSV に、図は"
+            "画像として保存できます。") + "\n" + one_window_each)
         btn_gui03 = ttk.Button(
             frm_view, text=_("GUI03で開く"),
             command=self.on_open_selected_in_statistics)
         btn_gui03.pack(side=tk.LEFT, padx=(6, 0))
         ToolTip(btn_gui03, _(
-            "選択した画像を Fiber Morphology Statistics で開きます。選択した全画像が "
-            "1 つのグループに入った状態で、ウィンドウが 1 つ開きます。"))
+            "Fiber Morphology Statistics (GUI03)：ファイバーの高さ・輪郭長・直線度・"
+            "曲率・キンク密度の分布を、ヒストグラム・ECDF・箱ひげ図と統計量で示します。"
+            "グループを追加すると、グループ間で分布を比べられます。") + "\n" + _(
+            "選択した全画像が 1 つのグループに入った状態で、ウィンドウが 1 つ開きます。"))
         btn_gui04 = ttk.Button(
             frm_view, text=_("GUI04で開く"),
             command=lambda: self.on_open_selected_in(TRACKER_MODULE, "GUI04"))
         btn_gui04.pack(side=tk.LEFT, padx=(6, 0))
+        # The column names are the fixed English headings of GUI04's fiber
+        # table, so they stay untranslated and match what the user sees there.
         ToolTip(btn_gui04, _(
-            "選択した画像を Fiber Tracker で開きます。1 つにつきウィンドウが 1 つ開きます。"))
+            "Fiber Tracker (GUI04)：ファイバーを 1 本ずつ、一覧と画像で対応させて"
+            "表示します。一覧には、輪郭長 ({length})、高さの中央値・最大値・p90 "
+            "({median}, {max}, {p90})、直線度 ({straightness})、曲率 ({curvature})、"
+            "端点数 ({ep})、キンク数 ({kinks})、キンク密度 ({density})、未判定の折れの数 "
+            "({unjudged})、見かけの幅 W ({width})、中心線の位置を高さの断面から"
+            "決められた点の割合 ({reliable}) が並びます。「{detail}」では、ファイバーの"
+            "拡大像と、中心線に沿った高さプロファイル（キンクの位置付き）を確認"
+            "できます。分断された断片の連結や除外ができ、一覧は CSV に保存できます。"
+            ).format(length="length", median="median", max="max", p90="p90",
+                     straightness="straightness", curvature="curvature",
+                     ep="EP count", kinks="Kink count", density="kink density",
+                     unjudged="unjudged", width="W", reliable="reliable",
+                     detail=_("個別表示"))
+            + "\n" + one_window_each)
         # A trace follows every change of these settings, the spinbox arrows
         # and the mouse wheel alike, so the page preview never lags behind.
         # トレースはこれらの設定のどの変更にも追従する（スピンボックスの矢印でも

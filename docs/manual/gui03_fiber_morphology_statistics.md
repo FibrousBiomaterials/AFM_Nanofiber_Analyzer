@@ -13,9 +13,9 @@ selected bundle under the group list.](images/gui03.png)
 
 ## Registering bundles
 
-Start **Fiber Morphology Statistics** from the launcher. **Analyze in GUI03**
-in Image Preprocessor (GUI01) and **Open in GUI03** in Thumbnail Viewer (GUI05)
-open it with their bundles registered in the first group.
+Start **Fiber Morphology Statistics** from the launcher. **Open in GUI03** in
+Image Preprocessor (GUI01) or Thumbnail Viewer (GUI05) opens it with the
+bundles it hands over registered in the first group.
 
 - **Add Group** adds a group; **Delete Group** removes the selected one, and
   **↑** / **↓** move it.

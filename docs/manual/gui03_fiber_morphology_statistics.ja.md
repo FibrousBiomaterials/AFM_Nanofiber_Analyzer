@@ -12,7 +12,7 @@ Fiber Morphology Statistics は、バンドルのグループの間で、繊維�
 ## バンドルを登録する
 
 ランチャーから **Fiber Morphology Statistics** を起動します。Image Preprocessor
-（GUI01）の **GUI03で解析** や Thumbnail Viewer（GUI05）の **GUI03で開く** で
+（GUI01）や Thumbnail Viewer（GUI05）の **GUI03で開く** で
 開くと、それぞれのバンドルが最初のグループに登録された状態で始まります。
 
 - **グループ追加** でグループを足し、**グループ削除** で選んだグループを消します。

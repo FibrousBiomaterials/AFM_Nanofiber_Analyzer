@@ -168,7 +168,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - GUI01 opens its results in the other tools. 「GUI02で開く」, 「GUI04で開く」
   and 「GUI06で開く」, above the preview, open the bundle the preview shows in
   Plot Profiler, Fiber Tracker or Bundle Editor. At the head of the file list,
-  「GUI03で解析」 opens Fiber Morphology Statistics with every bundle directly
+  「GUI03で開く」 opens Fiber Morphology Statistics with every bundle directly
   inside the folder registered in its first group; the paths are handed over
   through a list file (`afm_nanofiber_analyzer.plugin_launch.path_list_arguments`), because a
   command line holds a limited number of characters. 「GUI05で開く」 beside it

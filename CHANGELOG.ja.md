@@ -135,7 +135,7 @@ AFM Nanofiber Analyzer の主な変更は、すべてこのファイルに記録
   バンドルについて書き出した CSV はバイト単位では同一でなくなる。
 - GUI01 は解析結果を他のツールで開く。プレビュー上部の「GUI02で開く」「GUI04で開く」
   「GUI06で開く」は、プレビューに表示中のバンドルを Plot Profiler、Fiber Tracker、
-  Bundle Editor のいずれかで開く。ファイル一覧の見出しにある「GUI03で解析」は、フォルダ直下の
+  Bundle Editor のいずれかで開く。ファイル一覧の見出しにある「GUI03で開く」は、フォルダ直下の
   全バンドルを最初のグループに登録した状態で Fiber Morphology Statistics を開く。パスは
   一覧ファイルで渡す（`afm_nanofiber_analyzer.plugin_launch.path_list_arguments`）。コマンドラインに入る
   文字数には上限があるためである。その隣の「GUI05で開く」は、フォルダを Thumbnail Viewer に

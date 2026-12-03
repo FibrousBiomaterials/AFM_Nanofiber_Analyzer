@@ -1283,22 +1283,26 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         )
         self.btn_open_gui05.pack(side="right")
         self.btn_open_gui03 = ttk.Button(
-            list_header, text=_("GUI03で解析"),
+            list_header, text=_("GUI03で開く"),
             command=self.on_open_folder_in_gui03,
         )
         self.btn_open_gui03.pack(side="right", padx=(0, 4))
         no_bundle = _("解析済みのファイルが無いとき、または解析の実行中は押せません。")
         ToolTip(
             self.btn_open_gui03,
-            _("Fiber Morphology Statistics (GUI03) を新しいウインドウで開き、"
-              "このフォルダのバンドルを最初のグループに登録します。") + "\n"
+            _("Fiber Morphology Statistics (GUI03)：ファイバーの高さ・輪郭長・直線度・"
+              "曲率・キンク密度の分布を、ヒストグラム・ECDF・箱ひげ図と統計量で示します。"
+              "グループを追加すると、グループ間で分布を比べられます。") + "\n"
+            + _("新しいウインドウが開き、このフォルダ直下の解析結果 (.b2z) がすべて"
+                "最初のグループに登録されます。") + "\n"
             + no_bundle,
         )
         ToolTip(
             self.btn_open_gui05,
-            _("Thumbnail Viewer (GUI05) を新しいウインドウで開き、"
-              "このフォルダのバンドルをサムネイルで表示します。") + "\n"
-            + no_bundle,
+            _("Thumbnail Viewer (GUI05)：背景補正画像をサムネイルで並べて見比べます。"
+              "一覧は A4 のシートとして PNG / PDF に保存できます。") + "\n"
+            + _("新しいウインドウが開き、このフォルダ直下の解析結果がすべて並びます。")
+            + "\n" + no_bundle,
         )
 
         # Inner frame hosts the spreadsheet-style file table.
@@ -2264,20 +2268,42 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             command=lambda: self._open_shown_bundle_in(EDITOR_MODULE))
         self.btn_open_gui06.pack(side="left", padx=4)
         not_shown = _("プレビューに画像が表示されていないとき、または解析の実行中は押せません。")
+        opens_shown = _("表示中の解析結果 (.b2z) が新しいウインドウで開きます。")
         ToolTip(
             self.btn_open_gui02,
-            _("表示中の解析結果 (.b2z) を Plot Profiler (GUI02) で新しいウインドウに開きます。")
-            + "\n" + not_shown,
+            _("Plot Profiler (GUI02)：ヒートマップ上を右クリックして点を打つと、各点を"
+              "結ぶ線分に沿った高さプロファイルを描きます。プロファイルは CSV に、図は"
+              "画像として保存できます。")
+            + "\n" + opens_shown + "\n" + not_shown,
         )
+        # The column names are the fixed English headings of GUI04's fiber
+        # table, so they stay untranslated and match what the user sees there.
         ToolTip(
             self.btn_open_gui04,
-            _("表示中の解析結果 (.b2z) を Fiber Tracker (GUI04) で新しいウインドウに開きます。")
-            + "\n" + not_shown,
+            _("Fiber Tracker (GUI04)：ファイバーを 1 本ずつ、一覧と画像で対応させて"
+              "表示します。一覧には、輪郭長 ({length})、高さの中央値・最大値・p90 "
+              "({median}, {max}, {p90})、直線度 ({straightness})、曲率 ({curvature})、"
+              "端点数 ({ep})、キンク数 ({kinks})、キンク密度 ({density})、未判定の折れの数 "
+              "({unjudged})、見かけの幅 W ({width})、中心線の位置を高さの断面から"
+              "決められた点の割合 ({reliable}) が並びます。「{detail}」では、ファイバーの"
+              "拡大像と、中心線に沿った高さプロファイル（キンクの位置付き）を確認"
+              "できます。分断された断片の連結や除外ができ、一覧は CSV に保存できます。"
+              ).format(length="length", median="median", max="max", p90="p90",
+                       straightness="straightness", curvature="curvature",
+                       ep="EP count", kinks="Kink count", density="kink density",
+                       unjudged="unjudged", width="W", reliable="reliable",
+                       detail=_("個別表示"))
+            + "\n" + opens_shown + "\n" + not_shown,
         )
         ToolTip(
             self.btn_open_gui06,
-            _("表示中の解析結果 (.b2z) を Bundle Editor (GUI06) で新しいウインドウに開きます。")
-            + "\n" + not_shown,
+            _("Bundle Editor (GUI06)：元データ・背景補正画像・リッジマスク・二値化画像・"
+              "細線化画像・中心線・キンクをレイヤーとして重ねて表示します。リッジマスクと"
+              "二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正でき、キンクは"
+              "追加・消去・移動できます。修正したレイヤーを入力にして各段階を再実行でき、"
+              "結果は別名のバンドルとして保存します。解析で書き出したバンドルは上書き"
+              "しません。")
+            + "\n" + opens_shown + "\n" + not_shown,
         )
 
     def _build_font_size_window(self) -> None:

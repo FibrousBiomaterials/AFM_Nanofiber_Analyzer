@@ -150,9 +150,13 @@ class App(tk.Tk, LogMixin):
                                          state="disabled")
         self.btn_open_gui01.pack(side=tk.LEFT, padx=(6, 0))
         ToolTip(self.btn_open_gui01, _(
-            "Image Preprocessor (GUI01) を新しいウインドウで開き、"
-            "このフォルダのファイルを一覧に並べます。\n"
-            "フォルダを選んでいないとき、または変換の実行中は押せません。"))
+            "Image Preprocessor (GUI01)：AFM 画像に背景補正・二値化・細線化・"
+            "キンク検出を行い、解析結果のファイル (.b2z) を作ります。\n"
+            "新しいウインドウが開き、このフォルダの .txt と .gwy（変換したファイルを"
+            "含む）が一覧に並びます。解析は GUI01 の「{analyze}」「{analyze_all}」で"
+            "始めます。\n"
+            "フォルダを選んでいないとき、または変換の実行中は押せません。"
+        ).format(analyze=_("解析"), analyze_all=_("全て解析")))
 
         ttk.Label(
             self,

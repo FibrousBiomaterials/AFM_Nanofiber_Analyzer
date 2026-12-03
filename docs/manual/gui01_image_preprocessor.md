@@ -157,7 +157,7 @@ default).
 | Button | Opens |
 |---|---|
 | **Open in GUI02**, **Open in GUI04**, **Open in GUI06** | The bundle shown in the preview, in Plot Profiler, Fiber Tracker or Bundle Editor. |
-| **Analyze in GUI03** | Fiber Morphology Statistics, with every bundle in the folder registered in its first group. |
+| **Open in GUI03** | Fiber Morphology Statistics, with every bundle in the folder registered in its first group. |
 | **Open in GUI05** | Thumbnail Viewer, with every bundle in the folder. |
 | **Open Output Folder** | The folder in the file manager. |
 
@@ -220,7 +220,7 @@ synthetic fibers, is in §4.15–§4.17 of the evaluation document.
 The results open in the measuring tools without choosing the files again.
 "Open in GUI02", "Open in GUI04" and "Open in GUI06", above the preview, open
 the bundle the preview shows in Plot Profiler, Fiber Tracker or Bundle Editor.
-At the head of the file list, "Analyze in GUI03" opens Fiber Morphology
+At the head of the file list, "Open in GUI03" opens Fiber Morphology
 Statistics with every bundle directly inside the folder registered in its first
 group, where bundles to compare with are added, and "Open in GUI05" shows those
 bundles in Thumbnail Viewer. Each

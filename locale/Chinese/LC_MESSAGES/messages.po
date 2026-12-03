@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 16:06+0900\n"
+"POT-Creation-Date: 2026-12-03 12:36+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh\n"
@@ -26,10 +26,10 @@ msgstr "无日志"
 msgid "保存するログがありません。"
 msgstr "没有可保存的日志。"
 
-#: afm_nanofiber_analyzer/ui_tools.py:414 guis/GUI00_Format_Converter.py:195
-#: guis/GUI01_Image_Preprocessor.py:1616
+#: afm_nanofiber_analyzer/ui_tools.py:414 guis/GUI00_Format_Converter.py:199
+#: guis/GUI01_Image_Preprocessor.py:1620
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2387
-#: guis/GUI04_Tracking_fiber.py:1869 guis/GUI05_Thumbnail_Viewer.py:1609
+#: guis/GUI04_Tracking_fiber.py:1869 guis/GUI05_Thumbnail_Viewer.py:1629
 #: guis/GUI06_Bundle_Editor.py:1357
 msgid "ログを保存"
 msgstr "保存日志"
@@ -78,8 +78,8 @@ msgid "CSVで保存"
 msgstr "保存为 CSV"
 
 #: afm_nanofiber_analyzer/ui_tools.py:984
-#: afm_nanofiber_analyzer/ui_tools.py:2518 guis/GUI05_Thumbnail_Viewer.py:2046
-#: guis/GUI05_Thumbnail_Viewer.py:2903 guis/GUI06_Bundle_Editor.py:3475
+#: afm_nanofiber_analyzer/ui_tools.py:2518 guis/GUI05_Thumbnail_Viewer.py:2066
+#: guis/GUI05_Thumbnail_Viewer.py:2923 guis/GUI06_Bundle_Editor.py:3475
 #: guis/GUI06_Bundle_Editor.py:3503
 msgid "保存エラー"
 msgstr "保存错误"
@@ -104,18 +104,18 @@ msgid "パラメータを変更しました。Enter キーで確定するとグ�
 msgstr "参数已更改。按 Enter 键确认后会反映到图表中。"
 
 #: afm_nanofiber_analyzer/ui_tools.py:1159
-#: guis/GUI01_Image_Preprocessor.py:2334
+#: guis/GUI01_Image_Preprocessor.py:2360
 msgid "Enter キーで確定します"
 msgstr "按 Enter 键确认"
 
 #: afm_nanofiber_analyzer/ui_tools.py:1345
 #: afm_nanofiber_analyzer/ui_tools.py:1355
-#: guis/GUI01_Image_Preprocessor.py:2469 guis/GUI01_Image_Preprocessor.py:2473
-#: guis/GUI01_Image_Preprocessor.py:3339 guis/GUI01_Image_Preprocessor.py:3503
-#: guis/GUI01_Image_Preprocessor.py:3519 guis/GUI01_Image_Preprocessor.py:3536
-#: guis/GUI01_Image_Preprocessor.py:5080 guis/GUI01_Image_Preprocessor.py:5085
-#: guis/GUI01_Image_Preprocessor.py:5189 guis/GUI01_Image_Preprocessor.py:5238
-#: guis/GUI01_Image_Preprocessor.py:5258 guis/GUI02_PlotProfiler.py:1208
+#: guis/GUI01_Image_Preprocessor.py:2495 guis/GUI01_Image_Preprocessor.py:2499
+#: guis/GUI01_Image_Preprocessor.py:3365 guis/GUI01_Image_Preprocessor.py:3529
+#: guis/GUI01_Image_Preprocessor.py:3545 guis/GUI01_Image_Preprocessor.py:3562
+#: guis/GUI01_Image_Preprocessor.py:5106 guis/GUI01_Image_Preprocessor.py:5111
+#: guis/GUI01_Image_Preprocessor.py:5215 guis/GUI01_Image_Preprocessor.py:5264
+#: guis/GUI01_Image_Preprocessor.py:5284 guis/GUI02_PlotProfiler.py:1208
 #: guis/GUI02_PlotProfiler.py:1212 guis/GUI02_PlotProfiler.py:1580
 #: guis/GUI02_PlotProfiler.py:1594 guis/GUI02_PlotProfiler.py:1829
 #: guis/GUI02_PlotProfiler.py:2317 guis/GUI02_PlotProfiler.py:2336
@@ -128,17 +128,17 @@ msgstr "按 Enter 键确认"
 #: guis/GUI04_Tracking_fiber.py:2370 guis/GUI04_Tracking_fiber.py:2386
 #: guis/GUI04_Tracking_fiber.py:6933 guis/GUI04_Tracking_fiber.py:6936
 #: guis/GUI04_Tracking_fiber.py:6940 guis/GUI04_Tracking_fiber.py:6975
-#: guis/GUI04_Tracking_fiber.py:6978 guis/GUI05_Thumbnail_Viewer.py:2711
-#: guis/GUI05_Thumbnail_Viewer.py:2726 guis/GUI06_Bundle_Editor.py:4335
+#: guis/GUI04_Tracking_fiber.py:6978 guis/GUI05_Thumbnail_Viewer.py:2731
+#: guis/GUI05_Thumbnail_Viewer.py:2746 guis/GUI06_Bundle_Editor.py:4335
 #: guis/GUI06_Bundle_Editor.py:4365 guis/GUI06_Bundle_Editor.py:4372
 #: tests/test_gui02_profile_state.py:486
 msgid "エラー"
 msgstr "错误"
 
 #: afm_nanofiber_analyzer/ui_tools.py:1345
-#: guis/GUI01_Image_Preprocessor.py:2469 guis/GUI02_PlotProfiler.py:1208
+#: guis/GUI01_Image_Preprocessor.py:2495 guis/GUI02_PlotProfiler.py:1208
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4258
-#: guis/GUI04_Tracking_fiber.py:2050 guis/GUI05_Thumbnail_Viewer.py:2711
+#: guis/GUI04_Tracking_fiber.py:2050 guis/GUI05_Thumbnail_Viewer.py:2731
 msgid "数値を入力してください"
 msgstr "请输入数值"
 
@@ -160,7 +160,7 @@ msgstr ""
 msgid "図を保存"
 msgstr "保存图表"
 
-#: afm_nanofiber_analyzer/ui_tools.py:2519 guis/GUI05_Thumbnail_Viewer.py:2046
+#: afm_nanofiber_analyzer/ui_tools.py:2519 guis/GUI05_Thumbnail_Viewer.py:2066
 #, python-brace-format
 msgid ""
 "保存に失敗しました:\n"
@@ -169,7 +169,7 @@ msgstr ""
 "图表保存失败:\n"
 "{e}"
 
-#: afm_nanofiber_analyzer/ui_tools.py:2522 guis/GUI05_Thumbnail_Viewer.py:2034
+#: afm_nanofiber_analyzer/ui_tools.py:2522 guis/GUI05_Thumbnail_Viewer.py:2054
 #: guis/GUI06_Bundle_Editor.py:3507 guis/GUI06_Bundle_Editor.py:3508
 #, python-brace-format
 msgid "保存: {path}"
@@ -200,79 +200,92 @@ msgid "GUI01で開く"
 msgstr "在 GUI01 中打开"
 
 #: guis/GUI00_Format_Converter.py:153
+#, python-brace-format
 msgid ""
-"Image Preprocessor (GUI01) を新しいウインドウで開き、このフォルダのファイルを一覧に並べます。\n"
+"Image Preprocessor (GUI01)：AFM 画像に背景補正・二値化・細線化・キンク検出を行い、解析結果のファイル (.b2z) "
+"を作ります。\n"
+"新しいウインドウが開き、このフォルダの .txt と .gwy（変換したファイルを含む）が一覧に並びます。解析は GUI01 "
+"の「{analyze}」「{analyze_all}」で始めます。\n"
 "フォルダを選んでいないとき、または変換の実行中は押せません。"
 msgstr ""
-"在新窗口中打开 Image Preprocessor (GUI01)，并列出此文件夹中的文件。\n"
+"Image Preprocessor (GUI01)：对 AFM 图像进行背景校正、二值化、细线化和扭结检测，生成分析结果文件 (.b2z)。\n"
+"将打开新窗口，列表中列出此文件夹中的 .txt 和 .gwy 文件（包括转换后的文件）。在 GUI01 中用“{analyze}”或“{analyze_all}”开始分析。\n"
 "未选择文件夹或正在转换时不可用。"
 
-#: guis/GUI00_Format_Converter.py:160
+#: guis/GUI00_Format_Converter.py:159 guis/GUI01_Image_Preprocessor.py:1229
+msgid "解析"
+msgstr "解析"
+
+#: guis/GUI00_Format_Converter.py:159 guis/GUI01_Image_Preprocessor.py:1226
+msgid "全て解析"
+msgstr "全部解析"
+
+#: guis/GUI00_Format_Converter.py:164
 #, python-brace-format
 msgid "変換対象: {skipped} 以外の拡張子のファイル。出力: 同じフォルダの <元のファイル名>{suffix}.gwy（既にあれば変換しない）。"
 msgstr "转换对象：扩展名不是 {skipped} 的文件。输出：同一文件夹中的 <原文件名>{suffix}.gwy（已存在时不再转换）。"
 
-#: guis/GUI00_Format_Converter.py:173
+#: guis/GUI00_Format_Converter.py:177
 msgid "ファイル"
 msgstr "文件"
 
-#: guis/GUI00_Format_Converter.py:174 guis/GUI01_Image_Preprocessor.py:1338
+#: guis/GUI00_Format_Converter.py:178 guis/GUI01_Image_Preprocessor.py:1342
 msgid "状態"
 msgstr "状态"
 
-#: guis/GUI00_Format_Converter.py:175
+#: guis/GUI00_Format_Converter.py:179
 msgid "読み込んだ Gwyddion モジュール"
 msgstr "读取所用的 Gwyddion 模块"
 
-#: guis/GUI00_Format_Converter.py:176
+#: guis/GUI00_Format_Converter.py:180
 msgid "詳細"
 msgstr "详情"
 
-#: guis/GUI00_Format_Converter.py:191 guis/GUI05_Thumbnail_Viewer.py:1605
+#: guis/GUI00_Format_Converter.py:195 guis/GUI05_Thumbnail_Viewer.py:1625
 #: guis/GUI06_Bundle_Editor.py:1353
 msgid "ログ"
 msgstr "日志"
 
-#: guis/GUI00_Format_Converter.py:209
+#: guis/GUI00_Format_Converter.py:213
 msgid "未変換"
 msgstr "未转换"
 
-#: guis/GUI00_Format_Converter.py:210
+#: guis/GUI00_Format_Converter.py:214
 msgid "変換しました"
 msgstr "已转换"
 
-#: guis/GUI00_Format_Converter.py:211
+#: guis/GUI00_Format_Converter.py:215
 msgid "変換済み（.gwy あり）"
 msgstr "已转换过（存在 .gwy）"
 
-#: guis/GUI00_Format_Converter.py:212
+#: guis/GUI00_Format_Converter.py:216
 msgid "変換できませんでした"
 msgstr "无法转换"
 
-#: guis/GUI00_Format_Converter.py:238
+#: guis/GUI00_Format_Converter.py:242
 msgid "変換するファイルを含むフォルダを選択"
 msgstr "选择包含待转换文件的文件夹"
 
-#: guis/GUI00_Format_Converter.py:244
+#: guis/GUI00_Format_Converter.py:248
 #, python-brace-format
 msgid "フォルダを読み込めませんでした: {error}"
 msgstr "无法读取文件夹: {error}"
 
-#: guis/GUI00_Format_Converter.py:261
+#: guis/GUI00_Format_Converter.py:265
 #, python-brace-format
 msgid "フォルダ選択: {folder}"
 msgstr "已选择文件夹: {folder}"
 
-#: guis/GUI00_Format_Converter.py:262
+#: guis/GUI00_Format_Converter.py:266
 #, python-brace-format
 msgid "変換対象 {n} 件（うち .gwy が既にあるもの {n_exists} 件）"
 msgstr "待转换 {n} 个（其中已有 .gwy 的 {n_exists} 个）"
 
-#: guis/GUI00_Format_Converter.py:278
+#: guis/GUI00_Format_Converter.py:282
 msgid "変換プログラムが見つかりません"
 msgstr "未找到转换程序"
 
-#: guis/GUI00_Format_Converter.py:280
+#: guis/GUI00_Format_Converter.py:284
 #, python-brace-format
 msgid ""
 "Gwyddion の変換プログラム gwyconvert が見つかりません。\n"
@@ -283,31 +296,31 @@ msgstr ""
 "请用以下命令安装后再试一次。\n"
 "{command}"
 
-#: guis/GUI00_Format_Converter.py:289
+#: guis/GUI00_Format_Converter.py:293
 #, python-brace-format
 msgid "変換を開始します（{n} 件）。"
 msgstr "开始转换（{n} 个）。"
 
-#: guis/GUI00_Format_Converter.py:327
+#: guis/GUI00_Format_Converter.py:331
 #, python-brace-format
 msgid "{name}: 変換できませんでした ({reason})"
 msgstr "{name}: 无法转换（{reason}）"
 
-#: guis/GUI00_Format_Converter.py:333
+#: guis/GUI00_Format_Converter.py:337
 #, python-brace-format
 msgid "完了: 変換 {converted} 件、変換済みのため省略 {exists} 件、変換できず {failed} 件"
 msgstr "完成：转换 {converted} 个，已转换而跳过 {exists} 个，无法转换 {failed} 个"
 
-#: guis/GUI00_Format_Converter.py:340
+#: guis/GUI00_Format_Converter.py:344
 msgid "Image Preprocessor でこのフォルダを選ぶと、変換した .gwy ファイルを解析できます。"
 msgstr "在 Image Preprocessor 中选择此文件夹，即可分析转换后的 .gwy 文件。"
 
-#: guis/GUI00_Format_Converter.py:363
+#: guis/GUI00_Format_Converter.py:367
 #, python-brace-format
 msgid "起動に失敗しました: {error}"
 msgstr "启动失败: {error}"
 
-#: guis/GUI00_Format_Converter.py:365
+#: guis/GUI00_Format_Converter.py:369
 #, python-brace-format
 msgid "フォルダを GUI01 で開きます: {folder}"
 msgstr "正在用 GUI01 打开文件夹：{folder}"
@@ -436,9 +449,9 @@ msgstr "启动时配置文件包含未使用的键（已忽略）: %s"
 msgid "起動時設定ファイルの読み込みに失敗しました（デフォルトにフォールバック）: %s"
 msgstr "读取启动时配置文件失败（回退至默认设置）: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:1158 guis/GUI01_Image_Preprocessor.py:2197
-#: guis/GUI01_Image_Preprocessor.py:2206 guis/GUI01_Image_Preprocessor.py:5439
-#: guis/GUI01_Image_Preprocessor.py:5448
+#: guis/GUI01_Image_Preprocessor.py:1158 guis/GUI01_Image_Preprocessor.py:2201
+#: guis/GUI01_Image_Preprocessor.py:2210 guis/GUI01_Image_Preprocessor.py:5465
+#: guis/GUI01_Image_Preprocessor.py:5474
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2890
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4374
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6477
@@ -456,19 +469,11 @@ msgstr "选择文件夹"
 msgid "解析済みを上書き"
 msgstr "覆盖已解析文件"
 
-#: guis/GUI01_Image_Preprocessor.py:1226
-msgid "全て解析"
-msgstr "全部解析"
-
-#: guis/GUI01_Image_Preprocessor.py:1229
-msgid "解析"
-msgstr "解析"
-
 #: guis/GUI01_Image_Preprocessor.py:1232
 msgid "停止"
 msgstr "停止"
 
-#: guis/GUI01_Image_Preprocessor.py:1238 guis/GUI01_Image_Preprocessor.py:4494
+#: guis/GUI01_Image_Preprocessor.py:1238 guis/GUI01_Image_Preprocessor.py:4520
 msgid "設定"
 msgstr "设置"
 
@@ -488,211 +493,224 @@ msgstr "可直接在 X / Y 单元格中输入，或从 Excel 粘贴"
 msgid "GUI05で開く"
 msgstr "在 GUI05 中打开"
 
-#: guis/GUI01_Image_Preprocessor.py:1286
-msgid "GUI03で解析"
-msgstr "用 GUI03 分析"
+#: guis/GUI01_Image_Preprocessor.py:1286 guis/GUI05_Thumbnail_Viewer.py:1545
+msgid "GUI03で開く"
+msgstr "在 GUI03 中打开"
 
 #: guis/GUI01_Image_Preprocessor.py:1290
 msgid "解析済みのファイルが無いとき、または解析の実行中は押せません。"
 msgstr "没有已分析的文件或正在分析时不可用。"
 
-#: guis/GUI01_Image_Preprocessor.py:1293
+#: guis/GUI01_Image_Preprocessor.py:1293 guis/GUI05_Thumbnail_Viewer.py:1549
 msgid ""
-"Fiber Morphology Statistics (GUI03) "
-"を新しいウインドウで開き、このフォルダのバンドルを最初のグループに登録します。"
-msgstr "在新窗口中打开 Fiber Morphology Statistics (GUI03)，并将此文件夹中的包文件登记到第一个组。"
+"Fiber Morphology Statistics "
+"(GUI03)：ファイバーの高さ・輪郭長・直線度・曲率・キンク密度の分布を、ヒストグラム・ECDF・箱ひげ図と統計量で示します。グループを追加すると、グループ間で分布を比べられます。"
+msgstr ""
+"Fiber Morphology Statistics "
+"(GUI03)：以直方图、ECDF 或箱线图及统计量显示纤维的高度、轮廓长度、直线度、曲率或扭结密度的分布。添加组后，可在组之间比较分布。"
 
-#: guis/GUI01_Image_Preprocessor.py:1299
-msgid "Thumbnail Viewer (GUI05) を新しいウインドウで開き、このフォルダのバンドルをサムネイルで表示します。"
-msgstr "在新窗口中打开 Thumbnail Viewer (GUI05)，并以缩略图显示此文件夹中的包文件。"
+#: guis/GUI01_Image_Preprocessor.py:1296
+msgid "新しいウインドウが開き、このフォルダ直下の解析結果 (.b2z) がすべて最初のグループに登録されます。"
+msgstr "将打开新窗口，此文件夹下的全部分析结果 (.b2z) 都登记到第一个组中。"
 
-#: guis/GUI01_Image_Preprocessor.py:1321 guis/GUI05_Thumbnail_Viewer.py:2974
+#: guis/GUI01_Image_Preprocessor.py:1302
+msgid ""
+"Thumbnail Viewer (GUI05)：背景補正画像をサムネイルで並べて見比べます。一覧は A4 のシートとして PNG / PDF "
+"に保存できます。"
+msgstr ""
+"Thumbnail Viewer (GUI05)：将背景校正图像以缩略图排列比较。列表可作为 A4 总览页保存为 PNG / PDF。"
+
+#: guis/GUI01_Image_Preprocessor.py:1304
+msgid "新しいウインドウが開き、このフォルダ直下の解析結果がすべて並びます。"
+msgstr "将打开新窗口，并排列此文件夹下的全部分析结果。"
+
+#: guis/GUI01_Image_Preprocessor.py:1325 guis/GUI05_Thumbnail_Viewer.py:2994
 msgid "ファイル名"
 msgstr "文件名"
 
-#: guis/GUI01_Image_Preprocessor.py:1336
+#: guis/GUI01_Image_Preprocessor.py:1340
 msgid "縞ノイズ率"
 msgstr "条纹噪声率"
 
-#: guis/GUI01_Image_Preprocessor.py:1337
+#: guis/GUI01_Image_Preprocessor.py:1341
 msgid "走査線範囲"
 msgstr "扫描线范围"
 
-#: guis/GUI01_Image_Preprocessor.py:1339
+#: guis/GUI01_Image_Preprocessor.py:1343
 msgid "処理時間"
 msgstr "处理时间"
 
-#: guis/GUI01_Image_Preprocessor.py:1400
+#: guis/GUI01_Image_Preprocessor.py:1404
 msgid "セルを編集"
 msgstr "编辑单元格"
 
-#: guis/GUI01_Image_Preprocessor.py:1401
+#: guis/GUI01_Image_Preprocessor.py:1405
 msgid "コピー"
 msgstr "复制"
 
-#: guis/GUI01_Image_Preprocessor.py:1402
+#: guis/GUI01_Image_Preprocessor.py:1406
 msgid "貼り付け"
 msgstr "粘贴"
 
-#: guis/GUI01_Image_Preprocessor.py:1403 guis/GUI05_Thumbnail_Viewer.py:1390
+#: guis/GUI01_Image_Preprocessor.py:1407 guis/GUI05_Thumbnail_Viewer.py:1390
 msgid "削除"
 msgstr "删除"
 
-#: guis/GUI01_Image_Preprocessor.py:1404 guis/GUI04_Tracking_fiber.py:1413
+#: guis/GUI01_Image_Preprocessor.py:1408 guis/GUI04_Tracking_fiber.py:1413
 #: guis/GUI06_Bundle_Editor.py:1337
 msgid "元に戻す"
 msgstr "撤销"
 
-#: guis/GUI01_Image_Preprocessor.py:1502 guis/GUI02_PlotProfiler.py:736
+#: guis/GUI01_Image_Preprocessor.py:1506 guis/GUI02_PlotProfiler.py:736
 #: guis/GUI04_Tracking_fiber.py:1240
 msgid "AFM 画像の X（幅）方向の実寸"
 msgstr "AFM 图像 X（宽度）方向的实际尺寸"
 
-#: guis/GUI01_Image_Preprocessor.py:1503
+#: guis/GUI01_Image_Preprocessor.py:1507
 msgid "プレビューの軸目盛と、ファイルへ適用したときの長さ計測の基準に使われる。"
 msgstr "用于预览的坐标轴刻度，并在应用到文件后作为长度测量的基准。"
 
-#: guis/GUI01_Image_Preprocessor.py:1525 guis/GUI02_PlotProfiler.py:758
+#: guis/GUI01_Image_Preprocessor.py:1529 guis/GUI02_PlotProfiler.py:758
 #: guis/GUI04_Tracking_fiber.py:1262
 msgid "AFM 画像の Y（高さ）方向の実寸"
 msgstr "AFM 图像 Y（高度）方向的实际尺寸"
 
-#: guis/GUI01_Image_Preprocessor.py:1526 guis/GUI02_PlotProfiler.py:759
+#: guis/GUI01_Image_Preprocessor.py:1530 guis/GUI02_PlotProfiler.py:759
 #: guis/GUI04_Tracking_fiber.py:1263
 msgid "空欄なら X（幅）と同じ（正方スキャン）。"
 msgstr "留空则与 X（宽度）相同（正方扫描）。"
 
-#: guis/GUI01_Image_Preprocessor.py:1564
+#: guis/GUI01_Image_Preprocessor.py:1568
 msgid "選択ファイルに適用"
 msgstr "应用到所选文件"
 
-#: guis/GUI01_Image_Preprocessor.py:1569
+#: guis/GUI01_Image_Preprocessor.py:1573
 msgid "全ファイルに適用"
 msgstr "应用到全部文件"
 
-#: guis/GUI01_Image_Preprocessor.py:1574
+#: guis/GUI01_Image_Preprocessor.py:1578
 msgid "スケール表(CSV)読込"
 msgstr "载入比例表(CSV)"
 
-#: guis/GUI01_Image_Preprocessor.py:1579
+#: guis/GUI01_Image_Preprocessor.py:1583
 msgid "縞ノイズで分割"
 msgstr "按条纹噪声分割"
 
-#: guis/GUI01_Image_Preprocessor.py:1584
+#: guis/GUI01_Image_Preprocessor.py:1588
 msgid "分割を解除"
 msgstr "取消分割"
 
-#: guis/GUI01_Image_Preprocessor.py:1590
+#: guis/GUI01_Image_Preprocessor.py:1594
 msgid "分割した項目を画像全体の 1 項目へ戻します。"
 msgstr "将分割后的项目合并回整幅图像的单个项目。"
 
-#: guis/GUI01_Image_Preprocessor.py:1591
+#: guis/GUI01_Image_Preprocessor.py:1595
 msgid "分割時に作成した .b2z を削除するかは実行時に確認します。"
 msgstr "执行时会询问是否删除分割生成的 .b2z 文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:1595
+#: guis/GUI01_Image_Preprocessor.py:1599
 msgid "走査を縞ノイズの無い走査線範囲へ分割し、「走査線範囲」列へ入れます。"
 msgstr "将扫描分割为没有条纹噪声的扫描线范围，并填入“扫描线范围”列。"
 
-#: guis/GUI01_Image_Preprocessor.py:1596
+#: guis/GUI01_Image_Preprocessor.py:1600
 msgid "選択中のファイル、選択が無ければ縞ノイズのある全ファイルが対象です。"
 msgstr "作用于所选文件；若未选择，则作用于所有存在条纹噪声的文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:1600
+#: guis/GUI01_Image_Preprocessor.py:1604
 msgid "スケール入力欄の値を選択ファイルへ適用します。"
 msgstr "将比例输入框的值应用到选中文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:1601
+#: guis/GUI01_Image_Preprocessor.py:1605
 msgid "ヘッダから取得できないファイルにスケールを与えるときに使います。"
 msgstr "用于为头部没有扫描尺寸的文件设置比例。"
 
-#: guis/GUI01_Image_Preprocessor.py:1605
+#: guis/GUI01_Image_Preprocessor.py:1609
 msgid "ファイル名とスケールを対応付けた CSV を読み込みます。"
 msgstr "载入将文件名与比例对应的 CSV。"
 
-#: guis/GUI01_Image_Preprocessor.py:1606
+#: guis/GUI01_Image_Preprocessor.py:1610
 msgid "列: filename, scale_um もしくは scale_x_um, scale_y_um。"
 msgstr "列: filename, scale_um 或 scale_x_um, scale_y_um。"
 
-#: guis/GUI01_Image_Preprocessor.py:1618
+#: guis/GUI01_Image_Preprocessor.py:1622
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2389
 #: guis/GUI04_Tracking_fiber.py:1872
 msgid "ログをクリア"
 msgstr "清除日志"
 
-#: guis/GUI01_Image_Preprocessor.py:1633
+#: guis/GUI01_Image_Preprocessor.py:1637
 msgid "-/- 完了"
 msgstr "-/- 已完成"
 
-#: guis/GUI01_Image_Preprocessor.py:1649 guis/GUI01_Image_Preprocessor.py:3570
+#: guis/GUI01_Image_Preprocessor.py:1653 guis/GUI01_Image_Preprocessor.py:3596
 msgid "-"
 msgstr "-"
 
-#: guis/GUI01_Image_Preprocessor.py:2093 guis/GUI01_Image_Preprocessor.py:2893
+#: guis/GUI01_Image_Preprocessor.py:2097 guis/GUI01_Image_Preprocessor.py:2919
 msgid "欠損: "
 msgstr "缺失: "
 
-#: guis/GUI01_Image_Preprocessor.py:2147 guis/GUI01_Image_Preprocessor.py:5392
+#: guis/GUI01_Image_Preprocessor.py:2151 guis/GUI01_Image_Preprocessor.py:5418
 msgid "タイトル表示"
 msgstr "显示标题"
 
-#: guis/GUI01_Image_Preprocessor.py:2153 guis/GUI01_Image_Preprocessor.py:5393
+#: guis/GUI01_Image_Preprocessor.py:2157 guis/GUI01_Image_Preprocessor.py:5419
 msgid "スケール表示"
 msgstr "显示比例尺"
 
-#: guis/GUI01_Image_Preprocessor.py:2163 guis/GUI01_Image_Preprocessor.py:5396
+#: guis/GUI01_Image_Preprocessor.py:2167 guis/GUI01_Image_Preprocessor.py:5422
 #: guis/GUI04_Tracking_fiber.py:1297
 msgid "軸目盛単位"
 msgstr "坐标轴刻度单位"
 
-#: guis/GUI01_Image_Preprocessor.py:2174 guis/GUI01_Image_Preprocessor.py:5407
+#: guis/GUI01_Image_Preprocessor.py:2178 guis/GUI01_Image_Preprocessor.py:5433
 #: guis/GUI04_Tracking_fiber.py:1830
 msgid "vmin"
 msgstr "vmin"
 
-#: guis/GUI01_Image_Preprocessor.py:2183 guis/GUI01_Image_Preprocessor.py:5416
+#: guis/GUI01_Image_Preprocessor.py:2187 guis/GUI01_Image_Preprocessor.py:5442
 #: guis/GUI04_Tracking_fiber.py:1838
 msgid "vmax"
 msgstr "vmax"
 
-#: guis/GUI01_Image_Preprocessor.py:2193 guis/GUI01_Image_Preprocessor.py:5433
+#: guis/GUI01_Image_Preprocessor.py:2197 guis/GUI01_Image_Preprocessor.py:5459
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2904
 msgid "重ね表示"
 msgstr "叠加显示"
 
-#: guis/GUI01_Image_Preprocessor.py:2205 guis/GUI01_Image_Preprocessor.py:5447
+#: guis/GUI01_Image_Preprocessor.py:2209 guis/GUI01_Image_Preprocessor.py:5473
 msgid "Skeletonized 画像に重ねる特徴点の種類を選択します。"
 msgstr "选择要叠加到骨架化图像上的特征点类型。"
 
-#: guis/GUI01_Image_Preprocessor.py:2206
+#: guis/GUI01_Image_Preprocessor.py:2210
 msgid "重ね表示しません"
 msgstr "不叠加显示"
 
-#: guis/GUI01_Image_Preprocessor.py:2207 guis/GUI01_Image_Preprocessor.py:5449
+#: guis/GUI01_Image_Preprocessor.py:2211 guis/GUI01_Image_Preprocessor.py:5475
 msgid "ファイバーの端点（青）"
 msgstr "纤维端点（蓝色）"
 
-#: guis/GUI01_Image_Preprocessor.py:2208 guis/GUI01_Image_Preprocessor.py:5450
+#: guis/GUI01_Image_Preprocessor.py:2212 guis/GUI01_Image_Preprocessor.py:5476
 msgid "ファイバーの分岐点（赤）"
 msgstr "纤维分支点（红色）"
 
-#: guis/GUI01_Image_Preprocessor.py:2209 guis/GUI01_Image_Preprocessor.py:5451
+#: guis/GUI01_Image_Preprocessor.py:2213 guis/GUI01_Image_Preprocessor.py:5477
 msgid "ファイバーのキンク点（シアン）"
 msgstr "纤维扭结点（青色）"
 
-#: guis/GUI01_Image_Preprocessor.py:2210 guis/GUI01_Image_Preprocessor.py:5452
+#: guis/GUI01_Image_Preprocessor.py:2214 guis/GUI01_Image_Preprocessor.py:5478
 msgid "ファイバーの分解点（オレンジ）"
 msgstr "纤维分解点（橙色）"
 
-#: guis/GUI01_Image_Preprocessor.py:2228 guis/GUI05_Thumbnail_Viewer.py:1527
+#: guis/GUI01_Image_Preprocessor.py:2232 guis/GUI05_Thumbnail_Viewer.py:1527
 msgid "フォントサイズ…"
 msgstr "字体大小…"
 
-#: guis/GUI01_Image_Preprocessor.py:2232
+#: guis/GUI01_Image_Preprocessor.py:2236
 msgid "プレビューのタイトル・軸ラベル・軸目盛・凡例のフォントサイズを設定するウインドウを開きます。"
 msgstr "打开用于设置预览的标题、坐标轴标签、刻度和图例字体大小的窗口。"
 
-#: guis/GUI01_Image_Preprocessor.py:2245 guis/GUI01_Image_Preprocessor.py:5515
+#: guis/GUI01_Image_Preprocessor.py:2249 guis/GUI01_Image_Preprocessor.py:5541
 #: guis/GUI02_PlotProfiler.py:282 guis/GUI02_PlotProfiler.py:1014
 #: guis/GUI02_PlotProfiler.py:2521
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2439
@@ -703,54 +721,82 @@ msgstr "打开用于设置预览的标题、坐标轴标签、刻度和图例字
 msgid "画像を保存"
 msgstr "保存图像"
 
-#: guis/GUI01_Image_Preprocessor.py:2249 guis/GUI04_Tracking_fiber.py:1763
+#: guis/GUI01_Image_Preprocessor.py:2253 guis/GUI01_Image_Preprocessor.py:2295
+#: guis/GUI04_Tracking_fiber.py:1763 guis/GUI05_Thumbnail_Viewer.py:1572
 msgid "個別表示"
 msgstr "单独显示"
 
-#: guis/GUI01_Image_Preprocessor.py:2255 guis/GUI05_Thumbnail_Viewer.py:1536
+#: guis/GUI01_Image_Preprocessor.py:2259 guis/GUI05_Thumbnail_Viewer.py:1536
 msgid "GUI02で開く"
 msgstr "在 GUI02 中打开"
 
-#: guis/GUI01_Image_Preprocessor.py:2259 guis/GUI05_Thumbnail_Viewer.py:1549
+#: guis/GUI01_Image_Preprocessor.py:2263 guis/GUI05_Thumbnail_Viewer.py:1554
 msgid "GUI04で開く"
 msgstr "在 GUI04 中打开"
 
-#: guis/GUI01_Image_Preprocessor.py:2263
+#: guis/GUI01_Image_Preprocessor.py:2267
 msgid "GUI06で開く"
 msgstr "在 GUI06 中打开"
 
-#: guis/GUI01_Image_Preprocessor.py:2266
+#: guis/GUI01_Image_Preprocessor.py:2270
 msgid "プレビューに画像が表示されていないとき、または解析の実行中は押せません。"
 msgstr "预览未显示图像或正在分析时不可用。"
 
-#: guis/GUI01_Image_Preprocessor.py:2269
-msgid "表示中の解析結果 (.b2z) を Plot Profiler (GUI02) で新しいウインドウに開きます。"
-msgstr "在新窗口中用 Plot Profiler (GUI02) 打开当前显示的分析结果 (.b2z)。"
+#: guis/GUI01_Image_Preprocessor.py:2271
+msgid "表示中の解析結果 (.b2z) が新しいウインドウで開きます。"
+msgstr "当前显示的分析结果 (.b2z) 将在新窗口中打开。"
 
-#: guis/GUI01_Image_Preprocessor.py:2274
-msgid "表示中の解析結果 (.b2z) を Fiber Tracker (GUI04) で新しいウインドウに開きます。"
-msgstr "在新窗口中用 Fiber Tracker (GUI04) 打开当前显示的分析结果 (.b2z)。"
+#: guis/GUI01_Image_Preprocessor.py:2274 guis/GUI05_Thumbnail_Viewer.py:1541
+msgid ""
+"Plot Profiler "
+"(GUI02)：ヒートマップ上を右クリックして点を打つと、各点を結ぶ線分に沿った高さプロファイルを描きます。プロファイルは CSV "
+"に、図は画像として保存できます。"
+msgstr ""
+"Plot Profiler "
+"(GUI02)：在热图上右键点击打点后，绘制沿连接各点的线段的高度剖面。剖面可保存为 CSV，图可保存为图像。"
 
-#: guis/GUI01_Image_Preprocessor.py:2279
-msgid "表示中の解析結果 (.b2z) を Bundle Editor (GUI06) で新しいウインドウに開きます。"
-msgstr "在新窗口中用 Bundle Editor (GUI06) 打开当前显示的分析结果 (.b2z)。"
+#: guis/GUI01_Image_Preprocessor.py:2283 guis/GUI05_Thumbnail_Viewer.py:1560
+#, python-brace-format
+msgid ""
+"Fiber Tracker (GUI04)：ファイバーを 1 本ずつ、一覧と画像で対応させて表示します。一覧には、輪郭長 "
+"({length})、高さの中央値・最大値・p90 ({median}, {max}, {p90})、直線度 "
+"({straightness})、曲率 ({curvature})、端点数 ({ep})、キンク数 ({kinks})、キンク密度 "
+"({density})、未判定の折れの数 ({unjudged})、見かけの幅 W "
+"({width})、中心線の位置を高さの断面から決められた点の割合 ({reliable}) "
+"が並びます。「{detail}」では、ファイバーの拡大像と、中心線に沿った高さプロファイル（キンクの位置付き）を確認できます。分断された断片の連結や除外ができ、一覧は"
+" CSV に保存できます。"
+msgstr ""
+"Fiber Tracker (GUI04)：逐根显示纤维，列表与图像相互对应。列表中列出轮廓长度 ({length})、高度的中位数、最大值和 p90 "
+"({median}, {max}, {p90})、直线度 ({straightness})、曲率 ({curvature})、端点数 "
+"({ep})、扭结数 ({kinks})、扭结密度 ({density})、未判定的弯折数 ({unjudged})、表观宽度 W "
+"({width})，以及中心线中能由高度截面确定位置的点所占比例 "
+"({reliable})。在“{detail}”中可查看纤维的放大图像，以及沿中心线的高度剖面（标出扭结位置）。可以连结或排除被分断的片段，列表可保存为"
+" CSV。"
 
-#: guis/GUI01_Image_Preprocessor.py:2303 guis/GUI05_Thumbnail_Viewer.py:2968
+#: guis/GUI01_Image_Preprocessor.py:2300
+msgid ""
+"Bundle Editor "
+"(GUI06)：元データ・背景補正画像・リッジマスク・二値化画像・細線化画像・中心線・キンクをレイヤーとして重ねて表示します。リッジマスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正でき、キンクは追加・消去・移動できます。修正したレイヤーを入力にして各段階を再実行でき、結果は別名のバンドルとして保存します。解析で書き出したバンドルは上書きしません。"
+msgstr ""
+"Bundle Editor "
+"(GUI06)：将原始数据、背景校正图像、脊线掩膜、二值化图像、细线化图像、中心线和扭结作为图层叠加显示。脊线掩膜和二值化图像可用铅笔和橡皮擦修正，细线化图像可用橡皮擦修正，扭结可以添加、删除和移动。可以以修正后的图层为输入重新执行各阶段，结果另存为另一个名称的捆绑包。不会覆盖分析时写出的捆绑包。"
+
+#: guis/GUI01_Image_Preprocessor.py:2329 guis/GUI05_Thumbnail_Viewer.py:2988
 msgid "フォントサイズ"
 msgstr "字体大小"
 
-#: guis/GUI01_Image_Preprocessor.py:2316
+#: guis/GUI01_Image_Preprocessor.py:2342
 msgid "タイトル"
 msgstr "标题"
 
-#: guis/GUI01_Image_Preprocessor.py:2317 guis/GUI01_Image_Preprocessor.py:5485
+#: guis/GUI01_Image_Preprocessor.py:2343 guis/GUI01_Image_Preprocessor.py:5511
 #: guis/GUI02_PlotProfiler.py:902
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2967
 #: guis/GUI04_Tracking_fiber.py:1786
 msgid "軸ラベル"
 msgstr "坐标轴标签"
 
-#: guis/GUI01_Image_Preprocessor.py:2318 guis/GUI01_Image_Preprocessor.py:5495
+#: guis/GUI01_Image_Preprocessor.py:2344 guis/GUI01_Image_Preprocessor.py:5521
 #: guis/GUI02_PlotProfiler.py:914
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2976
 #: guis/GUI04_Tracking_fiber.py:1795 guis/GUI04_Tracking_fiber.py:6686
@@ -758,125 +804,125 @@ msgstr "坐标轴标签"
 msgid "軸目盛"
 msgstr "坐标轴刻度"
 
-#: guis/GUI01_Image_Preprocessor.py:2319 guis/GUI01_Image_Preprocessor.py:5505
+#: guis/GUI01_Image_Preprocessor.py:2345 guis/GUI01_Image_Preprocessor.py:5531
 #: guis/GUI04_Tracking_fiber.py:6828
 msgid "凡例"
 msgstr "图例"
 
-#: guis/GUI01_Image_Preprocessor.py:2337 guis/GUI04_Tracking_fiber.py:7499
+#: guis/GUI01_Image_Preprocessor.py:2363 guis/GUI04_Tracking_fiber.py:7499
 #: guis/GUI04_Tracking_fiber.py:7664 guis/GUI04_Tracking_fiber.py:7788
 #: guis/GUI04_Tracking_fiber.py:7973 guis/GUI04_Tracking_fiber.py:8088
-#: guis/GUI05_Thumbnail_Viewer.py:2999
+#: guis/GUI05_Thumbnail_Viewer.py:3019
 msgid "閉じる"
 msgstr "关闭"
 
-#: guis/GUI01_Image_Preprocessor.py:2393 guis/GUI01_Image_Preprocessor.py:5564
+#: guis/GUI01_Image_Preprocessor.py:2419 guis/GUI01_Image_Preprocessor.py:5590
 msgid "vmin は vmax 以下にしてください"
 msgstr "vmin 必须小于或等于 vmax"
 
-#: guis/GUI01_Image_Preprocessor.py:2417 guis/GUI01_Image_Preprocessor.py:5538
+#: guis/GUI01_Image_Preprocessor.py:2443 guis/GUI01_Image_Preprocessor.py:5564
 #: guis/GUI02_PlotProfiler.py:1141
 msgid "フォントサイズは 1〜60 の範囲で入力してください"
 msgstr "请输入 1-60 范围内的字体大小。"
 
-#: guis/GUI01_Image_Preprocessor.py:2436 guis/GUI01_Image_Preprocessor.py:2474
+#: guis/GUI01_Image_Preprocessor.py:2462 guis/GUI01_Image_Preprocessor.py:2500
 #: guis/GUI02_PlotProfiler.py:720 guis/GUI02_PlotProfiler.py:1176
 #: guis/GUI02_PlotProfiler.py:1213 guis/GUI04_Tracking_fiber.py:1225
 #: guis/GUI04_Tracking_fiber.py:2023 guis/GUI04_Tracking_fiber.py:2055
 msgid "スケール"
 msgstr "比例尺"
 
-#: guis/GUI01_Image_Preprocessor.py:2436 guis/GUI01_Image_Preprocessor.py:2474
+#: guis/GUI01_Image_Preprocessor.py:2462 guis/GUI01_Image_Preprocessor.py:2500
 #: guis/GUI02_PlotProfiler.py:1176 guis/GUI02_PlotProfiler.py:1213
 msgid "は正の数を入力してください"
 msgstr "必须输入正数"
 
-#: guis/GUI01_Image_Preprocessor.py:2803
+#: guis/GUI01_Image_Preprocessor.py:2829
 msgid "既存ファイル: 上書きON（解析開始前に上書き対象数をログ表示）"
 msgstr "现有文件：开启覆盖（解析开始前在日志中显示覆盖目标数量）"
 
-#: guis/GUI01_Image_Preprocessor.py:2805
+#: guis/GUI01_Image_Preprocessor.py:2831
 msgid "既存ファイル: スキップ（再計算・上書きしない）"
 msgstr "现有文件：跳过（不重新计算、不覆盖）"
 
-#: guis/GUI01_Image_Preprocessor.py:2813
+#: guis/GUI01_Image_Preprocessor.py:2839
 msgid "入力フォルダを選択（.txt / .gwy を含む）"
 msgstr "选择输入文件夹（包含 .txt / .gwy 文件）"
 
-#: guis/GUI01_Image_Preprocessor.py:2833
+#: guis/GUI01_Image_Preprocessor.py:2859
 #, python-format
 msgid "フォルダ選択: %s"
 msgstr "已选择文件夹: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:2846
+#: guis/GUI01_Image_Preprocessor.py:2872
 #, python-format
 msgid "フォルダ読み込み失敗: %s"
 msgstr "文件夹读取失败: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:2894
+#: guis/GUI01_Image_Preprocessor.py:2920
 #, python-format
 msgid "%s: 未解析（%s）"
 msgstr "%s: 未解析（%s）"
 
-#: guis/GUI01_Image_Preprocessor.py:2915
+#: guis/GUI01_Image_Preprocessor.py:2941
 msgid "対象ファイル（.txt / .gwy）がありません。"
 msgstr "没有找到目标 .txt / .gwy 文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:2918
+#: guis/GUI01_Image_Preprocessor.py:2944
 #, python-brace-format
 msgid "走査線範囲の項目を {0} 件復元しました。"
 msgstr "已恢复 {0} 个扫描线范围项目。"
 
-#: guis/GUI01_Image_Preprocessor.py:2921
+#: guis/GUI01_Image_Preprocessor.py:2947
 #, python-format
 msgid "スケール: バンドル記録 %d 件 / ヘッダ取得 %d 件 / 未設定 %d 件"
 msgstr "比例: bundle 记录 %d 个 / 头部获取 %d 个 / 未设置 %d 个"
 
-#: guis/GUI01_Image_Preprocessor.py:2926
+#: guis/GUI01_Image_Preprocessor.py:2952
 msgid "スケール（画像の実寸 µm）が未設定のファイルがあります。「適用」または「スケール表(CSV)読込」で設定してください。"
 msgstr "有文件未设置比例（图像实际尺寸 µm）。请用「应用」或「载入比例表(CSV)」进行设置。"
 
-#: guis/GUI01_Image_Preprocessor.py:3010
+#: guis/GUI01_Image_Preprocessor.py:3036
 #, python-brace-format
 msgid "縞ノイズ率を判定できません: {0} ({1})"
 msgstr "无法判定条纹噪声: {0} ({1})"
 
-#: guis/GUI01_Image_Preprocessor.py:3022
+#: guis/GUI01_Image_Preprocessor.py:3048
 #, python-brace-format
 msgid "{0}: 走査線の {1:.0f}% がフィードバック不良の影響下（最大段差 {2:.0f} nm）"
 msgstr "{0}: {1:.0f}% 的扫描线受反馈失控影响（最大台阶 {2:.0f} nm）"
 
-#: guis/GUI01_Image_Preprocessor.py:3034
+#: guis/GUI01_Image_Preprocessor.py:3060
 #, python-brace-format
 msgid "  グリッチのない走査線範囲: {0}"
 msgstr "  无故障的扫描线范围: {0}"
 
-#: guis/GUI01_Image_Preprocessor.py:3039
+#: guis/GUI01_Image_Preprocessor.py:3065
 msgid "  解析に足る長さのグリッチのない範囲がありません。再測定を推奨します。"
 msgstr "  没有足够长度的无故障范围。建议重新测量。"
 
-#: guis/GUI01_Image_Preprocessor.py:3043
+#: guis/GUI01_Image_Preprocessor.py:3069
 #, python-brace-format
 msgid "縞ノイズ: {0} 件のファイルに走査の乱れがあります。"
 msgstr "条纹噪声: {0} 个文件存在扫描扰动。"
 
-#: guis/GUI01_Image_Preprocessor.py:3148
+#: guis/GUI01_Image_Preprocessor.py:3174
 msgid "分割された項目がありません。"
 msgstr "没有可合并的分割项目。"
 
-#: guis/GUI01_Image_Preprocessor.py:3164 guis/GUI01_Image_Preprocessor.py:5151
-#: guis/GUI01_Image_Preprocessor.py:5206
+#: guis/GUI01_Image_Preprocessor.py:3190 guis/GUI01_Image_Preprocessor.py:5177
+#: guis/GUI01_Image_Preprocessor.py:5232
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3493
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3538
 #: guis/GUI04_Tracking_fiber.py:4017 guis/GUI04_Tracking_fiber.py:5569
 #: guis/GUI04_Tracking_fiber.py:7892 guis/GUI04_Tracking_fiber.py:8028
-#: guis/GUI05_Thumbnail_Viewer.py:2803 guis/GUI06_Bundle_Editor.py:1683
+#: guis/GUI05_Thumbnail_Viewer.py:2823 guis/GUI06_Bundle_Editor.py:1683
 #: guis/GUI06_Bundle_Editor.py:3280 guis/GUI06_Bundle_Editor.py:3421
 #: guis/GUI06_Bundle_Editor.py:3488 tests/test_gui06_window.py:433
 msgid "確認"
 msgstr "确认"
 
-#: guis/GUI01_Image_Preprocessor.py:3165
+#: guis/GUI01_Image_Preprocessor.py:3191
 #, python-brace-format
 msgid ""
 "分割を解除します。分割時に作成した出力 {0} 件も削除しますか？\n"
@@ -885,135 +931,135 @@ msgstr ""
 "将取消分割。是否同时删除分割生成的 {0} 个输出文件？\n"
 "选择“否”将保留文件，下次打开该文件夹时分割项目会再次出现在列表中。"
 
-#: guis/GUI01_Image_Preprocessor.py:3189
+#: guis/GUI01_Image_Preprocessor.py:3215
 #, python-brace-format
 msgid "削除できません: {0} ({1})"
 msgstr "无法删除: {0} ({1})"
 
-#: guis/GUI01_Image_Preprocessor.py:3192
+#: guis/GUI01_Image_Preprocessor.py:3218
 #, python-brace-format
 msgid "分割時の出力を {0} 件削除しました。"
 msgstr "已删除分割生成的 {0} 个输出文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:3204
+#: guis/GUI01_Image_Preprocessor.py:3230
 #, python-brace-format
 msgid "分割時の出力 {0} 件はそのまま残しました。"
 msgstr "已保留分割生成的 {0} 个输出文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:3205
+#: guis/GUI01_Image_Preprocessor.py:3231
 #, python-brace-format
 msgid "{0} 件のファイルの分割を解除しました。"
 msgstr "已取消 {0} 个文件的分割。"
 
-#: guis/GUI01_Image_Preprocessor.py:3235
+#: guis/GUI01_Image_Preprocessor.py:3261
 msgid "分割できるファイルがありません（縞ノイズ検査が未完了か、乱れがありません）。"
 msgstr "没有可分割的文件（条纹噪声检查尚未完成，或不存在扰动）。"
 
-#: guis/GUI01_Image_Preprocessor.py:3252
+#: guis/GUI01_Image_Preprocessor.py:3278
 #, python-brace-format
 msgid "{0}: 解析に足る長さのグリッチのない範囲がありません。"
 msgstr "{0}: 没有足够长度的无故障范围。"
 
-#: guis/GUI01_Image_Preprocessor.py:3255
+#: guis/GUI01_Image_Preprocessor.py:3281
 #, python-brace-format
 msgid "{0}: 全体が使えるため範囲は不要です。"
 msgstr "{0}: 整幅图像均可使用，无需设置范围。"
 
-#: guis/GUI01_Image_Preprocessor.py:3262
+#: guis/GUI01_Image_Preprocessor.py:3288
 #, python-brace-format
 msgid "{0}: 縞ノイズの無い {1} 件の範囲へ分割しました: {2}"
 msgstr "{0}: 已分割为 {1} 个无条纹噪声的范围: {2}"
 
-#: guis/GUI01_Image_Preprocessor.py:3267
+#: guis/GUI01_Image_Preprocessor.py:3293
 msgid "範囲はセルを直接編集して調整できます（空にすると画像全体）。"
 msgstr "可直接编辑单元格调整范围（清空则表示整幅图像）。"
 
-#: guis/GUI01_Image_Preprocessor.py:3291 guis/GUI01_Image_Preprocessor.py:3342
-#: guis/GUI01_Image_Preprocessor.py:3419 guis/GUI02_PlotProfiler.py:2061
+#: guis/GUI01_Image_Preprocessor.py:3317 guis/GUI01_Image_Preprocessor.py:3368
+#: guis/GUI01_Image_Preprocessor.py:3445 guis/GUI02_PlotProfiler.py:2061
 msgid "注意"
 msgstr "注意"
 
-#: guis/GUI01_Image_Preprocessor.py:3291
+#: guis/GUI01_Image_Preprocessor.py:3317
 msgid "適用するファイルを選択してください。"
 msgstr "请选择要应用的文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:3307
+#: guis/GUI01_Image_Preprocessor.py:3333
 #, python-format
 msgid "スケール %g µm を %d 件に適用しました。"
 msgstr "已将比例 %g µm 应用到 %d 个文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:3310
+#: guis/GUI01_Image_Preprocessor.py:3336
 #, python-format
 msgid "スケール %g×%g µm を %d 件に適用しました。"
 msgstr "已将比例 %g×%g µm 应用到 %d 个文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:3331
+#: guis/GUI01_Image_Preprocessor.py:3357
 msgid "スケール表(CSV)を選択"
 msgstr "选择比例表(CSV)"
 
-#: guis/GUI01_Image_Preprocessor.py:3339
+#: guis/GUI01_Image_Preprocessor.py:3365
 #, python-format
 msgid "スケール表の読み込みに失敗しました: %s"
 msgstr "比例表载入失败: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:3342
+#: guis/GUI01_Image_Preprocessor.py:3368
 msgid "スケール表に有効な行がありませんでした。"
 msgstr "比例表中没有有效行。"
 
-#: guis/GUI01_Image_Preprocessor.py:3364
+#: guis/GUI01_Image_Preprocessor.py:3390
 #, python-format
 msgid "スケール表を適用しました: 一致 %d 件 / 未一致 %d 件"
 msgstr "已应用比例表: 匹配 %d 个 / 未匹配 %d 个"
 
-#: guis/GUI01_Image_Preprocessor.py:3419
+#: guis/GUI01_Image_Preprocessor.py:3445
 msgid "先にフォルダを選択してください。"
 msgstr "请先选择文件夹。"
 
-#: guis/GUI01_Image_Preprocessor.py:3454
+#: guis/GUI01_Image_Preprocessor.py:3480
 msgid "停止要求を受け付けました（安全に中断します）"
 msgstr "已接收停止请求（将安全中断）"
 
-#: guis/GUI01_Image_Preprocessor.py:3455
+#: guis/GUI01_Image_Preprocessor.py:3481
 msgid "停止要求を送信しました…"
 msgstr "已发送停止请求…"
 
-#: guis/GUI01_Image_Preprocessor.py:3501
+#: guis/GUI01_Image_Preprocessor.py:3527
 msgid "スケール未設定のファイルがあります。先にスケールを設定してください:"
 msgstr "有文件未设置比例。请先设置比例:"
 
-#: guis/GUI01_Image_Preprocessor.py:3519 guis/GUI01_Image_Preprocessor.py:4261
+#: guis/GUI01_Image_Preprocessor.py:3545 guis/GUI01_Image_Preprocessor.py:4287
 msgid "フォルダが選択されていません。"
 msgstr "尚未选择文件夹。"
 
-#: guis/GUI01_Image_Preprocessor.py:3534 guis/GUI01_Image_Preprocessor.py:3537
+#: guis/GUI01_Image_Preprocessor.py:3560 guis/GUI01_Image_Preprocessor.py:3563
 msgid "解析パラメータが不正なため開始できません。"
 msgstr "解析参数无效，无法开始。"
 
-#: guis/GUI01_Image_Preprocessor.py:3555
+#: guis/GUI01_Image_Preprocessor.py:3581
 #, python-format
 msgid "上書き対象ファイル数: %d"
 msgstr "覆盖目标文件数: %d"
 
-#: guis/GUI01_Image_Preprocessor.py:3569 guis/GUI01_Image_Preprocessor.py:3747
+#: guis/GUI01_Image_Preprocessor.py:3595 guis/GUI01_Image_Preprocessor.py:3773
 #, python-brace-format
 msgid "{0}/{1} 完了"
 msgstr "{0}/{1} 已完成"
 
-#: guis/GUI01_Image_Preprocessor.py:3595
+#: guis/GUI01_Image_Preprocessor.py:3621
 msgid "停止しました。"
 msgstr "已停止。"
 
-#: guis/GUI01_Image_Preprocessor.py:3608
+#: guis/GUI01_Image_Preprocessor.py:3634
 #, python-format
 msgid "%s: 既存データのためスキップ"
 msgstr "%s: 因已存在数据而跳过"
 
-#: guis/GUI01_Image_Preprocessor.py:3612 guis/GUI01_Image_Preprocessor.py:3673
+#: guis/GUI01_Image_Preprocessor.py:3638 guis/GUI01_Image_Preprocessor.py:3699
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6096
 msgid "完了"
 msgstr "完成"
 
-#: guis/GUI01_Image_Preprocessor.py:3678
+#: guis/GUI01_Image_Preprocessor.py:3704
 #, python-format
 msgid ""
 "解析失敗: %s\n"
@@ -1024,25 +1070,25 @@ msgstr ""
 "%s\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:3682
+#: guis/GUI01_Image_Preprocessor.py:3708
 msgid "失敗"
 msgstr "失败"
 
-#: guis/GUI01_Image_Preprocessor.py:3687
+#: guis/GUI01_Image_Preprocessor.py:3713
 #, python-format
 msgid "解析完了: %s (%ss)"
 msgstr "解析完成: %s (%s秒)"
 
-#: guis/GUI01_Image_Preprocessor.py:3780
+#: guis/GUI01_Image_Preprocessor.py:3806
 #, python-brace-format
 msgid "{0} / {1}"
 msgstr "{0} / {1}"
 
-#: guis/GUI01_Image_Preprocessor.py:3997
+#: guis/GUI01_Image_Preprocessor.py:4023
 msgid "プレビュー読み込み失敗"
 msgstr "预览图像读取失败"
 
-#: guis/GUI01_Image_Preprocessor.py:4233 guis/GUI01_Image_Preprocessor.py:4261
+#: guis/GUI01_Image_Preprocessor.py:4259 guis/GUI01_Image_Preprocessor.py:4287
 #: guis/GUI02_PlotProfiler.py:1335 guis/GUI02_PlotProfiler.py:1350
 #: guis/GUI04_Tracking_fiber.py:3629 guis/GUI04_Tracking_fiber.py:3844
 #: guis/GUI04_Tracking_fiber.py:3902 guis/GUI04_Tracking_fiber.py:3910
@@ -1060,74 +1106,74 @@ msgstr "预览图像读取失败"
 msgid "情報"
 msgstr "信息"
 
-#: guis/GUI01_Image_Preprocessor.py:4233
+#: guis/GUI01_Image_Preprocessor.py:4259
 msgid "解析済みファイルを選択してください。"
 msgstr "请选择已解析的文件。"
 
-#: guis/GUI01_Image_Preprocessor.py:4250
+#: guis/GUI01_Image_Preprocessor.py:4276
 msgid "プレビュー画像を保存"
 msgstr "保存预览图像"
 
-#: guis/GUI01_Image_Preprocessor.py:4295 guis/GUI01_Image_Preprocessor.py:4326
-#: guis/GUI01_Image_Preprocessor.py:4352 guis/GUI01_Image_Preprocessor.py:4381
-#: guis/GUI05_Thumbnail_Viewer.py:2816 guis/GUI05_Thumbnail_Viewer.py:2849
+#: guis/GUI01_Image_Preprocessor.py:4321 guis/GUI01_Image_Preprocessor.py:4352
+#: guis/GUI01_Image_Preprocessor.py:4378 guis/GUI01_Image_Preprocessor.py:4407
+#: guis/GUI05_Thumbnail_Viewer.py:2836 guis/GUI05_Thumbnail_Viewer.py:2869
 msgid "起動に失敗しました"
 msgstr "启动失败"
 
-#: guis/GUI01_Image_Preprocessor.py:4297 guis/GUI05_Thumbnail_Viewer.py:2818
+#: guis/GUI01_Image_Preprocessor.py:4323 guis/GUI05_Thumbnail_Viewer.py:2838
 #, python-brace-format
 msgid "{name} を新しいウインドウで開きます。"
 msgstr "正在新窗口中打开 {name}。"
 
-#: guis/GUI01_Image_Preprocessor.py:4328
+#: guis/GUI01_Image_Preprocessor.py:4354
 #, python-brace-format
 msgid "フォルダの {n} 個のバンドルを GUI03 で開きます: {path}"
 msgstr "正在用 GUI03 打开文件夹中的 {n} 个包文件：{path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4354
+#: guis/GUI01_Image_Preprocessor.py:4380
 #, python-brace-format
 msgid "フォルダの {n} 個のバンドルを GUI05 で開きます: {path}"
 msgstr "正在用 GUI05 打开文件夹中的 {n} 个包文件：{path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4384
+#: guis/GUI01_Image_Preprocessor.py:4410
 #, python-brace-format
 msgid "フォルダにバンドル (*{ext}) がありません: {path}"
 msgstr "文件夹中没有包文件 (*{ext})：{path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4400 guis/GUI04_Tracking_fiber.py:2130
+#: guis/GUI01_Image_Preprocessor.py:4426 guis/GUI04_Tracking_fiber.py:2130
 #, python-brace-format
 msgid "ログ保存: {path}"
 msgstr "日志已保存: {path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4401 guis/GUI04_Tracking_fiber.py:2131
+#: guis/GUI01_Image_Preprocessor.py:4427 guis/GUI04_Tracking_fiber.py:2131
 msgid "ログ保存失敗"
 msgstr "日志保存失败"
 
-#: guis/GUI01_Image_Preprocessor.py:4430
+#: guis/GUI01_Image_Preprocessor.py:4456
 msgid "[Tkコールバック例外]\n"
 msgstr "[Tk 回调异常]\n"
 
-#: guis/GUI01_Image_Preprocessor.py:4434
+#: guis/GUI01_Image_Preprocessor.py:4460
 msgid "内部エラー"
 msgstr "内部错误"
 
-#: guis/GUI01_Image_Preprocessor.py:4648
+#: guis/GUI01_Image_Preprocessor.py:4674
 msgid "解析条件（次回解析時にのみ反映）"
 msgstr "解析条件（仅在下次解析时生效）"
 
-#: guis/GUI01_Image_Preprocessor.py:4759
+#: guis/GUI01_Image_Preprocessor.py:4785
 msgid "BGCalibrator"
 msgstr "BGCalibrator"
 
-#: guis/GUI01_Image_Preprocessor.py:4774
+#: guis/GUI01_Image_Preprocessor.py:4800
 msgid "bg_method"
 msgstr "bg_method"
 
-#: guis/GUI01_Image_Preprocessor.py:4775
+#: guis/GUI01_Image_Preprocessor.py:4801
 msgid "背景推定方式（下の説明参照）。選択に応じて使うパラメータのみ有効化されます"
 msgstr "背景估计方法（见下方说明）。只启用所选方法使用的参数。"
 
-#: guis/GUI01_Image_Preprocessor.py:4781
+#: guis/GUI01_Image_Preprocessor.py:4807
 msgid ""
 "trendfill : 勾配リッジ検出 + 2次トレンド除去 + "
 "最近傍充填。勾配で繊維マスクを作り、試料傾斜を2次曲面で除いてから穴を埋める。汎用だがリッジ検出パラメータの調整が必要（1.0.0 では "
@@ -1137,7 +1183,7 @@ msgstr ""
 "最近邻背景填充。根据梯度生成纤维掩膜，先用二次曲面去除样品倾斜，再填充空洞。通用性高，但需要调整脊线检测参数（在 1.0.0 中名为 "
 "'inpaint'）。"
 
-#: guis/GUI01_Image_Preprocessor.py:4782
+#: guis/GUI01_Image_Preprocessor.py:4808
 msgid ""
 "tophat : 形態学的opening。tophat_se_size "
 "より細い明るい構造を前景として除去。マスク不要・高速。拡大して撮った画像など、繊維が多くの画素にまたがる画像では他の方式より高さを保ちやすい。そのときは"
@@ -1147,7 +1193,7 @@ msgstr ""
 "细的明亮结构作为前景去除。无需掩膜，速度快。对于纤维跨越许多像素的扫描（例如以细小像素拍摄的小范围），它比其他方法更能保留纤维高度；此时请将 "
 "tophat_se_size 设为纤维表观宽度的约 3 倍（分析后如有需要，日志会显示建议值）"
 
-#: guis/GUI01_Image_Preprocessor.py:4783
+#: guis/GUI01_Image_Preprocessor.py:4809
 msgid ""
 "spline1d : 2次トレンド除去 + 行/列ごとの1D "
 "B-スプライン補間。ライン端は外挿せず自ラインの水準を保持。spline1d_axis "
@@ -1156,15 +1202,15 @@ msgstr ""
 "spline1d：二次趋势面去除 + 按行/列进行 1D B 样条插值。两端不做外推，而是保持该行/列自身的基准水平。通过 "
 "spline1d_axis 选择插值方向；'x'（默认）时，若图像的行为扫描线，则同时去除各扫描线的上下偏移（横向条纹）。"
 
-#: guis/GUI01_Image_Preprocessor.py:4796 guis/GUI06_Bundle_Editor.py:1103
+#: guis/GUI01_Image_Preprocessor.py:4822 guis/GUI06_Bundle_Editor.py:1103
 msgid "[tophat時のみ] 構造要素直径"
 msgstr "[仅 tophat] 结构元素直径"
 
-#: guis/GUI01_Image_Preprocessor.py:4797 guis/GUI06_Bundle_Editor.py:1104
+#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:1104
 msgid "最大ファイバー幅の2〜3倍。奇数(偶数は+1)"
 msgstr "设为最大纤维宽度的 2-3 倍。使用奇数（偶数会 +1）。"
 
-#: guis/GUI01_Image_Preprocessor.py:4800 guis/GUI06_Bundle_Editor.py:1106
+#: guis/GUI01_Image_Preprocessor.py:4826 guis/GUI06_Bundle_Editor.py:1106
 msgid ""
 "[spline1d時のみ] "
 "補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"
@@ -1172,23 +1218,23 @@ msgstr ""
 "[仅 spline1d] 插值方向。'x' 对各行横向插值；当图像的行为扫描线时，同时去除各扫描线的上下偏移（横向条纹）。'y' "
 "对各列纵向插值，不去除横向条纹。"
 
-#: guis/GUI01_Image_Preprocessor.py:4803 guis/GUI06_Bundle_Editor.py:1109
+#: guis/GUI01_Image_Preprocessor.py:4829 guis/GUI06_Bundle_Editor.py:1109
 msgid "[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"
 msgstr "[仅 spline1d] 行/列样条 order。实用范围 1-3（2=旧 pandas 兼容）。点数不足的行会自动回退为线性。"
 
-#: guis/GUI01_Image_Preprocessor.py:4806 guis/GUI06_Bundle_Editor.py:1088
+#: guis/GUI01_Image_Preprocessor.py:4832 guis/GUI06_Bundle_Editor.py:1088
 msgid "[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"
 msgstr "[trendfill, spline1d] 决定背景范围（中心 ± sigma * 系数）的系数。"
 
-#: guis/GUI01_Image_Preprocessor.py:4808 guis/GUI06_Bundle_Editor.py:1090
+#: guis/GUI01_Image_Preprocessor.py:4834 guis/GUI06_Bundle_Editor.py:1090
 msgid "[trendfill, spline1d時] [1,0,-1]の急変を繊維として除外する距離しきい値"
 msgstr "[trendfill, spline1d] 将 [1,0,-1] 等急变作为纤维排除的距离阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4810 guis/GUI06_Bundle_Editor.py:1092
+#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:1092
 msgid "[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値"
 msgstr "[trendfill, spline1d] 当 [1,-1] 急变相隔一定距离以上时将其视为结构的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4813 guis/GUI06_Bundle_Editor.py:1111
+#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:1111
 msgid ""
 "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d "
 "ではライン端に保持する水準の平均本数も兼ねる"
@@ -1196,115 +1242,115 @@ msgstr ""
 "[trendfill, tophat, spline1d] Savitzky-Golay 滤波器的窗口宽度（平滑范围）。在 spline1d "
 "中还决定两端保持水平时的平均样本数。"
 
-#: guis/GUI01_Image_Preprocessor.py:4815 guis/GUI06_Bundle_Editor.py:1113
+#: guis/GUI01_Image_Preprocessor.py:4841 guis/GUI06_Bundle_Editor.py:1113
 msgid "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"
 msgstr "[trendfill, tophat, spline1d] Savitzky-Golay 滤波器的多项式次数"
 
-#: guis/GUI01_Image_Preprocessor.py:4818 guis/GUI06_Bundle_Editor.py:1114
+#: guis/GUI01_Image_Preprocessor.py:4844 guis/GUI06_Bundle_Editor.py:1114
 msgid "中央値フィルタを最後にかける（点ノイズに強い）"
 msgstr "最后应用中值滤波器（对点噪声鲁棒）"
 
-#: guis/GUI01_Image_Preprocessor.py:4821 guis/GUI06_Bundle_Editor.py:1094
+#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:1094
 msgid "[trendfill, spline1d時] 繊維マスクを膨張させる画素数（0でdilationなし）"
 msgstr "[trendfill, spline1d] 纤维掩膜膨胀的像素数（0 表示不膨胀）"
 
-#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:1096
+#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:1096
 msgid "[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積"
 msgstr "[trendfill, spline1d] dilation 前从掩膜中排除的连通成分最小面积"
 
-#: guis/GUI01_Image_Preprocessor.py:4824 guis/GUI06_Bundle_Editor.py:1097
+#: guis/GUI01_Image_Preprocessor.py:4850 guis/GUI06_Bundle_Editor.py:1097
 msgid "1でフィルタ無効"
 msgstr "设为 1 时禁用过滤器"
 
-#: guis/GUI01_Image_Preprocessor.py:4834
+#: guis/GUI01_Image_Preprocessor.py:4860
 msgid "Segmenter"
 msgstr "Segmenter"
 
-#: guis/GUI01_Image_Preprocessor.py:4835 guis/GUI06_Bundle_Editor.py:1117
+#: guis/GUI01_Image_Preprocessor.py:4861 guis/GUI06_Bundle_Editor.py:1117
 msgid "局所しきい値の計算に使う窓サイズ"
 msgstr "计算局部阈值使用的窗口大小"
 
-#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:1118
+#: guis/GUI01_Image_Preprocessor.py:4862 guis/GUI06_Bundle_Editor.py:1118
 msgid "全体一律の2値化しきい値"
 msgstr "全局统一的二值化阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4837 guis/GUI06_Bundle_Editor.py:1119
+#: guis/GUI01_Image_Preprocessor.py:4863 guis/GUI06_Bundle_Editor.py:1119
 msgid "小さい連結成分を消す面積しきい値"
 msgstr "删除小连通成分的面积阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4838 guis/GUI06_Bundle_Editor.py:1120
+#: guis/GUI01_Image_Preprocessor.py:4864 guis/GUI06_Bundle_Editor.py:1120
 msgid "つながり成分を除くときの面積しきい値"
 msgstr "去除连接成分时的面积阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:1121
+#: guis/GUI01_Image_Preprocessor.py:4865 guis/GUI06_Bundle_Editor.py:1121
 msgid "つながり除去を実行するかどうか"
 msgstr "是否执行连接去除"
 
-#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:1122
+#: guis/GUI01_Image_Preprocessor.py:4873 guis/GUI06_Bundle_Editor.py:1122
 msgid "線分検出で線分とみなす最小長さ"
 msgstr "线段检测中视为线段的最小长度"
 
-#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:1123
+#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1123
 msgid "線っぽさ"
 msgstr "线状程度"
 
-#: guis/GUI01_Image_Preprocessor.py:4848 guis/GUI06_Bundle_Editor.py:1123
+#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1123
 msgid "のしきい値"
 msgstr "的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:1124
+#: guis/GUI01_Image_Preprocessor.py:4875 guis/GUI06_Bundle_Editor.py:1124
 msgid "高さが低い成分を消すしきい値"
 msgstr "删除高度较低成分的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4851 guis/GUI06_Bundle_Editor.py:1126
+#: guis/GUI01_Image_Preprocessor.py:4877 guis/GUI06_Bundle_Editor.py:1126
 msgid "しきい値で拾えなかった繊維をリッジフィルタで検出して追加する。1画像あたり数秒〜30秒遅くなる"
 msgstr "用脊线滤波器检测阈值未能提取的纤维并补充。每张图像会慢数秒～30 秒"
 
-#: guis/GUI01_Image_Preprocessor.py:4854 guis/GUI06_Bundle_Editor.py:1129
+#: guis/GUI01_Image_Preprocessor.py:4880 guis/GUI06_Bundle_Editor.py:1129
 msgid "[ridge_recovery時] 追加するセグメントの最小長"
 msgstr "[ridge_recovery] 补充线段的最小长度"
 
-#: guis/GUI01_Image_Preprocessor.py:4856 guis/GUI06_Bundle_Editor.py:1131
+#: guis/GUI01_Image_Preprocessor.py:4882 guis/GUI06_Bundle_Editor.py:1131
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の下限"
 msgstr "[ridge_recovery] 脊线滤波器搜索的纤维半宽下限"
 
-#: guis/GUI01_Image_Preprocessor.py:4858 guis/GUI06_Bundle_Editor.py:1133
+#: guis/GUI01_Image_Preprocessor.py:4884 guis/GUI06_Bundle_Editor.py:1133
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の上限"
 msgstr "[ridge_recovery] 脊线滤波器搜索的纤维半宽上限"
 
-#: guis/GUI01_Image_Preprocessor.py:4860
+#: guis/GUI01_Image_Preprocessor.py:4886
 msgid "Skeletonizer"
 msgstr "Skeletonizer"
 
-#: guis/GUI01_Image_Preprocessor.py:4861
+#: guis/GUI01_Image_Preprocessor.py:4887
 msgid "分岐点が低い高さか判定するしきい値"
 msgstr "判断分支部点是否为低高度的阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4862
+#: guis/GUI01_Image_Preprocessor.py:4888
 msgid "枝とみなす短い線を追跡する最大長"
 msgstr "视为分支的短线最大追踪长度"
 
-#: guis/GUI01_Image_Preprocessor.py:4863
+#: guis/GUI01_Image_Preprocessor.py:4889
 msgid "小さすぎる線分（ノイズ）を削除する面積しきい値"
 msgstr "删除过小线段（噪声）的面积阈值"
 
-#: guis/GUI01_Image_Preprocessor.py:4864
+#: guis/GUI01_Image_Preprocessor.py:4890
 msgid "骨格上の小ループ（マスクの穴由来の二重線）を1本に潰す最大囲み面積。0で無効"
 msgstr "将骨架上的小环（掩膜孔洞造成的双线）压缩为单线的最大包围面积。0 为禁用"
 
-#: guis/GUI01_Image_Preprocessor.py:4865
+#: guis/GUI01_Image_Preprocessor.py:4891
 msgid "高さに関係なく除去する行き止まりの短い枝の最大長。画素単位のためサンプリング間隔（nm/px）に応じて調整。0で無効"
 msgstr "不论高度一律移除的短小末端分支的最大长度。以像素为单位，请根据像素尺寸（nm/px）调整。0 为禁用"
 
-#: guis/GUI01_Image_Preprocessor.py:4867
+#: guis/GUI01_Image_Preprocessor.py:4893
 msgid "Kinkdetector"
 msgstr "Kinkdetector"
 
-#: guis/GUI01_Image_Preprocessor.py:4868
+#: guis/GUI01_Image_Preprocessor.py:4894
 msgid "折れ線近似の3点のなす角がこの値以下ならkink判定"
 msgstr "折线逼近中3点夹角小于此值则判定为扭结（kink）"
 
-#: guis/GUI01_Image_Preprocessor.py:4880
+#: guis/GUI01_Image_Preprocessor.py:4906
 msgid ""
 "キンク判定と、長さ・高さ・曲率などすべての計測に使う中心線（W は繊維の見かけ幅）\n"
 "half_max_025w：高さ断面の半値中点、W/4 で平滑化（既定）\n"
@@ -1324,55 +1370,55 @@ msgstr ""
 "centroid：高度重心\n"
 "crest：截面顶点（在扭转纤维上偏离轴线最远）"
 
-#: guis/GUI01_Image_Preprocessor.py:4909
+#: guis/GUI01_Image_Preprocessor.py:4935
 msgid "縞ノイズの判定"
 msgstr "条纹噪声的判定"
 
-#: guis/GUI01_Image_Preprocessor.py:4913
+#: guis/GUI01_Image_Preprocessor.py:4939
 msgid "フィードバック不良とみなす段差"
 msgstr "视为反馈失控的台阶"
 
-#: guis/GUI01_Image_Preprocessor.py:4927
+#: guis/GUI01_Image_Preprocessor.py:4953
 msgid "隣接走査線間の高さ段差がこの値を超える箇所を走査の乱れとして数え、影響を受けた走査線の割合を一覧の「縞ノイズ率」列に表示します（解析条件には含まれません）"
 msgstr "相邻扫描线之间的高度台阶超过此值的位置将被计为扫描扰动，受影响扫描线的比例显示在列表的“条纹噪声率”列中（不属于分析条件）"
 
-#: guis/GUI01_Image_Preprocessor.py:4944
+#: guis/GUI01_Image_Preprocessor.py:4970
 msgid "保存オプション"
 msgstr "保存选项"
 
-#: guis/GUI01_Image_Preprocessor.py:4949
+#: guis/GUI01_Image_Preprocessor.py:4975
 msgid "解析時に元データを保存"
 msgstr "解析时保存原始数据"
 
-#: guis/GUI01_Image_Preprocessor.py:4955
+#: guis/GUI01_Image_Preprocessor.py:4981
 msgid "ONのとき、背景補正前の元データも解析後の .b2z に original として同梱します（解析条件には含まれません）"
 msgstr "开启时，背景校正前的原始数据也会作为 original 打包到解析后的 .b2z 中（不包含在解析条件中）"
 
-#: guis/GUI01_Image_Preprocessor.py:4967
+#: guis/GUI01_Image_Preprocessor.py:4993
 msgid "OK"
 msgstr "确定"
 
-#: guis/GUI01_Image_Preprocessor.py:4968 guis/GUI06_Bundle_Editor.py:4241
+#: guis/GUI01_Image_Preprocessor.py:4994 guis/GUI06_Bundle_Editor.py:4241
 msgid "設定の保存"
 msgstr "保存设置"
 
-#: guis/GUI01_Image_Preprocessor.py:4969 guis/GUI06_Bundle_Editor.py:4242
+#: guis/GUI01_Image_Preprocessor.py:4995 guis/GUI06_Bundle_Editor.py:4242
 msgid "設定の読み込み"
 msgstr "加载设置"
 
-#: guis/GUI01_Image_Preprocessor.py:4970 guis/GUI06_Bundle_Editor.py:4249
+#: guis/GUI01_Image_Preprocessor.py:4996 guis/GUI06_Bundle_Editor.py:4249
 msgid "キャンセル"
 msgstr "取消"
 
-#: guis/GUI01_Image_Preprocessor.py:4974
+#: guis/GUI01_Image_Preprocessor.py:5000
 msgid "現在値を既定値として保存"
 msgstr "将当前值保存为默认值"
 
-#: guis/GUI01_Image_Preprocessor.py:4976
+#: guis/GUI01_Image_Preprocessor.py:5002
 msgid "初期値に戻す"
 msgstr "恢复初始值"
 
-#: guis/GUI01_Image_Preprocessor.py:5080
+#: guis/GUI01_Image_Preprocessor.py:5106
 #, python-format
 msgid ""
 "設定値の読み取りに失敗しました。\n"
@@ -1381,20 +1427,20 @@ msgstr ""
 "读取设置值失败。\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5095
+#: guis/GUI01_Image_Preprocessor.py:5121
 msgid "設定を更新しました（次回解析時に反映）"
 msgstr "设置已更新（下次解析时生效）"
 
-#: guis/GUI01_Image_Preprocessor.py:5120 guis/GUI01_Image_Preprocessor.py:5125
+#: guis/GUI01_Image_Preprocessor.py:5146 guis/GUI01_Image_Preprocessor.py:5151
 #, python-brace-format
 msgid "「フィードバック不良とみなす段差」には正の数値を入力してください: {0}"
 msgstr "请为“视为反馈失控的台阶”输入正数: {0}"
 
-#: guis/GUI01_Image_Preprocessor.py:5135
+#: guis/GUI01_Image_Preprocessor.py:5161
 msgid "設定変更をキャンセルしました"
 msgstr "已取消设置更改"
 
-#: guis/GUI01_Image_Preprocessor.py:5152
+#: guis/GUI01_Image_Preprocessor.py:5178
 msgid ""
 "現在のダイアログ値を起動時の既定値として保存します。\n"
 "起動時設定ファイルを上書きします。よろしいですか？"
@@ -1402,12 +1448,12 @@ msgstr ""
 "将当前对话框值保存为启动时默认值。\n"
 "这将覆盖启动时配置文件。是否继续？"
 
-#: guis/GUI01_Image_Preprocessor.py:5187
+#: guis/GUI01_Image_Preprocessor.py:5213
 #, python-format
 msgid "現在値を既定値として保存しました: %s"
 msgstr "已将当前值保存为默认值: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5189
+#: guis/GUI01_Image_Preprocessor.py:5215
 #, python-format
 msgid ""
 "既定値の保存に失敗しました。\n"
@@ -1416,7 +1462,7 @@ msgstr ""
 "默认值保存失败。\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5207
+#: guis/GUI01_Image_Preprocessor.py:5233
 msgid ""
 "ダイアログの全パラメータと「元データを保存」「縞ノイズの判定」を初期値に戻します。\n"
 "（この操作では設定ファイルは変更されません）\n"
@@ -1426,25 +1472,25 @@ msgstr ""
 "（此操作不会更改设置文件。）\n"
 "确定吗？"
 
-#: guis/GUI01_Image_Preprocessor.py:5216
+#: guis/GUI01_Image_Preprocessor.py:5242
 msgid "ダイアログを初期値に戻しました（未保存）"
 msgstr "已将对话框恢复为初始值（未保存）"
 
-#: guis/GUI01_Image_Preprocessor.py:5224 guis/GUI06_Bundle_Editor.py:4326
+#: guis/GUI01_Image_Preprocessor.py:5250 guis/GUI06_Bundle_Editor.py:4326
 msgid "設定の保存（JSON）"
 msgstr "保存设置（JSON）"
 
-#: guis/GUI01_Image_Preprocessor.py:5228 guis/GUI01_Image_Preprocessor.py:5247
+#: guis/GUI01_Image_Preprocessor.py:5254 guis/GUI01_Image_Preprocessor.py:5273
 #: guis/GUI06_Bundle_Editor.py:4328 guis/GUI06_Bundle_Editor.py:4356
 msgid "JSON"
 msgstr "JSON"
 
-#: guis/GUI01_Image_Preprocessor.py:5236 guis/GUI06_Bundle_Editor.py:4338
+#: guis/GUI01_Image_Preprocessor.py:5262 guis/GUI06_Bundle_Editor.py:4338
 #, python-format
 msgid "設定を保存しました: %s"
 msgstr "设置已保存: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5238 guis/GUI06_Bundle_Editor.py:4335
+#: guis/GUI01_Image_Preprocessor.py:5264 guis/GUI06_Bundle_Editor.py:4335
 #, python-format
 msgid ""
 "保存に失敗しました。\n"
@@ -1453,16 +1499,16 @@ msgstr ""
 "保存失败。\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5246 guis/GUI06_Bundle_Editor.py:4355
+#: guis/GUI01_Image_Preprocessor.py:5272 guis/GUI06_Bundle_Editor.py:4355
 msgid "設定の読み込み（JSON）"
 msgstr "加载设置（JSON）"
 
-#: guis/GUI01_Image_Preprocessor.py:5256 guis/GUI06_Bundle_Editor.py:4377
+#: guis/GUI01_Image_Preprocessor.py:5282 guis/GUI06_Bundle_Editor.py:4377
 #, python-format
 msgid "設定を読み込みました: %s"
 msgstr "设置已加载: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5258 guis/GUI06_Bundle_Editor.py:4365
+#: guis/GUI01_Image_Preprocessor.py:5284 guis/GUI06_Bundle_Editor.py:4365
 #, python-format
 msgid ""
 "読み込みに失敗しました。\n"
@@ -1471,33 +1517,33 @@ msgstr ""
 "加载失败。\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5304
+#: guis/GUI01_Image_Preprocessor.py:5330
 #, python-format
 msgid "個別表示: %s"
 msgstr "单独显示: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5382
+#: guis/GUI01_Image_Preprocessor.py:5408
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2896
 #: guis/GUI05_Thumbnail_Viewer.py:1439
 msgid "表示"
 msgstr "显示"
 
-#: guis/GUI01_Image_Preprocessor.py:5448
+#: guis/GUI01_Image_Preprocessor.py:5474
 msgid "重ね描きしません"
 msgstr "不叠加绘制"
 
-#: guis/GUI01_Image_Preprocessor.py:5465 guis/GUI02_PlotProfiler.py:889
+#: guis/GUI01_Image_Preprocessor.py:5491 guis/GUI02_PlotProfiler.py:889
 #: guis/GUI04_Tracking_fiber.py:1777
 msgid "フォントサイズ：タイトル"
 msgstr "字体大小：标题"
 
-#: guis/GUI01_Image_Preprocessor.py:5475 guis/GUI02_PlotProfiler.py:926
+#: guis/GUI01_Image_Preprocessor.py:5501 guis/GUI02_PlotProfiler.py:926
 #: guis/GUI04_Tracking_fiber.py:1804 guis/GUI04_Tracking_fiber.py:6696
-#: guis/GUI05_Thumbnail_Viewer.py:1518 guis/GUI05_Thumbnail_Viewer.py:2976
+#: guis/GUI05_Thumbnail_Viewer.py:1518 guis/GUI05_Thumbnail_Viewer.py:2996
 msgid "カラーバー"
 msgstr "颜色条"
 
-#: guis/GUI01_Image_Preprocessor.py:5738
+#: guis/GUI01_Image_Preprocessor.py:5764
 msgid "個別表示画像を保存"
 msgstr "保存单独显示图像"
 
@@ -2314,7 +2360,7 @@ msgid "ファイルを追加する先のグループを Treeview で選択して
 msgstr "请在 Treeview 中选择要添加文件的目标组。"
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3561
-#: guis/GUI05_Thumbnail_Viewer.py:1804 guis/GUI06_Bundle_Editor.py:1694
+#: guis/GUI05_Thumbnail_Viewer.py:1824 guis/GUI06_Bundle_Editor.py:1694
 msgid ".b2z バンドルを選択"
 msgstr "选择 .b2z 数据包"
 
@@ -2411,7 +2457,7 @@ msgid "画像を読めません: {path} ({err})"
 msgstr "无法读取图像: {path} ({err})"
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4266
-#: guis/GUI05_Thumbnail_Viewer.py:2727
+#: guis/GUI05_Thumbnail_Viewer.py:2747
 msgid "vmax には vmin より大きい値を入力してください"
 msgstr "请为 vmax 输入大于 vmin 的值"
 
@@ -4147,8 +4193,8 @@ msgstr "适应宽度"
 msgid "ページ全体"
 msgstr "整页"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1452 guis/GUI05_Thumbnail_Viewer.py:2893
-#: guis/GUI05_Thumbnail_Viewer.py:2896 guis/GUI05_Thumbnail_Viewer.py:2916
+#: guis/GUI05_Thumbnail_Viewer.py:1452 guis/GUI05_Thumbnail_Viewer.py:2913
+#: guis/GUI05_Thumbnail_Viewer.py:2916 guis/GUI05_Thumbnail_Viewer.py:2936
 msgid "シートを保存"
 msgstr "保存总览页"
 
@@ -4187,7 +4233,7 @@ msgstr ""
 msgid "選択した画像の色範囲を、自動で決めた範囲に戻します。"
 msgstr "将所选图像的颜色范围恢复为自动确定的范围。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1511 guis/GUI05_Thumbnail_Viewer.py:2975
+#: guis/GUI05_Thumbnail_Viewer.py:1511 guis/GUI05_Thumbnail_Viewer.py:2995
 msgid "スケールバー"
 msgstr "比例尺"
 
@@ -4203,158 +4249,148 @@ msgstr "在每幅图像下方显示颜色条，表示该图像的颜色与高度
 msgid "ファイル名・スケールバー・カラーバーの文字の大きさを設定します。画面と保存するシートの両方に反映されます。"
 msgstr "设置文件名、比例尺和颜色条的文字大小。同时应用于屏幕和保存的总览页。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1540
-msgid "選択した画像を Plot Profiler で開きます。1 つにつきウィンドウが 1 つ開きます。"
-msgstr "在 Plot Profiler 中打开所选图像，每幅图像打开一个窗口。"
+#: guis/GUI05_Thumbnail_Viewer.py:1539
+msgid "選択した画像 1 つにつきウィンドウが 1 つ開きます。"
+msgstr "每幅所选图像打开一个窗口。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1542
-msgid "GUI03で開く"
-msgstr "在 GUI03 中打开"
+#: guis/GUI05_Thumbnail_Viewer.py:1552
+msgid "選択した全画像が 1 つのグループに入った状態で、ウィンドウが 1 つ開きます。"
+msgstr "所选的全部图像归入同一个组，只打开一个窗口。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1546
-msgid ""
-"選択した画像を Fiber Morphology Statistics で開きます。選択した全画像が 1 つのグループに入った状態で、ウィンドウが"
-" 1 つ開きます。"
-msgstr "在 Fiber Morphology Statistics 中打开所选图像。所选的全部图像归入同一个组，只打开一个窗口。"
-
-#: guis/GUI05_Thumbnail_Viewer.py:1553
-msgid "選択した画像を Fiber Tracker で開きます。1 つにつきウィンドウが 1 つ開きます。"
-msgstr "在 Fiber Tracker 中打开所选图像，每幅图像打开一个窗口。"
-
-#: guis/GUI05_Thumbnail_Viewer.py:1686
+#: guis/GUI05_Thumbnail_Viewer.py:1706
 #, python-brace-format
 msgid "ドラッグ＆ドロップは使えません（{reason}）。「フォルダを追加」「ファイルを追加」は使えます。"
 msgstr "无法使用拖放（{reason}）。仍可使用“添加文件夹”和“添加文件”。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1792
+#: guis/GUI05_Thumbnail_Viewer.py:1812
 msgid ".b2z バンドルを含むフォルダを選択"
 msgstr "选择包含 .b2z 数据包的文件夹"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1851
+#: guis/GUI05_Thumbnail_Viewer.py:1871
 #, python-brace-format
 msgid "追加: {n_new} 件（既に一覧にあるため省略 {n_dup} 件、.b2z 以外のため無視 {n_ignored} 件）"
 msgstr "已添加: {n_new} 个（因已在列表中而跳过 {n_dup} 个，因不是 .b2z 而忽略 {n_ignored} 个）"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1872
+#: guis/GUI05_Thumbnail_Viewer.py:1892
 #, python-brace-format
 msgid "一覧から {n} 件を外しました。"
 msgstr "已从列表中移除 {n} 个。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1885
+#: guis/GUI05_Thumbnail_Viewer.py:1905
 msgid "一覧を空にしました。"
 msgstr "已清空列表。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1905
+#: guis/GUI05_Thumbnail_Viewer.py:1925
 msgid "更新日時の古い順に並べ替えました。"
 msgstr "已按修改时间从旧到新排序。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:1908
+#: guis/GUI05_Thumbnail_Viewer.py:1928
 msgid "名前順に並べ替えました。"
 msgstr "已按名称排序。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2021 guis/GUI06_Bundle_Editor.py:1843
+#: guis/GUI05_Thumbnail_Viewer.py:2041 guis/GUI06_Bundle_Editor.py:1843
 #, python-brace-format
 msgid "{name}: 読み込めませんでした ({reason})"
 msgstr "{name}: 无法读取 ({reason})"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2027 guis/GUI05_Thumbnail_Viewer.py:2924
+#: guis/GUI05_Thumbnail_Viewer.py:2047 guis/GUI05_Thumbnail_Viewer.py:2944
 #, python-brace-format
 msgid "シートを保存中… {page} / {n_pages} ページ"
 msgstr "正在保存总览页… 第 {page} / {n_pages} 页"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2037
+#: guis/GUI05_Thumbnail_Viewer.py:2057
 #, python-brace-format
 msgid "{n} 件の画像は読み直せなかったため、シートでは空欄です: {names}"
 msgstr "有 {n} 幅图像无法重新读取，在总览页中为空白: {names}"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2044
+#: guis/GUI05_Thumbnail_Viewer.py:2064
 #, python-brace-format
 msgid "シートを保存できませんでした: {reason}"
 msgstr "无法保存总览页: {reason}"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2050
+#: guis/GUI05_Thumbnail_Viewer.py:2070
 #, python-brace-format
 msgid "処理中にエラーが発生しました: {reason}"
 msgstr "处理过程中发生错误: {reason}"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2071
+#: guis/GUI05_Thumbnail_Viewer.py:2091
 #, python-brace-format
 msgid "読み込み完了: {n_ok} 件（読み込めなかったもの {n_failed} 件）"
 msgstr "读取完成: {n_ok} 个（无法读取 {n_failed} 个）"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2117
+#: guis/GUI05_Thumbnail_Viewer.py:2137
 #, python-brace-format
 msgid "読み込み中… {done} / {total}"
 msgstr "正在读取… {done} / {total}"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2120
+#: guis/GUI05_Thumbnail_Viewer.py:2140
 #, python-brace-format
 msgid "{n} 件（選択 {n_selected} 件）"
 msgstr "{n} 个（已选 {n_selected} 个）"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2208
+#: guis/GUI05_Thumbnail_Viewer.py:2228
 msgid "ここに .b2z ファイルまたはフォルダをドロップしてください。"
 msgstr "请将 .b2z 文件或文件夹拖放到此处。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2210
+#: guis/GUI05_Thumbnail_Viewer.py:2230
 msgid "「フォルダを追加」または「ファイルを追加」で読み込んでください。"
 msgstr "请使用“添加文件夹”或“添加文件”读取。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2250
+#: guis/GUI05_Thumbnail_Viewer.py:2270
 #, python-brace-format
 msgid "ページ {page} / {n_pages}"
 msgstr "第 {page} / {n_pages} 页"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2393
+#: guis/GUI05_Thumbnail_Viewer.py:2413
 msgid "読み込めなかったファイル"
 msgstr "无法读取的文件"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2737
+#: guis/GUI05_Thumbnail_Viewer.py:2757
 #, python-brace-format
 msgid "{n} 件の画像の色範囲を {vmin} 〜 {vmax} nm に設定しました。"
 msgstr "已将 {n} 幅图像的颜色范围设置为 {vmin} ～ {vmax} nm。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2742
+#: guis/GUI05_Thumbnail_Viewer.py:2762
 #, python-brace-format
 msgid "{n} 件の画像の {bound} を {value} nm に設定しました。"
 msgstr "已将 {n} 幅图像的 {bound} 设置为 {value} nm。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2762
+#: guis/GUI05_Thumbnail_Viewer.py:2782
 msgid "色範囲を自動に戻す画像を選択してください。"
 msgstr "请选择要将颜色范围恢复为自动的图像。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2766
+#: guis/GUI05_Thumbnail_Viewer.py:2786
 msgid "選択した画像は、既に自動の色範囲です。"
 msgstr "所选图像已使用自动颜色范围。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2770
+#: guis/GUI05_Thumbnail_Viewer.py:2790
 #, python-brace-format
 msgid "{n} 件の画像の色範囲を自動に戻しました。"
 msgstr "已将 {n} 幅图像的颜色范围恢复为自动。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2800 guis/GUI05_Thumbnail_Viewer.py:2840
+#: guis/GUI05_Thumbnail_Viewer.py:2820 guis/GUI05_Thumbnail_Viewer.py:2860
 msgid "開く画像を選択してください。"
 msgstr "请选择要打开的图像。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2804
+#: guis/GUI05_Thumbnail_Viewer.py:2824
 #, python-brace-format
 msgid "選択した {n} 件を {gui} で開きます。ウィンドウが {n} 個開きます。"
 msgstr "将在 {gui} 中打开所选的 {n} 幅图像，会打开 {n} 个窗口。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2851
+#: guis/GUI05_Thumbnail_Viewer.py:2871
 #, python-brace-format
 msgid "{n} 件の画像を GUI03 の新しいウインドウで開きます。"
 msgstr "正在 GUI03 的新窗口中打开 {n} 幅图像。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2893
+#: guis/GUI05_Thumbnail_Viewer.py:2913
 msgid "保存する画像がありません。"
 msgstr "没有可保存的图像。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2904
+#: guis/GUI05_Thumbnail_Viewer.py:2924
 msgid "拡張子は .png または .pdf にしてください。"
 msgstr "扩展名请使用 .png 或 .pdf。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2917
+#: guis/GUI05_Thumbnail_Viewer.py:2937
 #, python-brace-format
 msgid ""
 "次のファイルは既にあります。上書きしますか？\n"
@@ -4363,16 +4399,16 @@ msgstr ""
 "以下文件已存在。是否覆盖？\n"
 "{names}"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2926
+#: guis/GUI05_Thumbnail_Viewer.py:2946
 #, python-brace-format
 msgid "シートを保存します（画像 {n} 件、{n_pages} ページ）。"
 msgstr "保存总览页（图像 {n} 幅，共 {n_pages} 页）。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2992
+#: guis/GUI05_Thumbnail_Viewer.py:3012
 msgid "大きさは保存するシート上のポイントです。セルの幅に収まらないファイル名は、中央を省略します。"
 msgstr "大小为保存的总览页上的磅值。超出单元格宽度的文件名会省略中间部分。"
 
-#: guis/GUI05_Thumbnail_Viewer.py:2997
+#: guis/GUI05_Thumbnail_Viewer.py:3017
 msgid "既定に戻す"
 msgstr "恢复默认值"
 
