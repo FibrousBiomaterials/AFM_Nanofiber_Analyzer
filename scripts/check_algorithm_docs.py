@@ -34,6 +34,24 @@ every other check as well.
 非推奨の別名の追加や削除、コメントの修正は、文書に触れず、他の検査まで飛ばして
 しまう ``--no-verify`` も使わずにコミットできる。
 
+A change to what the code computes also commits without touching the document
+when its output is recorded as unchanged: ``tests/visual_review.json`` (as the
+change leaves it) holds an ``identical`` record for the fingerprint of the
+changed code (`check_visual_review.fingerprint`), written by
+``scripts/visual_diff.py compare`` when every stage's output on the bundled
+scans equals its base bit for bit, and the change leaves both regression
+goldens of AGENTS.md §8.11 as they were. Such a change, a faster way to compute
+the same result, leaves the explanation of what is computed as true as it was.
+The record covers the bundled scans only, as the visual review itself does.
+計算を変える変更でも、出力が変わらないと記録されていれば文書に触れずにコミット
+できる。すなわち、変更後の ``tests/visual_review.json`` に、変更後のコードの指紋
+（`check_visual_review.fingerprint`）の ``identical`` 記録があり（同梱スキャンで
+全段の出力が基準とビット単位で一致したときに ``scripts/visual_diff.py compare``
+が書く）、変更が AGENTS.md §8.11 の 2 つの回帰ゴールデンを変えない場合である。
+同じ結果をより速く求めるといった変更では、何を計算するかの説明はそれまでと同じく
+正しいままである。この記録が覆うのは、視覚確認そのものと同じく同梱スキャンだけで
+ある。
+
 This hook is the early warning, not the enforcement. It is opt-in per clone and
 can be bypassed, so ``tests/test_algorithm_docs.py`` carries the same rule into
 CI, where it cannot be skipped: it fingerprints each definition of the same
@@ -64,6 +82,7 @@ from pathlib import Path
 # GUI04 文書と共有する引用規約は、このスクリプトの隣にある。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import check_visual_review  # noqa: E402
 from doc_excerpts import (  # noqa: E402
     check_pair_excerpts,
     code_symbol_digests,
@@ -93,6 +112,15 @@ ALGORITHM_PATHS = (
 DOC_PATHS = (
     "docs/algorithms.md",
     "docs/algorithms.ja.md",
+)
+
+# The regression goldens of AGENTS.md §8.11: the arrays the pipeline stores and
+# the values measured from them. A change that touches either moved the output.
+# AGENTS.md §8.11 の回帰ゴールデン。パイプラインが保存する配列と、そこから計測する
+# 値。どちらかに触れる変更は出力を動かしている。
+GOLDEN_PATHS = (
+    "tests/strict_regression_golden.json",
+    "tests/measurement_regression_golden.json",
 )
 
 
@@ -166,8 +194,47 @@ def _report(changes: dict[str, list[str]], label: str) -> None:
         "\n"
         "Comments, docstrings, and definitions no existing code uses (a new\n"
         "helper, constant, or deprecated alias) are not counted, so a change\n"
-        "listed above is one to what the reviewed code runs.",
+        "listed above is one to what the reviewed code runs.\n"
+        "\n"
+        "A change that leaves the output as it was needs no document edit once\n"
+        "`scripts/visual_diff.py compare` has recorded it as identical in\n"
+        "tests/visual_review.json and the regression goldens are unchanged.",
         file=sys.stderr,
+    )
+
+
+def _output_recorded_identical(changed: set[str], after_rev: str) -> bool:
+    """Return whether the change's output is recorded as unchanged.
+    変更の出力が変わらないと記録されているかを返す。
+
+    Parameters
+    ----------
+    changed
+        Repository paths the change touches.
+        変更が触れるリポジトリのパス。
+    after_rev
+        Revision the change leaves (``""`` for the index).
+        変更後のリビジョン（索引は ``""``）。
+
+    Returns
+    -------
+    bool
+        True when neither golden of `GOLDEN_PATHS` is touched and the review
+        record at `after_rev` holds an ``identical`` record for the fingerprint
+        of the code at `after_rev`. An ``approved`` record does not count: it
+        covers a change whose output moved, which the document has to follow.
+        `GOLDEN_PATHS` のどちらのゴールデンにも触れず、`after_rev` の確認記録に
+        `after_rev` のコードの指紋の ``identical`` 記録があれば True。``approved``
+        記録は数えない。出力が動いた変更を覆う記録であり、文書が追随すべきだから
+        である。
+    """
+    if any(path in changed for path in GOLDEN_PATHS):
+        return False
+    read = check_visual_review.read_git(after_rev)
+    current = check_visual_review.fingerprint(read)
+    return any(
+        review.get("fingerprint") == current and review.get("status") == "identical"
+        for review in check_visual_review.load_reviews(read(check_visual_review.RECORD))
     )
 
 
@@ -208,9 +275,12 @@ def _check(diff_args: list[str], label: str, before_rev: str, after_rev: str) ->
 
     A module that was touched is compared definition by definition
     (`doc_excerpts.computation_changes`), so comments, docstrings, and additions
-    no existing code uses do not require the document to change.
+    no existing code uses do not require the document to change, and neither
+    does a change whose output is recorded as unchanged
+    (`_output_recorded_identical`).
     触れたモジュールは定義ごとに比較する（`doc_excerpts.computation_changes`）。
     コメント・docstring・既存のコードが使わない追加では、文書の変更を求めない。
+    出力が変わらないと記録された変更（`_output_recorded_identical`）でも求めない。
     """
     changed = _changed_files(diff_args)
     touched = sorted(path for path in ALGORITHM_PATHS if path in changed)
@@ -226,6 +296,13 @@ def _check(diff_args: list[str], label: str, before_rev: str, after_rev: str) ->
         print(f"algorithm-doc check: OK ({label}; "
               + ", ".join(touched)
               + " touched without changing what they compute).", file=sys.stderr)
+        return 0
+    if _output_recorded_identical(changed, after_rev):
+        print(f"algorithm-doc check: OK ({label}; "
+              + ", ".join(sorted(changes))
+              + " changed, with output recorded identical in "
+              + check_visual_review.RECORD + " and the goldens unchanged).",
+              file=sys.stderr)
         return 0
     _report(changes, label)
     return 1

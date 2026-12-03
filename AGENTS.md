@@ -1215,6 +1215,18 @@ recorded fingerprint cannot tell what the name was used for. Do not use
 version checks too. If it reports a change you believe cannot affect the
 explanation, the rule is wrong and should be fixed instead.
 
+A change that computes the same result in another way — faster, or with
+different intermediate code — passes `scripts/check_algorithm_docs.py` without
+a document edit when its output is recorded as unchanged: `tests/visual_review.json`
+holds an `identical` record for the changed code's fingerprint, which
+`scripts/visual_diff.py compare` writes only when every stage's output on the
+bundled scans equals its base bit for bit (§8.18), and the change leaves both
+goldens of §8.11 as they were. An `approved` record does not count, because it
+covers a change whose output moved. The fingerprint test still requires the
+manifest refresh, and the sections covering the changed code are still reread
+before it; a document that quotes the changed code still has its excerpt
+updated.
+
 The fingerprint is a tripwire, not a proof: nothing forces the person
 refreshing it to have reread the document. That is what this rule is for. Do
 not refresh the manifest as a mechanical step to make a test pass — read the
