@@ -79,6 +79,8 @@ import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.patches import Patch
+from matplotlib.spines import Spine
 from matplotlib.widgets import RectangleSelector
 
 # ===== Project libraries =====
@@ -184,6 +186,17 @@ MAX_FIBER_PAD_PX:              int   = 200
 # "fibers" は二値化シルエット上に各ファイバーを個別色で散布する。
 OVERVIEW_MODE_HEIGHT = "height"
 OVERVIEW_MODE_FIBERS = "fibers"
+
+# Margin, in device pixels, added around each selection highlight's extent
+# when only that region of the overview is redrawn
+# (`App._paint_overview_highlights`), and around a fiber number's or spine's
+# extent when testing whether it reaches that region. It covers half the
+# widest highlight line and the anti-aliasing beyond the geometric extent.
+# 全体像のその領域だけを描き直すとき（`App._paint_overview_highlights`）に、
+# 各選択ハイライトの範囲の周りに足す余白（デバイス画素）。ファイバー番号や
+# 枠線の範囲がその領域にかかるかを調べるときにも、それらの範囲の周りに足す。
+# 最も太いハイライト線の半分と、幾何的な範囲の外に出るアンチエイリアスを覆う。
+OVERLAY_REGION_PAD_PX = 8
 
 
 # ===== Utility functions =====
@@ -1953,6 +1966,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._afm_ax.axis("off")
         self._afm_canvas = FigureCanvasTkAgg(self._afm_fig, master=self._afm_frame)
         self._afm_canvas.get_tk_widget().pack(fill="both", expand=True)
+        # What the last full draw saved for redrawing only the selection
+        # highlights (`_on_overview_drawn`); `None` until the first draw.
+        # 選択ハイライトだけを描き直すために直近の全面描画が保存したもの
+        # （`_on_overview_drawn`）。最初の描画までは `None`。
+        self._afm_blit_background = None
+        self._afm_canvas.mpl_connect("draw_event", self._on_overview_drawn)
 
         # Store the overview colorbar so redraws can remove and recreate it.
         # AFM 全体像のカラーバー参照（再描画のたびに remove して作り直す）。
@@ -2642,13 +2661,20 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ).format(n=len(worker_plan.chains)))
         self._set_ui_enabled(False)
         self._show_progress(_("ファイル読み込み中..."), 0)
+        # The worker also computes the connection candidates, with the settings
+        # in force now; `_on_file_loaded` uses them only if these are still the
+        # settings when it runs.
+        # ワーカーは連結候補もここでの設定で計算する。`_on_file_loaded` は、
+        # 実行時にもこれが設定のままである場合に限りそれを使う。
+        worker_connect_params = self.connect_params
 
         def _worker(stem=stem, scale_um=worker_scale_um,
                     scale_y_um=worker_scale_y_um,
                     plan=worker_plan,
                     exclude_anchors=worker_anchors,
                     records=loaded_records,
-                    reuse_exclusions=reuse_exclusions):
+                    reuse_exclusions=reuse_exclusions,
+                    connect_params=worker_connect_params):
             """
             Load one bundle and run fiber analysis off the Tk main thread.
             Tk メインスレッド外で 1 つのバンドル読み込みとファイバー解析を実行する。
@@ -2660,11 +2686,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             `afm_nanofiber_analyzer.measure.measure_bundle` へ委譲し、GUI と CLI の結果を一致させる。
             """
             try:
-                # Fiber analysis always runs in a ThreadPoolExecutor inside
-                # measure_bundle; the overhead is negligible for small sets.
-                # ファイバー解析は measure_bundle 内で常に ThreadPoolExecutor に
-                # より並列実行される。少数本でもオーバーヘッドはほぼ無い。
-                self.ui_queue.put(("log", _("ファイバー解析を開始 (並列処理)...")))
+                self.ui_queue.put(("log", _("ファイバー解析を開始...")))
 
                 _last_pct_ref = [-1]
                 def _progress(done: int, total: int) -> None:
@@ -2677,9 +2699,18 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         _last_pct_ref[0] = pct
                         self.ui_queue.put(("progress", (done, total)))
 
+                # One worker thread builds the fibers. With the GIL, further
+                # threads do not run the build concurrently; they only compete
+                # with the Tk thread for the interpreter. The fibers are the
+                # same either way (`FiberTrackingImage._generate_fiber_instances`).
+                # ファイバーの構築はワーカースレッド 1 本で行う。GIL の下では
+                # スレッドを増やしても構築は同時に進まず、Tk スレッドとインタプリタを
+                # 奪い合うだけである。得られるファイバーはどちらでも同じ
+                # （`FiberTrackingImage._generate_fiber_instances`）。
                 result = measure_bundle(
                     stem + BUNDLE_EXT,
                     scale_um=scale_um,
+                    max_workers=1,
                     progress_cb=_progress,
                     scale_y_um=scale_y_um,
                     plan=plan,
@@ -2745,12 +2776,29 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         stem + BUNDLE_EXT, keys=["skeletonized"],
                     )["skeletonized"]
                 )
+                # The connection candidates are computed here rather than on
+                # the Tk thread, which would freeze while they are. If this
+                # fails, the main thread computes them as `_rebuild_candidate_cache`
+                # always does, so an error surfaces where it did before.
+                # 連結候補は Tk スレッドではなくここで計算する。Tk スレッドで計算
+                # すると、その間画面が固まるためである。ここで失敗した場合は
+                # メインスレッドが `_rebuild_candidate_cache` の通常の手順で計算する
+                # ため、エラーは従来と同じ場所で表に出る。
+                candidates = None
+                if len(result.fibers) >= 2:
+                    try:
+                        candidates = (connect_params, connection_candidates_by_index(
+                            result.image, result.fibers, connect_params,
+                        ))
+                    except Exception:
+                        candidates = None
                 self.ui_queue.put((
                     "file_loaded",
                     (stem, result.image, result.fibers, stats,
                      result.fragments, records, result.curated_count,
                      reuse_exclusions, digest,
-                     (result.scale_um, result.scale_y_um, result.scale_source)),
+                     (result.scale_um, result.scale_y_um, result.scale_source),
+                     candidates),
                 ))
             except Exception:
                 self.ui_queue.put(("file_error", (stem, traceback.format_exc())))
@@ -2762,7 +2810,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         records: List[dict], curated_count: int,
                         reuse_exclusions: bool = False,
                         digest: str = "",
-                        scale: tuple = (None, None, "")) -> None:
+                        scale: tuple = (None, None, ""),
+                        candidates: Optional[tuple] = None) -> None:
         """
         Apply worker-thread load results to the UI on the main thread.
         ワーカースレッドから受け取った読み込み結果をメインスレッドで UI に反映する。
@@ -2812,6 +2861,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             (`MeasureResult`), kept for the CSV export.
             ワーカーが計測に使った ``(scale_um, scale_y_um, scale_source)``
             （`MeasureResult`）。CSV 出力のために保持する。
+        candidates
+            ``(connect_params, cache)``: the connection candidates the worker
+            computed for `fibers` with those settings, or ``None`` when it
+            computed none. They are used only while those settings are still
+            in force; otherwise they are computed again here.
+            ``(connect_params, cache)``。ワーカーがその設定で `fibers` に対して
+            計算した連結候補。計算しなかった場合は ``None``。その設定がまだ
+            有効な場合に限り使い、そうでなければここで計算し直す。
         """
         self.current_image     = image
         self._measured_scale   = scale
@@ -2935,7 +2992,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # clicks a row, so the candidates are ready before the table is filled.
         # 手動連結ボタンは、ユーザーが行をクリックした瞬間に正しくなければならな
         # いため、テーブルを埋める前に候補を用意しておく。
-        self._rebuild_candidate_cache()
+        self._rebuild_candidate_cache(
+            candidates[1]
+            if candidates is not None and candidates[0] == self.connect_params
+            else None
+        )
         # Read back through the accessor, which is the single source of the
         # displayed population; the height filter below then re-applies itself.
         # 表示対象母集団の唯一の供給元であるアクセサ経由で読み直す。下の高さ
@@ -3173,11 +3234,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # A user selection is the one event that may move the view: while
         # zoomed in, a highlight outside the visible limits would leave the
-        # screen unchanged and read as a dead control. Both calls schedule the
-        # same idle draw.
+        # screen unchanged and read as a dead control. A full draw is needed
+        # only when the view moved (or `_draw_overview` could not blit), which
+        # is when the figure is stale; both requests share one idle draw.
         # 視野を動かしてよいのはユーザーによる選択だけである。ズーム中に表示
         # 範囲外へハイライトを置いても画面は変わらず、操作が効いていないように
-        # 見える。2 つの呼び出しは同じアイドル描画にまとめられる。
+        # 見える。全面描画が要るのは視野が動いた（または `_draw_overview` が
+        # blit できなかった）とき、すなわち図が stale のときだけである。両方の
+        # 要求は 1 回のアイドル描画にまとめられる。
         # A region selection is also a user selection, but its fibers were
         # picked from what is on screen, so moving the view would only pull
         # the region the user just drew out of sight.
@@ -3185,7 +3249,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # いるため、視野を動かすと描いたばかりの範囲が見えなくなるだけである。
         if follow_view and not self._keep_view_on_select:
             self._ensure_fiber_visible(fiber)
-            self._afm_canvas.draw_idle()
+            if self._afm_fig.stale:
+                self._afm_canvas.draw_idle()
 
         # Keep the non-modal detail window synchronized if it is open.
         # 個別表示が開いていれば追従させる（非モーダル）。
@@ -3326,10 +3391,20 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             state=tk.NORMAL if connected else tk.DISABLED
         )
 
-    def _rebuild_candidate_cache(self) -> None:
+    def _rebuild_candidate_cache(self, precomputed: Optional[dict] = None) -> None:
         """
         Recompute the connection candidates for the measured population.
         計測対象母集団に対する連結候補を計算し直す。
+
+        Parameters
+        ----------
+        precomputed
+            Candidates already computed for `current_fibers` with the current
+            `connect_params`, as the load worker does; installed instead of
+            computing them again. ``None`` computes them here.
+            現在の `connect_params` で `current_fibers` に対して計算済みの候補
+            （読み込みワーカーが計算するもの）。再計算せずにそれを設定する。
+            ``None`` ならここで計算する。
 
         Notes
         -----
@@ -3368,6 +3443,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._candidate_window = None
         if self.current_image is None or len(self.current_fibers) < 2:
             self._candidate_cache = {}
+            return
+        if precomputed is not None:
+            self._candidate_cache = precomputed
             return
         self._candidate_cache = connection_candidates_by_index(
             self.current_image, self.current_fibers, self.connect_params,
@@ -4449,6 +4527,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 pass
             self._afm_cbar = None
         ax.axis("on")
+        self._mark_overview_spines()
         im = ax.imshow(img, cmap="afmhot", vmin=vmin, vmax=vmax, extent=extent, aspect="equal")
 
         # Decide which fibers to draw.
@@ -4480,11 +4559,15 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ax.add_patch(box)
             # clip_on keeps a zoomed-in view from painting the numbers of
             # off-screen fibers over the figure margins; patches clip already.
+            # The numbers are drawn above the selection highlight, so they
+            # belong to the overlay (`_overview_overlay_artists`).
             # clip_on はズーム時に画面外ファイバーの番号が図の余白へはみ出して
-            # 描かれるのを防ぐ。パッチ側は既定でクリップされる。
+            # 描かれるのを防ぐ。パッチ側は既定でクリップされる。番号は選択
+            # ハイライトより上に描かれるため、重ね描き要素
+            # （`_overview_overlay_artists`）に属する。
             label = ax.text(x_p + h_p / 2, y_p + w_p / 2, str(disp_i),
                             color="white", fontsize=7, ha="center", va="center",
-                            fontweight="bold", clip_on=True)
+                            fontweight="bold", clip_on=True, animated=True)
             self._overview_boxes.append(box)
             self._overview_labels.append(label)
 
@@ -5020,6 +5103,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 pass
             self._afm_cbar = None
         ax.axis("on")
+        self._mark_overview_spines()
 
         # Prefer the binarized silhouette as a clean, high-contrast backdrop;
         # fall back to the grayscale height image if it cannot be read.
@@ -5112,9 +5196,28 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         exclusion can be checked against the image before it is applied.
         フォーカス中のものだけでなく選択中の全ファイバーを枠で示す。一括除外を
         実行する前に、その対象を画像上で確認できるようにするためである。
+
+        When nothing else in the figure has changed since the last full draw,
+        only the region around the highlights is drawn again, over the frame
+        saved from that draw (`_blit_overview_overlay`), instead of a full draw
+        that renders every fiber number, box and kink again. Anything else
+        that changed — a rebuilt background, a pan or zoom, a culling pass —
+        leaves the figure stale and is drawn in full as before.
+        前回の全面描画以降に図の他の部分が何も変わっていなければ、その描画から
+        保存した画面の上にハイライト周りの領域だけを描き直す
+        （`_blit_overview_overlay`）。すべてのファイバー番号・枠・キンクを
+        描き直す全面描画は行わない。それ以外の変更
+        （背景の再構築・パンやズーム・表示範囲による絞り込み）があれば図は
+        stale のままであり、従来どおり全面描画する。
         """
         if self.current_image is None:
             return
+
+        # Decided before anything below touches the figure: removing and adding
+        # the highlights marks it stale on their own.
+        # 以下で図に手を加える前に判定する。ハイライトの削除と追加だけでも図は
+        # stale になるためである。
+        can_blit = self._overview_bg_drawn and not self._afm_fig.stale
 
         # Rebuild invalid backgrounds after vmin/vmax changes or explicit redraws.
         # 背景が無効なら再構築（vmin/vmax変更後の再描画ボタン経由など）。
@@ -5149,7 +5252,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             patch = plt.Rectangle(
                 (x * x_spp, y * y_spp), h * x_spp, w * y_spp,
                 linewidth=width, linestyle=style, edgecolor="yellow",
-                facecolor="none",
+                facecolor="none", animated=True,
             )
             self._afm_ax.add_patch(patch)
             self._highlight_patches.append(patch)
@@ -5163,6 +5266,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 (jx + 0.5) * x_spp, (jy + 0.5) * y_spp,
                 marker="o", markersize=14, markerfacecolor="none",
                 markeredgecolor="cyan", markeredgewidth=2.0, linestyle="none",
+                animated=True,
             )
             self._highlight_patches.append(mark)
 
@@ -5172,7 +5276,199 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 選択位置へのパンは _on_fiber_select の仕事であり、ここではない。本
         # メソッドは vmin/vmax・フィルター・モード変更でも走るため、ここで視野を
         # 動かすと、拡大して見比べている領域から引き剥がしてしまう。
-        self._afm_canvas.draw_idle()   # Do not call tight_layout().
+        if can_blit and self._blit_overview_overlay():
+            # Only overlay artists changed, and they are now on screen, so the
+            # figure matches its last draw again.
+            # 変わったのは重ね描き要素だけで、それはもう画面に描かれたため、図は
+            # 再び直近の描画と一致している。
+            self._afm_ax.stale = False
+            self._afm_fig.stale = False
+        else:
+            self._afm_canvas.draw_idle()   # Do not call tight_layout().
+
+    def _mark_overview_spines(self) -> None:
+        """
+        Put the overview frame (spines) in the overlay.
+        全体像の枠線（spines）を重ね描き要素に入れる。
+
+        Notes
+        -----
+        The spines are drawn after the selection highlights (higher zorder) and
+        a highlight at the image border touches them, so they are redrawn with
+        the overlay to keep that order. Called after ``ax.clear()``, which
+        resets the spines' properties.
+        枠線は選択ハイライトより後に描かれ（zorder が高い）、画像の縁にある
+        ハイライトは枠線に接するため、その順序を保つよう重ね描き要素と一緒に
+        描き直す。spines の設定を初期化する ``ax.clear()`` の後に呼ぶ。
+        """
+        for spine in self._afm_ax.spines.values():
+            spine.set_animated(True)
+
+    def _overview_overlay_artists(self) -> list:
+        """
+        Return the overview artists drawn over the saved background, in draw order.
+        保存した背景の上に描く全体像の要素を、描画順に返す。
+
+        Returns
+        -------
+        list
+            The artists marked animated — the selection highlights and junction
+            marks, the fiber numbers and the spines — sorted by zorder in the
+            order of `Axes.get_children`, as `Axes.draw` orders them.
+            animated に指定した要素（選択ハイライトと連結部の印、ファイバー番号、
+            枠線）。`Axes.draw` と同じく、`Axes.get_children` の順のまま zorder
+            で並べたもの。
+
+        Notes
+        -----
+        A full draw leaves animated artists out, and saving a figure draws them
+        in their normal place, so an exported overview is unaffected. These
+        artists are the ones a selection changes and the ones drawn above
+        them.
+        全面描画は animated の要素を描かず、図の保存ではそれらを本来の位置に
+        描くため、出力される全体像は影響を受けない。これらの要素は、選択で
+        変わる要素と、その上に描かれる要素である。
+        """
+        return sorted(
+            (a for a in self._afm_ax.get_children() if a.get_animated()),
+            key=lambda a: a.get_zorder(),
+        )
+
+    def _on_overview_drawn(self, event) -> None:
+        """
+        Save the backgrounds of a full overview draw and draw the overlay on it.
+        全体像の全面描画の背景を保存し、その上に重ね描き要素を描く。
+
+        Parameters
+        ----------
+        event
+            Matplotlib ``draw_event``. Draws made while saving a figure are
+            ignored: they render into another buffer and include the overlay
+            themselves.
+            Matplotlib の ``draw_event``。図の保存中の描画は無視する。別の
+            バッファへ描かれ、重ね描き要素もそれ自身が描くためである。
+
+        Notes
+        -----
+        Two copies of the rendered buffer are kept: one without the overlay,
+        and one with every overlay artist except the selection highlights
+        (the fiber numbers and the spines). With the extents of those artists
+        they are what `_paint_overview_highlights` needs to redraw only the
+        region around the highlights. The handler runs before the Tk canvas
+        copies the rendered buffer to the screen, so the overlay drawn here
+        appears with the full draw.
+        描画済みバッファの写しを 2 つ保持する。重ね描き要素を含まないものと、
+        選択ハイライト以外の重ね描き要素（ファイバー番号と枠線）を描いたもので
+        ある。それらの要素の範囲とともに、`_paint_overview_highlights` が
+        ハイライト周りの領域だけを描き直すのに必要なものである。この処理は
+        Tk キャンバスが描画済みバッファを画面へ転送する前に走るため、ここで
+        描いた重ね描き要素は全面描画と同時に表示される。
+        """
+        canvas = self._afm_canvas
+        if event.canvas is not canvas or canvas.is_saving():
+            return
+        renderer = canvas.get_renderer()
+        buffer = np.asarray(renderer.buffer_rgba())
+        without_overlay = buffer.copy()
+        highlights = {id(a) for a in self._highlight_patches}
+        others = [a for a in self._overview_overlay_artists()
+                  if id(a) not in highlights]
+        for artist in others:
+            self._afm_ax.draw_artist(artist)
+        # A spine's own extent is that of its line: `Spine.get_window_extent`
+        # adds the ticks, and updating them marks the figure stale, which
+        # would make every later selection draw in full.
+        # 枠線の範囲は線そのものの範囲とする。`Spine.get_window_extent` は
+        # 目盛りを加え、その更新が図を stale にするため、以後の選択がすべて
+        # 全面描画になってしまう。
+        extents = [
+            (a, (Patch.get_window_extent(a, renderer) if isinstance(a, Spine)
+                 else a.get_window_extent(renderer)))
+            for a in others if a.get_visible()
+        ]
+        self._afm_blit_background = (
+            renderer, without_overlay, buffer.copy(), extents,
+        )
+        self._paint_overview_highlights()
+
+    def _paint_overview_highlights(self) -> None:
+        """
+        Draw the selection highlights into the overview buffer.
+        選択ハイライトを全体像のバッファへ描く。
+
+        Notes
+        -----
+        The buffer is reset to the saved frame without highlights. Inside a
+        rectangle R around all highlights (`OVERLAY_REGION_PAD_PX` beyond
+        their extents) it is reset to the frame without any overlay, and the
+        highlights and every fiber number or spine reaching R are drawn there
+        in the order a full draw uses (`_overview_overlay_artists`). Outside R
+        the saved frame is copied back over whatever those artists drew, so
+        each pixel holds what a full draw puts there while only the artists
+        near the selection are drawn.
+        バッファを、保存したハイライト無しの画面に戻す。全ハイライトを囲む
+        矩形 R（範囲から `OVERLAY_REGION_PAD_PX` 外側）の中は重ね描き要素を
+        一切含まない画面に戻し、ハイライトと、R にかかるファイバー番号・
+        枠線を、全面描画と同じ順序（`_overview_overlay_artists`）でそこに描く。
+        R の外はそれらの要素が描いた分の上から保存した画面を写し戻すため、
+        選択の近くの要素だけを描きながら、各画素は全面描画と同じ値になる。
+        """
+        renderer, without_overlay, frame, extents = self._afm_blit_background
+        buffer = np.asarray(renderer.buffer_rgba())
+        buffer[...] = frame
+        highlights = [a for a in self._highlight_patches if a.get_visible()]
+        if not highlights:
+            return
+        rows, cols = buffer.shape[:2]
+        pad = OVERLAY_REGION_PAD_PX
+        boxes = [a.get_window_extent(renderer) for a in highlights]
+        # Display coordinates have their origin at the bottom left, buffer
+        # rows at the top.
+        # 表示座標の原点は左下、バッファの行は上から数える。
+        c0 = max(0, int(np.floor(min(b.x0 for b in boxes) - pad)))
+        c1 = min(cols, int(np.ceil(max(b.x1 for b in boxes) + pad)))
+        r0 = max(0, int(np.floor(rows - max(b.y1 for b in boxes) - pad)))
+        r1 = min(rows, int(np.ceil(rows - min(b.y0 for b in boxes) + pad)))
+        if c0 >= c1 or r0 >= r1:
+            return
+        buffer[r0:r1, c0:c1] = without_overlay[r0:r1, c0:c1]
+        reaching = {id(a) for a, box in extents
+                    if box.x1 + pad > c0 and box.x0 - pad < c1
+                    and rows - box.y0 + pad > r0 and rows - box.y1 - pad < r1}
+        reaching.update(id(a) for a in highlights)
+        for artist in self._overview_overlay_artists():
+            if id(artist) in reaching:
+                self._afm_ax.draw_artist(artist)
+        buffer[:r0] = frame[:r0]
+        buffer[r1:] = frame[r1:]
+        buffer[r0:r1, :c0] = frame[r0:r1, :c0]
+        buffer[r0:r1, c1:] = frame[r0:r1, c1:]
+
+    def _blit_overview_overlay(self) -> bool:
+        """
+        Redraw only the selection highlights over the saved frame.
+        保存した画面の上に選択ハイライトだけを描き直す。
+
+        Returns
+        -------
+        bool
+            Whether the highlights were drawn. ``False`` asks the caller for a
+            full draw: there is no saved frame, the renderer it was saved from
+            has been replaced (a resize or a saved figure), or the region
+            selector, which blits its own rectangle, is active.
+            ハイライトを描いたかどうか。``False`` は呼び出し側に全面描画を求める。
+            保存した画面が無い、保存元のレンダラーが置き換わった（サイズ変更や
+            図の保存）、または自身の矩形を blit する領域選択が有効である場合。
+        """
+        saved = self._afm_blit_background
+        if saved is None or self._region_selector is not None:
+            return False
+        canvas = self._afm_canvas
+        if canvas.get_renderer() is not saved[0]:
+            return False
+        self._paint_overview_highlights()
+        canvas.blit(self._afm_fig.bbox)
+        return True
 
     # =========================================================================
     # Drawing: fiber enlarged image
@@ -6290,12 +6586,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         def _on_file_loaded(payload):
             (stem, image, fibers, stats, fragments, records, curated,
-             reuse, digest, scale) = payload
+             reuse, digest, scale, candidates) = payload
             self.is_running = False
             self._hide_progress()
             self._set_ui_enabled(True)
             self._on_file_loaded(stem, image, fibers, stats, fragments,
-                                 records, curated, reuse, digest, scale)
+                                 records, curated, reuse, digest, scale,
+                                 candidates)
 
         def _on_file_error(payload):
             stem, tb = payload
