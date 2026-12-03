@@ -887,7 +887,9 @@ by the pipeline never has them.
   older one is shown. A stage run again on unchanged results has to give the
   stored arrays (`tests/test_bundle_editor.py`), so the editor calls the stage
   objects of `pipeline.build_stages` as `process_file` does and builds its
-  fibers with `measure.load_tracking_image`; do not reimplement either there.
+  fibers with the code `measure.load_tracking_image` builds them with
+  (`measure._tracking_image_from_arrays`, after the same validation); do not
+  reimplement either there.
 
 ### 8.4 Long-running GUI work
 

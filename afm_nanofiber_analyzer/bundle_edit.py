@@ -39,6 +39,7 @@ bundles, not with the readers that measure a stored record.
 """
 
 # ===== Standard library =====
+import copy
 import hashlib
 import json
 import os
@@ -57,7 +58,7 @@ from .blosc2_io import BUNDLE_EXT, load_bundle, load_bundle_meta, save_bundle
 from . import imp_tools
 from .bundle_schema import (
     BUNDLE_FORMAT_VERSION, FIBER_MASK_KEY, KINK_ARMS_KEY, MANUAL_EDIT_KEY,
-    PARAMS_KEY, REQUIRED_BUNDLE_KEYS, SOURCE_REGION_KEY,
+    PARAMS_KEY, REQUIRED_BUNDLE_KEYS, SOURCE_REGION_KEY, TRACKING_BUNDLE_KEYS,
     pixel_aspect_from_meta, pixel_size_nm, scan_size_um_from_meta,
     validate_bundle,
 )
@@ -698,13 +699,84 @@ def trace_fibers(
     # 要る呼び出し側はそれを使わないためである。
     from .measure import load_tracking_image
 
+    x_nm, y_nm = _tracing_pixel_sizes(meta, stored_shape)
+    tracking = load_tracking_image(bundle_path, x_nm, y_nm)
+    return list(tracking.fibers_in_image_parallel())
+
+
+def _tracing_pixel_sizes(meta: Dict, stored_shape: Tuple[int, int]) -> Tuple[float, float]:
+    """
+    Return the X and Y pixel sizes fibers are traced with, in nanometers.
+    繊維の追跡に使う X と Y のサンプリング間隔（nm）を返す。
+
+    They are those of the recorded scan size, or 1 for a bundle that records
+    none; only pixel coordinates are read from the fibers here.
+    記録された走査範囲から求めた値。走査範囲を記録していないバンドルでは 1 とする。
+    ここで繊維から読むのは画素座標だけである。
+    """
     scan_size = scan_size_um_from_meta(meta)
     if scan_size is not None and stored_shape[0] > 0 and stored_shape[1] > 0:
-        x_nm = pixel_size_nm(scan_size[0], stored_shape[1])
-        y_nm = pixel_size_nm(scan_size[1], stored_shape[0])
-    else:
-        x_nm = y_nm = 1.0
-    tracking = load_tracking_image(bundle_path, x_nm, y_nm)
+        return (pixel_size_nm(scan_size[0], stored_shape[1]),
+                pixel_size_nm(scan_size[1], stored_shape[0]))
+    return 1.0, 1.0
+
+
+def _trace_arrays(arrays: Dict[str, np.ndarray], meta: Dict) -> List[Fiber]:
+    """
+    Build the fibers of bundle arrays held in memory, as `trace_fibers` builds them from a file.
+    メモリ上のバンドルの配列から、`trace_fibers` がファイルから組み立てるのと同じ繊維を組み立てる。
+
+    Parameters
+    ----------
+    arrays
+        Bundle arrays by key, with the dtypes a bundle stores.
+        キーごとのバンドルの配列。dtype はバンドルが保存するもの。
+    meta
+        The vlmeta the arrays would be saved with.
+        配列とともに保存される vlmeta。
+
+    Returns
+    -------
+    list of Fiber
+        One fiber per traced skeleton component, in label order.
+        追跡したスケルトン成分ごとに 1 本の繊維。ラベル順。
+
+    Raises
+    ------
+    ValueError
+        If the arrays or the metadata violate the ``.b2z`` contract.
+
+    Notes
+    -----
+    `measure.load_tracking_image` reads the keys `TRACKING_BUNDLE_KEYS` and
+    the optional ones a bundle has, validates them with
+    `bundle_schema.validate_bundle`, and hands them to
+    `measure._tracking_image_from_arrays`. This does the same with the arrays
+    in memory, so the fibers are built by the code GUI03 and GUI04 build them
+    with once the arrays are saved, without the time of writing a bundle
+    first. Copies of the arrays and the metadata are passed, as a read from a
+    file would give, so nothing the fibers hold is shared with the caller.
+    `measure.load_tracking_image` は、`TRACKING_BUNDLE_KEYS` のキーと、バンドルに
+    ある任意のキーを読み、`bundle_schema.validate_bundle` で検証して、
+    `measure._tracking_image_from_arrays` に渡す。ここでは同じことをメモリ上の
+    配列で行う。こうして繊維は、配列を保存したあとに GUI03 と GUI04 が使うのと
+    同じコードで組み立てられ、先にバンドルを書き出す時間はかからない。配列と
+    メタデータは、ファイルから読んだときと同じく複製を渡すので、繊維が持つもの
+    は呼び出し側と共有されない。
+    """
+    # Imported here for the same reason as in `trace_fibers`.
+    # `trace_fibers` と同じ理由で、ここでインポートする。
+    from .measure import _TRACKING_OPTIONAL_KEYS, _tracking_image_from_arrays
+
+    keys = list(TRACKING_BUNDLE_KEYS) + list(_TRACKING_OPTIONAL_KEYS)
+    data = {key: np.array(arrays[key], copy=True) for key in keys if key in arrays}
+    meta = copy.deepcopy(meta)
+    problems = validate_bundle(data, meta=meta, require=list(TRACKING_BUNDLE_KEYS))
+    if problems:
+        raise ValueError("bundle contract violation: " + "; ".join(problems))
+    shape = np.asarray(data["calibrated"]).shape
+    x_nm, y_nm = _tracing_pixel_sizes(meta, shape)
+    tracking = _tracking_image_from_arrays("trace", data, x_nm, y_nm, meta=meta)
     return list(tracking.fibers_in_image_parallel())
 
 
@@ -2417,20 +2489,15 @@ class BundleEditor:
         Trace the fibers of bundle arrays.
         バンドルの配列の繊維を追跡する。
 
-        The arrays are written to a bundle in a temporary folder and traced
-        from there by `trace_fibers`, so the fibers are built by the same
-        code, with the same settings read from the same metadata, as GUI03
-        and GUI04 build them from the bundle once it is saved.
-        配列を一時フォルダのバンドルに書き出し、そこから `trace_fibers` で追跡する。
-        こうすると繊維は、保存後のバンドルから GUI03 と GUI04 が組み立てるのと同じ
-        コードで、同じメタデータから読んだ同じ設定で組み立てられる。
+        The arrays are traced with the session's metadata by `_trace_arrays`,
+        so the fibers are built by the same code, with the same settings read
+        from the same metadata, as GUI03 and GUI04 build them from the bundle
+        once it is saved.
+        配列は、セッションのメタデータとともに `_trace_arrays` で追跡する。こうすると
+        繊維は、保存後のバンドルから GUI03 と GUI04 が組み立てるのと同じコードで、
+        同じメタデータから読んだ同じ設定で組み立てられる。
         """
-        arrays = {key: value for key, value in arrays.items() if key != FIBER_MASK_KEY}
-        shape = np.asarray(arrays["calibrated"]).shape
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "trace" + BUNDLE_EXT)
-            save_bundle(path, arrays, vlmeta=dict(self.session.meta))
-            return trace_fibers(path, self.session.meta, shape)
+        return _trace_arrays(arrays, self.session.meta)
 
     def compute_fibers(self, arrays: Optional[Dict[str, np.ndarray]] = None) -> List[Fiber]:
         """

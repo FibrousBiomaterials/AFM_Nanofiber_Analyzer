@@ -612,11 +612,14 @@ def save_bundle(path: str, arrays: dict, vlmeta: dict | None = None) -> None:
                 k = key if key.startswith("/") else "/" + key
                 ts[k] = np.asarray(arr)
 
-            # Persist optional user metadata into the root vlmeta storage.
-            # ユーザーメタデータをルートの vlmeta に書き込む。
+            # Persist optional user metadata into the root vlmeta storage in
+            # one assignment: blosc2 rewrites the whole vlmeta on every
+            # assignment, so setting the keys one by one rewrites it once per key.
+            # ユーザーメタデータをルートの vlmeta に 1 回の代入で書き込む。blosc2 は
+            # 代入のたびに vlmeta 全体を書き直すため、キーごとに代入するとキーの数だけ
+            # 書き直すことになる。
             if vlmeta:
-                for k, v in vlmeta.items():
-                    ts.vlmeta[k] = v
+                ts.vlmeta[:] = dict(vlmeta)
         _verify_written_bundle(tmp_path, arrays, path)
         os.replace(tmp_path, path)
     except Exception:
