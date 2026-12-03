@@ -38,8 +38,15 @@ range of rows and Ctrl+click adds rows one at a time.
 - **Save Image** saves the overview as it is drawn, zoom included.
 - **Individual View** opens the selected fiber in windows of its own: the
   enlarged image with its centerline and kinks, and its height profile, each
-  with its own display settings and **Save Image**.
+  with its own display settings and **Save Image**. The height profile window
+  also has **Save as CSV**, which saves the data of the plot for that fiber.
 - **Save as CSV** saves the values of the fibers in the list.
+- **Profile CSV** saves the data of the height profile plots, for the
+  **Selected fibers** or for **All fibers in the list**: one row per point
+  along a fiber, with its length along the centerline (`length_nm`), its height
+  (`height_nm`), 0 in `used_in_stats` where the plot draws the line dashed, and
+  1 in `kink` at a kink. `fiber_index` is the fiber's number in the list.
+  `python cli.py profiles` writes the same file for many bundles at once.
 
 **Height Filter** keeps, of each fiber, the stretches whose height lies
 between **Minimum** and **Maximum** (nm). Checking or clearing it applies at

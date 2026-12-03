@@ -272,6 +272,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `spline1d` methods. GUI06 uses it to apply a ridge mask corrected by hand,
   and `afm_nanofiber_analyzer/bundle_edit.py` holds the part of the editor
   that does not depend on the GUI. Analysis results do not change.
+- The data of GUI04's height profile plot can be saved as CSV, one row per
+  point along a fiber with its length along the centerline (`length_nm`), its
+  height (`height_nm`), whether the height statistics use it
+  (`used_in_stats`) and whether it is a kink (`kink`): from the detail window
+  for the fiber shown ("CSVで保存"), from the fiber table for the selected
+  fibers or every fiber ("プロファイルCSV"), and for many bundles at once with
+  `cli.py profiles`, whose `--curated` applies the exclusions and connections
+  saved in GUI04 (`measure.write_profiles_csv`,
+  `measure.collect_measure_results`). Analysis results do not change.
 
 ### Changed
 

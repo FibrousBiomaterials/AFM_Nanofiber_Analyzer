@@ -47,6 +47,7 @@ from afm_nanofiber_analyzer.fiber_selection import (
 )
 from afm_nanofiber_analyzer.measure import (
     FIBER_CSV_COLUMNS,
+    PROFILE_CSV_COLUMNS,
     SCALE_SOURCE_ENTERED,
     SCALE_SOURCE_RECORDED,
     FiberStats,
@@ -54,6 +55,7 @@ from afm_nanofiber_analyzer.measure import (
     collect_fiber_curvature,
     collect_fiber_stats,
     collect_fiber_stats_from_csv,
+    collect_measure_results,
     compute_fiber_stats,
     contour_length_weights,
     fiber_curvature_profile,
@@ -70,6 +72,8 @@ from afm_nanofiber_analyzer.measure import (
     skeleton_height_values,
     write_fiber_csv,
     write_heights_csv,
+    write_profiles_csv,
+    height_sample_mask,
 )
 from afm_nanofiber_analyzer.pipeline import ProcParams, process_file
 from tests.conftest import write_synthetic_fiber_txt
@@ -531,6 +535,115 @@ def test_cli_measure_writes_identical_csv(measured, tmp_path):
     assert os.path.isfile(cli_path)
     with open(direct_path, "rb") as fa, open(cli_path, "rb") as fb:
         assert fa.read() == fb.read()
+
+
+def _read_profiles(path):
+    """Read a profile CSV into a list of dicts."""
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        assert tuple(reader.fieldnames) == PROFILE_CSV_COLUMNS
+        return list(reader)
+
+
+def test_profile_csv_holds_the_plot_data(measured, tmp_path):
+    """
+    Each fiber's rows are its profile plot's points and samples.
+    各ファイバーの行は、そのプロファイル図の点と標本そのものである。
+
+    The used samples give back the table's median height, so a reader of the
+    file reaches the same statistic GUI04 shows.
+    使われる標本から一覧の高さ中央値が再現され、ファイルの読み手は GUI04 が
+    示すのと同じ統計値に到達できる。
+    """
+    bundle_path, result = measured
+    assert result.fibers
+    path = os.path.join(tmp_path, "profiles.csv")
+    written = write_profiles_csv(path, [(
+        "scan.b2z", list(enumerate(result.fibers)),
+        (result.scale_um, result.scale_y_um, result.scale_source),
+    )])
+    assert written == len(result.fibers)
+    rows = _read_profiles(path)
+    assert len(rows) == sum(len(f.horizon) for f in result.fibers)
+
+    for i, fiber in enumerate(result.fibers):
+        mine = [r for r in rows if int(r["fiber_index"]) == i]
+        assert [int(r["point_index"]) for r in mine] == list(range(len(fiber.horizon)))
+        assert np.allclose([float(r["length_nm"]) for r in mine], fiber.horizon,
+                           rtol=1e-5, atol=1e-6)
+        heights = np.array([float(r["height_nm"]) for r in mine])
+        assert np.allclose(heights, fiber.height, rtol=1e-5, atol=1e-6)
+        used = np.array([r["used_in_stats"] == "1" for r in mine])
+        assert np.array_equal(used, height_sample_mask(fiber))
+        kinks = [int(r["point_index"]) for r in mine if r["kink"] == "1"]
+        assert kinks == sorted(int(k) for k in fiber.kink_indices)
+        if used.any():
+            assert float(np.median(heights[used])) == pytest.approx(
+                result.stats[i].height_median_nm, rel=1e-4)
+        assert {r["scale_source"] for r in mine} == {result.scale_source}
+
+
+def test_cli_profiles_writes_identical_csv(measured, tmp_path):
+    """`cli.py profiles` output is byte-identical to write_profiles_csv output."""
+    bundle_path, result = measured
+    direct_path = os.path.join(tmp_path, "direct.csv")
+    write_profiles_csv(direct_path, [(
+        os.path.basename(bundle_path), list(enumerate(result.fibers)),
+        (result.scale_um, result.scale_y_um, result.scale_source),
+    )])
+
+    cli_path = os.path.join(tmp_path, "cli.csv")
+    rc = cli.main([
+        "profiles", bundle_path, "--scale-um", str(SCALE_UM), "--output", cli_path,
+    ])
+    assert rc == 0
+    with open(direct_path, "rb") as fa, open(cli_path, "rb") as fb:
+        assert fa.read() == fb.read()
+
+
+def test_cli_profiles_applies_the_exclusion_sidecar_only_when_curated(
+    measured, tmp_path,
+):
+    """
+    `--curated` drops the excluded fiber; without it every fiber is written.
+    `--curated` 指定時は除外したファイバーを外し、指定しなければ全ファイバーを書く。
+    """
+    bundle_path, result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+    anchor = fiber_anchor(result.fibers[0])
+    save_exclusions(
+        exclusion_path_for(copied), "copy.b2z",
+        [{"x": anchor[0], "y": anchor[1], "note": "debris"}],
+    )
+
+    plain_path = os.path.join(tmp_path, "plain.csv")
+    curated_path = os.path.join(tmp_path, "curated.csv")
+    assert cli.main(["profiles", copied, "--scale-um", str(SCALE_UM),
+                     "--output", plain_path]) == 0
+    assert cli.main(["profiles", copied, "--scale-um", str(SCALE_UM),
+                     "--curated", "--output", curated_path]) == 0
+    plain = {int(r["fiber_index"]) for r in _read_profiles(plain_path)}
+    curated = {int(r["fiber_index"]) for r in _read_profiles(curated_path)}
+    assert len(plain) == len(result.fibers)
+    assert len(curated) == len(result.fibers) - 1
+
+    expected, errors = collect_measure_results(
+        [copied], scale_um=SCALE_UM, apply_exclusions=True,
+    )
+    assert errors == []
+    assert len(expected[0][1].fibers) == len(curated)
+
+
+def test_collect_measure_results_reports_missing_bundle(measured, tmp_path):
+    """A missing bundle becomes an error entry; the others are still measured."""
+    bundle_path, _result = measured
+    missing = os.path.join(tmp_path, "missing.b2z")
+    per_bundle, errors = collect_measure_results(
+        [bundle_path, missing], scale_um=SCALE_UM,
+    )
+    assert [p for p, _r in per_bundle] == [bundle_path]
+    assert [p for p, _m in errors] == [missing]
 
 
 def test_skeleton_height_values_counts_and_range(measured):

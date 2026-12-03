@@ -402,7 +402,7 @@ The full description is in the Details section of [docs/manual/gui03_fiber_morph
 
 Open a `.b2z` bundle — with "Open File", or from GUI01's "Open in GUI04" — to
 rebuild tracked `Fiber` objects, inspect individual fibers, export plots, and
-export fiber statistics to CSV. One bundle is open at a time, and the window
+export fiber statistics and height profiles to CSV. One bundle is open at a time, and the window
 title names it.
 
 The full description is in the Details section of [docs/manual/gui04_fiber_tracker.md](docs/manual/gui04_fiber_tracker.md#details).
@@ -619,6 +619,10 @@ python cli.py measure results\*.b2z --scale-um 5.0 --scale-y-um 2.5
 
 # Skeleton-pixel heights (the data behind the GUI03 height histogram).
 python cli.py heights results --output heights.csv
+
+# Height profile of every fiber (the data behind GUI04's profile plot).
+# --curated applies the exclusions and connections saved in GUI04.
+python cli.py profiles results --curated --output profiles.csv
 ```
 
 `measure` writes one `<stem>_fibers.csv` per bundle with columns `index`,
@@ -637,8 +641,18 @@ scan sizes the lengths were measured at, `scale_x_um` and `scale_y_um` (µm), an
 the size was entered (`--scale-um`, or GUI04's prompt). Earlier column sets are
 read back. `heights` prints a
 per-bundle summary and optionally writes a long-format CSV (`bundle`,
-`height_nm`) for regrouping and re-binning in external tools. Folder
-arguments expand to all bundles directly inside the folder.
+`height_nm`) for regrouping and re-binning in external tools. `profiles`
+writes one long-format CSV with one row per point along each fiber: `bundle`,
+`fiber_index`, `point_index`, `length_nm` (distance along the fiber's
+centerline from its first point), `height_nm`, `used_in_stats` (0 where GUI04's
+profile plot draws the line dashed, the samples its height statistics leave
+out), `kink` (1 at a kink), and the three scale columns of `measure`. GUI04
+writes the same file for the fibers selected in its table, for every fiber in
+the table, or from the detail window for the fiber shown. Without `--curated`
+every skeleton fragment is one fiber; with it the fibers and their
+`fiber_index` are those of GUI04's fiber table without a height filter, and a
+bundle whose saved connection was made before it was re-analyzed is reported
+as failed. Folder arguments expand to all bundles directly inside the folder.
 
 ### Running tests
 

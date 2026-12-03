@@ -19,11 +19,14 @@ Fiber measurement is also exposed through `afm_nanofiber_analyzer.measure`: `mea
 GUI04 analysis and CSV writer, while `heights` shares GUI03's skeleton-height
 collection. A complete, unfiltered GUI04 CSV is byte-identical to `measure` for
 the same bundle and scale; a filtered GUI04 export intentionally contains only
-the retained fiber portions.
+the retained fiber portions. `profiles` writes the data of GUI04's height
+profile plot through the CSV writer of GUI04's profile exports.
 ファイバー計測も `afm_nanofiber_analyzer.measure` 経由で提供する。`measure` は GUI04 の解析と CSV
 writer を、`heights` は GUI03 のスケルトン高さ収集を共有する。GUI04 の全件・
 フィルターなし CSV は同じバンドルとスケールに対する `measure` とバイト単位で
 一致するが、フィルター後の GUI04 出力は残ったファイバー部分だけを含む。
+`profiles` は GUI04 の高さプロファイル図のデータを、GUI04 のプロファイル出力と
+同じ CSV writer で書き出す。
 
 Usage examples
 --------------
@@ -33,6 +36,7 @@ Usage examples
     python cli.py show-params > default_param.json
     python cli.py measure out/*.b2z --scale-um 2.0
     python cli.py heights out/ --output heights.csv
+    python cli.py profiles out/ --curated --output profiles.csv
     python cli.py validate out/*.b2z
     python cli.py convert raw_data/
 
@@ -70,11 +74,14 @@ from afm_nanofiber_analyzer.bundle_schema import REQUIRED_BUNDLE_KEYS, validate_
 from afm_nanofiber_analyzer.centerline import CENTERLINE_METHODS, SKELETON_TRACK
 from afm_nanofiber_analyzer import gwy_convert
 from afm_nanofiber_analyzer.measure import (
+    PROFILE_CSV_COLUMNS,
+    collect_measure_results,
     measure_bundle,
     read_centerline_from_bundle,
     skeleton_height_values,
     write_fiber_csv,
     write_heights_csv,
+    write_profiles_csv,
 )
 from afm_nanofiber_analyzer.pipeline import (
     BACKGROUND_CHECKED_MAX_WIDTH_PX,
@@ -606,6 +613,92 @@ def cmd_measure(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_profiles(args: argparse.Namespace) -> int:
+    """
+    Write the height profile of every fiber in `.b2z` bundles to one CSV.
+    `.b2z` バンドル内の全ファイバーの高さプロファイルを 1 つの CSV へ書き出す。
+
+    The rows are the values GUI04's profile plot draws, one per point along
+    each fiber, written by `afm_nanofiber_analyzer.measure.write_profiles_csv`,
+    the writer GUI04's profile exports use. With ``--curated`` the fibers and
+    their numbers are those of GUI04's fiber table without a height filter.
+    各行は GUI04 のプロファイル図が描く値で、各ファイバーに沿った点ごとに 1 行。
+    GUI04 のプロファイル出力と同じ `afm_nanofiber_analyzer.measure.write_profiles_csv`
+    で書く。``--curated`` 指定時のファイバーと番号は、高さフィルターなしの GUI04 の
+    ファイバー一覧と同じになる。
+
+    Parameters
+    ----------
+    args
+        Parsed arguments of the subcommand (see `build_parser`).
+        サブコマンドの解析済み引数（`build_parser` 参照）。
+
+    Returns
+    -------
+    int
+        0 when every bundle succeeded, 1 when any failed, 2 when no usable
+        input bundle was found or the scale is invalid.
+        全バンドル成功で 0、いずれか失敗で 1、有効な入力が無いか
+        スケールが不正なら 2。
+    """
+    inputs = _expand_bundle_inputs(args.inputs)
+    if not inputs:
+        print("error: no input bundle files found", file=sys.stderr)
+        return 2
+    if args.scale_um is not None and not (args.scale_um > 0):
+        print("error: --scale-um must be a positive number", file=sys.stderr)
+        return 2
+    if args.scale_y_um is not None and not (args.scale_y_um > 0):
+        print("error: --scale-y-um must be a positive number", file=sys.stderr)
+        return 2
+    if args.scale_y_um is not None and args.scale_um is None:
+        print(
+            "error: --scale-y-um requires --scale-um (X size) as well",
+            file=sys.stderr,
+        )
+        return 2
+
+    per_bundle = []
+    failures = []
+    for i, bundle_path in enumerate(inputs, 1):
+        name = os.path.basename(bundle_path)
+        print(f"[{i}/{len(inputs)}] {name}: ", end="", flush=True)
+        measured, errors = collect_measure_results(
+            [bundle_path], scale_um=args.scale_um, scale_y_um=args.scale_y_um,
+            apply_exclusions=args.curated, apply_connection=args.curated,
+        )
+        if errors:
+            print("FAILED")
+            for _path, msg in errors:
+                print(f"    {msg}", file=sys.stderr)
+            failures.append(name)
+            continue
+        result = measured[0][1]
+        per_bundle.append((
+            name,
+            list(enumerate(result.fibers)),
+            (result.scale_um, result.scale_y_um, result.scale_source),
+        ))
+        print(f"{len(result.fibers)} fibers")
+        if result.image.centerline == SKELETON_TRACK:
+            print(
+                "    note: analyzed before bundle format 1.1, so fibers are "
+                "measured along the skeleton track, and the stored skeleton, "
+                "traced as it is, can still hold loops and spurs the current "
+                "analysis removes, splitting fibers there; re-analyze the input",
+                file=sys.stderr,
+            )
+
+    if per_bundle:
+        written = write_profiles_csv(args.output, per_bundle)
+        print(f"wrote {written} fiber profiles -> {args.output}")
+
+    if failures:
+        print("failed bundles: " + ", ".join(failures), file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_heights(args: argparse.Namespace) -> int:
     """
     Collect skeleton-pixel heights from bundles and summarize or export them.
@@ -988,6 +1081,41 @@ def build_parser() -> argparse.ArgumentParser:
              "(default: next to each bundle)",
     )
     p_measure.set_defaults(func=cmd_measure)
+
+    p_profiles = sub.add_parser(
+        "profiles",
+        help="write the height profile of every fiber in .b2z bundles "
+             "(the data of GUI04's profile plot) to one CSV",
+    )
+    p_profiles.add_argument(
+        "inputs", nargs="+",
+        help="input .b2z bundle files or folders "
+             "(glob patterns are expanded; folders take all bundles inside)",
+    )
+    p_profiles.add_argument(
+        "--output", metavar="CSV", required=True,
+        help="output long-format CSV, one row per point along each fiber "
+             "(columns: " + ", ".join(PROFILE_CSV_COLUMNS) + ")",
+    )
+    p_profiles.add_argument(
+        "--curated", action="store_true",
+        help="apply the exclusions and fiber connections saved in GUI04 "
+             "(<stem>_excluded.json, <stem>_connect.json), so the fibers and "
+             "their fiber_index are those of GUI04's fiber table without a "
+             "height filter. Without it every skeleton fragment is one fiber.",
+    )
+    p_profiles.add_argument(
+        "--scale-um", type=float, default=None, metavar="UM",
+        help="full physical image width (X) in micrometers, as for measure. "
+             "Optional: when omitted, the scan size recorded in each bundle "
+             "is used.",
+    )
+    p_profiles.add_argument(
+        "--scale-y-um", type=float, default=None, metavar="UM",
+        help="full physical image height (Y) in micrometers for rectangular "
+             "scans, as for measure. Requires --scale-um.",
+    )
+    p_profiles.set_defaults(func=cmd_profiles)
 
     p_heights = sub.add_parser(
         "heights",

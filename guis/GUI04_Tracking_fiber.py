@@ -13,12 +13,14 @@ GUI01 が生成した ``.b2z`` バンドルファイルを読み込み、``Fiber
 The curation is saved beside the bundle by the save button, which writes
 ``<stem>_excluded.json`` (manual exclusions) and ``<stem>_connect.json``
 (fiber connections) together. Through file dialogs the user also saves the
-per-fiber table as CSV, which GUI03 can read, the overview, detail, and
-profile figures, and the log.
+per-fiber table as CSV, which GUI03 can read, the height profiles as CSV (one
+row per point along a fiber), the overview, detail, and profile figures, and
+the log.
 キュレーションは保存ボタンでバンドルの隣に保存し、``<stem>_excluded.json``
 （手動除外）と ``<stem>_connect.json``（ファイバー連結）を同時に書き出す。
-ファイルダイアログからは、GUI03 が読めるファイバー単位の表 (CSV)、全体像・
-個別表示・プロファイルの図、ログも保存できる。
+ファイルダイアログからは、GUI03 が読めるファイバー単位の表 (CSV)、高さ
+プロファイルの CSV（ファイバーに沿った点ごとに 1 行）、全体像・個別表示・
+プロファイルの図、ログも保存できる。
 
 Notes
 -----
@@ -49,6 +51,7 @@ PLUGIN_INFO = {
         "・高さ範囲フィルター（各ファイバーから、高さが範囲内の区間を切り出す）\n"
         "・高さプロファイル、ファイバー拡大像、およびAFM全体像の PNG 出力\n"
         "・全ファイバーの統計値 CSV エクスポート\n"
+        "・高さプロファイルのデータ（長さと高さ）の CSV エクスポート\n"
         "\n"
         "GUI01 が出力した .b2z ファイルを開いてください。"
         "GUI01 の「GUI04で開く」からも開けます。\n"
@@ -124,7 +127,7 @@ from afm_nanofiber_analyzer.measure import (
     FiberStats, MeasureResult,
     curate_fibers, fiber_kink_density, fiber_mean_curvature,
     height_sample_mask, isolated_fiber_flags, measure_bundle,
-    read_scan_size_from_bundle, write_fiber_csv,
+    read_scan_size_from_bundle, write_fiber_csv, write_profiles_csv,
 )
 from afm_nanofiber_analyzer.plugin_launch import call_when_shown
 from afm_nanofiber_analyzer.translator import _, current_language
@@ -1626,6 +1629,18 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         tbl_header.pack(side="top", fill="x", padx=2, pady=(2, 0))
         ttk.Label(tbl_header, text=_("ファイバー一覧"), font=("", 9, "bold")).pack(side="left", padx=4)
         ttk.Button(tbl_header, text=_("CSVで保存"), command=self._export_csv).pack(side="left", padx=4)
+        btn_profiles = ttk.Menubutton(tbl_header, text=_("プロファイルCSV"))
+        profiles_menu = tk.Menu(btn_profiles, tearoff=False)
+        profiles_menu.add_command(label=_("選択中のファイバー"),
+                                  command=self._export_selected_profiles)
+        profiles_menu.add_command(label=_("一覧の全ファイバー"),
+                                  command=self._export_all_profiles)
+        btn_profiles["menu"] = profiles_menu
+        btn_profiles.pack(side="left", padx=4)
+        ToolTip(btn_profiles, _(
+            "高さプロファイル図の元データ（ファイバーに沿った長さと高さ）を、"
+            "点ごとに 1 行の CSV に保存します。fiber_index 列は一覧の番号です。"
+        ))
         btn_column_help = ttk.Button(tbl_header, text=_("計測値の説明"),
                                      command=self._show_column_help)
         btn_column_help.pack(side="left", padx=4)
@@ -6562,6 +6577,69 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ),
         )
 
+    def _export_profiles(self, indices: Sequence[int], initial_name: str) -> None:
+        """
+        Export the height profiles of the given table rows to CSV.
+        指定した一覧の行のファイバーの高さプロファイルを CSV に出力する。
+
+        Parameters
+        ----------
+        indices
+            Row numbers of the fiber table, which are positions in
+            `_display_fibers`; they are written as the `fiber_index` column.
+            ファイバー一覧の行番号（`_display_fibers` 内の位置）。`fiber_index`
+            列として書く。
+        initial_name
+            Default file name offered by the save dialog.
+            保存ダイアログに示す既定のファイル名。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        fibers = self._display_fibers()
+        rows = [(i, fibers[i]) for i in indices if 0 <= i < len(fibers)]
+        if not rows:
+            messagebox.showinfo(_("情報"), _("エクスポートするファイバーがありません。"))
+            return
+
+        # The rows are the fibers as the table shows them, so with a height
+        # filter active they are the retained portions, numbered as in the
+        # table, like the statistics export.
+        # 行は一覧に表示されているファイバーそのものなので、高さフィルター有効時は
+        # 残った部分区間を一覧と同じ番号で書く。統計値の出力と同じ扱い。
+        bundle_name = self.current_image.name + BUNDLE_EXT
+        scale = self._measured_scale
+
+        def _write_csv(path):
+            write_profiles_csv(path, [(bundle_name, rows, scale)])
+
+        save_csv_with_dialog(
+            self,
+            _write_csv,
+            initial_dir=self._default_save_dir(),
+            initial_name=initial_name,
+            title=_("CSVで保存"),
+            log_cb=lambda msg: self._log(
+                _("{msg} ({count} 件)").format(msg=msg, count=len(rows))
+            ),
+        )
+
+    def _export_selected_profiles(self) -> None:
+        """
+        Export the height profiles of the selected table rows to CSV.
+        一覧で選択中のファイバーの高さプロファイルを CSV に出力する。
+        """
+        name = self.current_image.name if self.current_image else "fiber"
+        self._export_profiles(list(self._sel_indices), f"{name}_profiles_selected.csv")
+
+    def _export_all_profiles(self) -> None:
+        """
+        Export the height profiles of every fiber in the table to CSV.
+        一覧の全ファイバーの高さプロファイルを CSV に出力する。
+        """
+        name = self.current_image.name if self.current_image else "fiber"
+        self._export_profiles(range(len(self._display_fibers())), f"{name}_profiles.csv")
+
     # =========================================================================
     # Queue polling for worker messages and future async extensions
     # =========================================================================
@@ -7184,6 +7262,8 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         ).pack(side="left", padx=(0, 4))
         ttk.Button(p_row3, text=_("画像を保存"),
                    command=self._save_profile_image).pack(side="left", padx=(0, 4))
+        ttk.Button(p_row3, text=_("CSVで保存"),
+                   command=self._save_profile_csv).pack(side="left", padx=(0, 4))
         # Combobox selections redraw immediately.
         cb_tick_dir.bind("<<ComboboxSelected>>", lambda _e: self._redraw_profile())
         cb_grid.bind("<<ComboboxSelected>>", lambda _e: self._redraw_profile())
@@ -7675,6 +7755,16 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         """
         self._save_fig_with_dialog(self._prof_fig, "profile",
                                    _("画像を保存"), self._prof_w_var)
+
+    def _save_profile_csv(self) -> None:
+        """
+        Save the data of the height profile plot as CSV.
+        高さプロファイル図のデータを CSV に保存する。
+        """
+        idx = self._app._sel_idx
+        if self._fiber is None or idx is None:
+            return
+        self._app._export_profiles([idx], self._default_save_name("profile") + ".csv")
 
     # -- Close -----------------------------------------------------------------
 

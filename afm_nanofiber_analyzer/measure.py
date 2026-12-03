@@ -205,6 +205,17 @@ FIBER_CSV_COLUMNS = (
 SCALE_SOURCE_RECORDED = "recorded"
 SCALE_SOURCE_ENTERED = "entered"
 
+# Column order of the height-profile CSV: one row per point of a fiber's line,
+# the values GUI04's profile plot draws. Shared by GUI04's profile exports and
+# `cli.py profiles`.
+# 高さプロファイル CSV の列順。ファイバーの線の点ごとに 1 行で、GUI04 の
+# プロファイル図が描く値を持つ。GUI04 のプロファイル出力と `cli.py profiles` が共有する。
+PROFILE_CSV_COLUMNS = (
+    "bundle", "fiber_index", "point_index", "length_nm", "height_nm",
+    "used_in_stats", "kink",
+    "scale_x_um", "scale_y_um", "scale_source",
+)
+
 # The column set of the development version that added straightness, and the
 # set shipped in 1.0.0 before it. Kept so a CSV written by either still reads:
 # the file holds a fiber population someone curated in GUI04, and rejecting an
@@ -3674,3 +3685,182 @@ def write_heights_csv(
         for name, heights in per_bundle:
             for h in np.asarray(heights, dtype=float):
                 writer.writerow([name, f"{h:.6g}"])
+
+
+def collect_measure_results(
+    bundle_paths: Sequence[str],
+    scale_um: Optional[float] = None,
+    scale_y_um: Optional[float] = None,
+    max_workers: Optional[int] = None,
+    apply_exclusions: bool = False,
+    apply_connection: bool = False,
+) -> Tuple[List[Tuple[str, MeasureResult]], List[Tuple[str, str]]]:
+    """
+    Measure several ``.b2z`` bundles and return each bundle's measurement.
+    複数の ``.b2z`` バンドルを計測し、バンドルごとの計測結果を返す。
+
+    Parameters
+    ----------
+    bundle_paths
+        Paths to ``.b2z`` bundles containing the tracking keys.
+        追跡用キーを含む ``.b2z`` バンドルのパス。
+    scale_um
+        X-axis scan size in micrometers, forwarded to `measure_bundle`;
+        ``None`` lets each bundle supply its recorded scan size.
+        `measure_bundle` へ渡す X 軸走査範囲 (µm)。``None`` なら各バンドルが
+        記録済みの走査範囲を使う。
+    scale_y_um
+        Y-axis scan size in micrometers, forwarded to `measure_bundle`.
+        `measure_bundle` へ渡す Y 軸走査範囲 (µm)。
+    max_workers
+        Maximum number of worker threads used per bundle.
+        1 バンドルあたりの並列追跡ワーカースレッド数の上限。
+    apply_exclusions
+        When ``True``, drop the fibers each bundle's ``<stem>_excluded.json``
+        sidecar marks as manually excluded, as `collect_fiber_stats` does.
+        ``True`` のとき、各バンドルの ``<stem>_excluded.json`` が手動除外と
+        記録したファイバーを取り除く。`collect_fiber_stats` と同じ。
+    apply_connection
+        When ``True``, reconnect fragments as each bundle's
+        ``<stem>_connect.json`` sidecar records, as `collect_fiber_stats` does.
+        ``True`` のとき、各バンドルの ``<stem>_connect.json`` の記録どおりに断片を
+        再結合する。`collect_fiber_stats` と同じ。
+
+    Returns
+    -------
+    tuple
+        ``(per_bundle, errors)``. `per_bundle` lists ``(bundle_path, result)``
+        pairs in input order for every bundle that measured; `errors` lists
+        ``(bundle_path, message)`` pairs for the others, with fixed English
+        messages.
+        ``(per_bundle, errors)``。`per_bundle` は計測できたバンドルの
+        ``(バンドルパス, 計測結果)`` を入力順に並べたもの。`errors` はそれ以外の
+        ``(バンドルパス, メッセージ)`` で、メッセージは固定の英語文字列。
+
+    Notes
+    -----
+    With both curation flags set, the fibers of each result are the rows of
+    GUI04's fiber table for that bundle without a height filter, in the same
+    order, because both measure through `measure_bundle` with the sidecars
+    resolved by `_curation_for`.
+    両方のキュレーション指定を有効にすると、各結果のファイバーは、高さフィルター
+    なしの GUI04 のファイバー一覧と同じ並びの同じ行になる。どちらも
+    `_curation_for` で解決したサイドカーを使って `measure_bundle` で計測するため
+    である。
+    """
+    per_bundle: List[Tuple[str, MeasureResult]] = []
+    errors: List[Tuple[str, str]] = []
+    for path in bundle_paths:
+        # One unreadable bundle becomes an error entry rather than aborting the
+        # run, matching `collect_fiber_stats`.
+        # 読めないバンドル 1 つで全体を止めず、エラー項目にする。
+        # `collect_fiber_stats` と同じ扱い。
+        try:
+            result = _measure_curated(
+                path, None,
+                scale_um=scale_um, scale_y_um=scale_y_um,
+                max_workers=max_workers,
+                apply_exclusions=apply_exclusions,
+                apply_connection=apply_connection,
+            )
+        except Exception as e:
+            errors.append((path, f"{type(e).__name__}: {e}"))
+            continue
+        per_bundle.append((path, result))
+    return per_bundle, errors
+
+
+def write_profiles_csv(
+    path: str,
+    per_bundle: Sequence[Tuple[str, Sequence[Tuple[int, Fiber]], Tuple[Optional[float], Optional[float], str]]],
+) -> int:
+    """
+    Write the height profiles of fibers to a long-format CSV file.
+    ファイバーの高さプロファイルを縦持ち形式の CSV ファイルへ書き出す。
+
+    Parameters
+    ----------
+    path
+        Output CSV path. The file is overwritten if it exists.
+        出力 CSV パス。既存ファイルは上書きされる。
+    per_bundle
+        ``(bundle_name, fibers, scale)`` triples. `fibers` holds
+        ``(fiber_index, fiber)`` pairs, the index being the number GUI04's
+        fiber table shows for the fiber; `scale` is
+        ``(scale_x_um, scale_y_um, scale_source)`` as `MeasureResult` carries
+        them, written on every row of that bundle (``None`` as an empty cell).
+        ``(バンドル名, ファイバー列, スケール)`` の 3 つ組の列。ファイバー列は
+        ``(ファイバー番号, ファイバー)`` の組で、番号は GUI04 のファイバー一覧が
+        そのファイバーに表示する番号。スケールは `MeasureResult` が持つ
+        ``(X 走査範囲 µm, Y 走査範囲 µm, scale_source)`` で、そのバンドルの全行に
+        書く（``None`` は空セル）。
+
+    Returns
+    -------
+    int
+        Number of fibers written.
+        書き出したファイバーの本数。
+
+    Notes
+    -----
+    One row per point of `Fiber.horizon` / `Fiber.height`: `length_nm` is the
+    distance along the fiber's line from its first point and `height_nm` the
+    height there, the two values GUI04's profile plot draws. `used_in_stats`
+    is `height_sample_mask` (0 where the plot draws the line dashed) and
+    `kink` marks the points of `Fiber.kink_indices`. The encoding is UTF-8
+    with BOM, as for `write_fiber_csv`.
+    `Fiber.horizon` / `Fiber.height` の点ごとに 1 行。`length_nm` は線に沿った
+    始点からの距離、`height_nm` はそこの高さで、GUI04 のプロファイル図が描く
+    2 つの値である。`used_in_stats` は `height_sample_mask`（図で破線になる所が
+    0）、`kink` は `Fiber.kink_indices` の点を示す。エンコーディングは
+    `write_fiber_csv` と同じ BOM 付き UTF-8。
+
+    Examples
+    --------
+    >>> import os, tempfile
+    >>> from afm_nanofiber_analyzer.fiber import Fiber
+    >>> from afm_nanofiber_analyzer.measure import write_profiles_csv
+    >>> f = Fiber(fiber_image=np.zeros((1, 3)), data=(0, 0),
+    ...           xtrack=np.array([0.0, 1.0, 2.0]), ytrack=np.zeros(3),
+    ...           horizon=np.array([0.0, 2.0, 4.0]),
+    ...           height=np.array([1.0, 1.5, 1.2]),
+    ...           kink_indices=np.array([1]), ep_indices=np.array([0, 2]),
+    ...           kink_angles=np.array([2.0]),
+    ...           decomposed_point_indices=np.array([], dtype=int))
+    >>> with tempfile.TemporaryDirectory() as folder:
+    ...     path = os.path.join(folder, "profiles.csv")
+    ...     write_profiles_csv(path, [("scan_a", [(4, f)], (2.0, 2.0, "recorded"))])
+    ...     with open(path, encoding="utf-8-sig") as fh:
+    ...         print(fh.read(), end="")
+    1
+    bundle,fiber_index,point_index,length_nm,height_nm,used_in_stats,kink,scale_x_um,scale_y_um,scale_source
+    scan_a,4,0,0,1,1,0,2,2,recorded
+    scan_a,4,1,2,1.5,1,1,2,2,recorded
+    scan_a,4,2,4,1.2,1,0,2,2,recorded
+    """
+    count = 0
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(PROFILE_CSV_COLUMNS))
+        for name, fibers, (scale_x, scale_y, source) in per_bundle:
+            scale_cells = [
+                "" if scale_x is None else f"{scale_x:.10g}",
+                "" if scale_y is None else f"{scale_y:.10g}",
+                source,
+            ]
+            for fiber_index, fiber in fibers:
+                horizon = np.asarray(fiber.horizon, dtype=float)
+                height = np.asarray(fiber.height, dtype=float)
+                used = height_sample_mask(fiber)
+                kink = np.zeros(horizon.size, dtype=bool)
+                kinks = np.asarray(fiber.kink_indices, dtype=int)
+                kink[kinks[(kinks >= 0) & (kinks < horizon.size)]] = True
+                for i in range(horizon.size):
+                    writer.writerow([
+                        name, int(fiber_index), i,
+                        f"{horizon[i]:.6g}", f"{height[i]:.6g}",
+                        int(bool(used[i])), int(kink[i]),
+                        *scale_cells,
+                    ])
+                count += 1
+    return count

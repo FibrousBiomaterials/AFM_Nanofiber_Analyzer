@@ -220,6 +220,14 @@ AFM Nanofiber Analyzer の主な変更は、すべてこのファイルに記録
   検出したマスクの代わりに与えられた繊維マスクで背景補正をやり直す。GUI06 は、手で直した
   リッジマスクを適用するためにこれを使う。`afm_nanofiber_analyzer/bundle_edit.py` は、
   エディタのうち GUI に依存しない部分を持つ。解析結果は変わらない。
+- GUI04 の高さプロファイル図のデータを CSV に保存できるようになった。ファイバーに沿った
+  点ごとに 1 行で、中心線に沿った長さ（`length_nm`）、高さ（`height_nm`）、高さ統計が
+  その点を使うかどうか（`used_in_stats`）、キンクかどうか（`kink`）を持つ。個別表示
+  ウインドウからは表示中のファイバー（「CSVで保存」）、ファイバー一覧からは選択中の
+  ファイバーまたは全ファイバー（「プロファイルCSV」）を保存でき、多数のバンドルは
+  `cli.py profiles` でまとめて書き出せる。その `--curated` は GUI04 で保存した除外と
+  連結を反映する（`measure.write_profiles_csv`、`measure.collect_measure_results`）。
+  解析結果は変わらない。
 
 ### 変更
 

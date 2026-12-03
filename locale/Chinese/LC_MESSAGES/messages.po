@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-03 12:36+0900\n"
+"POT-Creation-Date: 2026-12-03 12:35+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh\n"
@@ -29,7 +29,7 @@ msgstr "没有可保存的日志。"
 #: afm_nanofiber_analyzer/ui_tools.py:414 guis/GUI00_Format_Converter.py:199
 #: guis/GUI01_Image_Preprocessor.py:1620
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2387
-#: guis/GUI04_Tracking_fiber.py:1869 guis/GUI05_Thumbnail_Viewer.py:1629
+#: guis/GUI04_Tracking_fiber.py:1897 guis/GUI05_Thumbnail_Viewer.py:1629
 #: guis/GUI06_Bundle_Editor.py:1357
 msgid "ログを保存"
 msgstr "保存日志"
@@ -46,7 +46,7 @@ msgstr "全部"
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6792
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6853
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6991
-#: guis/GUI04_Tracking_fiber.py:3641 guis/GUI04_Tracking_fiber.py:3667
+#: guis/GUI04_Tracking_fiber.py:3734 guis/GUI04_Tracking_fiber.py:3760
 msgid "保存失敗"
 msgstr "保存失败"
 
@@ -72,8 +72,9 @@ msgstr "CSV"
 msgid "All files"
 msgstr "所有文件"
 
-#: afm_nanofiber_analyzer/ui_tools.py:972 guis/GUI04_Tracking_fiber.py:1615
-#: guis/GUI04_Tracking_fiber.py:6263
+#: afm_nanofiber_analyzer/ui_tools.py:972 guis/GUI04_Tracking_fiber.py:1631
+#: guis/GUI04_Tracking_fiber.py:6574 guis/GUI04_Tracking_fiber.py:6621
+#: guis/GUI04_Tracking_fiber.py:7265
 msgid "CSVで保存"
 msgstr "保存为 CSV"
 
@@ -124,11 +125,11 @@ msgstr "按 Enter 键确认"
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4258
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4266
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6122
-#: guis/GUI04_Tracking_fiber.py:2050 guis/GUI04_Tracking_fiber.py:2054
-#: guis/GUI04_Tracking_fiber.py:2370 guis/GUI04_Tracking_fiber.py:2386
-#: guis/GUI04_Tracking_fiber.py:6933 guis/GUI04_Tracking_fiber.py:6936
-#: guis/GUI04_Tracking_fiber.py:6940 guis/GUI04_Tracking_fiber.py:6975
-#: guis/GUI04_Tracking_fiber.py:6978 guis/GUI05_Thumbnail_Viewer.py:2731
+#: guis/GUI04_Tracking_fiber.py:2084 guis/GUI04_Tracking_fiber.py:2088
+#: guis/GUI04_Tracking_fiber.py:2404 guis/GUI04_Tracking_fiber.py:2420
+#: guis/GUI04_Tracking_fiber.py:7310 guis/GUI04_Tracking_fiber.py:7313
+#: guis/GUI04_Tracking_fiber.py:7317 guis/GUI04_Tracking_fiber.py:7352
+#: guis/GUI04_Tracking_fiber.py:7355 guis/GUI05_Thumbnail_Viewer.py:2731
 #: guis/GUI05_Thumbnail_Viewer.py:2746 guis/GUI06_Bundle_Editor.py:4335
 #: guis/GUI06_Bundle_Editor.py:4365 guis/GUI06_Bundle_Editor.py:4372
 #: tests/test_gui02_profile_state.py:486
@@ -138,7 +139,7 @@ msgstr "错误"
 #: afm_nanofiber_analyzer/ui_tools.py:1345
 #: guis/GUI01_Image_Preprocessor.py:2495 guis/GUI02_PlotProfiler.py:1208
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4258
-#: guis/GUI04_Tracking_fiber.py:2050 guis/GUI05_Thumbnail_Viewer.py:2731
+#: guis/GUI04_Tracking_fiber.py:2084 guis/GUI05_Thumbnail_Viewer.py:2731
 msgid "数値を入力してください"
 msgstr "请输入数值"
 
@@ -209,7 +210,8 @@ msgid ""
 "フォルダを選んでいないとき、または変換の実行中は押せません。"
 msgstr ""
 "Image Preprocessor (GUI01)：对 AFM 图像进行背景校正、二值化、细线化和扭结检测，生成分析结果文件 (.b2z)。\n"
-"将打开新窗口，列表中列出此文件夹中的 .txt 和 .gwy 文件（包括转换后的文件）。在 GUI01 中用“{analyze}”或“{analyze_all}”开始分析。\n"
+"将打开新窗口，列表中列出此文件夹中的 .txt 和 .gwy 文件（包括转换后的文件）。在 GUI01 "
+"中用“{analyze}”或“{analyze_all}”开始分析。\n"
 "未选择文件夹或正在转换时不可用。"
 
 #: guis/GUI00_Format_Converter.py:159 guis/GUI01_Image_Preprocessor.py:1229
@@ -457,7 +459,7 @@ msgstr "读取启动时配置文件失败（回退至默认设置）: %s"
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6477
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6612
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6642
-#: guis/GUI04_Tracking_fiber.py:6481
+#: guis/GUI04_Tracking_fiber.py:6856
 msgid "非表示"
 msgstr "隐藏"
 
@@ -506,8 +508,8 @@ msgid ""
 "Fiber Morphology Statistics "
 "(GUI03)：ファイバーの高さ・輪郭長・直線度・曲率・キンク密度の分布を、ヒストグラム・ECDF・箱ひげ図と統計量で示します。グループを追加すると、グループ間で分布を比べられます。"
 msgstr ""
-"Fiber Morphology Statistics "
-"(GUI03)：以直方图、ECDF 或箱线图及统计量显示纤维的高度、轮廓长度、直线度、曲率或扭结密度的分布。添加组后，可在组之间比较分布。"
+"Fiber Morphology Statistics (GUI03)：以直方图、ECDF "
+"或箱线图及统计量显示纤维的高度、轮廓长度、直线度、曲率或扭结密度的分布。添加组后，可在组之间比较分布。"
 
 #: guis/GUI01_Image_Preprocessor.py:1296
 msgid "新しいウインドウが開き、このフォルダ直下の解析結果 (.b2z) がすべて最初のグループに登録されます。"
@@ -517,8 +519,7 @@ msgstr "将打开新窗口，此文件夹下的全部分析结果 (.b2z) 都登�
 msgid ""
 "Thumbnail Viewer (GUI05)：背景補正画像をサムネイルで並べて見比べます。一覧は A4 のシートとして PNG / PDF "
 "に保存できます。"
-msgstr ""
-"Thumbnail Viewer (GUI05)：将背景校正图像以缩略图排列比较。列表可作为 A4 总览页保存为 PNG / PDF。"
+msgstr "Thumbnail Viewer (GUI05)：将背景校正图像以缩略图排列比较。列表可作为 A4 总览页保存为 PNG / PDF。"
 
 #: guis/GUI01_Image_Preprocessor.py:1304
 msgid "新しいウインドウが開き、このフォルダ直下の解析結果がすべて並びます。"
@@ -556,13 +557,13 @@ msgstr "粘贴"
 msgid "削除"
 msgstr "删除"
 
-#: guis/GUI01_Image_Preprocessor.py:1408 guis/GUI04_Tracking_fiber.py:1413
+#: guis/GUI01_Image_Preprocessor.py:1408 guis/GUI04_Tracking_fiber.py:1429
 #: guis/GUI06_Bundle_Editor.py:1337
 msgid "元に戻す"
 msgstr "撤销"
 
 #: guis/GUI01_Image_Preprocessor.py:1506 guis/GUI02_PlotProfiler.py:736
-#: guis/GUI04_Tracking_fiber.py:1240
+#: guis/GUI04_Tracking_fiber.py:1256
 msgid "AFM 画像の X（幅）方向の実寸"
 msgstr "AFM 图像 X（宽度）方向的实际尺寸"
 
@@ -571,12 +572,12 @@ msgid "プレビューの軸目盛と、ファイルへ適用したときの長�
 msgstr "用于预览的坐标轴刻度，并在应用到文件后作为长度测量的基准。"
 
 #: guis/GUI01_Image_Preprocessor.py:1529 guis/GUI02_PlotProfiler.py:758
-#: guis/GUI04_Tracking_fiber.py:1262
+#: guis/GUI04_Tracking_fiber.py:1278
 msgid "AFM 画像の Y（高さ）方向の実寸"
 msgstr "AFM 图像 Y（高度）方向的实际尺寸"
 
 #: guis/GUI01_Image_Preprocessor.py:1530 guis/GUI02_PlotProfiler.py:759
-#: guis/GUI04_Tracking_fiber.py:1263
+#: guis/GUI04_Tracking_fiber.py:1279
 msgid "空欄なら X（幅）と同じ（正方スキャン）。"
 msgstr "留空则与 X（宽度）相同（正方扫描）。"
 
@@ -634,7 +635,7 @@ msgstr "列: filename, scale_um 或 scale_x_um, scale_y_um。"
 
 #: guis/GUI01_Image_Preprocessor.py:1622
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2389
-#: guis/GUI04_Tracking_fiber.py:1872
+#: guis/GUI04_Tracking_fiber.py:1900
 msgid "ログをクリア"
 msgstr "清除日志"
 
@@ -659,17 +660,17 @@ msgid "スケール表示"
 msgstr "显示比例尺"
 
 #: guis/GUI01_Image_Preprocessor.py:2167 guis/GUI01_Image_Preprocessor.py:5422
-#: guis/GUI04_Tracking_fiber.py:1297
+#: guis/GUI04_Tracking_fiber.py:1313
 msgid "軸目盛単位"
 msgstr "坐标轴刻度单位"
 
 #: guis/GUI01_Image_Preprocessor.py:2178 guis/GUI01_Image_Preprocessor.py:5433
-#: guis/GUI04_Tracking_fiber.py:1830
+#: guis/GUI04_Tracking_fiber.py:1858
 msgid "vmin"
 msgstr "vmin"
 
 #: guis/GUI01_Image_Preprocessor.py:2187 guis/GUI01_Image_Preprocessor.py:5442
-#: guis/GUI04_Tracking_fiber.py:1838
+#: guis/GUI04_Tracking_fiber.py:1866
 msgid "vmax"
 msgstr "vmax"
 
@@ -715,14 +716,14 @@ msgstr "打开用于设置预览的标题、坐标轴标签、刻度和图例字
 #: guis/GUI02_PlotProfiler.py:2521
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2439
 #: guis/GUI03_Fiber_Morphology_Statistics.py:6713
-#: guis/GUI04_Tracking_fiber.py:1760 guis/GUI04_Tracking_fiber.py:6203
-#: guis/GUI04_Tracking_fiber.py:6735 guis/GUI04_Tracking_fiber.py:6888
-#: guis/GUI04_Tracking_fiber.py:7372 guis/GUI04_Tracking_fiber.py:7380
+#: guis/GUI04_Tracking_fiber.py:1788 guis/GUI04_Tracking_fiber.py:6514
+#: guis/GUI04_Tracking_fiber.py:7110 guis/GUI04_Tracking_fiber.py:7263
+#: guis/GUI04_Tracking_fiber.py:7749 guis/GUI04_Tracking_fiber.py:7757
 msgid "画像を保存"
 msgstr "保存图像"
 
 #: guis/GUI01_Image_Preprocessor.py:2253 guis/GUI01_Image_Preprocessor.py:2295
-#: guis/GUI04_Tracking_fiber.py:1763 guis/GUI05_Thumbnail_Viewer.py:1572
+#: guis/GUI04_Tracking_fiber.py:1791 guis/GUI05_Thumbnail_Viewer.py:1572
 msgid "個別表示"
 msgstr "单独显示"
 
@@ -751,9 +752,7 @@ msgid ""
 "Plot Profiler "
 "(GUI02)：ヒートマップ上を右クリックして点を打つと、各点を結ぶ線分に沿った高さプロファイルを描きます。プロファイルは CSV "
 "に、図は画像として保存できます。"
-msgstr ""
-"Plot Profiler "
-"(GUI02)：在热图上右键点击打点后，绘制沿连接各点的线段的高度剖面。剖面可保存为 CSV，图可保存为图像。"
+msgstr "Plot Profiler (GUI02)：在热图上右键点击打点后，绘制沿连接各点的线段的高度剖面。剖面可保存为 CSV，图可保存为图像。"
 
 #: guis/GUI01_Image_Preprocessor.py:2283 guis/GUI05_Thumbnail_Viewer.py:1560
 #, python-brace-format
@@ -766,8 +765,8 @@ msgid ""
 "が並びます。「{detail}」では、ファイバーの拡大像と、中心線に沿った高さプロファイル（キンクの位置付き）を確認できます。分断された断片の連結や除外ができ、一覧は"
 " CSV に保存できます。"
 msgstr ""
-"Fiber Tracker (GUI04)：逐根显示纤维，列表与图像相互对应。列表中列出轮廓长度 ({length})、高度的中位数、最大值和 p90 "
-"({median}, {max}, {p90})、直线度 ({straightness})、曲率 ({curvature})、端点数 "
+"Fiber Tracker (GUI04)：逐根显示纤维，列表与图像相互对应。列表中列出轮廓长度 ({length})、高度的中位数、最大值和 "
+"p90 ({median}, {max}, {p90})、直线度 ({straightness})、曲率 ({curvature})、端点数 "
 "({ep})、扭结数 ({kinks})、扭结密度 ({density})、未判定的弯折数 ({unjudged})、表观宽度 W "
 "({width})，以及中心线中能由高度截面确定位置的点所占比例 "
 "({reliable})。在“{detail}”中可查看纤维的放大图像，以及沿中心线的高度剖面（标出扭结位置）。可以连结或排除被分断的片段，列表可保存为"
@@ -792,26 +791,26 @@ msgstr "标题"
 #: guis/GUI01_Image_Preprocessor.py:2343 guis/GUI01_Image_Preprocessor.py:5511
 #: guis/GUI02_PlotProfiler.py:902
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2967
-#: guis/GUI04_Tracking_fiber.py:1786
+#: guis/GUI04_Tracking_fiber.py:1814
 msgid "軸ラベル"
 msgstr "坐标轴标签"
 
 #: guis/GUI01_Image_Preprocessor.py:2344 guis/GUI01_Image_Preprocessor.py:5521
 #: guis/GUI02_PlotProfiler.py:914
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2976
-#: guis/GUI04_Tracking_fiber.py:1795 guis/GUI04_Tracking_fiber.py:6686
-#: guis/GUI04_Tracking_fiber.py:6819
+#: guis/GUI04_Tracking_fiber.py:1823 guis/GUI04_Tracking_fiber.py:7061
+#: guis/GUI04_Tracking_fiber.py:7194
 msgid "軸目盛"
 msgstr "坐标轴刻度"
 
 #: guis/GUI01_Image_Preprocessor.py:2345 guis/GUI01_Image_Preprocessor.py:5531
-#: guis/GUI04_Tracking_fiber.py:6828
+#: guis/GUI04_Tracking_fiber.py:7203
 msgid "凡例"
 msgstr "图例"
 
-#: guis/GUI01_Image_Preprocessor.py:2363 guis/GUI04_Tracking_fiber.py:7499
-#: guis/GUI04_Tracking_fiber.py:7664 guis/GUI04_Tracking_fiber.py:7788
-#: guis/GUI04_Tracking_fiber.py:7973 guis/GUI04_Tracking_fiber.py:8088
+#: guis/GUI01_Image_Preprocessor.py:2363 guis/GUI04_Tracking_fiber.py:7886
+#: guis/GUI04_Tracking_fiber.py:8051 guis/GUI04_Tracking_fiber.py:8175
+#: guis/GUI04_Tracking_fiber.py:8360 guis/GUI04_Tracking_fiber.py:8475
 #: guis/GUI05_Thumbnail_Viewer.py:3019
 msgid "閉じる"
 msgstr "关闭"
@@ -827,8 +826,8 @@ msgstr "请输入 1-60 范围内的字体大小。"
 
 #: guis/GUI01_Image_Preprocessor.py:2462 guis/GUI01_Image_Preprocessor.py:2500
 #: guis/GUI02_PlotProfiler.py:720 guis/GUI02_PlotProfiler.py:1176
-#: guis/GUI02_PlotProfiler.py:1213 guis/GUI04_Tracking_fiber.py:1225
-#: guis/GUI04_Tracking_fiber.py:2023 guis/GUI04_Tracking_fiber.py:2055
+#: guis/GUI02_PlotProfiler.py:1213 guis/GUI04_Tracking_fiber.py:1241
+#: guis/GUI04_Tracking_fiber.py:2057 guis/GUI04_Tracking_fiber.py:2089
 msgid "スケール"
 msgstr "比例尺"
 
@@ -914,8 +913,8 @@ msgstr "没有可合并的分割项目。"
 #: guis/GUI01_Image_Preprocessor.py:5232
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3493
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3538
-#: guis/GUI04_Tracking_fiber.py:4017 guis/GUI04_Tracking_fiber.py:5569
-#: guis/GUI04_Tracking_fiber.py:7892 guis/GUI04_Tracking_fiber.py:8028
+#: guis/GUI04_Tracking_fiber.py:4110 guis/GUI04_Tracking_fiber.py:5880
+#: guis/GUI04_Tracking_fiber.py:8279 guis/GUI04_Tracking_fiber.py:8415
 #: guis/GUI05_Thumbnail_Viewer.py:2823 guis/GUI06_Bundle_Editor.py:1683
 #: guis/GUI06_Bundle_Editor.py:3280 guis/GUI06_Bundle_Editor.py:3421
 #: guis/GUI06_Bundle_Editor.py:3488 tests/test_gui06_window.py:433
@@ -1090,19 +1089,20 @@ msgstr "预览图像读取失败"
 
 #: guis/GUI01_Image_Preprocessor.py:4259 guis/GUI01_Image_Preprocessor.py:4287
 #: guis/GUI02_PlotProfiler.py:1335 guis/GUI02_PlotProfiler.py:1350
-#: guis/GUI04_Tracking_fiber.py:3629 guis/GUI04_Tracking_fiber.py:3844
-#: guis/GUI04_Tracking_fiber.py:3902 guis/GUI04_Tracking_fiber.py:3910
-#: guis/GUI04_Tracking_fiber.py:3982 guis/GUI04_Tracking_fiber.py:3987
-#: guis/GUI04_Tracking_fiber.py:4006 guis/GUI04_Tracking_fiber.py:4059
-#: guis/GUI04_Tracking_fiber.py:4062 guis/GUI04_Tracking_fiber.py:4102
-#: guis/GUI04_Tracking_fiber.py:4811 guis/GUI04_Tracking_fiber.py:5562
-#: guis/GUI04_Tracking_fiber.py:5578 guis/GUI04_Tracking_fiber.py:5639
-#: guis/GUI04_Tracking_fiber.py:5657 guis/GUI04_Tracking_fiber.py:5662
-#: guis/GUI04_Tracking_fiber.py:5667 guis/GUI04_Tracking_fiber.py:5779
-#: guis/GUI04_Tracking_fiber.py:5891 guis/GUI04_Tracking_fiber.py:6151
-#: guis/GUI04_Tracking_fiber.py:6213 guis/GUI04_Tracking_fiber.py:6218
-#: guis/GUI04_Tracking_fiber.py:7719 guis/GUI04_Tracking_fiber.py:7880
-#: guis/GUI04_Tracking_fiber.py:7999
+#: guis/GUI04_Tracking_fiber.py:3722 guis/GUI04_Tracking_fiber.py:3937
+#: guis/GUI04_Tracking_fiber.py:3995 guis/GUI04_Tracking_fiber.py:4003
+#: guis/GUI04_Tracking_fiber.py:4075 guis/GUI04_Tracking_fiber.py:4080
+#: guis/GUI04_Tracking_fiber.py:4099 guis/GUI04_Tracking_fiber.py:4152
+#: guis/GUI04_Tracking_fiber.py:4155 guis/GUI04_Tracking_fiber.py:4195
+#: guis/GUI04_Tracking_fiber.py:4909 guis/GUI04_Tracking_fiber.py:5873
+#: guis/GUI04_Tracking_fiber.py:5889 guis/GUI04_Tracking_fiber.py:5950
+#: guis/GUI04_Tracking_fiber.py:5968 guis/GUI04_Tracking_fiber.py:5973
+#: guis/GUI04_Tracking_fiber.py:5978 guis/GUI04_Tracking_fiber.py:6090
+#: guis/GUI04_Tracking_fiber.py:6202 guis/GUI04_Tracking_fiber.py:6462
+#: guis/GUI04_Tracking_fiber.py:6524 guis/GUI04_Tracking_fiber.py:6529
+#: guis/GUI04_Tracking_fiber.py:6597 guis/GUI04_Tracking_fiber.py:6602
+#: guis/GUI04_Tracking_fiber.py:8106 guis/GUI04_Tracking_fiber.py:8267
+#: guis/GUI04_Tracking_fiber.py:8386
 msgid "情報"
 msgstr "信息"
 
@@ -1140,12 +1140,12 @@ msgstr "正在用 GUI05 打开文件夹中的 {n} 个包文件：{path}"
 msgid "フォルダにバンドル (*{ext}) がありません: {path}"
 msgstr "文件夹中没有包文件 (*{ext})：{path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4426 guis/GUI04_Tracking_fiber.py:2130
+#: guis/GUI01_Image_Preprocessor.py:4426 guis/GUI04_Tracking_fiber.py:2164
 #, python-brace-format
 msgid "ログ保存: {path}"
 msgstr "日志已保存: {path}"
 
-#: guis/GUI01_Image_Preprocessor.py:4427 guis/GUI04_Tracking_fiber.py:2131
+#: guis/GUI01_Image_Preprocessor.py:4427 guis/GUI04_Tracking_fiber.py:2165
 msgid "ログ保存失敗"
 msgstr "日志保存失败"
 
@@ -1533,12 +1533,12 @@ msgid "重ね描きしません"
 msgstr "不叠加绘制"
 
 #: guis/GUI01_Image_Preprocessor.py:5491 guis/GUI02_PlotProfiler.py:889
-#: guis/GUI04_Tracking_fiber.py:1777
+#: guis/GUI04_Tracking_fiber.py:1805
 msgid "フォントサイズ：タイトル"
 msgstr "字体大小：标题"
 
 #: guis/GUI01_Image_Preprocessor.py:5501 guis/GUI02_PlotProfiler.py:926
-#: guis/GUI04_Tracking_fiber.py:1804 guis/GUI04_Tracking_fiber.py:6696
+#: guis/GUI04_Tracking_fiber.py:1832 guis/GUI04_Tracking_fiber.py:7071
 #: guis/GUI05_Thumbnail_Viewer.py:1518 guis/GUI05_Thumbnail_Viewer.py:2996
 msgid "カラーバー"
 msgstr "颜色条"
@@ -1551,13 +1551,13 @@ msgstr "保存单独显示图像"
 msgid "Designed graph"
 msgstr "设计图表"
 
-#: guis/GUI02_PlotProfiler.py:204 guis/GUI04_Tracking_fiber.py:6637
-#: guis/GUI04_Tracking_fiber.py:6777
+#: guis/GUI02_PlotProfiler.py:204 guis/GUI04_Tracking_fiber.py:7012
+#: guis/GUI04_Tracking_fiber.py:7152
 msgid "幅"
 msgstr "宽度"
 
-#: guis/GUI02_PlotProfiler.py:216 guis/GUI04_Tracking_fiber.py:1742
-#: guis/GUI04_Tracking_fiber.py:6646 guis/GUI04_Tracking_fiber.py:6786
+#: guis/GUI02_PlotProfiler.py:216 guis/GUI04_Tracking_fiber.py:1770
+#: guis/GUI04_Tracking_fiber.py:7021 guis/GUI04_Tracking_fiber.py:7161
 msgid "高さ"
 msgstr "高度"
 
@@ -1569,23 +1569,23 @@ msgstr "坐标轴标签大小"
 msgid "目盛りサイズ"
 msgstr "刻度大小"
 
-#: guis/GUI02_PlotProfiler.py:252 guis/GUI04_Tracking_fiber.py:6846
+#: guis/GUI02_PlotProfiler.py:252 guis/GUI04_Tracking_fiber.py:7221
 msgid "目盛りの向き"
 msgstr "刻度方向"
 
 #: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:374
-#: guis/GUI04_Tracking_fiber.py:6445
+#: guis/GUI04_Tracking_fiber.py:6820
 msgid "外向き"
 msgstr "向外"
 
 #: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:376
-#: guis/GUI04_Tracking_fiber.py:6446
+#: guis/GUI04_Tracking_fiber.py:6821
 msgid "内向き"
 msgstr "向内"
 
 #: guis/GUI02_PlotProfiler.py:255 guis/GUI02_PlotProfiler.py:268
 #: guis/GUI02_PlotProfiler.py:378 guis/GUI02_PlotProfiler.py:392
-#: guis/GUI04_Tracking_fiber.py:6447 guis/GUI04_Tracking_fiber.py:6452
+#: guis/GUI04_Tracking_fiber.py:6822 guis/GUI04_Tracking_fiber.py:6827
 msgid "両方"
 msgstr "双向"
 
@@ -1594,17 +1594,17 @@ msgid "グリッド"
 msgstr "网格"
 
 #: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:383
-#: guis/GUI04_Tracking_fiber.py:6453
+#: guis/GUI04_Tracking_fiber.py:6828
 msgid "無し"
 msgstr "无"
 
 #: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:386
-#: guis/GUI04_Tracking_fiber.py:6450
+#: guis/GUI04_Tracking_fiber.py:6825
 msgid "x軸"
 msgstr "x轴"
 
 #: guis/GUI02_PlotProfiler.py:268 guis/GUI02_PlotProfiler.py:389
-#: guis/GUI04_Tracking_fiber.py:6451
+#: guis/GUI04_Tracking_fiber.py:6826
 msgid "y軸"
 msgstr "y轴"
 
@@ -1626,12 +1626,12 @@ msgstr "通道"
 
 #: guis/GUI02_PlotProfiler.py:807
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2056
-#: guis/GUI04_Tracking_fiber.py:1817 guis/GUI04_Tracking_fiber.py:7640
+#: guis/GUI04_Tracking_fiber.py:1845 guis/GUI04_Tracking_fiber.py:8027
 #: guis/GUI05_Thumbnail_Viewer.py:1500
 msgid "自動"
 msgstr "自动"
 
-#: guis/GUI02_PlotProfiler.py:813 guis/GUI04_Tracking_fiber.py:1823
+#: guis/GUI02_PlotProfiler.py:813 guis/GUI04_Tracking_fiber.py:1851
 msgid ""
 "ON時: 画像ごとに vmin/vmax を自動計算。\n"
 "  vmin = 画像最小値 を切り下げ\n"
@@ -1661,7 +1661,7 @@ msgstr ""
 "对于纳米纤维，设置为约 3-5 可减小噪声影响。\n"
 "所设宽度会在左侧热图上以蓝色带显示，放大或缩小显示时，带的宽度也会随之变化。"
 
-#: guis/GUI02_PlotProfiler.py:867 guis/GUI04_Tracking_fiber.py:8125
+#: guis/GUI02_PlotProfiler.py:867 guis/GUI04_Tracking_fiber.py:8512
 msgid "計算方法"
 msgstr "计算方法"
 
@@ -1679,12 +1679,12 @@ msgstr ""
 "“平均值”：采用平均值（希望平滑噪声时）"
 
 #: guis/GUI02_PlotProfiler.py:877 guis/GUI02_PlotProfiler.py:1473
-#: guis/GUI04_Tracking_fiber.py:1324
+#: guis/GUI04_Tracking_fiber.py:1340
 msgid "最大"
 msgstr "最大值"
 
 #: guis/GUI02_PlotProfiler.py:877 guis/GUI02_PlotProfiler.py:1475
-#: guis/GUI04_Tracking_fiber.py:1316
+#: guis/GUI04_Tracking_fiber.py:1332
 msgid "最小"
 msgstr "最小值"
 
@@ -1700,7 +1700,7 @@ msgstr "撤销一点"
 msgid "全点取り消し"
 msgstr "全部撤销"
 
-#: guis/GUI02_PlotProfiler.py:1035 guis/GUI04_Tracking_fiber.py:1693
+#: guis/GUI02_PlotProfiler.py:1035 guis/GUI04_Tracking_fiber.py:1721
 msgid "全体表示"
 msgstr "显示全图"
 
@@ -1757,7 +1757,7 @@ msgstr "数据不是二维数组 (shape={0})。"
 msgid "AFMデータ"
 msgstr "AFM 数据"
 
-#: guis/GUI02_PlotProfiler.py:1800 guis/GUI04_Tracking_fiber.py:2335
+#: guis/GUI02_PlotProfiler.py:1800 guis/GUI04_Tracking_fiber.py:2369
 msgid "バンドル"
 msgstr "包文件"
 
@@ -2820,17 +2820,17 @@ msgstr "组间比较已保存 → {path}"
 msgid "統計値を保存しました → {path}"
 msgstr "统计值已保存 → {path}"
 
-#: guis/GUI04_Tracking_fiber.py:557
+#: guis/GUI04_Tracking_fiber.py:573
 msgid "いま表示している一覧での行番号です。連結を切り替えたり高さフィルターを掛けたりすると振り直されるので、ファイバーを固定で指す番号ではありません。"
 msgstr "当前显示列表中的行号。切换连结或应用高度过滤器时会重新编号，因此并不固定指向某条纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:561
+#: guis/GUI04_Tracking_fiber.py:577
 msgid ""
 "ファイバーに沿って測った長さ（輪郭長, "
 "nm）です。連結したファイバーでは、すき間をつなぐ直線部分も長さに含めます。値の前に「≥」が付いているファイバーは、画像の枠に達しているか、交差や高さフィルターで切れた端を持っていて、測った範囲の先へ続いています。その値は本当の長さの下限です。"
 msgstr "沿纤维测得的长度（轮廓长度，nm）。对于连接后的纤维，跨越间隙的直线段也计入长度。数值前带有“≥”的纤维到达了图像边框，或其端部在交叉处或被高度筛选切断，纤维延续到测量范围之外；该数值是真实长度的下限。"
 
-#: guis/GUI04_Tracking_fiber.py:565
+#: guis/GUI04_Tracking_fiber.py:581
 #, python-brace-format
 msgid ""
 "中心線の隣り合う点どうしの距離を、X・Y それぞれのサンプリング間隔（nm/px）で nm "
@@ -2845,7 +2845,7 @@ msgstr ""
 "{diagonal:g} 像素。像素链以阶梯状沿着原本平滑的线前进，直接相加每一步的距离（横纵 1 像素、斜向 √2 像素）会使长度最多偏长约 8"
 " %，按方向平均也偏长约 5.5 %。这些权重可在平均意义上抵消这一偏差。以小数坐标放置的中心线没有阶梯，因此直接使用该式。"
 
-#: guis/GUI04_Tracking_fiber.py:580
+#: guis/GUI04_Tracking_fiber.py:596
 #, python-brace-format
 msgid ""
 "ファイバーの高さの中央値 (nm) "
@@ -2855,19 +2855,19 @@ msgstr ""
 "纤维高度的中位数 (nm)。每个中心线点的高度取截面的最高处（峰顶）。连结部分（插值而非实测）以及距交叉处切断端 {w:g} W "
 "以内的部分（交叉纤维的边缘重叠的范围）不计入。"
 
-#: guis/GUI04_Tracking_fiber.py:584 guis/GUI04_Tracking_fiber.py:590
-#: guis/GUI04_Tracking_fiber.py:597
+#: guis/GUI04_Tracking_fiber.py:600 guis/GUI04_Tracking_fiber.py:606
+#: guis/GUI04_Tracking_fiber.py:613
 msgid "ファイバー全体が除く範囲に入り、高さの値が 1 つも残らないとき。"
 msgstr "纤维整体落在排除范围内、没有剩余任何高度值时。"
 
-#: guis/GUI04_Tracking_fiber.py:587
+#: guis/GUI04_Tracking_fiber.py:603
 #, python-brace-format
 msgid ""
 "ファイバーの高さの最大値 (nm) です。{median} と同じ高さの値から求めます。ノイズや付着したごみが 1 "
 "点あるだけでも、大きく変わることがあります。"
 msgstr "纤维高度的最大值 (nm)，由与 {median} 相同的高度值求得。仅一个噪声点或附着的杂质就可能使其大幅变化。"
 
-#: guis/GUI04_Tracking_fiber.py:593
+#: guis/GUI04_Tracking_fiber.py:609
 #, python-brace-format
 msgid ""
 "ファイバーの高い部分の目安になる高さ (nm) です。{median} と同じ高さの値を低い順に並べたとき、下から 90 % "
@@ -2876,11 +2876,11 @@ msgstr ""
 "表示纤维较高部分的参考高度 (nm)。将与 {median} 相同的高度值从低到高排列时，位于从下往上 90 % "
 "位置的值，大致相当于去掉最高的一成后剩余部分的最大值。与 {max} 不同，单个噪声点不会使其大幅变化。"
 
-#: guis/GUI04_Tracking_fiber.py:600
+#: guis/GUI04_Tracking_fiber.py:616
 msgid "ファイバーのまっすぐさです。1.0 なら直線で、曲がっているほど 0 に近づきます。交差で切れたファイバーでは、追跡できた部分についての値です。"
 msgstr "纤维的笔直程度。1.0 表示直线，弯曲越大越接近 0。对于在交叉处被切断的纤维，表示能够追踪到的部分。"
 
-#: guis/GUI04_Tracking_fiber.py:602
+#: guis/GUI04_Tracking_fiber.py:618
 #, python-brace-format
 msgid ""
 "中心線の始点から終点までの直線距離を、輪郭長 L で割ります。中心線が画素の列の場合（形式 1.0 のバンドルのスケルトントラックと "
@@ -2891,16 +2891,16 @@ msgstr ""
 "将中心线从起点到终点的直线距离除以轮廓长度 L。当中心线为像素链时（格式 1.0 数据包的骨架轨迹和 {pixels} "
 "方式），连接两端的直线也转换为像素链，并用与轮廓长度相同的权重测量后再相除。分子和分母用同一方法测量，笔直的纤维才恰好得到 1.0。"
 
-#: guis/GUI04_Tracking_fiber.py:608
+#: guis/GUI04_Tracking_fiber.py:624
 msgid "輪郭長が 0 のとき。"
 msgstr "轮廓长度为 0 时。"
 
-#: guis/GUI04_Tracking_fiber.py:610
+#: guis/GUI04_Tracking_fiber.py:626
 #, python-brace-format
 msgid "ファイバーの曲がり具合を、ファイバー全体で平均した値 ({unit}) です。値が大きいほど強く曲がっています。"
 msgstr "纤维弯曲程度在整条纤维上的平均值 ({unit})。数值越大，弯曲越强。"
 
-#: guis/GUI04_Tracking_fiber.py:612
+#: guis/GUI04_Tracking_fiber.py:628
 #, python-brace-format
 msgid ""
 "中心線の各点 i について、中心線に沿って {half} nm 手前の点 j と {half} nm 先の点 k を取り、線分 j→i と線分 "
@@ -2914,7 +2914,7 @@ msgstr ""
 "的曲率。之所以除以一半，是因为线段的方向等于其中点处的方向，而两条线段的中点之间只相隔总长度的一半。对所有点取平均。距两端 {half} nm "
 "以内的点，由于一侧无法取到 {half} nm，因此不测量。在连接的原纤维中，j 到 k 之间包含连接处的点也不测量。"
 
-#: guis/GUI04_Tracking_fiber.py:621
+#: guis/GUI04_Tracking_fiber.py:637
 #, python-brace-format
 msgid ""
 "前後それぞれ {half} nm を取れる点が 1 つも無いとき（長さがおよそ {window} nm "
@@ -2924,7 +2924,7 @@ msgstr ""
 "没有任何一点在前后各能取到 {half} nm 时（长度约 {window} nm 以下的纤维），或在连接的原纤维中每个点的 j 到 k "
 "之间都包含连接处时。为避免被误解为曲率 0（笔直），此时留空而不显示 0。"
 
-#: guis/GUI04_Tracking_fiber.py:627
+#: guis/GUI04_Tracking_fiber.py:643
 msgid ""
 "ファイバーの端のうち、交差で切れたのではなくファイバー自体がそこで終わっている端（スケルトンの端点）の数です。両端とも自由なら "
 "2、片方の端が他のファイバーとの交差で切れていれば 1、両端とも交差で切れた断片なら 0 になります。画像の縁で終わる端も数えます。"
@@ -2932,7 +2932,7 @@ msgstr ""
 "纤维两端中，并非在交叉处被切断、而是纤维本身在此结束的端点（骨架端点）的数量。两端都自由时为 2，一端在与其他纤维的交叉处被切断时为 "
 "1，两端都在交叉处被切断的片段为 0。在图像边缘结束的端点也计入。"
 
-#: guis/GUI04_Tracking_fiber.py:633
+#: guis/GUI04_Tracking_fiber.py:649
 #, python-brace-format
 msgid ""
 "キンク（鋭い折れ曲がり）と判定した箇所の数です。中心線の端から {margin} W 以内の折れは判定しないので、ここには数えず "
@@ -2941,14 +2941,14 @@ msgstr ""
 "判定为扭结（急剧弯折）的位置数。距中心线端点 {margin} W 以内的弯折不作判定，因此不计入此处，而计入 {unjudged} "
 "列。判定方法见 {doc} 的 §4.3。"
 
-#: guis/GUI04_Tracking_fiber.py:640
+#: guis/GUI04_Tracking_fiber.py:656
 #, python-brace-format
 msgid ""
 "長さ 1 µm あたりのキンクの数 ({unit}) です。キンクが 1 つも無いファイバーは 0 "
 "になります。これは判定したうえで見つからなかったという意味の 0 です。"
 msgstr "每 1 µm 长度的扭结数 ({unit})。没有扭结的纤维显示 0，表示经过判定后未发现扭结。"
 
-#: guis/GUI04_Tracking_fiber.py:643
+#: guis/GUI04_Tracking_fiber.py:659
 #, python-brace-format
 msgid ""
 "キンク数を、判定の対象になった長さで割ります。キンクは中心線の両端 {margin} W "
@@ -2959,12 +2959,12 @@ msgstr ""
 "以内不判定扭结，因此使用从轮廓长度中扣除该部分后的长度。若除以整个轮廓长度，纤维越短，密度就越偏低。对于连接的原纤维，还扣除连接处（在看不到纤维的间隙上用直线连接的部分）的长度；若设置为不判定连接处的弯折，也扣除未判定的范围。对于格式"
 " 1.0 数据包（没有 W），除以整个轮廓长度。"
 
-#: guis/GUI04_Tracking_fiber.py:650
+#: guis/GUI04_Tracking_fiber.py:666
 #, python-brace-format
 msgid "ファイバーが {length} W より短く、判定の対象になる長さが残らないとき。"
 msgstr "纤维短于 {length} W，没有剩余可判定的长度时。"
 
-#: guis/GUI04_Tracking_fiber.py:654
+#: guis/GUI04_Tracking_fiber.py:670
 #, python-brace-format
 msgid ""
 "キンクかどうかを判定しなかった折れの数です。理由は 2 つあります。中心線の端から {margin} W "
@@ -2975,7 +2975,7 @@ msgstr ""
 "以内的弯折不判定，因为端点附近一侧的臂较短，而且许多端点是在交叉处切断的；这些显示为灰色空心圆。若在“自动连结设置”中取消勾选“连接处的弯折也作为扭结判定”，窗口触及连接处的弯折也不判定；这些显示为品红色空心菱形。两者都不计入"
 " {kinks}，也不计入扭结密度。"
 
-#: guis/GUI04_Tracking_fiber.py:662
+#: guis/GUI04_Tracking_fiber.py:678
 msgid ""
 "ファイバーの見かけの幅 W (nm) "
 "です。高さの断面で、まわりの基準面と頂点のちょうど中間の高さでの幅（半値全幅）を測り、ファイバー全体での中央値を取ったものです。キンクの判定などで、長さの物差しとして使います。探針の太さによる広がりを含むので、ファイバーの実際の太さではありません。幅は"
@@ -2988,15 +2988,15 @@ msgstr ""
 " X 像素为单位测量，并按 X 方向像素尺寸换算为 nm。对于格式 1.3 及以后的数据包，测量时按像素纵横比放大 "
 "Y，因此对任何方向的纤维都准确。对于格式 1.2 及以前的数据包，在 X、Y 像素尺寸不同的图像中，仅对沿 Y 方向延伸的纤维准确。"
 
-#: guis/GUI04_Tracking_fiber.py:671
+#: guis/GUI04_Tracking_fiber.py:687
 msgid "幅を測れずに代わりの値を使ったとき、または形式 1.0 のバンドルのとき。"
 msgstr "无法测得宽度而使用替代值时，或数据包为格式 1.0 时。"
 
-#: guis/GUI04_Tracking_fiber.py:674
+#: guis/GUI04_Tracking_fiber.py:690
 msgid "中心線のうち、このファイバー自身の高さの断面から位置を決められた点の割合（0〜1）です。断面の上に置く中心線（既定の中心線を含む）では、決められなかった点は、平滑化したスケルトンを前後から補間したずれ量だけ動かした位置に置きます。値が低いほど、中心線の多くがスケルトンの形に従っており、そこで見つかるキンクや曲率は高さではなくスケルトンの形を表します。スケルトン系の中心線では、どの点もスケルトンの画素そのもの、または長さ方向に平滑化したスケルトンの上にあります。"
 msgstr "中心线上能够根据该纤维自身的高度截面确定位置的点所占的比例（0〜1）。对于放在截面上的中心线（包括默认中心线），无法确定的点放在平滑后的骨架上，并按前后插值得到的偏移量移动。该值越低，中心线越多部分沿骨架的形状，在那里检测到的扭结和曲率反映的是骨架的形状而不是高度。对于基于骨架的中心线，每个点都在骨架像素本身上，或在沿长度方向平滑后的骨架上。"
 
-#: guis/GUI04_Tracking_fiber.py:680
+#: guis/GUI04_Tracking_fiber.py:696
 #, python-brace-format
 msgid ""
 "中心線の各点のうち、次の条件をすべて満たす点を数え、全体の点の数で割ります。高さの断面からこのファイバー 1 "
@@ -3006,45 +3006,45 @@ msgstr ""
 "统计中心线上同时满足以下全部条件的点，并除以点的总数：高度截面能确定这一条纤维的位置；截面高度的起伏不小于典型值的 {amp:g} "
 "倍；距任何分支点超过 {junction:g} W。连结部分的点不算作满足条件的点。"
 
-#: guis/GUI04_Tracking_fiber.py:687
+#: guis/GUI04_Tracking_fiber.py:703
 msgid "形式 1.0 のバンドルのとき。"
 msgstr "数据包为格式 1.0 时。"
 
-#: guis/GUI04_Tracking_fiber.py:790
+#: guis/GUI04_Tracking_fiber.py:806
 #, python-brace-format
 msgid "計算方法: {method}"
 msgstr "计算方法：{method}"
 
-#: guis/GUI04_Tracking_fiber.py:794 guis/GUI04_Tracking_fiber.py:8130
+#: guis/GUI04_Tracking_fiber.py:810 guis/GUI04_Tracking_fiber.py:8517
 #, python-brace-format
 msgid "空欄になる場合: {reason}"
 msgstr "留空的情况：{reason}"
 
-#: guis/GUI04_Tracking_fiber.py:1216
+#: guis/GUI04_Tracking_fiber.py:1232
 msgid "📂 ファイルを開く"
 msgstr "📂 打开文件"
 
-#: guis/GUI04_Tracking_fiber.py:1241
+#: guis/GUI04_Tracking_fiber.py:1257
 msgid "ファイバー解析の長さ・座標換算に使われる重要な値。"
 msgstr "用于纤维解析的长度和坐标换算的重要值。"
 
-#: guis/GUI04_Tracking_fiber.py:1242 guis/GUI04_Tracking_fiber.py:1264
+#: guis/GUI04_Tracking_fiber.py:1258 guis/GUI04_Tracking_fiber.py:1280
 msgid "変更すると現在のファイルが再解析される。"
 msgstr "更改后会重新解析当前文件。"
 
-#: guis/GUI04_Tracking_fiber.py:1312
+#: guis/GUI04_Tracking_fiber.py:1328
 msgid "高さフィルター"
 msgstr "高度过滤器"
 
-#: guis/GUI04_Tracking_fiber.py:1345
+#: guis/GUI04_Tracking_fiber.py:1361
 msgid "連結"
 msgstr "连结"
 
-#: guis/GUI04_Tracking_fiber.py:1364 guis/GUI04_Tracking_fiber.py:5649
+#: guis/GUI04_Tracking_fiber.py:1380 guis/GUI04_Tracking_fiber.py:5960
 msgid "自動連結"
 msgstr "自动连结"
 
-#: guis/GUI04_Tracking_fiber.py:1368
+#: guis/GUI04_Tracking_fiber.py:1384
 msgid ""
 "交差・分岐で分断された骨格断片のうち、位置・向き・高さが連続するものを探索し、1 本のフィブリルとして連結します。\n"
 "結果は連結として保持され、しきい値を後から変えても変化しません。条件を変えたいときは設定を変更してから再度実行してください。\n"
@@ -3054,15 +3054,15 @@ msgstr ""
 "结果将作为连结被保留，之后修改阈值也不会改变。要更改条件，请先修改设置再次执行。\n"
 "若已存在连结，会先询问是否丢弃。"
 
-#: guis/GUI04_Tracking_fiber.py:1375
+#: guis/GUI04_Tracking_fiber.py:1391
 msgid "自動連結の設定"
 msgstr "自动连结设置"
 
-#: guis/GUI04_Tracking_fiber.py:1380
+#: guis/GUI04_Tracking_fiber.py:1396
 msgid "手動で連結"
 msgstr "手动连结"
 
-#: guis/GUI04_Tracking_fiber.py:1385
+#: guis/GUI04_Tracking_fiber.py:1401
 msgid ""
 "ファイバー一覧で 1 本を選び、その端の近くにある連結先の候補から相手を選んで連結します。\n"
 "候補は自動連結より広い範囲で探し、自動連結の条件を満たすかどうかを一覧に表示します。自動連結が角度や高さで見送った連結を、画像を見て判断して繋ぐための操作です。"
@@ -3073,11 +3073,11 @@ msgstr ""
 "候选的搜索范围比自动连结更宽，列表中会标明各候选是否满足自动连结的条件。此操作用于在查看图像后，连接自动连结因角度或高度而放弃的对象。\n"
 "所选纤维没有任何候选时不可点击。"
 
-#: guis/GUI04_Tracking_fiber.py:1394
+#: guis/GUI04_Tracking_fiber.py:1410
 msgid "連結を解除"
 msgstr "解除连结"
 
-#: guis/GUI04_Tracking_fiber.py:1399
+#: guis/GUI04_Tracking_fiber.py:1415
 msgid ""
 "この画像の連結部を一覧するウインドウを開きます。\n"
 "行を選ぶと全体像で連結部を示し、選んだ連結部だけを解除するか、すべての連結を解除できます。\n"
@@ -3087,7 +3087,7 @@ msgstr ""
 "选择一行即在整体图上标出该连结处，可以只解除所选的连结处，也可以解除全部连结。\n"
 "没有任何连结时不可用。"
 
-#: guis/GUI04_Tracking_fiber.py:1418
+#: guis/GUI04_Tracking_fiber.py:1434
 msgid ""
 "直前の連結操作（自動連結・手動連結・連結の解除）を 1 つ元に戻します。自動連結 1 回分も 1 操作として戻せます。\n"
 "連結の解除を元に戻すと、その連結は復活します。何を元に戻したかはログに表示されます。"
@@ -3095,15 +3095,15 @@ msgstr ""
 "撤销上一次连结操作（自动连结、手动连结或解除连结）。一次自动连结也算作一次操作。\n"
 "撤销解除连结会恢复该连结。撤销的内容会显示在日志中。"
 
-#: guis/GUI04_Tracking_fiber.py:1433
+#: guis/GUI04_Tracking_fiber.py:1449
 msgid "除外"
 msgstr "排除"
 
-#: guis/GUI04_Tracking_fiber.py:1436
+#: guis/GUI04_Tracking_fiber.py:1452
 msgid "選択を除外"
 msgstr "排除所选"
 
-#: guis/GUI04_Tracking_fiber.py:1440
+#: guis/GUI04_Tracking_fiber.py:1456
 #, python-brace-format
 msgid ""
 "選択中のファイバーを計測・CSV 出力の対象から外します。\n"
@@ -3120,11 +3120,11 @@ msgstr ""
 "在多选状态下按下时，按一次“撤销上一步”即可全部恢复。\n"
 "写入数据包旁的 {suffix} 只在按下“保存排除与连接”时进行。该功能用于在对照整幅图像确认的同时，剔除自动筛选无法去除的杂质与扫描线伪影。"
 
-#: guis/GUI04_Tracking_fiber.py:1469
+#: guis/GUI04_Tracking_fiber.py:1485
 msgid "非孤立を除外"
 msgstr "排除非孤立纤维"
 
-#: guis/GUI04_Tracking_fiber.py:1474
+#: guis/GUI04_Tracking_fiber.py:1490
 msgid ""
 "全長を計測できなかったファイバーをまとめて除外し、孤立ファイバーだけを残します。\n"
 "他のファイバーと交差・接触しているファイバーは、そこで切断されて全長が不明なため除外されます。\n"
@@ -3141,19 +3141,19 @@ msgstr ""
 "在致密样品上，保留的数量可能接近于零。这是“确实没有能测得全长的纤维”这一结果，并非故障。\n"
 "排除方式与“排除所选”完全相同，按一次“撤销上一步”即可全部恢复。由于该判定是针对连结前的片段定义的，若已存在连结的纤维，请先用“解除连结”解除全部连结。"
 
-#: guis/GUI04_Tracking_fiber.py:1491
+#: guis/GUI04_Tracking_fiber.py:1507
 msgid "直前を取消"
 msgstr "撤销上一步"
 
-#: guis/GUI04_Tracking_fiber.py:1496
+#: guis/GUI04_Tracking_fiber.py:1512
 msgid "最後に行った除外を取り消します。繰り返し押すと、追加した逆順にさかのぼって取り消せます。"
 msgstr "撤销最近一次排除。反复点击可按添加的相反顺序依次撤销。"
 
-#: guis/GUI04_Tracking_fiber.py:1512
+#: guis/GUI04_Tracking_fiber.py:1528
 msgid "範囲で選択"
 msgstr "按范围选择"
 
-#: guis/GUI04_Tracking_fiber.py:1516
+#: guis/GUI04_Tracking_fiber.py:1532
 msgid ""
 "押した後、AFM 全体像の上をドラッグして矩形を描くと、その矩形に一部でもかかったファイバーを一覧で選択します。\n"
 "Ctrl を押しながらドラッグすると、今の選択に追加します。\n"
@@ -3165,19 +3165,19 @@ msgstr ""
 "所选纤维会在全图上以方框标出。确认后请按“排除所选”。\n"
 "绘制一个矩形后即结束。要取消，请按 Esc 键或再次按下此按钮。"
 
-#: guis/GUI04_Tracking_fiber.py:1540
+#: guis/GUI04_Tracking_fiber.py:1556
 msgid "除外設定"
 msgstr "排除设置"
 
-#: guis/GUI04_Tracking_fiber.py:1545
+#: guis/GUI04_Tracking_fiber.py:1561
 msgid "このデータセットの除外を一覧し、任意の 1 件または全件を解除します。解除もファイルへ書き出すには、「除外・連結を保存」が必要です。"
 msgstr "列出此数据集的排除项，可解除任意一项或全部。若要将解除也写入文件，需要按“保存排除与连接”。"
 
-#: guis/GUI04_Tracking_fiber.py:1571
+#: guis/GUI04_Tracking_fiber.py:1587
 msgid "除外・連結を保存"
 msgstr "保存排除与连接"
 
-#: guis/GUI04_Tracking_fiber.py:1576
+#: guis/GUI04_Tracking_fiber.py:1592
 #, python-brace-format
 msgid ""
 "現在の除外と連結を、バンドル横の {excluded} と {connect} へまとめて書き出します。Fiber Morphology "
@@ -3189,23 +3189,41 @@ msgstr ""
 "Statistics "
 "的“应用排除”“应用连结”会读取这两个文件，并统计与本窗口相同的总体。连结记录的是哪些片段相连，不区分自动与手动。在没有任何排除的状态下保存会删除排除文件。仅在存在未保存的更改时可点击。"
 
-#: guis/GUI04_Tracking_fiber.py:1614
+#: guis/GUI04_Tracking_fiber.py:1630
 msgid "ファイバー一覧"
 msgstr "纤维列表"
 
-#: guis/GUI04_Tracking_fiber.py:1616
+#: guis/GUI04_Tracking_fiber.py:1632
+msgid "プロファイルCSV"
+msgstr "剖面 CSV"
+
+#: guis/GUI04_Tracking_fiber.py:1634
+msgid "選択中のファイバー"
+msgstr "选中的纤维"
+
+#: guis/GUI04_Tracking_fiber.py:1636
+msgid "一覧の全ファイバー"
+msgstr "列表中的所有纤维"
+
+#: guis/GUI04_Tracking_fiber.py:1641
+msgid ""
+"高さプロファイル図の元データ（ファイバーに沿った長さと高さ）を、点ごとに 1 行の CSV に保存します。fiber_index "
+"列は一覧の番号です。"
+msgstr "将高度剖面图的原始数据（沿纤维的长度和高度）保存为 CSV，每个点一行。fiber_index 列为列表中的编号。"
+
+#: guis/GUI04_Tracking_fiber.py:1644
 msgid "計測値の説明"
 msgstr "测量值说明"
 
-#: guis/GUI04_Tracking_fiber.py:1620
+#: guis/GUI04_Tracking_fiber.py:1648
 msgid "ファイバー一覧の各計測値が何を表すか、どう計算するか、空欄になるのはどんなときかを一覧で表示します。列見出しにマウスを乗せても、その値の説明が表示されます。"
 msgstr "列出纤维列表中各测量值的含义、计算方法以及何时留空。将鼠标悬停在列标题上也会显示该值的说明。"
 
-#: guis/GUI04_Tracking_fiber.py:1695
+#: guis/GUI04_Tracking_fiber.py:1723
 msgid "選択へズーム"
 msgstr "缩放到所选"
 
-#: guis/GUI04_Tracking_fiber.py:1699
+#: guis/GUI04_Tracking_fiber.py:1727
 msgid ""
 "選択中のファイバーが画面いっぱいになるまで拡大します。\n"
 "表示範囲外のファイバーを選んだ場合は自動で表示範囲へ入りますが、\n"
@@ -3214,11 +3232,11 @@ msgstr ""
 "放大到所选纤维占满显示区域。\n"
 "选择显示范围外的纤维时会自动移入显示范围，但缩放倍率不变。"
 
-#: guis/GUI04_Tracking_fiber.py:1704
+#: guis/GUI04_Tracking_fiber.py:1732
 msgid "番号・枠"
 msgstr "编号与边框"
 
-#: guis/GUI04_Tracking_fiber.py:1710
+#: guis/GUI04_Tracking_fiber.py:1738
 msgid ""
 "各ファイバーの番号と破線枠の表示を切り替えます。\n"
 "OFF にすると全体像の再描画が目に見えて速くなるため、\n"
@@ -3229,15 +3247,15 @@ msgstr ""
 "关闭后全体图像的重绘明显变快，缩放和移动操作卡顿时很有效。\n"
 "所选纤维的黄色边框始终显示。"
 
-#: guis/GUI04_Tracking_fiber.py:1735
+#: guis/GUI04_Tracking_fiber.py:1763
 msgid "AFM 全体像"
 msgstr "AFM 全图"
 
-#: guis/GUI04_Tracking_fiber.py:1748
+#: guis/GUI04_Tracking_fiber.py:1776
 msgid "ファイバー色分け"
 msgstr "纤维分色"
 
-#: guis/GUI04_Tracking_fiber.py:1754
+#: guis/GUI04_Tracking_fiber.py:1782
 msgid ""
 "各ファイバーを個別色で二値化像上に散布表示します。\n"
 "どの骨格がひとつのフィブリルに繋がったかを一目で確認でき、\n"
@@ -3247,60 +3265,60 @@ msgstr ""
 "可一目了然地看出哪些骨架连接成了同一条纤维，\n"
 "有助于验证纤维连接的结果。"
 
-#: guis/GUI04_Tracking_fiber.py:2012
+#: guis/GUI04_Tracking_fiber.py:2046
 msgid "スケール変更"
 msgstr "更改比例尺"
 
-#: guis/GUI04_Tracking_fiber.py:2013
+#: guis/GUI04_Tracking_fiber.py:2047
 msgid "ファイバーを再解析します..."
 msgstr "正在重新解析纤维..."
 
-#: guis/GUI04_Tracking_fiber.py:2023 guis/GUI04_Tracking_fiber.py:2055
+#: guis/GUI04_Tracking_fiber.py:2057 guis/GUI04_Tracking_fiber.py:2089
 msgid "には正の数値を入力してください。"
 msgstr "必须输入正数。"
 
-#: guis/GUI04_Tracking_fiber.py:2072
+#: guis/GUI04_Tracking_fiber.py:2106
 msgid "Y スケール変更: ファイバーを再解析します..."
 msgstr "Y 比例已更改：正在重新分析纤维……"
 
-#: guis/GUI04_Tracking_fiber.py:2184
+#: guis/GUI04_Tracking_fiber.py:2218
 msgid "vmin は vmax 以下にしてください。"
 msgstr "vmin 必须小于或等于 vmax。"
 
-#: guis/GUI04_Tracking_fiber.py:2207
+#: guis/GUI04_Tracking_fiber.py:2241
 msgid "最小値 < 最大値 となるように入力してください。"
 msgstr "请输入满足 最小值 < 最大值 的数值。"
 
-#: guis/GUI04_Tracking_fiber.py:2235 guis/GUI04_Tracking_fiber.py:6936
-#: guis/GUI04_Tracking_fiber.py:6978
+#: guis/GUI04_Tracking_fiber.py:2269 guis/GUI04_Tracking_fiber.py:7313
+#: guis/GUI04_Tracking_fiber.py:7355
 msgid "フォントサイズは 1〜60 の範囲で入力してください。"
 msgstr "请输入 1-60 范围内的字体大小。"
 
-#: guis/GUI04_Tracking_fiber.py:2271 guis/GUI04_Tracking_fiber.py:2318
-#: guis/GUI04_Tracking_fiber.py:5565
+#: guis/GUI04_Tracking_fiber.py:2305 guis/GUI04_Tracking_fiber.py:2352
+#: guis/GUI04_Tracking_fiber.py:5876
 msgid "読み込み中です。しばらくお待ちください。"
 msgstr "正在加载，请稍候。"
 
-#: guis/GUI04_Tracking_fiber.py:2334
+#: guis/GUI04_Tracking_fiber.py:2368
 msgid "GUI01 のバンドルを開く"
 msgstr "打开 GUI01 的包文件"
 
-#: guis/GUI04_Tracking_fiber.py:2371
+#: guis/GUI04_Tracking_fiber.py:2405
 #, python-brace-format
 msgid "GUI01 のバンドル ({ext}) ではないか、ファイルが見つかりません: {path}"
 msgstr "不是 GUI01 的包文件 ({ext})，或找不到文件：{path}"
 
-#: guis/GUI04_Tracking_fiber.py:2382
+#: guis/GUI04_Tracking_fiber.py:2416
 #, python-brace-format
 msgid "このバンドルは開けません。ファイルを読めないか、GUI04 が読むデータが不足しています: {missing}"
 msgstr "无法打开此包文件：文件无法读取，或缺少 GUI04 读取的数据：{missing}"
 
-#: guis/GUI04_Tracking_fiber.py:2443
+#: guis/GUI04_Tracking_fiber.py:2477
 #, python-brace-format
 msgid "バンドルに記録された走査範囲 {rx}×{ry} µm ではなく、入力されたスケール {x}×{y} µm で計測します。"
 msgstr "不使用数据包中记录的扫描范围 {rx}×{ry} µm，而按输入的比例尺 {x}×{y} µm 测量。"
 
-#: guis/GUI04_Tracking_fiber.py:2450
+#: guis/GUI04_Tracking_fiber.py:2484
 #, python-brace-format
 msgid ""
 "入力したスケールの縦横比（Y/X = {new}）が、バンドルに記録された走査範囲の縦横比（Y/X = "
@@ -3309,63 +3327,63 @@ msgstr ""
 "输入比例尺的纵横比（Y/X = {new}）与数据包中记录的扫描范围的纵横比（Y/X = "
 "{rec}）不同。长度按输入的比例尺测量，但中心线的位置和扭结的判定仍保持分析时的几何，因此长度与扭结基于不同的纵横比。"
 
-#: guis/GUI04_Tracking_fiber.py:2459
+#: guis/GUI04_Tracking_fiber.py:2493
 msgid "スケールの縦横比"
 msgstr "比例尺纵横比"
 
-#: guis/GUI04_Tracking_fiber.py:2530
+#: guis/GUI04_Tracking_fiber.py:2564
 #, python-brace-format
 msgid "バンドル記録のスケール {scale} µm を使用します。"
 msgstr "使用 bundle 中记录的扫描尺寸 {scale} µm。"
 
-#: guis/GUI04_Tracking_fiber.py:2536
+#: guis/GUI04_Tracking_fiber.py:2570
 #, python-brace-format
 msgid "バンドル記録のスケール {x}×{y} µm を使用します。"
 msgstr "使用 bundle 中记录的扫描尺寸 {x}×{y} µm。"
 
-#: guis/GUI04_Tracking_fiber.py:2552
+#: guis/GUI04_Tracking_fiber.py:2586
 msgid "スケールの入力"
 msgstr "输入比例尺"
 
-#: guis/GUI04_Tracking_fiber.py:2553
+#: guis/GUI04_Tracking_fiber.py:2587
 msgid ""
 "このバンドルには走査範囲が記録されていません。画像の X（幅）方向の実寸を µm で入力してください。Y は X "
 "と同じ（正方スキャン）として扱います。矩形スキャンの場合は、読み込み後に Y 欄へ入力してください。"
 msgstr "此数据包未记录扫描范围。请输入图像 X（宽度）方向的实际尺寸（µm）。Y 视为与 X 相同（正方形扫描）。若为矩形扫描，请在读取后于 Y 栏中输入。"
 
-#: guis/GUI04_Tracking_fiber.py:2561
+#: guis/GUI04_Tracking_fiber.py:2595
 msgid "スケールが入力されなかったため、読み込みを中止しました。"
 msgstr "未输入比例尺，已中止读取。"
 
-#: guis/GUI04_Tracking_fiber.py:2569
+#: guis/GUI04_Tracking_fiber.py:2603
 #, python-brace-format
 msgid "このバンドルには走査範囲が記録されていないため、入力されたスケール {scale} µm（正方スキャン）で計測します。"
 msgstr "此数据包未记录扫描范围，因此按输入的比例尺 {scale} µm（正方形扫描）测量。"
 
-#: guis/GUI04_Tracking_fiber.py:2631
+#: guis/GUI04_Tracking_fiber.py:2665
 #, python-brace-format
 msgid "除外ファイルを読めませんでした: {err}"
 msgstr "无法读取排除文件: {err}"
 
-#: guis/GUI04_Tracking_fiber.py:2635
+#: guis/GUI04_Tracking_fiber.py:2669
 #, python-brace-format
 msgid "読み込み中: {name}  スケール={scale}"
 msgstr "正在加载: {name}  比例尺={scale}"
 
-#: guis/GUI04_Tracking_fiber.py:2641
+#: guis/GUI04_Tracking_fiber.py:2675
 #, python-brace-format
 msgid "保存済みの連結を適用します（フィブリル {n} 本）。"
 msgstr "正在应用已保存的连结（{n} 条纤维）。"
 
-#: guis/GUI04_Tracking_fiber.py:2644
+#: guis/GUI04_Tracking_fiber.py:2678
 msgid "ファイル読み込み中..."
 msgstr "正在读取文件..."
 
-#: guis/GUI04_Tracking_fiber.py:2667
-msgid "ファイバー解析を開始 (並列処理)..."
-msgstr "开始纤维解析（并行处理）..."
+#: guis/GUI04_Tracking_fiber.py:2704
+msgid "ファイバー解析を開始..."
+msgstr "开始纤维解析..."
 
-#: guis/GUI04_Tracking_fiber.py:2700
+#: guis/GUI04_Tracking_fiber.py:2746
 msgid ""
 "このバンドルは旧版（形式 "
 "1.0）で解析されています。保存されたスケルトンをそのまま追跡し、ファイバーをスケルトンに沿って描画・計測しています。旧版のスケルトンには、現在の解析が取り除く小ループや行き止まりの短い枝が残っていることがあり、そこでファイバーが分断されます。GUI01"
@@ -3375,12 +3393,12 @@ msgstr ""
 "1.0）分析。按原样追踪保存的骨架，纤维沿骨架绘制和测量。旧版本的骨架可能仍含有当前分析会去除的小环和短小末端分支，纤维会在这些位置被切断。请在 "
 "GUI01 中重新分析。"
 
-#: guis/GUI04_Tracking_fiber.py:2714
+#: guis/GUI04_Tracking_fiber.py:2760
 #, python-brace-format
 msgid "このバンドルは既定以外の中心線 {line} で解析されています。ファイバーはこの線に沿って描画・計測され、キンクもこの線上で判定されています。"
 msgstr "此数据包使用非默认中心线 {line} 进行分析。纤维沿此中心线绘制和测量，扭结也在此中心线上判定。"
 
-#: guis/GUI04_Tracking_fiber.py:2731
+#: guis/GUI04_Tracking_fiber.py:2777
 #, python-brace-format
 msgid ""
 "このバンドルは旧版（形式 {version}）で解析されています。中心線の置き方と保存されたキンクは、その形式の規則のままです（現在の形式は "
@@ -3389,56 +3407,57 @@ msgstr ""
 "此数据包由旧版本（格式 {version}）分析。中心线的放置方式和保存的扭结仍遵循该格式的规则（当前格式为 "
 "{current}）。若要按当前规则测量，请在 GUI01 中重新分析。"
 
-#: guis/GUI04_Tracking_fiber.py:2897
+#: guis/GUI04_Tracking_fiber.py:2969
 #, python-brace-format
 msgid "除外を復元しました: {n} 件"
 msgstr "已恢复排除记录: {n} 条"
 
-#: guis/GUI04_Tracking_fiber.py:2914
+#: guis/GUI04_Tracking_fiber.py:2986
 #, python-brace-format
 msgid "読み込み完了: {name}  ファイバー数: {count}"
 msgstr "加载完成: {name}  纤维数: {count}"
 
-#: guis/GUI04_Tracking_fiber.py:2927
+#: guis/GUI04_Tracking_fiber.py:2999
 #, python-brace-format
 msgid ""
 "曲率窓 {w} nm を張れる点が無いファイバー {n} "
 "本は曲率欄が空欄になります（前後それぞれ窓の半分を取れる点が無いか、連結したフィブリルでどの点の窓にも継ぎ目がかかるため）。"
 msgstr "{n} 根纤维没有能容纳 {w} nm 曲率窗口的点，因此其曲率栏为空（没有前后各能取到窗口一半的点，或在连接的原纤维中每个点的窗口都触及连接处）。"
 
-#: guis/GUI04_Tracking_fiber.py:3011
+#: guis/GUI04_Tracking_fiber.py:3087
 #, python-brace-format
 msgid "見かけ幅 W の中央値: {w_nm} nm ({w_px} px)。キンク規則の長さはこの W の倍数です。"
 msgstr "表观宽度 W 的中位数：{w_nm} nm（{w_px} px）。扭结规则的所有长度都是该 W 的倍数。"
 
-#: guis/GUI04_Tracking_fiber.py:3016
+#: guis/GUI04_Tracking_fiber.py:3092
 #, python-brace-format
 msgid "見かけ幅 W の中央値: {w_px} px。キンク規則の長さはこの W の倍数です。"
 msgstr "表观宽度 W 的中位数：{w_px} px。扭结规则的所有长度都是该 W 的倍数。"
 
-#: guis/GUI04_Tracking_fiber.py:3021
+#: guis/GUI04_Tracking_fiber.py:3097
 #, python-brace-format
 msgid "幅を測れず既定の {fallback_px} px を使ったファイバー: {n} 本（表の W 欄は空欄）"
 msgstr "有 {n} 根纤维无法测得宽度，使用了默认的 {fallback_px} px（表中 W 栏为空白）。"
 
-#: guis/GUI04_Tracking_fiber.py:3488
+#: guis/GUI04_Tracking_fiber.py:3581
 #, python-brace-format
 msgid "除外により、連結したフィブリル {n} 本が分割されました（断片 {m} 本が除外対象）。"
 msgstr "由于排除，{n} 条已连结的纤维被拆分（{m} 个片段被排除）。"
 
-#: guis/GUI04_Tracking_fiber.py:3494
+#: guis/GUI04_Tracking_fiber.py:3587
 #, python-brace-format
 msgid "連結したフィブリル {n} 本は、すべての断片を除外したため取り除かれました。"
 msgstr "{n} 条已连结的纤维因其全部片段被排除而被移除。"
 
-#: guis/GUI04_Tracking_fiber.py:3629 guis/GUI04_Tracking_fiber.py:3982
-#: guis/GUI04_Tracking_fiber.py:4059 guis/GUI04_Tracking_fiber.py:4102
-#: guis/GUI04_Tracking_fiber.py:5562 guis/GUI04_Tracking_fiber.py:5657
-#: guis/GUI04_Tracking_fiber.py:5779 guis/GUI04_Tracking_fiber.py:6213
+#: guis/GUI04_Tracking_fiber.py:3722 guis/GUI04_Tracking_fiber.py:4075
+#: guis/GUI04_Tracking_fiber.py:4152 guis/GUI04_Tracking_fiber.py:4195
+#: guis/GUI04_Tracking_fiber.py:5873 guis/GUI04_Tracking_fiber.py:5968
+#: guis/GUI04_Tracking_fiber.py:6090 guis/GUI04_Tracking_fiber.py:6524
+#: guis/GUI04_Tracking_fiber.py:6597
 msgid "データセットを選択してください。"
 msgstr "请选择数据集。"
 
-#: guis/GUI04_Tracking_fiber.py:3642
+#: guis/GUI04_Tracking_fiber.py:3735
 #, python-brace-format
 msgid ""
 "除外ファイルを保存できませんでした:\n"
@@ -3447,7 +3466,7 @@ msgstr ""
 "无法保存排除文件:\n"
 "{err}"
 
-#: guis/GUI04_Tracking_fiber.py:3668
+#: guis/GUI04_Tracking_fiber.py:3761
 #, python-brace-format
 msgid ""
 "連結ファイルを保存できませんでした:\n"
@@ -3456,31 +3475,31 @@ msgstr ""
 "无法保存连结文件：\n"
 "{err}"
 
-#: guis/GUI04_Tracking_fiber.py:3675
+#: guis/GUI04_Tracking_fiber.py:3768
 #, python-brace-format
 msgid "除外を保存しました（{n} 件）: {path}"
 msgstr "已保存排除记录（{n} 条）: {path}"
 
-#: guis/GUI04_Tracking_fiber.py:3680
+#: guis/GUI04_Tracking_fiber.py:3773
 #, python-brace-format
 msgid "除外が無くなったため、除外ファイルを削除しました: {path}"
 msgstr "已无排除记录，故删除排除文件: {path}"
 
-#: guis/GUI04_Tracking_fiber.py:3685
+#: guis/GUI04_Tracking_fiber.py:3778
 #, python-brace-format
 msgid "連結を保存しました（フィブリル {n} 本 / 断片 {m} 本）: {path}"
 msgstr "已保存连结（{n} 条纤维 / {m} 个片段）：{path}"
 
-#: guis/GUI04_Tracking_fiber.py:3691
+#: guis/GUI04_Tracking_fiber.py:3784
 #, python-brace-format
 msgid "連結を保存しました（連結なし）: {path}"
 msgstr "已保存连结（无连结）：{path}"
 
-#: guis/GUI04_Tracking_fiber.py:3742
+#: guis/GUI04_Tracking_fiber.py:3835
 msgid "除外・連結ファイルの上書き"
 msgstr "覆盖排除与连接文件"
 
-#: guis/GUI04_Tracking_fiber.py:3743
+#: guis/GUI04_Tracking_fiber.py:3836
 #, python-brace-format
 msgid ""
 "このバンドルの {excluded} または {connect} "
@@ -3490,11 +3509,11 @@ msgstr ""
 "此包文件的 {excluded} 或 {connect} 在本窗口读取之后已被其他窗口等改写。覆盖将丢失那些更改。要覆盖吗？\n"
 "“否”将取消保存。要读取改写后的内容，请重新打开此包文件。"
 
-#: guis/GUI04_Tracking_fiber.py:3789
+#: guis/GUI04_Tracking_fiber.py:3882
 msgid "未保存のキュレーション"
 msgstr "未保存的整理结果"
 
-#: guis/GUI04_Tracking_fiber.py:3790
+#: guis/GUI04_Tracking_fiber.py:3883
 #, python-brace-format
 msgid ""
 "除外・連結に未保存の変更があります（除外 {n} 件）。保存しますか？\n"
@@ -3503,43 +3522,43 @@ msgstr ""
 "排除与连结有未保存的更改（排除 {n} 条）。要保存吗？\n"
 "“否”将放弃更改，“取消”将中止该操作。"
 
-#: guis/GUI04_Tracking_fiber.py:3800
+#: guis/GUI04_Tracking_fiber.py:3893
 msgid "未保存のキュレーションを破棄しました。"
 msgstr "未保存的整理结果"
 
-#: guis/GUI04_Tracking_fiber.py:3844
+#: guis/GUI04_Tracking_fiber.py:3937
 msgid "取り消せる除外がありません。"
 msgstr "没有可撤销的排除。"
 
-#: guis/GUI04_Tracking_fiber.py:3851
+#: guis/GUI04_Tracking_fiber.py:3944
 #, python-brace-format
 msgid "直前の除外を取り消しました: 位置 ({x}, {y})"
 msgstr "已撤销上一次排除: 位置 ({x}, {y})"
 
-#: guis/GUI04_Tracking_fiber.py:3856
+#: guis/GUI04_Tracking_fiber.py:3949
 #, python-brace-format
 msgid "直前の除外を取り消しました: {n} 件の記録"
 msgstr "已撤销上一次排除: {n} 条记录"
 
-#: guis/GUI04_Tracking_fiber.py:3903
+#: guis/GUI04_Tracking_fiber.py:3996
 msgid "高さフィルターが有効な間は除外できません。一覧の行はファイバーから切り出した部分区間ですが、除外はファイバー全体に対して行うためです。高さフィルターを外してから除外してください。"
 msgstr "高度过滤器启用期间无法排除。此时列表中的行是从纤维中截取的部分区段，而排除是对整根纤维进行的。请先关闭高度过滤器再排除。"
 
-#: guis/GUI04_Tracking_fiber.py:3910
+#: guis/GUI04_Tracking_fiber.py:4003
 msgid "除外するファイバーを選択してください。"
 msgstr "请选择要排除的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:3927
+#: guis/GUI04_Tracking_fiber.py:4020
 #, python-brace-format
 msgid "ファイバーを除外しました: 位置 ({x}, {y}) / 長さ {length:.0f} nm"
 msgstr "已排除纤维: 位置 ({x}, {y}) / 长度 {length:.0f} nm"
 
-#: guis/GUI04_Tracking_fiber.py:3931
+#: guis/GUI04_Tracking_fiber.py:4024
 #, python-brace-format
 msgid "ファイバーを {n} 本除外しました（合計長さ {length:.0f} nm）"
 msgstr "已排除 {n} 根纤维（总长度 {length:.0f} nm）"
 
-#: guis/GUI04_Tracking_fiber.py:3988
+#: guis/GUI04_Tracking_fiber.py:4081
 msgid ""
 "「連結を解除」ですべての連結を解除してから実行してください。\n"
 "孤立かどうかは連結前の断片に対して定義されます。連結は交差を越えてファイバーをつなぐため、孤立ファイバーがネットワークへ取り込まれ、孤立と判定されなくなります。"
@@ -3550,17 +3569,17 @@ msgstr ""
 "是否孤立是针对连结前的片段定义的。连结会跨越交叉把纤维连起来，孤立纤维因此被并入网络，不再被判定为孤立。\n"
 "连结与本操作是应对片段化的两种互斥方法。"
 
-#: guis/GUI04_Tracking_fiber.py:4007
+#: guis/GUI04_Tracking_fiber.py:4100
 #, python-brace-format
 msgid "除外対象がありません。{n} 本すべてが孤立と判定されました。"
 msgstr "没有可排除的对象。全部 {n} 条纤维均被判定为孤立。"
 
-#: guis/GUI04_Tracking_fiber.py:4018
+#: guis/GUI04_Tracking_fiber.py:4111
 #, python-brace-format
 msgid "全長を計測できなかったファイバー {n} 本を除外します（残り {rest} 本）。よろしいですか？"
 msgstr "将排除 {n} 条无法测得全长的纤维（剩余 {rest} 条）。确定吗？"
 
-#: guis/GUI04_Tracking_fiber.py:4037
+#: guis/GUI04_Tracking_fiber.py:4130
 #, python-brace-format
 msgid ""
 "全長を計測できなかったファイバーを {n} 本除外しました（残り {rest} / {total} "
@@ -3569,64 +3588,64 @@ msgstr ""
 "已排除 {n} 条无法测得全长的纤维（剩余 {rest} / {total} "
 "条）。仅保留不与其他纤维交叉或接触、未到达图像边缘、且没有连接对象的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:4048
+#: guis/GUI04_Tracking_fiber.py:4141
 msgid "注意: 交差に達したファイバーを全て除外したため、残った本数が少なくなっています。"
 msgstr "注意：已排除所有到达交叉处的纤维，因此保留的数量较少。"
 
-#: guis/GUI04_Tracking_fiber.py:4062
+#: guis/GUI04_Tracking_fiber.py:4155
 msgid "除外されたファイバーはありません。"
 msgstr "没有被排除的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:4099 guis/GUI04_Tracking_fiber.py:4188
+#: guis/GUI04_Tracking_fiber.py:4192 guis/GUI04_Tracking_fiber.py:4281
 msgid "範囲選択を取りやめました。"
 msgstr "已取消范围选择。"
 
-#: guis/GUI04_Tracking_fiber.py:4111
+#: guis/GUI04_Tracking_fiber.py:4204
 msgid "AFM 全体像の上をドラッグして範囲を指定してください。Esc キーで取りやめます。"
 msgstr "请在 AFM 全图上拖动以指定范围。按 Esc 键取消。"
 
-#: guis/GUI04_Tracking_fiber.py:4219
+#: guis/GUI04_Tracking_fiber.py:4312
 msgid "範囲内にファイバーがありません。"
 msgstr "范围内没有纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:4236
+#: guis/GUI04_Tracking_fiber.py:4329
 #, python-brace-format
 msgid "範囲にかかるファイバー {n} 本を選択しました（選択中 {total} 本）。全体像の枠で確認してから「選択を除外」を押してください。"
 msgstr "已选中与范围重叠的纤维 {n} 根（当前共选中 {total} 根）。请在全图上的方框中确认后，按“排除所选”。"
 
-#: guis/GUI04_Tracking_fiber.py:4811 guis/GUI04_Tracking_fiber.py:6151
+#: guis/GUI04_Tracking_fiber.py:4909 guis/GUI04_Tracking_fiber.py:6462
 msgid "ファイバーを選択してください。"
 msgstr "请选择纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:5278
+#: guis/GUI04_Tracking_fiber.py:5589
 msgid "フィルター適用中..."
 msgstr "正在应用过滤器..."
 
-#: guis/GUI04_Tracking_fiber.py:5280
+#: guis/GUI04_Tracking_fiber.py:5591
 #, python-brace-format
 msgid "フィルター適用中: 高さ {lo}〜{hi}"
 msgstr "正在应用过滤器: 高度 {lo}〜{hi}"
 
-#: guis/GUI04_Tracking_fiber.py:5357
+#: guis/GUI04_Tracking_fiber.py:5668
 #, python-brace-format
 msgid "フィルター適用完了: 高さ {lo}〜{hi}"
 msgstr "过滤器应用完成: 高度 {lo}〜{hi}"
 
-#: guis/GUI04_Tracking_fiber.py:5358
+#: guis/GUI04_Tracking_fiber.py:5669
 #, python-brace-format
 msgid "{count} 件"
 msgstr "{count} 件"
 
-#: guis/GUI04_Tracking_fiber.py:5374
+#: guis/GUI04_Tracking_fiber.py:5685
 msgid "フィルターをリセットしました。"
 msgstr "已重置过滤器。"
 
-#: guis/GUI04_Tracking_fiber.py:5418
+#: guis/GUI04_Tracking_fiber.py:5729
 #, python-brace-format
 msgid "ファイバー連結: 断片 {before} 本 → フィブリル {after} 本（{joins} 件連結）"
 msgstr "纤维连接：断片 {before} 段 → 纤维 {after} 根（连接 {joins} 处）"
 
-#: guis/GUI04_Tracking_fiber.py:5570
+#: guis/GUI04_Tracking_fiber.py:5881
 #, python-brace-format
 msgid ""
 "現在の連結結果（フィブリル {n} 本）は破棄され、自動連結の結果に置き換わります。手動で連結したものも含まれます。\n"
@@ -3635,19 +3654,19 @@ msgstr ""
 "当前的连结结果（{n} 条纤维）将被丢弃，并替换为自动连结的结果，其中也包括手动建立的连结。\n"
 "是否继续？"
 
-#: guis/GUI04_Tracking_fiber.py:5578
+#: guis/GUI04_Tracking_fiber.py:5889
 msgid "連結できるファイバーがありません。"
 msgstr "没有可连结的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:5587
+#: guis/GUI04_Tracking_fiber.py:5898
 msgid "自動連結中..."
 msgstr "正在自动连结……"
 
-#: guis/GUI04_Tracking_fiber.py:5637
+#: guis/GUI04_Tracking_fiber.py:5948
 msgid "自動連結: 連結できる断片はありませんでした。"
 msgstr "自动连结：没有可连结的片段。"
 
-#: guis/GUI04_Tracking_fiber.py:5640
+#: guis/GUI04_Tracking_fiber.py:5951
 msgid ""
 "連結できる断片がありませんでした。\n"
 "この画像では、交差や隙間で分断された断片が見つからないということです。条件を変えたい場合は「自動連結の設定」のしきい値を変更してから、もう一度実行してください。"
@@ -3655,100 +3674,100 @@ msgstr ""
 "没有可连结的片段。\n"
 "在该图像中未找到因交叉或间隙而被切断的片段。若要更改条件，请在“自动连结设置”中修改阈值后再次执行。"
 
-#: guis/GUI04_Tracking_fiber.py:5647
+#: guis/GUI04_Tracking_fiber.py:5958
 #, python-brace-format
 msgid "自動連結を実行しました: フィブリル {n} 本（断片 {m} 本を連結）"
 msgstr "已执行自动连结：{n} 条纤维（连结了 {m} 个片段）"
 
-#: guis/GUI04_Tracking_fiber.py:5662
+#: guis/GUI04_Tracking_fiber.py:5973
 msgid "連結するファイバーを 1 本だけ選択してください。"
 msgstr "请只选择一条要连结的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:5668
+#: guis/GUI04_Tracking_fiber.py:5979
 msgid "このファイバーの端の近くに、連結できる相手がありません。"
 msgstr "该纤维端点附近没有可连结的对象。"
 
-#: guis/GUI04_Tracking_fiber.py:5693
+#: guis/GUI04_Tracking_fiber.py:6004
 msgid "連結対象が変化したため、連結を中止しました。"
 msgstr "连结对象已发生变化，连结已中止。"
 
-#: guis/GUI04_Tracking_fiber.py:5713
+#: guis/GUI04_Tracking_fiber.py:6024
 #, python-brace-format
 msgid "手動で連結しました: 断片 {n} 本のフィブリル（距離 {d:.1f} px / 角度 {a:.0f} 度{auto}）"
 msgstr "已手动连结：由 {n} 个片段组成的纤维（距离 {d:.1f} px / 角度 {a:.0f} 度{auto}）"
 
-#: guis/GUI04_Tracking_fiber.py:5716
+#: guis/GUI04_Tracking_fiber.py:6027
 msgid " / 自動連結の条件外"
 msgstr " / 不满足自动连结条件"
 
-#: guis/GUI04_Tracking_fiber.py:5718
+#: guis/GUI04_Tracking_fiber.py:6029
 msgid "手動連結"
 msgstr "手动连结"
 
-#: guis/GUI04_Tracking_fiber.py:5842
+#: guis/GUI04_Tracking_fiber.py:6153
 #, python-brace-format
 msgid "連結を解除しました: {n} 箇所（フィブリル {m} 本）"
 msgstr "已解除连结：{n} 处（{m} 条纤维）"
 
-#: guis/GUI04_Tracking_fiber.py:5845
+#: guis/GUI04_Tracking_fiber.py:6156
 msgid "連結の解除"
 msgstr "解除连结"
 
-#: guis/GUI04_Tracking_fiber.py:5871
+#: guis/GUI04_Tracking_fiber.py:6182
 #, python-brace-format
 msgid "すべての連結を解除しました: フィブリル {n} 本を断片へ戻しました。"
 msgstr "已解除全部连结：{n} 条纤维已还原为片段。"
 
-#: guis/GUI04_Tracking_fiber.py:5873
+#: guis/GUI04_Tracking_fiber.py:6184
 msgid "すべての連結の解除"
 msgstr "解除全部连结"
 
-#: guis/GUI04_Tracking_fiber.py:5891
+#: guis/GUI04_Tracking_fiber.py:6202
 msgid "元に戻せる連結操作がありません。"
 msgstr "没有可撤销的连结操作。"
 
-#: guis/GUI04_Tracking_fiber.py:5895
+#: guis/GUI04_Tracking_fiber.py:6206
 #, python-brace-format
 msgid "「{action}」を元に戻しました。"
 msgstr "已撤销“{action}”。"
 
-#: guis/GUI04_Tracking_fiber.py:5964
+#: guis/GUI04_Tracking_fiber.py:6275
 msgid "継ぎ目の折れもキンクとして判定します。連結したフィブリルのキンクを判定し直しました。"
 msgstr "连接处的弯折也将作为扭结判定。已重新判定所连接原纤维的扭结。"
 
-#: guis/GUI04_Tracking_fiber.py:5969
+#: guis/GUI04_Tracking_fiber.py:6280
 #, python-brace-format
 msgid "継ぎ目の折れは判定しません。連結したフィブリルのキンクを判定し直し、継ぎ目にかかる折れ {n} 箇所を判定しない折れ（マゼンタの菱形）にしました。"
 msgstr "不判定连接处的弯折。已重新判定所连接原纤维的扭结，并将连接处的 {n} 个弯折设为未判定弯折（品红色菱形）。"
 
-#: guis/GUI04_Tracking_fiber.py:5975
+#: guis/GUI04_Tracking_fiber.py:6286
 msgid "自動連結のしきい値を更新しました。「自動連結」を実行すると反映されます。"
 msgstr "已更新自动连结的阈值。执行“自动连结”后生效。"
 
-#: guis/GUI04_Tracking_fiber.py:6041
+#: guis/GUI04_Tracking_fiber.py:6352
 #, python-brace-format
 msgid "連結ファイルを読めませんでした: {err}"
 msgstr "无法读取连结文件：{err}"
 
-#: guis/GUI04_Tracking_fiber.py:6061
+#: guis/GUI04_Tracking_fiber.py:6372
 #, python-brace-format
 msgid "連結を復元しました: フィブリル {n} 本（断片 {m} 本）"
 msgstr "已恢复连结：{n} 条纤维（{m} 个片段）"
 
-#: guis/GUI04_Tracking_fiber.py:6064
+#: guis/GUI04_Tracking_fiber.py:6375
 msgid "連結を復元しました: 連結なし"
 msgstr "已恢复连结：无连结"
 
-#: guis/GUI04_Tracking_fiber.py:6218
+#: guis/GUI04_Tracking_fiber.py:6529 guis/GUI04_Tracking_fiber.py:6602
 msgid "エクスポートするファイバーがありません。"
 msgstr "没有可导出的纤维。"
 
-#: guis/GUI04_Tracking_fiber.py:6265
+#: guis/GUI04_Tracking_fiber.py:6576 guis/GUI04_Tracking_fiber.py:6623
 #, python-brace-format
 msgid "{msg} ({count} 件)"
 msgstr "{msg} ({count} 件)"
 
-#: guis/GUI04_Tracking_fiber.py:6305
+#: guis/GUI04_Tracking_fiber.py:6680
 #, python-brace-format
 msgid ""
 "読み込みエラー: {name}\n"
@@ -3757,7 +3776,7 @@ msgstr ""
 "读取错误: {name}\n"
 "{tb}"
 
-#: guis/GUI04_Tracking_fiber.py:6319
+#: guis/GUI04_Tracking_fiber.py:6694
 #, python-brace-format
 msgid ""
 "フィルターエラー:\n"
@@ -3766,65 +3785,65 @@ msgstr ""
 "过滤器错误:\n"
 "{tb}"
 
-#: guis/GUI04_Tracking_fiber.py:6470
+#: guis/GUI04_Tracking_fiber.py:6845
 msgid "自動(best)"
 msgstr "自动(best)"
 
-#: guis/GUI04_Tracking_fiber.py:6471
+#: guis/GUI04_Tracking_fiber.py:6846
 msgid "右上"
 msgstr "右上"
 
-#: guis/GUI04_Tracking_fiber.py:6472
+#: guis/GUI04_Tracking_fiber.py:6847
 msgid "左上"
 msgstr "左上"
 
-#: guis/GUI04_Tracking_fiber.py:6473
+#: guis/GUI04_Tracking_fiber.py:6848
 msgid "右下"
 msgstr "右下"
 
-#: guis/GUI04_Tracking_fiber.py:6474
+#: guis/GUI04_Tracking_fiber.py:6849
 msgid "左下"
 msgstr "左下"
 
-#: guis/GUI04_Tracking_fiber.py:6475
+#: guis/GUI04_Tracking_fiber.py:6850
 msgid "上中央"
 msgstr "上方居中"
 
-#: guis/GUI04_Tracking_fiber.py:6476
+#: guis/GUI04_Tracking_fiber.py:6851
 msgid "下中央"
 msgstr "下方居中"
 
-#: guis/GUI04_Tracking_fiber.py:6477
+#: guis/GUI04_Tracking_fiber.py:6852
 msgid "左中央"
 msgstr "左侧居中"
 
-#: guis/GUI04_Tracking_fiber.py:6478
+#: guis/GUI04_Tracking_fiber.py:6853
 msgid "右中央"
 msgstr "右侧居中"
 
-#: guis/GUI04_Tracking_fiber.py:6479
+#: guis/GUI04_Tracking_fiber.py:6854
 msgid "中央"
 msgstr "居中"
 
-#: guis/GUI04_Tracking_fiber.py:6480
+#: guis/GUI04_Tracking_fiber.py:6855
 msgid "軸外(右)"
 msgstr "轴外（右）"
 
-#: guis/GUI04_Tracking_fiber.py:6590
+#: guis/GUI04_Tracking_fiber.py:6965
 #, python-brace-format
 msgid "個別表示 – {name}"
 msgstr "单独显示 - {name}"
 
-#: guis/GUI04_Tracking_fiber.py:6592
+#: guis/GUI04_Tracking_fiber.py:6967
 #, python-brace-format
 msgid "個別表示 – {name} / fiber #{idx}"
 msgstr "单独显示 - {name} / fiber #{idx}"
 
-#: guis/GUI04_Tracking_fiber.py:6657
+#: guis/GUI04_Tracking_fiber.py:7032
 msgid "余白"
 msgstr "边距"
 
-#: guis/GUI04_Tracking_fiber.py:6667
+#: guis/GUI04_Tracking_fiber.py:7042
 msgid ""
 "追跡範囲の周囲を何画素分まで表示に含めるかを指定します。\n"
 "端点で終わったのか交差で切れたのかを周囲ごと確認できます。\n"
@@ -3836,28 +3855,28 @@ msgstr ""
 "仅用于显示，不影响长度、高度等测量值。\n"
 "设为 0 时恢复为与追踪范围完全一致的裁剪。"
 
-#: guis/GUI04_Tracking_fiber.py:6676 guis/GUI04_Tracking_fiber.py:6810
+#: guis/GUI04_Tracking_fiber.py:7051 guis/GUI04_Tracking_fiber.py:7185
 msgid "フォントサイズ：軸ラベル"
 msgstr "字体大小：坐标轴标签"
 
-#: guis/GUI04_Tracking_fiber.py:6714 guis/GUI04_Tracking_fiber.py:6877
+#: guis/GUI04_Tracking_fiber.py:7089 guis/GUI04_Tracking_fiber.py:7252
 msgid "表示："
 msgstr "显示："
 
-#: guis/GUI04_Tracking_fiber.py:6716 guis/GUI04_Tracking_fiber.py:6879
+#: guis/GUI04_Tracking_fiber.py:7091 guis/GUI04_Tracking_fiber.py:7254
 #: guis/GUI06_Bundle_Editor.py:436
 msgid "キンク"
 msgstr "扭结"
 
-#: guis/GUI04_Tracking_fiber.py:6721 guis/GUI06_Bundle_Editor.py:435
+#: guis/GUI04_Tracking_fiber.py:7096 guis/GUI06_Bundle_Editor.py:435
 msgid "中心線"
 msgstr "中心线"
 
-#: guis/GUI04_Tracking_fiber.py:6726
+#: guis/GUI04_Tracking_fiber.py:7101
 msgid "追跡範囲"
 msgstr "追踪范围"
 
-#: guis/GUI04_Tracking_fiber.py:6732
+#: guis/GUI04_Tracking_fiber.py:7107
 msgid ""
 "計測対象のファイバーを囲む破線枠を表示します。\n"
 "余白に隣接ファイバーが写り込んでも、どれが計測対象かを取り違えずに済みます。"
@@ -3865,96 +3884,96 @@ msgstr ""
 "显示包围测量对象纤维的虚线框。\n"
 "即使边距中出现相邻纤维，也不会弄错哪一条是测量对象。"
 
-#: guis/GUI04_Tracking_fiber.py:6801
+#: guis/GUI04_Tracking_fiber.py:7176
 msgid "Y最大"
 msgstr "Y最大值"
 
-#: guis/GUI04_Tracking_fiber.py:6854
+#: guis/GUI04_Tracking_fiber.py:7229
 msgid "グリッド表示"
 msgstr "显示网格"
 
-#: guis/GUI04_Tracking_fiber.py:6862
+#: guis/GUI04_Tracking_fiber.py:7237
 msgid "凡例位置"
 msgstr "图例位置"
 
-#: guis/GUI04_Tracking_fiber.py:6884
+#: guis/GUI04_Tracking_fiber.py:7259
 msgid "中央値/最大値"
 msgstr "中位数/最大值"
 
-#: guis/GUI04_Tracking_fiber.py:6933
+#: guis/GUI04_Tracking_fiber.py:7310
 msgid "拡大像の設定値が不正です。"
 msgstr "放大图设置值无效。"
 
-#: guis/GUI04_Tracking_fiber.py:6941
+#: guis/GUI04_Tracking_fiber.py:7318
 #, python-brace-format
 msgid "余白は 0〜{max} px の範囲で入力してください。"
 msgstr "请输入 0-{max} px 范围内的边距。"
 
-#: guis/GUI04_Tracking_fiber.py:6975
+#: guis/GUI04_Tracking_fiber.py:7352
 msgid "プロファイルの設定値が不正です。"
 msgstr "剖面设置值无效。"
 
-#: guis/GUI04_Tracking_fiber.py:7004
+#: guis/GUI04_Tracking_fiber.py:7381
 msgid "y軸最大値には正の数値を入力してください。"
 msgstr "请为 y 轴最大值输入正数。"
 
-#: guis/GUI04_Tracking_fiber.py:7440
+#: guis/GUI04_Tracking_fiber.py:7827
 msgid "ファイバー連結の設定"
 msgstr "纤维连接设置"
 
-#: guis/GUI04_Tracking_fiber.py:7450
+#: guis/GUI04_Tracking_fiber.py:7837
 msgid "連結距離"
 msgstr "连接距离"
 
-#: guis/GUI04_Tracking_fiber.py:7451
+#: guis/GUI04_Tracking_fiber.py:7838
 msgid "端点どうしがこの距離以内なら連結候補にする。"
 msgstr "两端点相距在该距离以内时作为连接候选。"
 
-#: guis/GUI04_Tracking_fiber.py:7452
+#: guis/GUI04_Tracking_fiber.py:7839
 msgid "直線性の角度しきい値"
 msgstr "直线性角度阈值"
 
-#: guis/GUI04_Tracking_fiber.py:7453
+#: guis/GUI04_Tracking_fiber.py:7840
 msgid "両端点の角度がこの値を超える（＝ほぼ直線）ときのみ連結する。"
 msgstr "仅当两端点的夹角超过该值（＝近乎直线）时才连接。"
 
-#: guis/GUI04_Tracking_fiber.py:7454
+#: guis/GUI04_Tracking_fiber.py:7841
 msgid "方向推定の振り返り点数"
 msgstr "方向估计的回溯点数"
 
-#: guis/GUI04_Tracking_fiber.py:7455
+#: guis/GUI04_Tracking_fiber.py:7842
 msgid "端点での向きを推定するのに使うトラック点数。"
 msgstr "用于估计端点方向的轨迹点数。"
 
-#: guis/GUI04_Tracking_fiber.py:7456
+#: guis/GUI04_Tracking_fiber.py:7843
 msgid "橋渡し高さの平均点数"
 msgstr "桥接高度的平均点数"
 
-#: guis/GUI04_Tracking_fiber.py:7457
+#: guis/GUI04_Tracking_fiber.py:7844
 msgid "連結部の高さを決めるために平均する端点サンプル数。"
 msgstr "为确定连接部高度而平均的端点采样数。"
 
-#: guis/GUI04_Tracking_fiber.py:7458
+#: guis/GUI04_Tracking_fiber.py:7845
 msgid "高さ差の許容比"
 msgstr "高度差容许比"
 
-#: guis/GUI04_Tracking_fiber.py:7459
+#: guis/GUI04_Tracking_fiber.py:7846
 msgid "高さ中央値の相対差がこの値以下の断片のみ連結する。大きいほど緩い。"
 msgstr "仅连接高度中位数相对差在该值以下的片段。值越大越宽松。"
 
-#: guis/GUI04_Tracking_fiber.py:7460
+#: guis/GUI04_Tracking_fiber.py:7847
 msgid "交差ノイズのトリミング点数"
 msgstr "交叉噪声的修剪点数"
 
-#: guis/GUI04_Tracking_fiber.py:7461
+#: guis/GUI04_Tracking_fiber.py:7848
 msgid "連結前に接合部付近から切り落とす骨格点数。"
 msgstr "连接前从接合部附近切除的骨架点数。"
 
-#: guis/GUI04_Tracking_fiber.py:7482
+#: guis/GUI04_Tracking_fiber.py:7869
 msgid "継ぎ目の折れもキンクとして判定する"
 msgstr "连接处的弯折也作为扭结判定"
 
-#: guis/GUI04_Tracking_fiber.py:7487
+#: guis/GUI04_Tracking_fiber.py:7874
 msgid ""
 "連結した継ぎ目（繊維が見えていない隙間を直線でつないだ部分）にかかる折れを、キンクとして判定するかどうか。外すと、それらの折れは判定せず、個別表示のウインドウと"
 " AFM "
@@ -3965,81 +3984,81 @@ msgstr ""
 "全图中显示为品红色空心菱形，既不计入扭结数，也不计入扭结密度。无论哪种情况，连接处本身的长度都不计入扭结密度的分母。此设置对格式 1.0 "
 "的数据包无效。"
 
-#: guis/GUI04_Tracking_fiber.py:7497
+#: guis/GUI04_Tracking_fiber.py:7884
 msgid "適用"
 msgstr "应用"
 
-#: guis/GUI04_Tracking_fiber.py:7498
+#: guis/GUI04_Tracking_fiber.py:7885
 msgid "既定値に戻す"
 msgstr "恢复初始值"
 
-#: guis/GUI04_Tracking_fiber.py:7528
+#: guis/GUI04_Tracking_fiber.py:7915
 msgid "正の数値を入力してください。"
 msgstr "必须输入正数。"
 
-#: guis/GUI04_Tracking_fiber.py:7530
+#: guis/GUI04_Tracking_fiber.py:7917
 msgid "0 より大きく 180 以下の角度を入力してください。"
 msgstr "请输入大于 0 且不超过 180 的角度。"
 
-#: guis/GUI04_Tracking_fiber.py:7532
+#: guis/GUI04_Tracking_fiber.py:7919
 msgid "2 以上の整数を入力してください。"
 msgstr "必须输入不小于 2 的整数。"
 
-#: guis/GUI04_Tracking_fiber.py:7534
+#: guis/GUI04_Tracking_fiber.py:7921
 msgid "1 以上の整数を入力してください。"
 msgstr "必须输入不小于 1 的整数。"
 
-#: guis/GUI04_Tracking_fiber.py:7536
+#: guis/GUI04_Tracking_fiber.py:7923
 msgid "0 以上の整数を入力してください。"
 msgstr "必须输入不小于 0 的整数。"
 
-#: guis/GUI04_Tracking_fiber.py:7550 guis/GUI06_Bundle_Editor.py:4319
+#: guis/GUI04_Tracking_fiber.py:7937 guis/GUI06_Bundle_Editor.py:4319
 #: guis/GUI06_Bundle_Editor.py:4391 guis/GUI06_Bundle_Editor.py:4395
 msgid "入力エラー"
 msgstr "输入错误"
 
-#: guis/GUI04_Tracking_fiber.py:7616
+#: guis/GUI04_Tracking_fiber.py:8003
 msgid "連結先の候補"
 msgstr "连结候选"
 
-#: guis/GUI04_Tracking_fiber.py:7621
+#: guis/GUI04_Tracking_fiber.py:8008
 #, python-brace-format
 msgid ""
 "ファイバー #{n} の連結先を選んでください。距離は端どうしの画素距離、角度は連結部の直線性です。「自動」が ✓ "
 "の候補は自動連結でも連結される条件を満たしています。"
 msgstr "请选择纤维 #{n} 的连结对象。距离为两端点之间的像素距离，角度为连接处的平直度。“自动”列标有 ✓ 的候选同时满足自动连结的条件。"
 
-#: guis/GUI04_Tracking_fiber.py:7662
+#: guis/GUI04_Tracking_fiber.py:8049
 msgid "この候補と連結"
 msgstr "与该候选连结"
 
-#: guis/GUI04_Tracking_fiber.py:7719
+#: guis/GUI04_Tracking_fiber.py:8106
 msgid "連結する候補を選択してください。"
 msgstr "请选择要连结的候选。"
 
-#: guis/GUI04_Tracking_fiber.py:7768
+#: guis/GUI04_Tracking_fiber.py:8155
 msgid "連結の一覧"
 msgstr "连结列表"
 
-#: guis/GUI04_Tracking_fiber.py:7773
+#: guis/GUI04_Tracking_fiber.py:8160
 msgid ""
 "連結部の一覧です。行を選ぶと全体像で連結部を丸で示します。位置は全体像の画素座標、gap は繋いだ 2 "
 "端の画素距離です。複数行を選んでまとめて解除できます。"
 msgstr "本图像中所有连结处的列表。选择一行即在整体图上用圆圈标出该连结处。位置为整体图的像素坐标，gap 为所连结两端之间的像素距离。可选择多行一并解除。"
 
-#: guis/GUI04_Tracking_fiber.py:7784
+#: guis/GUI04_Tracking_fiber.py:8171
 msgid "選択した連結を解除"
 msgstr "解除所选连结"
 
-#: guis/GUI04_Tracking_fiber.py:7786
+#: guis/GUI04_Tracking_fiber.py:8173
 msgid "すべての連結を解除"
 msgstr "解除全部连结"
 
-#: guis/GUI04_Tracking_fiber.py:7880
+#: guis/GUI04_Tracking_fiber.py:8267
 msgid "解除する連結を選択してください。"
 msgstr "请选择要解除的连结。"
 
-#: guis/GUI04_Tracking_fiber.py:7893
+#: guis/GUI04_Tracking_fiber.py:8280
 #, python-brace-format
 msgid ""
 "すべての連結（{n} 箇所）を解除します。\n"
@@ -4048,51 +4067,51 @@ msgstr ""
 "将解除全部连结（{n} 处）。\n"
 "按一次“撤销”即可恢复。确定吗？"
 
-#: guis/GUI04_Tracking_fiber.py:7938
+#: guis/GUI04_Tracking_fiber.py:8325
 msgid "除外したファイバー"
 msgstr "已排除的纤维"
 
-#: guis/GUI04_Tracking_fiber.py:7943
+#: guis/GUI04_Tracking_fiber.py:8330
 #, python-brace-format
 msgid "位置は全体像の画素座標です。除外はバンドル横の {suffix} に保存されます。"
 msgstr "位置为整幅图像的像素坐标。排除信息保存在数据包旁的 {suffix} 中。"
 
-#: guis/GUI04_Tracking_fiber.py:7969
+#: guis/GUI04_Tracking_fiber.py:8356
 msgid "選択を解除"
 msgstr "恢复所选"
 
-#: guis/GUI04_Tracking_fiber.py:7971
+#: guis/GUI04_Tracking_fiber.py:8358
 msgid "すべて解除"
 msgstr "全部恢复"
 
-#: guis/GUI04_Tracking_fiber.py:7999
+#: guis/GUI04_Tracking_fiber.py:8386
 msgid "解除する行を選択してください。"
 msgstr "请选择要恢复的行。"
 
-#: guis/GUI04_Tracking_fiber.py:8011
+#: guis/GUI04_Tracking_fiber.py:8398
 #, python-brace-format
 msgid "除外を解除しました: 位置 ({x}, {y})"
 msgstr "已恢复纤维: 位置 ({x}, {y})"
 
-#: guis/GUI04_Tracking_fiber.py:8029
+#: guis/GUI04_Tracking_fiber.py:8416
 #, python-brace-format
 msgid "このデータセットの除外 {n} 件をすべて解除しますか？"
 msgstr "要恢复该数据集的全部 {n} 条排除记录吗？"
 
-#: guis/GUI04_Tracking_fiber.py:8038
+#: guis/GUI04_Tracking_fiber.py:8425
 #, python-brace-format
 msgid "除外をすべて解除しました: {n} 件"
 msgstr "已恢复全部排除记录: {n} 条"
 
-#: guis/GUI04_Tracking_fiber.py:8074
+#: guis/GUI04_Tracking_fiber.py:8461
 msgid "ファイバー一覧の計測値の説明"
 msgstr "纤维列表测量值说明"
 
-#: guis/GUI04_Tracking_fiber.py:8079
+#: guis/GUI04_Tracking_fiber.py:8466
 msgid "列見出しにマウスを乗せても、その値の説明が表示されます。"
 msgstr "将鼠标悬停在列标题上也会显示该值的说明。"
 
-#: guis/GUI04_Tracking_fiber.py:8086
+#: guis/GUI04_Tracking_fiber.py:8473
 #, python-brace-format
 msgid "計算方法とそのコードは、リポジトリの {doc} の各節（§）で説明しています。"
 msgstr "计算方法及其代码在代码仓库中 {doc} 的各节（§）中说明。"
@@ -5243,7 +5262,7 @@ msgstr ""
 "统计单位（骨架像素、纤维、图像）可切换，因此不仅能查看合并像素的分布，也能查看按纤维或按图像的分布。\n"
 "图可从直方图、ECDF、箱线图中选择，同时列出中位数、四分位距、平均值、标准差、众数以及样本数明细。注册多个数据群组后，可以纵向排列或叠加显示进行比较，按纤维或按图像统计时还会显示组间检验的结果。"
 
-#: guis/GUI04_Tracking_fiber.py:42
+#: guis/GUI04_Tracking_fiber.py:44
 msgid ""
 "Image Preprocessor で生成した解析済みファイルを読み込み、\n"
 "ナノファイバーを個別に追跡・表示します。\n"
@@ -5255,6 +5274,7 @@ msgid ""
 "・高さ範囲フィルター（各ファイバーから、高さが範囲内の区間を切り出す）\n"
 "・高さプロファイル、ファイバー拡大像、およびAFM全体像の PNG 出力\n"
 "・全ファイバーの統計値 CSV エクスポート\n"
+"・高さプロファイルのデータ（長さと高さ）の CSV エクスポート\n"
 "\n"
 "GUI01 が出力した .b2z ファイルを開いてください。GUI01 の「GUI04で開く」からも開けます。\n"
 msgstr ""
@@ -5268,6 +5288,7 @@ msgstr ""
 "- 高度范围过滤器（从每根纤维中截取高度在范围内的区段）\n"
 "- 高度剖面、纤维放大图以及 AFM 全图的 PNG 输出\n"
 "- 所有纤维统计值的 CSV 导出\n"
+"- 高度剖面数据（长度与高度）的 CSV 导出\n"
 "\n"
 "请打开 GUI01 输出的 .b2z 文件。也可以从 GUI01 的“在 GUI04 中打开”打开。\n"
 
@@ -5307,3 +5328,4 @@ msgstr ""
 "\n"
 "编辑结果另存为一个数据包，并记录其经过手动编辑。打开已编辑的数据包时，也可以覆盖保存。不会覆盖由分析写出的数据包。\n"
 "如果数据包中不含原始数据，则从数据包所在文件夹中的原始文件读取。脊线掩膜根据原始数据和所记录的解析条件重新计算后显示。"
+

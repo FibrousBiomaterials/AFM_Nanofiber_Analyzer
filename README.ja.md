@@ -386,8 +386,8 @@ JSON を保存します。各ファイルは固有の物理走査範囲を持ち
 ![Fiber Tracker のウインドウ: ファイバーごとの統計量テーブルと、選択したファイバーを強調表示した AFM 全体像。](figures/gui04.png)
 
 `.b2z` バンドルを「ファイルを開く」または GUI01 の「GUI04で開く」で開き、追跡済み
-`Fiber` オブジェクトを再構築し、個別ファイバーの確認、図の出力、ファイバー統計量の
-CSV 出力を行います。一度に開くバンドルは 1 つで、ウインドウタイトルにその名前が
+`Fiber` オブジェクトを再構築し、個別ファイバーの確認、図の出力、ファイバー統計量と
+高さプロファイルの CSV 出力を行います。一度に開くバンドルは 1 つで、ウインドウタイトルにその名前が
 表示されます。
 
 詳しい説明は [docs/manual/gui04_fiber_tracker.ja.md](docs/manual/gui04_fiber_tracker.ja.md#詳細) の「詳細」にあります。
@@ -593,6 +593,10 @@ python cli.py measure results\*.b2z --scale-um 5.0 --scale-y-um 2.5
 
 # スケルトン画素の高さ値（GUI03 の高さヒストグラムの元データ）。
 python cli.py heights results --output heights.csv
+
+# 全ファイバーの高さプロファイル（GUI04 のプロファイル図の元データ）。
+# --curated を付けると GUI04 で保存した除外と連結を反映します。
+python cli.py profiles results --curated --output profiles.csv
 ```
 
 `measure` はバンドル 1 件につき `<stem>_fibers.csv` を 1 つ書き出します。列は
@@ -610,8 +614,17 @@ python cli.py heights results --output heights.csv
 以前の列構成も読み戻せます。`heights` は
 バンドルごとの要約を表示し、`--output` を付けると縦持ち形式の CSV
 （`bundle`、`height_nm`）を書き出して、外部ツールでの再グループ化・再ビニング
-に利用できます。フォルダを引数に渡すと、フォルダ直下の全バンドルに展開され
-ます。
+に利用できます。`profiles` は、各ファイバーに沿った点ごとに 1 行の縦持ち CSV を
+1 つ書き出します。列は `bundle`、`fiber_index`、`point_index`、`length_nm`
+（ファイバーの中心線に沿った始点からの距離）、`height_nm`、`used_in_stats`
+（GUI04 のプロファイル図で破線になる所、つまり高さ統計が外す標本で 0）、`kink`
+（キンクの点で 1）と、`measure` と同じスケールの 3 列です。GUI04 は同じファイルを、
+一覧で選択中のファイバー、一覧の全ファイバー、または個別表示ウインドウで表示中の
+ファイバーについて書き出します。`--curated` を付けないと各スケルトン断片が 1 本の
+ファイバーになり、付けるとファイバーとその `fiber_index` は高さフィルターなしの
+GUI04 のファイバー一覧と同じになります。保存した連結が再解析より前のものである
+バンドルは失敗として報告されます。フォルダを引数に渡すと、フォルダ直下の全バンドルに
+展開されます。
 
 ### テストの実行
 
