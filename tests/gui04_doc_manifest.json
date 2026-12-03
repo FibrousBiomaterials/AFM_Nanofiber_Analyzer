@@ -29,7 +29,7 @@
     "afm_nanofiber_analyzer/centerline.py::_level_crossings": "ed2ed6d0c8059a0415e27b75939b0fbdb16c16de4c24d8cd7d64abd2f8e59b6e",
     "afm_nanofiber_analyzer/centerline.py::place_centerline": "49e7b75a397f5a5b933de7355db4a4485bdc59f7d7e43e47a51e0fe99b94363b",
     "afm_nanofiber_analyzer/centerline.py::measure_apparent_width": "807bc3438ba2f2e69b0291490f01520641a51770bc05294d6a206de35748c8ba",
-    "afm_nanofiber_analyzer/centerline.py::_width_in_range": "d866f1b9dfb1375f18ec6d4a7dec49fa4695be38ea4ea5f1d0c3d68d96ef8bfb",
+    "afm_nanofiber_analyzer/centerline.py::_width_in_range": "472a2c5cd581823dd33d2eca8e7348a795c2ff6f93fcce158805d53422c8070e",
     "afm_nanofiber_analyzer/centerline.py::_refine": "7f0dad07db8762665b29b9a576e5313dfb9f80635f964f9d226828b5073fba8b",
     "afm_nanofiber_analyzer/centerline.py::_climb_to_maximum": "6c5beeeafb27043275b8aceb6ea25ca643b0bb22fe7c42a0bfcd35b190cf64f1",
     "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order": "578b7c68249897e6dee48c3080058d9919f835348a2cff2a05732c901b72c7ce",

@@ -832,25 +832,22 @@ def _width_in_range(height: NDArray, x: NDArray, y: NDArray, aspect: float,
     # maximum, so a second fiber further along the normal cannot widen the run.
     # トラック点から外側へ歩き、プロファイルが半値を下回った時点で止める。
     # これにより法線上のさらに先にある別の繊維が幅を広げることはない。
-    widths = np.empty(x.size, dtype=np.float64)
-    usable = np.zeros(x.size, dtype=bool)
-    lo_of = np.zeros(x.size, dtype=np.intp)
-    hi_of = np.zeros(x.size, dtype=np.intp)
-    for i in range(x.size):
-        lo = centre
-        while lo > 0 and above[i, lo - 1]:
-            lo -= 1
-        hi = centre
-        while hi < offsets.size - 1 and above[i, hi + 1]:
-            hi += 1
-        widths[i] = offsets[hi] - offsets[lo]
-        lo_of[i], hi_of[i] = lo, hi
-        # A run that reaches the end of the search range never came back down
-        # to half maximum, so it reports the search range rather than a width
-        # and is excluded instead of averaged in.
-        # 探索範囲の端まで届いた区間は半値まで下がらなかったということであり、
-        # 返すのは幅ではなく探索範囲そのものなので、平均に混ぜず除外する。
-        usable[i] = lo > 0 and hi < offsets.size - 1
+    # The walk on each side is the number of samples above half maximum that
+    # follow the centre without a gap: argmin finds the first sample below it,
+    # and a side above half maximum throughout is walked to its end.
+    left_of_centre = above[:, :centre][:, ::-1]
+    right_of_centre = above[:, centre + 1:]
+    lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                           np.argmin(left_of_centre, axis=1))
+    hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                           np.argmin(right_of_centre, axis=1))
+    widths = offsets[hi] - offsets[lo]
+    # A run that reaches the end of the search range never came back down
+    # to half maximum, so it reports the search range rather than a width
+    # and is excluded instead of averaged in.
+    # 探索範囲の端まで届いた区間は半値まで下がらなかったということであり、
+    # 返すのは幅ではなく探索範囲そのものなので、平均に混ぜず除外する。
+    usable = (lo > 0) & (hi < offsets.size - 1)
     if peak == WIDTH_PEAK_NEAREST:
         # A track point below its own half maximum is on the flank, not on the
         # fiber. The run is grown from its neighbours, so it would not be this
@@ -862,16 +859,27 @@ def _width_in_range(height: NDArray, x: NDArray, y: NDArray, aspect: float,
 
     if usable.sum() < max(1, x.size // 2):
         return None, 0.0
-    single = 0
-    for i in np.flatnonzero(usable):
-        run = profiles[i, lo_of[i]:hi_of[i] + 1]
-        peak_at = int(np.argmax(run))
-        tol = _WIDTH_SECOND_CREST_FRAC * (top[i] - base[i])
-        right = run[peak_at:]
-        left = run[:peak_at + 1][::-1]
-        if (np.max(right - np.minimum.accumulate(right)) <= tol
-                and np.max(left - np.minimum.accumulate(left)) <= tol):
-            single += 1
+    # A run holds a single crest when, walking from its highest sample to
+    # either end of the run, the profile never climbs more than `tol` above the
+    # lowest sample passed so far. Samples off the walk are masked with +inf
+    # for the running minimum and with -inf for the climb.
+    rows = np.flatnonzero(usable)
+    run_profiles = profiles[rows]
+    cols = np.arange(offsets.size)[None, :]
+    in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+    peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+    tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+    rightward = in_run & (cols >= peak_at)
+    leftward = in_run & (cols <= peak_at)
+    low_right = np.minimum.accumulate(
+        np.where(rightward, run_profiles, np.inf), axis=1)
+    low_left = np.minimum.accumulate(
+        np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+    rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                        axis=1)
+    rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                       axis=1)
+    single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
     single_frac = single / float(usable.sum())
     width = float(np.median(widths[usable]))
     # Only a width that is not a width at all -- zero, the run never left the

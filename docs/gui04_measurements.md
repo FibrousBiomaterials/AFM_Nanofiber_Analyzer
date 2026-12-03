@@ -356,34 +356,35 @@ else:
 base = np.percentile(profiles, 10.0, axis=1)
 level = base + 0.5 * (top - base)
 above = profiles >= level[:, None]
-widths = np.empty(x.size, dtype=np.float64)
-usable = np.zeros(x.size, dtype=bool)
-lo_of = np.zeros(x.size, dtype=np.intp)
-hi_of = np.zeros(x.size, dtype=np.intp)
-for i in range(x.size):
-    lo = centre
-    while lo > 0 and above[i, lo - 1]:
-        lo -= 1
-    hi = centre
-    while hi < offsets.size - 1 and above[i, hi + 1]:
-        hi += 1
-    widths[i] = offsets[hi] - offsets[lo]
-    lo_of[i], hi_of[i] = lo, hi
-    usable[i] = lo > 0 and hi < offsets.size - 1
+left_of_centre = above[:, :centre][:, ::-1]
+right_of_centre = above[:, centre + 1:]
+lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                       np.argmin(left_of_centre, axis=1))
+hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                       np.argmin(right_of_centre, axis=1))
+widths = offsets[hi] - offsets[lo]
+usable = (lo > 0) & (hi < offsets.size - 1)
 if peak == WIDTH_PEAK_NEAREST:
     usable &= above[:, centre]
 if usable.sum() < max(1, x.size // 2):
     return None, 0.0
-single = 0
-for i in np.flatnonzero(usable):
-    run = profiles[i, lo_of[i]:hi_of[i] + 1]
-    peak_at = int(np.argmax(run))
-    tol = _WIDTH_SECOND_CREST_FRAC * (top[i] - base[i])
-    right = run[peak_at:]
-    left = run[:peak_at + 1][::-1]
-    if (np.max(right - np.minimum.accumulate(right)) <= tol
-            and np.max(left - np.minimum.accumulate(left)) <= tol):
-        single += 1
+rows = np.flatnonzero(usable)
+run_profiles = profiles[rows]
+cols = np.arange(offsets.size)[None, :]
+in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+rightward = in_run & (cols >= peak_at)
+leftward = in_run & (cols <= peak_at)
+low_right = np.minimum.accumulate(
+    np.where(rightward, run_profiles, np.inf), axis=1)
+low_left = np.minimum.accumulate(
+    np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                    axis=1)
+rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                   axis=1)
+single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
 single_frac = single / float(usable.sum())
 width = float(np.median(widths[usable]))
 if not np.isfinite(width) or width <= 0.0:
