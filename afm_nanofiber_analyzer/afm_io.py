@@ -453,6 +453,18 @@ def _find_multi_column_start(lines: List[str]) -> Optional[Tuple[int, int]]:
     prev_ncols: int = -1
     prev_index: int = -1
     for i, line in enumerate(lines):
+        # A row splits into at least as many parts as it has fields, so a row
+        # of at most _MIN_COLS parts is a metadata row whatever its fields
+        # hold. This settles every row of a single-column file without
+        # stripping each field.
+        # 行は少なくともフィールド数と同じ数の部分に分かれるため、部分が
+        # _MIN_COLS 以下の行は、フィールドの中身によらずメタデータ行である。
+        # これにより 1 列形式ファイルの各行を、フィールドごとの空白除去なしに判定できる。
+        s = line.strip()
+        if len(s.split(",") if "," in s else s.split()) <= _MIN_COLS:
+            prev_ncols = -1
+            prev_index = -1
+            continue
         stripped = _split_data_fields(line)
         try:
             ncols = len(stripped)
@@ -610,19 +622,54 @@ def detect_afm_format(path: str, fmt: str = "auto") -> AfmTextFormat:
     >>> detect_afm_format("testdata/NDTOC250306.000.txt")
     AfmTextFormat(kind='single-column', skiprows=1, n_cols=1, encoding='utf-8-sig')
     """
+    return _detect_afm_format_and_header(path, fmt)[0]
+
+
+def _detect_afm_format_and_header(
+    path: str, fmt: str = "auto",
+) -> Tuple[AfmTextFormat, List[str]]:
+    """
+    Detect the text layout and keep the header lines the scan size is read from.
+    テキストレイアウトを判定し、走査範囲を読むヘッダ行も保持する。
+
+    Parameters
+    ----------
+    path
+        Path to the AFM text/CSV file.
+        AFM テキスト/CSV ファイルのパス。
+    fmt
+        Layout selection, as for `detect_afm_format`.
+        `detect_afm_format` と同じレイアウト指定。
+
+    Returns
+    -------
+    tuple
+        ``(layout, header)``: the result of `detect_afm_format`, and the
+        leading lines `read_scan_size` reads, decoded with the same codec, so
+        a caller that needs both decodes the file once.
+        ``(レイアウト, ヘッダ)``。`detect_afm_format` の結果と、同じコーデックで
+        復号した `read_scan_size` が読む先頭行。両方を必要とする呼び出し側が
+        ファイルを 1 度だけ復号すれば済むようにする。
+
+    Raises
+    ------
+    ValueError
+        As `detect_afm_format`.
+    """
     if fmt not in FORMAT_KINDS:
         raise ValueError(
             f"unknown fmt {fmt!r}; expected one of {', '.join(FORMAT_KINDS)}"
         )
 
     lines, encoding = _read_text_lines(path)
+    header = lines[:_SCAN_SIZE_HEADER_SCAN_LIMIT]
 
     if fmt in ("auto", "multi-column"):
         found = _find_multi_column_start(lines)
         if found is not None:
             skiprows, n_cols = found
             _verify_multi_column_consistency(lines, skiprows, n_cols, path)
-            return AfmTextFormat("multi-column", skiprows, n_cols, encoding)
+            return AfmTextFormat("multi-column", skiprows, n_cols, encoding), header
         if fmt == "multi-column":
             raise ValueError(
                 f"no multi-column numeric data region found in {path}"
@@ -631,7 +678,7 @@ def detect_afm_format(path: str, fmt: str = "auto") -> AfmTextFormat:
     skiprows = _find_single_column_start(lines)
     if skiprows is None:
         raise ValueError(f"数値データ領域を検出できませんでした: {path}")
-    return AfmTextFormat("single-column", skiprows, 1, encoding)
+    return AfmTextFormat("single-column", skiprows, 1, encoding), header
 
 
 def _read_header_lines(path: str, encoding: str, limit: int) -> List[str]:
@@ -1028,8 +1075,28 @@ def read_scan_size(path: str) -> Optional[ScanSize]:
         return gwy_io.read_gwy_scan_size(path)
 
     lines, _encoding = _read_text_lines(path)
-    header = lines[:_SCAN_SIZE_HEADER_SCAN_LIMIT]
+    return _scan_size_from_header(lines[:_SCAN_SIZE_HEADER_SCAN_LIMIT])
 
+
+def _scan_size_from_header(header: List[str]) -> Optional[ScanSize]:
+    """
+    Read the physical scan size from the leading lines of a text file.
+    テキストファイルの先頭行から物理走査範囲を読み取る。
+
+    Parameters
+    ----------
+    header
+        The first `_SCAN_SIZE_HEADER_SCAN_LIMIT` lines of the file, as
+        `read_scan_size` takes them.
+        `read_scan_size` が取るのと同じ、ファイルの先頭
+        `_SCAN_SIZE_HEADER_SCAN_LIMIT` 行。
+
+    Returns
+    -------
+    ScanSize or None
+        As `read_scan_size`.
+        `read_scan_size` と同じ。
+    """
     # Shimadzu's explicit SizeX/SizeY wins; fall back to Gwyddion size comments.
     # 島津の明示的な SizeX/SizeY を優先し、無ければ Gwyddion のサイズコメントを使う。
     x_um, y_um = _shimadzu_scan_size(header)

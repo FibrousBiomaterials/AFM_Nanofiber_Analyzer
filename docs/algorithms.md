@@ -1466,15 +1466,19 @@ The sections below follow this code in order. Where each line is explained:
 The initial skeleton comes from `thin_ignoring_image_border`. The code runs in
 this order:
 
-1. Thin the mask as it is, and call the result `plain`.
-2. If the pad width `pad` (`DEFAULT_BORDER_PAD` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px; a fixed value, not a
-   parameter the user changes) is 0<!--n:literal in the quoted code--> or less, return `plain`.
-3. Pad the image by repeating its outermost pixel values `pad` pixels outward
+1. If the pad width `pad` (`DEFAULT_BORDER_PAD` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px; a fixed value, not a
+   parameter the user changes) is 0<!--n:literal in the quoted code--> or less, thin the mask as it is and
+   return the result.
+2. Pad the image by repeating its outermost pixel values `pad` pixels outward
    (`np.pad` with `mode='edge'`), thin it, crop the padding off again, and call
    the result `padded`.
-4. Find each connected component that has a skeleton in `plain` but none in
-   `padded`, and give only that component its `plain` result back. Everything
-   else keeps the `padded` result.
+3. Find each connected component that has no skeleton in `padded`. Thin those
+   components as they are, without padding, call the result `plain`, and give
+   only those components the `plain` result. Everything else keeps the
+   `padded` result. Thinning decides each pixel from its 3<!--n:definition-->×3<!--n:definition--> neighbourhood,
+   and two 8<!--n:definition-->-connected components never share one, so these
+   components get the same lines as when the whole mask is thinned without
+   padding.
 
 **Why pad the image.** `skimage.morphology.thin` treats everything outside the
 image as background (§3.2), so it thins a fiber cut off by the image edge as a
@@ -1541,18 +1545,18 @@ pixels higher than half the fiber height, for illustration.
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::thin_ignoring_image_border
 mask = (np.asarray(binary_image) > 0).astype(np.uint8)
-plain = thin(mask).astype(np.uint8)
 if pad <= 0:
-    return plain
+    return thin(mask).astype(np.uint8)
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
 n_labels, labels = cv2.connectedComponents(mask)
-plain_counts = np.bincount(labels[plain > 0], minlength=n_labels)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
-lost = np.nonzero((plain_counts > 0) & (padded_counts == 0))[0]
+lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
 if lost.size:
-    padded = np.where(np.isin(labels, lost), plain, padded).astype(np.uint8)
+    in_lost = np.isin(labels, lost)
+    plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
+    padded = np.where(in_lost, plain, padded).astype(np.uint8)
 return padded
 ```
 
@@ -2163,16 +2167,33 @@ patterns.append(_to_cv2_hitmiss_kernel(endpoint_single))
 return patterns
 ```
 
-The skeleton is padded by one background pixel first, so a pixel on the image
-border is classified as if the scan ended there:
+Whether a pixel matches depends only on its 3<!--n:definition-->×3<!--n:definition--> neighbourhood, which can be
+arranged in 512<!--x:2 ** 9--> ways. `_hitmiss_table` therefore lays all 512<!--x:2 ** 9--> arrangements
+side by side, with background between them, matches the patterns against them
+once, and records which arrangements match. Each pixel's neighbourhood is
+numbered by correlating the image with `_NEIGHBOURHOOD_WEIGHTS`, which gives
+cell $(r, c)$ the weight $2^{3r+c}$, and the pixel reads its answer from the
+table under that number. The skeleton is padded by one background pixel first,
+so a pixel on the image border is classified as if the scan ended there:
 
 ```python
-# source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_union, branchedPoints, endPoints
-padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
-hits = np.zeros_like(padded, dtype=np.uint8)
+# source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
+codes = np.arange(512)
+tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
+cells = np.zeros((5, 512, 4), dtype=np.uint8)
+cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
+canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
+hits = np.zeros_like(canvas)
 for p in patterns:
-    hits |= cv2.morphologyEx(padded, cv2.MORPH_HITMISS, p)
-return np.ascontiguousarray(np.where(hits > 0, 1, 0).astype(np.uint8)[1:-1, 1:-1])
+    hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
+return (hits[2, 2::4] > 0).astype(np.uint8)
+...
+_NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
+...
+padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
+foreground = (padded != 0).astype(np.float32)
+codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
+return np.ascontiguousarray(table[codes.astype(np.uint16)])
 ...
 return _hitmiss_union(skel, _BRANCH_PATTERNS)
 ...

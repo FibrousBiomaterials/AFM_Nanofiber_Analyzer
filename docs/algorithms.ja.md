@@ -1397,14 +1397,16 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 
 最初のスケルトンは `thin_ignoring_image_border` が作る。処理の順番は次のとおりである。
 
-1. マスクをそのまま細線化し、その結果を `plain` とする。
-2. 拡張する幅 `pad`（`DEFAULT_BORDER_PAD` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px。利用者が変えるパラメータではなく、固定の
-   値）が 0<!--n:literal in the quoted code--> 以下なら、`plain` を返して終わる。
-3. 画像のいちばん外側の画素の値を、外へ `pad` 画素分くり返して並べて画像を拡張する
+1. 拡張する幅 `pad`（`DEFAULT_BORDER_PAD` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px。利用者が変えるパラメータではなく、固定の
+   値）が 0<!--n:literal in the quoted code--> 以下なら、マスクをそのまま細線化して、その結果を返して終わる。
+2. 画像のいちばん外側の画素の値を、外へ `pad` 画素分くり返して並べて画像を拡張する
    （`np.pad` の `mode='edge'`）。これを細線化してから拡張した部分を切り落とし、
    その結果を `padded` とする。
-4. `plain` にはスケルトンがあるのに `padded` ではスケルトンが消えたかたまりを探し、
-   そのかたまりだけ `plain` の結果に戻す。それ以外は `padded` の結果を使う。
+3. `padded` でスケルトンが消えたかたまりを探す。それらのかたまりだけを拡張せずに
+   そのまま細線化してその結果を `plain` とし、それらのかたまりだけ `plain` の結果に
+   戻す。それ以外は `padded` の結果を使う。細線化は各画素を 3<!--n:definition-->×3<!--n:definition--> の近傍から
+   判定し、異なる 8<!--n:definition--> 連結のかたまりが近傍を共有することはないので、これらの
+   かたまりには、マスク全体を拡張せずに細線化したときと同じ線が得られる。
 
 **なぜ画像を拡張するのか。** `skimage.morphology.thin` は画像の外を背景とみなす
 （§3.2）。そのため、画像の端で切れている繊維を「そこで終わっている繊維」として
@@ -1466,18 +1468,18 @@ cropped off）は拡張した部分を切り落とした結果（`padded`）で�
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::thin_ignoring_image_border
 mask = (np.asarray(binary_image) > 0).astype(np.uint8)
-plain = thin(mask).astype(np.uint8)
 if pad <= 0:
-    return plain
+    return thin(mask).astype(np.uint8)
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
 n_labels, labels = cv2.connectedComponents(mask)
-plain_counts = np.bincount(labels[plain > 0], minlength=n_labels)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
-lost = np.nonzero((plain_counts > 0) & (padded_counts == 0))[0]
+lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
 if lost.size:
-    padded = np.where(np.isin(labels, lost), plain, padded).astype(np.uint8)
+    in_lost = np.isin(labels, lost)
+    plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
+    padded = np.where(in_lost, plain, padded).astype(np.uint8)
 return padded
 ```
 
@@ -2049,16 +2051,32 @@ patterns.append(_to_cv2_hitmiss_kernel(endpoint_single))
 return patterns
 ```
 
-照らし合わせる前に、スケルトンの外側を背景の画素 1<!--n:literal in the quoted code--> つ分で囲む。そのため、
-画像の縁にある画素は、スキャンがそこで終わっているものとして分類される。
+画素が一致するかどうかはその 3<!--n:definition-->×3<!--n:definition--> の近傍だけで決まり、近傍の並び方は
+512<!--x:2 ** 9--> 通りある。そこで `_hitmiss_table` は、512<!--x:2 ** 9--> 通りの並びを背景をはさんで横に並べ、
+パターンと一度だけ照らし合わせて、どの並びが一致するかを表にする。各画素の近傍には、
+画像と `_NEIGHBOURHOOD_WEIGHTS`（マス $(r, c)$ に重み $2^{3r+c}$ を与える）との相関で
+番号を付け、画素はその番号で表から答えを読む。番号を付ける前に、スケルトンの外側を
+背景の画素 1<!--n:literal in the quoted code--> つ分で囲む。そのため、画像の縁にある画素は、スキャンが
+そこで終わっているものとして分類される。
 
 ```python
-# source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_union, branchedPoints, endPoints
-padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
-hits = np.zeros_like(padded, dtype=np.uint8)
+# source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
+codes = np.arange(512)
+tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
+cells = np.zeros((5, 512, 4), dtype=np.uint8)
+cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
+canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
+hits = np.zeros_like(canvas)
 for p in patterns:
-    hits |= cv2.morphologyEx(padded, cv2.MORPH_HITMISS, p)
-return np.ascontiguousarray(np.where(hits > 0, 1, 0).astype(np.uint8)[1:-1, 1:-1])
+    hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
+return (hits[2, 2::4] > 0).astype(np.uint8)
+...
+_NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
+...
+padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
+foreground = (padded != 0).astype(np.float32)
+codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
+return np.ascontiguousarray(table[codes.astype(np.uint16)])
 ...
 return _hitmiss_union(skel, _BRANCH_PATTERNS)
 ...

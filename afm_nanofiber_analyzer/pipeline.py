@@ -31,6 +31,7 @@ import json
 import os
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple, Union
@@ -40,7 +41,9 @@ import numpy as np
 
 # ===== Project libraries =====
 from . import __version__
-from .afm_io import detect_afm_format, load_afm_text, read_scan_size
+from .afm_io import (
+    _detect_afm_format_and_header, _scan_size_from_header, load_afm_text,
+)
 from .bg_calibrator import (
     BG_METHOD_NAMES, BG_METHOD_REMOVED, BGCalibrator, canonical_bg_method,
 )
@@ -937,12 +940,20 @@ def _absorbed_fraction(raw: np.ndarray, calibrated: np.ndarray, mask: np.ndarray
     dist = ndi.distance_transform_edt(~mask)
     ring = (dist > 1.0) & (dist <= max(2.0, _ABSORBED_RING_WIDTHS * width_px) + 1.0)
     scale = max(1.0, _ABSORBED_SMOOTH_WIDTHS * width_px)
-    weight = ndi.gaussian_filter(ring.astype(float), scale)
+    # The three smoothings are independent, and SciPy releases the GIL while
+    # it filters, so they run side by side.
+    # 3 つの平滑化は互いに独立で、SciPy はフィルタ処理中に GIL を手放すため、
+    # 並行して実行する。
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        weight, bg_sum, cal_sum = pool.map(
+            lambda values: ndi.gaussian_filter(values, scale),
+            (ring.astype(float), np.where(ring, bg, 0.0), np.where(ring, calibrated, 0.0)),
+        )
     use = inner & (weight > 1e-3)
     if int(use.sum()) < _ABSORBED_MIN_PIXELS:
         return None
-    bg_near = ndi.gaussian_filter(np.where(ring, bg, 0.0), scale)[use] / weight[use]
-    cal_near = ndi.gaussian_filter(np.where(ring, calibrated, 0.0), scale)[use] / weight[use]
+    bg_near = bg_sum[use] / weight[use]
+    cal_near = cal_sum[use] / weight[use]
     dbg = bg[use] - bg_near
     dcal = calibrated[use] - cal_near
     relief = float(np.median(dbg + dcal))
@@ -1388,10 +1399,10 @@ def process_file(
         stage starts.
         各ステージ開始前に `STAGE_KEYS` の値を受け取る進捗コールバック。
     input_format
-        Text-layout selection passed to `detect_afm_format`: ``"auto"``
+        Text-layout selection, as `detect_afm_format` takes it: ``"auto"``
         (default), ``"multi-column"``, or ``"single-column"``. The resolved
         layout is recorded in the bundle provenance metadata.
-        `detect_afm_format` へ渡すテキストレイアウト指定。``"auto"``（既定）、
+        `detect_afm_format` が受け取るのと同じテキストレイアウト指定。``"auto"``（既定）、
         ``"multi-column"``、``"single-column"``。確定したレイアウトは
         バンドルの来歴メタデータへ記録される。
     scan_size_um
@@ -1551,10 +1562,16 @@ def process_file(
         }
     else:
         # Resolve the text layout once, load with it, and keep it for provenance.
+        # The scan size is read from the header lines decoded during detection,
+        # as `read_scan_size` would read them, instead of decoding the file again.
         # テキストレイアウトを一度確定し、それで読み込み、来歴記録用に保持する。
-        text_format = detect_afm_format(txt_path, fmt=input_format)
+        # 走査範囲は、ファイルを復号し直さず、判定時に復号したヘッダ行から
+        # `read_scan_size` と同じように読む。
+        text_format, text_header = _detect_afm_format_and_header(
+            txt_path, fmt=input_format,
+        )
         height_data = load_afm_text(txt_path, fmt=text_format)
-        header_size = read_scan_size(txt_path)
+        header_size = _scan_size_from_header(text_header)
         input_format_meta = asdict(text_format)
     name = os.path.splitext(os.path.basename(txt_path))[0]
 

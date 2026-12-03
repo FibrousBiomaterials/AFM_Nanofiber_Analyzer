@@ -170,9 +170,8 @@ def thin_ignoring_image_border(
     [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
     """
     mask = (np.asarray(binary_image) > 0).astype(np.uint8)
-    plain = thin(mask).astype(np.uint8)
     if pad <= 0:
-        return plain
+        return thin(mask).astype(np.uint8)
 
     extended = np.pad(mask, pad, mode='edge')
     padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
@@ -182,12 +181,20 @@ def thin_ignoring_image_border(
     # 複製により軸が画像外へ出た塊だけを成分単位で素の結果へ戻す。ラベル 0 は
     # 背景なので対象外。
     n_labels, labels = cv2.connectedComponents(mask)
-    plain_counts = np.bincount(labels[plain > 0], minlength=n_labels)
     padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
-    lost = np.nonzero((plain_counts > 0) & (padded_counts == 0))[0]
+    lost = np.nonzero(padded_counts == 0)[0]
     lost = lost[lost != 0]
     if lost.size:
-        padded = np.where(np.isin(labels, lost), plain, padded).astype(np.uint8)
+        # Thinning decides each pixel from its 3x3 neighbourhood, and two
+        # 8-connected components never share one, so thinning the lost
+        # components alone gives them the lines the whole mask would give. A
+        # component left without a line either way stays empty.
+        # 細線化は各画素を 3x3 近傍から判定し、異なる 8 連結成分が近傍を共有する
+        # ことはないため、消えた成分だけを細線化しても、マスク全体を細線化した
+        # ときと同じ線が得られる。どちらでも線が残らない成分は空のままとなる。
+        in_lost = np.isin(labels, lost)
+        plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
+        padded = np.where(in_lost, plain, padded).astype(np.uint8)
     return padded
 
 

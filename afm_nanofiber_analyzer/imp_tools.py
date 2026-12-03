@@ -119,6 +119,59 @@ _BRANCH_PATTERNS = _build_branch_patterns()
 _END_PATTERNS = _build_end_patterns()
 
 
+def _hitmiss_table(patterns: list) -> NDArray[np.uint8]:
+    """
+    Tabulate the union of hit-or-miss responses over every 3x3 neighbourhood.
+    3x3 近傍のすべての並びについて、hit-or-miss 応答の論理和を表にする。
+
+    Entry ``code`` is the response for the neighbourhood whose cell
+    ``(r, c)`` is a skeleton pixel when bit ``3 * r + c`` of ``code`` is set,
+    the numbering `_hitmiss_union` reads an image with. OpenCV fills the table
+    itself: the 512 neighbourhoods are drawn side by side with a background
+    column between them, so a kernel centred on one sees none of the others,
+    and each entry is what ``cv2.morphologyEx`` returns for that neighbourhood.
+    表の ``code`` 番目は、``code`` のビット ``3 * r + c`` が立っているときにマス
+    ``(r, c)`` が骨格画素であるような近傍に対する応答で、`_hitmiss_union` が画像を
+    読むときの番号付けと同じである。表は OpenCV 自身が埋める。512 通りの近傍を
+    背景の列を挟んで横に並べるため、ある近傍に中心を置いたカーネルは他の近傍を
+    見ず、各要素はその近傍に対して ``cv2.morphologyEx`` が返す値そのものになる。
+
+    Parameters
+    ----------
+    patterns
+        OpenCV hit-or-miss kernels.
+        OpenCV の hit-or-miss カーネル。
+
+    Returns
+    -------
+    ndarray
+        uint8 array of 512 entries, 1 where any kernel matches.
+        いずれかのカーネルが一致する並びを 1 とする、512 要素の uint8 配列。
+    """
+    codes = np.arange(512)
+    tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
+    cells = np.zeros((5, 512, 4), dtype=np.uint8)
+    cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
+    canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
+    hits = np.zeros_like(canvas)
+    for p in patterns:
+        hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
+    return (hits[2, 2::4] > 0).astype(np.uint8)
+
+
+# Tables already built, keyed by the kernels they were built from.
+# 作成済みの表。作成元のカーネルをキーとする。
+_HITMISS_TABLES: dict = {}
+
+# Weight 2 ** (3 * r + c) on cell (r, c): correlating a 0/1 image with it gives
+# each pixel the number of its neighbourhood in `_hitmiss_table`. The sums are
+# integers below 512, which float32 holds exactly.
+# マス (r, c) に重み 2 ** (3 * r + c)。0/1 画像との相関が、各画素に
+# `_hitmiss_table` での近傍の番号を与える。和は 512 未満の整数で、float32 で正確に
+# 表せる。
+_NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
+
+
 def _hitmiss_union(skel: NDArray[np.uint8], patterns: list) -> NDArray[np.uint8]:
     """
     Union the OpenCV hit-or-miss responses of a skeleton against several kernels.
@@ -144,12 +197,27 @@ def _hitmiss_union(skel: NDArray[np.uint8], patterns: list) -> NDArray[np.uint8]
     ndarray
         uint8 image, 1 where any kernel matches, shaped like `skel`.
         いずれかのカーネルが一致した画素を 1 とする uint8 画像（`skel` と同じ形）。
+
+    Notes
+    -----
+    A pixel's response depends only on its 3x3 neighbourhood, so each pixel
+    reads it from a table of the 512 possible neighbourhoods
+    (`_hitmiss_table`) instead of the image being matched against every
+    kernel. A pixel counts as a skeleton pixel when it is nonzero after the
+    cast to uint8, as it does for ``cv2.morphologyEx``.
+    画素の応答は 3x3 近傍だけで決まるため、画像をカーネルごとに照合する代わりに、
+    ありうる 512 通りの近傍の表（`_hitmiss_table`）から各画素の応答を読む。
+    uint8 へ変換した後に 0 でない画素を骨格画素とみなす点は ``cv2.morphologyEx`` と
+    同じである。
     """
+    key = tuple((p.shape, p.dtype.str, p.tobytes()) for p in patterns)
+    table = _HITMISS_TABLES.get(key)
+    if table is None:
+        table = _HITMISS_TABLES[key] = _hitmiss_table(patterns)
     padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
-    hits = np.zeros_like(padded, dtype=np.uint8)
-    for p in patterns:
-        hits |= cv2.morphologyEx(padded, cv2.MORPH_HITMISS, p)
-    return np.ascontiguousarray(np.where(hits > 0, 1, 0).astype(np.uint8)[1:-1, 1:-1])
+    foreground = (padded != 0).astype(np.float32)
+    codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
+    return np.ascontiguousarray(table[codes.astype(np.uint16)])
 
 
 def branchedPoints(skel: NDArray[np.uint8]) -> NDArray[np.uint8]:
