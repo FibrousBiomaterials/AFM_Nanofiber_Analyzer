@@ -1041,7 +1041,7 @@ Fibers do; contamination particles and tip artefacts do not.
   and run through a Hough line transform. The Hough transform describes a
   straight line by two numbers (the parametrization of Duda and Hart, 1972<!--n:citation-->,
   *Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->), its distance from the origin and the angle of
-  its tilt, and counts, for every candidate straight line, the edge points
+  its normal (the perpendicular dropped onto it from the origin), and counts, for every candidate straight line, the edge points
   lying on it; that count is the line's "votes", and a line with many votes (a
   Hough peak) has many of the outline's points on it. Lines longer than
   `h_length` are taken (how votes are read as a length is explained below, and
@@ -1798,8 +1798,10 @@ return init_skeleton_image - branches_image
 ```
 
 `Skeletonizer.__call__` then re-thins the pruned skeleton with
-`skimage.morphology.skeletonize` (by default for a 2<!--n:definition-->-D image, the thinning of
-Zhang and Suen, 1984<!--n:citation-->, *Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->) to tidy the pruned
+`skimage.morphology.skeletonize` (by default for a 2<!--n:definition-->-D image, a look-up-table
+thinning that scikit-image bases on the thinning of
+Zhang and Suen, 1984<!--n:citation-->, *Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->; its deletion rule is not
+identical to the paper's conditions) to tidy the pruned
 places back to one pixel wide. Everywhere else the skeleton is already one pixel
 wide, but it is not guaranteed to stay unchanged: `skimage.morphology.skeletonize`
 can delete a pixel that `skimage.morphology.thin` left on a corner of the line

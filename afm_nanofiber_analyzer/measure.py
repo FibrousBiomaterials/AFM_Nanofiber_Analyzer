@@ -1093,9 +1093,11 @@ def fiber_straightness(
     corrected chain-code metric as the fiber itself. That metric weights an
     orthogonal step 0.948 and a diagonal one 1.340 to remove the length
     overestimate digitisation produces on generic curves, and it therefore
-    reports a perfectly straight track as about 5% shorter than its Euclidean
-    chord: chord over contour comes to 1/0.948 = 1.0549 for a horizontal or
-    vertical line and sqrt(2)/1.340 = 1.0554 for a 45-degree one. Measuring the
+    reports a perfectly straight track along a row, a column or a diagonal as
+    about 5% shorter than its Euclidean chord -- chord over contour comes to
+    1/0.948 = 1.0549 for a horizontal or vertical line and sqrt(2)/1.340 =
+    1.0554 for a 45-degree one -- and one between those directions as up to
+    about 2.6% longer, at 22.5 degrees. Measuring the
     reference line the same way puts a straight fiber at exactly 1.0, which is
     what "straightness" has to mean to be readable.
 
@@ -1110,9 +1112,10 @@ def fiber_straightness(
     分子はユークリッド弦ではなく、同じ 2 端点を結ぶ離散化された直線の長さであり、
     ファイバー自身と同じ補正済みチェーンコード尺度で測る。この尺度は直交ステップ
     に 0.948、斜めステップに 1.340 の重みを与え、一般の曲線で離散化が生む長さの
-    過大評価を取り除くため、完全な直線経路をユークリッド弦より約 5% 短く報告
-    する。chord / contour は水平・垂直で 1/0.948 = 1.0549、45 度で
-    sqrt(2)/1.340 = 1.0554 になる。
+    過大評価を取り除くため、行・列・対角線に沿う完全な直線経路をユークリッド弦より
+    約 5% 短く報告し（chord / contour は水平・垂直で 1/0.948 = 1.0549、45 度で
+    sqrt(2)/1.340 = 1.0554）、その間の向きの直線経路は最大で約 2.6%（22.5 度）
+    長く報告する。
     基準線を同じ方法で測ることで直線状のファイバーがちょうど 1.0 になり、
     「直線度」として読める値になる。
 

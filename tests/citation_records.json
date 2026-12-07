@@ -1193,14 +1193,14 @@
   {
    "file": "docs/algorithms.md",
    "key": "DudaHart1972",
-   "context": "Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers (the parametrization of Duda and Hart, 1972, *Comm. ACM* 15, 11–15), its distance from the origin and the angle of its tilt, and counts, for every candidate straight line, the edge points lying on it; th",
-   "supports": "the distance-angle parametrization of a line in the Hough transform skimage.transform.hough_line uses",
+   "context": "Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers (the parametrization of Duda and Hart, 1972, *Comm. ACM* 15, 11–15), its distance from the origin and the angle of its normal (the perpendicular dropped onto it from the origin), and counts, for every ca",
+   "supports": "the parametrization of a line by its distance from the origin and the angle of its normal, which the Hough transform skimage.transform.hough_line uses",
    "status": "verified",
    "evidence": [
     {
-     "claim": "a straight line described by its distance from the origin and its angle",
-     "source": "Duda and Hart (1972), abstract (Crossref record of doi:10.1145/361237.361242)",
-     "quote": "This paper points out that the use of angle-radius rather than slope-intercept parameters simplifies the computation further."
+     "claim": "a straight line is described by its distance from the origin and the angle of its normal",
+     "source": "Duda and Hart (1972), Comm. ACM 15(1), p. 12 (the paper, read 2026-12-07)",
+     "quote": "this parameterization specifies a straight line by the angle θ of its normal and its algebraic distance ρ from the origin"
     }
    ]
   },
@@ -1357,8 +1357,8 @@
   {
    "file": "docs/algorithms.md",
    "key": "ZhangSuen1984",
-   "context": "mage ``` `Skeletonizer.__call__` then re-thins the pruned skeleton with `skimage.morphology.skeletonize` (by default for a 2-D image, the thinning of Zhang and Suen, 1984, *Comm. ACM* 27(3), 236–239) to tidy the pruned places back to one pixel wide. Everywhere else the skeleton is already one pixel wide, but it is not guaranteed",
-   "supports": "skimage.morphology.skeletonize uses Zhang and Suen's thinning by default in 2-D",
+   "context": "runed skeleton with `skimage.morphology.skeletonize` (by default for a 2-D image, a look-up-table thinning that scikit-image bases on the thinning of Zhang and Suen, 1984, *Comm. ACM* 27(3), 236–239; its deletion rule is not identical to the paper's conditions) to tidy the pruned places back to one pixel wide. Everywhere else th",
+   "supports": "skimage.morphology.skeletonize's 2-D default is a look-up-table thinning that scikit-image bases on Zhang and Suen's, and its deletion rule is not identical to the paper's conditions",
    "status": "verified",
    "evidence": [
     {
@@ -1366,6 +1366,16 @@
      "source": "skimage/morphology/_skeletonize.py of the installed scikit-image (the package's own docstrings and code), docstring of skeletonize and its dispatch",
      "quote": "Zhang's algorithm [Zha84]_ only works for 2D images, and is the default for 2D.",
      "observed": "[Zha84] is T. Y. Zhang and C. Y. Suen, Communications of the ACM; the code calls _skeletonize_zhang when image.ndim == 2 and method is None; this project calls skeletonize without a method on 2-D images (afm_nanofiber_analyzer/skeletonizer.py)"
+    },
+    {
+     "claim": "scikit-image implements it with a look-up table",
+     "source": "skimage/morphology/_skeletonize.py of the installed scikit-image 0.26.0, docstring of _skeletonize_zhang",
+     "quote": "A look up table is then used to assign the pixels a value of 0, 1, 2 or 3, which are selectively removed during the iterations."
+    },
+    {
+     "claim": "its deletion rule is not identical to the paper's conditions",
+     "source": "Zhang and Suen (1984), Comm. ACM 27(3), p. 237, conditions (a)-(d) of the first subiteration (the paper, read 2026-12-07), against skimage.morphology.skeletonize 0.26.0",
+     "observed": "every pixel of an isolated 2 x 2 square has B = 3 and A = 1 and meets (c) and (d) of the first subiteration, so the paper's rule deletes the whole square in one pass; skeletonize keeps 2 of its pixels"
     }
    ]
   },

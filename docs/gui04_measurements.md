@@ -1140,7 +1140,9 @@ connected fibril is at least as high as it would be over that real path.
 For the skeleton track of an older bundle, and for the `skeleton_pixels`
 centerline (§2.8), the numerator is not the Euclidean chord. It is a digitised straight line between the same two pixels, measured
 with the same chain-code metric as the contour. That metric reports a straight
-pixel chain about 5 % shorter than its Euclidean chord, and measuring both
+pixel chain along a row, a column or a diagonal about 5 % shorter than its
+Euclidean chord, and one in a direction between them up to about 2.6 % longer
+(at 22.5°), and measuring both
 lengths the same way cancels that bias for a straight fiber.
 
 ### 3.6 `curvature (rad/µm)`

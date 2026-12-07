@@ -992,7 +992,7 @@ return out_binary_image.astype(bool)
 - それ以外のかたまりは、囲む長方形の周りに 1<!--n:literal in the quoted code--> 画素の余白を付けて Canny 法（画像の縁を
   取り出す方法。Canny、1986<!--n:citation-->、*IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->）で
   輪郭を取り出し、Hough 変換で直線を探す。Hough 変換は、直線を
-  「原点から直線までの距離」と「直線の傾きの角度」の 2<!--n:count--> つの値で表し（Duda と Hart の
+  「原点から直線までの距離」と「直線の法線（原点から直線へ下ろした垂線）の角度」の 2<!--n:count--> つの値で表し（Duda と Hart の
   表し方。1972<!--n:citation-->、*Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->）、考えられる
   直線ごとに、その上に乗る輪郭の点の数を数える方法で、この数を「投票数」と呼ぶ。
   投票数が多い直線（Hough ピーク）ほど、輪郭のうち多くの点がその直線に乗って
@@ -1708,7 +1708,8 @@ return init_skeleton_image - branches_image
 ```
 
 枝を刈った後のスケルトンは、`Skeletonizer.__call__` が `skimage.morphology.skeletonize`
-（2<!--n:definition--> 次元の画像では、既定で Zhang と Suen の細線化。1984<!--n:citation-->、*Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->）で
+（2<!--n:definition--> 次元の画像では、既定で、scikit-image が Zhang と Suen の細線化。1984<!--n:citation-->、*Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->
+をもとに早見表で実装した細線化。画素を消す規則は論文の条件と同じではない）で
 もう一度細線化し、刈った跡を幅 1<!--n:definition--> 画素に整える。手を加えた場所以外もすでに幅 1<!--n:definition--> 画素
 だが、まったく変わらないとは限らない。`skimage.morphology.thin` が残した画素のうち、
 線の角に付いていて、取り除いても線のつながりが変わらない画素を、

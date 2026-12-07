@@ -630,10 +630,12 @@ def convert_track_to_distance(xtrack: np.ndarray,
     steps = np.sqrt((xmove * x_step) ** 2 + (ymove * y_step) ** 2)
     # Rescale each step by its chain-code correction: on a square grid this
     # gives 0.948 * step for orthogonal moves and 1.340 * step for diagonal
-    # moves (1.340 = 0.948 * sqrt(2) to 3 decimals), removing the known
-    # systematic overestimation of naive 8-connected path length.
+    # moves (1.340 = 0.948 + 0.392, not 0.948 * sqrt(2) = 1.3407; see the
+    # note above `_CHAIN_STEP_ORTHOGONAL`), removing the known systematic
+    # overestimation of naive 8-connected path length.
     # 各ステップをチェーンコード補正で再スケールする。正方格子では直交移動が
-    # 0.948 倍、斜め移動が 1.340 倍 (1.340 = 0.948 × sqrt(2)、小数 3 桁精度)
+    # 0.948 倍、斜め移動が 1.340 倍 (1.340 = 0.948 + 0.392 であり、
+    # 0.948 × sqrt(2) = 1.3407 ではない。`_CHAIN_STEP_ORTHOGONAL` の上の説明を参照)
     # になり、素朴な 8 連結経路長の既知の系統的過大評価を除去する。
     diagonal = (xmove != 0) & (ymove != 0)
     steps = steps * np.where(

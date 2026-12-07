@@ -724,15 +724,19 @@ class BGCalibrator:
         # Apply the same Savitzky-Golay smoothing as the trendfill path so
         # that downstream noise characteristics are comparable between the
         # two methods. Smoothing runs on the detrended opening and the trend is
-        # restored afterwards: the filter is a moving average along X at
-        # `savgol_polyorder <= 1`, which does not reproduce a quadratic, so
+        # restored afterwards: at `savgol_polyorder <= 1` the filter is a
+        # moving average along X away from the row ends, and over the window
+        # at each end scipy's default `mode="interp"` fits a polynomial of that
+        # order instead. Neither reproduces a quadratic, so
         # smoothing the trend-restored surface would fold the trend's curvature
         # into the background estimate. Then crop by [1:, 1:] to match the
         # output shape produced by `_bg_calibrate`.
         # trendfill パスと同じ Savitzky-Golay 平滑化をかけ、両方式の下流の
         # ノイズ特性をそろえる。平滑化はデトレンド後の opening に対して行い、
-        # トレンドは後から戻す。`savgol_polyorder <= 1` のときこのフィルタは
-        # X 方向の単純移動平均であり 2 次曲面を再現しないため、トレンドを戻した
+        # トレンドは後から戻す。`savgol_polyorder <= 1` のときこのフィルタは、
+        # 行の両端から離れたところでは X 方向の単純移動平均であり、両端の窓では
+        # scipy の既定 `mode="interp"` によりその次数の多項式の当てはめになる。
+        # どちらも 2 次曲面を再現しないため、トレンドを戻した
         # 曲面を平滑化するとトレンドの曲率が背景推定へ混入してしまう。最終的に
         # `_bg_calibrate` と同じ出力形状に合わせるため `[1:, 1:]` で切り出す。
         self.bg_sm = signal.savgol_filter(
