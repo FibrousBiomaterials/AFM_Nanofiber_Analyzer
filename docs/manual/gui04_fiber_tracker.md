@@ -87,6 +87,13 @@ and **Apply connection**), so it aggregates the fibers this window shows. The
 button can be pressed only while there are unsaved changes, and leaving a bundle
 with unsaved changes asks whether to save them.
 
+A bundle analyzed again in the Image Preprocessor after its curation was saved
+no longer has the skeleton that curation refers to. Opening it asks whether to
+open it without the saved curation: **Yes** opens it with nothing connected or
+excluded and leaves both files as they are, and **No** leaves the window as it
+was. **Save Curation** is then enabled before anything is changed, and pressing
+it replaces both files with what the window shows.
+
 **Save Log** saves the log as a text file.
 
 ## Details

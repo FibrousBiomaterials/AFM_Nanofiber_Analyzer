@@ -831,6 +831,68 @@ def test_gui04_refuses_a_file_that_is_not_a_bundle(
     assert app.current_stem == "" and app.is_running is False
 
 
+def test_gui04_opens_a_reanalyzed_bundle_without_its_stale_curation(
+    tk_app, tmp_path, monkeypatch
+):
+    """
+    Curation saved for an earlier skeleton is offered to be left aside, not applied.
+    以前の細線化画像に対して保存したキュレーションは、適用せず使わずに開ける。
+
+    Re-analyzing a bundle replaces its skeleton, and `measure_bundle` refuses
+    a connection file recorded against another one. GUI04 used to show that
+    refusal as a load error, so the bundle could not be opened to connect it
+    again and the user had to delete the file by hand. Declining leaves the
+    window as it was; accepting opens the bundle unconnected and unexcluded,
+    leaves both files on disk, and keeps the save enabled so they can be
+    replaced.
+    バンドルを再解析すると細線化画像が置き換わり、`measure_bundle` は別の細線化
+    画像に対して記録した連結ファイルを拒否する。GUI04 はその拒否を読み込みエラー
+    として示していたため、連結し直すためにバンドルを開くことができず、ユーザーは
+    ファイルを手で消すしかなかった。「いいえ」ではウインドウは元のまま、「はい」
+    では未連結・除外なしで開き、両ファイルはディスクに残し、それを置き換え
+    られるよう保存を有効のままにする。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, process_file
+    from conftest import write_synthetic_fiber_txt
+
+    txt = write_synthetic_fiber_txt(tmp_path)
+    bundle = process_file(txt, ProcParams(bg_method="tophat")).bundle_path
+    stale = ConnectionPlan(
+        chains=_stub_plan((1, 1), (2, 2)).chains, skeleton_digest="0" * 64,
+    )
+    save_connect_plan(connect_path_for(bundle), os.path.basename(bundle), stale)
+    gui04.save_exclusions(
+        exclusion_path_for(bundle), os.path.basename(bundle),
+        [{"x": 3, "y": 4, "note": "saved before re-analysis"}],
+    )
+    on_disk = {p: open(p, "rb").read()
+               for p in (connect_path_for(bundle), exclusion_path_for(bundle))}
+    monkeypatch.setattr(gui04.simpledialog, "askfloat", lambda *a, **k: 1.92)
+
+    app = tk_app(gui04.App)
+    asked = []
+    monkeypatch.setattr(gui04.messagebox, "askyesno",
+                        lambda *a, **k: asked.append(a[0]) or False)
+    app.open_bundle(bundle)
+    assert asked, "the stale curation was not asked about"
+    assert app.current_stem == "" and app.is_running is False
+
+    monkeypatch.setattr(gui04.messagebox, "askyesno", lambda *a, **k: True)
+    app.open_bundle(bundle)
+    pump_until(app, lambda: not app.is_running, timeout=120)
+
+    assert app.current_stem == bundle[: -len(".b2z")]
+    assert app.connect_plan.chains == ()
+    assert app._excluded_records == []
+    assert all(open(p, "rb").read() == data for p, data in on_disk.items())
+    assert app._curation_dirty() is True
+
+    assert app._on_save_curation() is True
+    saved = load_connect_plan(connect_path_for(bundle))
+    assert saved.chains == () and saved.skeleton_digest == app._skeleton_digest
+    assert app._curation_dirty() is False
+
+
 def test_gui01_hand_over_buttons_follow_the_preview(
     tk_app, isolated_gui01_settings, tmp_path, monkeypatch
 ):

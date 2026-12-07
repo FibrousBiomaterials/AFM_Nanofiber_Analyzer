@@ -1069,6 +1069,21 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 反射的に閉じる癖をユーザーに付けてしまう。
         self._exclusions_saved_key: tuple = ()
 
+        # Whether the loaded dataset was opened without its saved curation,
+        # because that curation was recorded against a skeleton the bundle no
+        # longer holds (`_saved_curation_is_stale`). The files are left on
+        # disk, so they differ from the screen even when nothing was edited;
+        # this keeps the save button usable, so the user can replace them
+        # without curating anything. The pending value arrives with the load.
+        # 読み込み済みのデータセットを、保存済みのキュレーションを使わずに開いたか
+        # どうか。そのキュレーションが、バンドルがもう持たない細線化画像に対して
+        # 記録されていたためである（`_saved_curation_is_stale`）。ファイルは
+        # ディスクに残すので、何も編集しなくても画面とは異なる。保存ボタンを使える
+        # ままにし、何もキュレーションせずにそれを置き換えられるようにする。
+        # 保留中の値は読み込みとともに有効になる。
+        self._stale_curation = False
+        self._pending_stale_curation = False
+
         # The rectangle selector while "範囲で選択" waits for a drag, else None.
         # It lives only until one rectangle is drawn, so a left drag on the
         # overview means something other than pan or zoom for one gesture only.
@@ -2428,12 +2443,90 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # のキュレーションは、ダイアログの前に確認済みである。
         stem = path[: -len(BUNDLE_EXT)]
 
+        # Curation saved before the bundle was re-analyzed names pixels of a
+        # skeleton the bundle no longer holds, and `measure_bundle` refuses
+        # it. Asking here, before anything of the current dataset is
+        # replaced, lets the user open the bundle without it and curate again,
+        # while "no" leaves the window as it was.
+        # バンドルを再解析する前に保存したキュレーションは、バンドルがもう持たない
+        # 細線化画像の画素を指しており、`measure_bundle` はそれを拒否する。現在の
+        # データセットを何も置き換えないうちにここで尋ね、ユーザーがそれを使わずに
+        # 開いてキュレーションし直せるようにする。「いいえ」ではウインドウは元の
+        # ままである。
+        ignore_saved_curation = False
+        if self._saved_curation_is_stale(stem):
+            if not messagebox.askyesno(
+                _("保存済みのキュレーション"),
+                _("{name} の除外・連結の記録は、このバンドルを解析し直す前の細線化"
+                  "画像に対して保存されたもので、今の細線化画像とは合いません。"
+                  "そのまま適用すると、別の場所の繊維を除外・連結してしまいます。\n\n"
+                  "記録を使わずに開きますか？記録のファイルは、キュレーションを保存"
+                  "するまでそのまま残ります。").format(
+                    name=name),
+                parent=self,
+            ):
+                self._log(_("読み込みを中止しました: {name}").format(name=name))
+                return
+            ignore_saved_curation = True
+            self._log(_(
+                "保存済みの除外・連結の記録が今の細線化画像と合わないため、"
+                "使わずに開きます: {name}"
+            ).format(name=name))
+
         # A region drawn for the dataset being left would select in the next.
         # 離れるデータセットのために始めた範囲指定が次のデータセットで選択しない
         # ようにする。
         self._end_region_select()
         self.folder_path = os.path.dirname(path)
-        self._start_analysis(stem, reuse_exclusions=False)
+        self._start_analysis(
+            stem, reuse_exclusions=False,
+            ignore_saved_curation=ignore_saved_curation,
+        )
+
+    def _saved_curation_is_stale(self, stem: str) -> bool:
+        """
+        Report whether a dataset's saved curation belongs to another skeleton.
+        データセットの保存済みキュレーションが別の細線化画像のものかを返す。
+
+        Parameters
+        ----------
+        stem
+            Dataset stem about to be opened.
+            これから開くデータセットの stem。
+
+        Returns
+        -------
+        bool
+            True when the connection sidecar records a skeleton digest that
+            differs from the bundle's skeleton now.
+            連結サイドカーが記録する細線化画像のダイジェストが、バンドルの今の
+            細線化画像と異なるとき True。
+
+        Notes
+        -----
+        The connection sidecar is the one that records the skeleton
+        (`ConnectionPlan.skeleton_digest`), and GUI04 always writes it with
+        the exclusion sidecar, so it stands for both. A sidecar that cannot be
+        read, or one without a digest, is left to the load path, which
+        reports it as before.
+        細線化画像を記録しているのは連結サイドカー（`ConnectionPlan.skeleton_digest`）
+        であり、GUI04 は常に除外サイドカーと一緒に書くため、両方を代表する。
+        読めないサイドカーやダイジェストの無いサイドカーは、従来どおり報告する
+        読み込みの経路に任せる。
+        """
+        try:
+            plan = load_connect_plan(connect_path_for(stem + BUNDLE_EXT))
+        except Exception:
+            return False
+        if plan is None or not plan.skeleton_digest:
+            return False
+        try:
+            skeleton = load_bundle(
+                stem + BUNDLE_EXT, keys=["skeletonized"],
+            )["skeletonized"]
+        except Exception:
+            return False
+        return skeleton_digest(skeleton) != plan.skeleton_digest
 
     def _report_scale_override(
         self, stem: str, recorded: Tuple[float, float],
@@ -2492,7 +2585,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._scale_override_warned = key
             messagebox.showwarning(_("スケールの縦横比"), message, parent=self)
 
-    def _start_analysis(self, stem: str, reuse_exclusions: bool = False) -> None:
+    def _start_analysis(self, stem: str, reuse_exclusions: bool = False,
+                        ignore_saved_curation: bool = False) -> None:
         """
         Run the analysis for one dataset in a worker thread.
         1 つのデータセットの解析をワーカースレッドで実行する。
@@ -2508,6 +2602,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             already loaded.
             サイドカーを読み直す代わりに、メモリ上の除外集合を引き継ぐかどうか。
             既に読み込まれているデータセットを再解析する場合は True。
+        ignore_saved_curation
+            Whether to open a dataset without reading its sidecars, because
+            the user chose to after `_saved_curation_is_stale` found them
+            recorded against another skeleton. Only for a dataset switch.
+            サイドカーを読まずにデータセットを開くかどうか。
+            `_saved_curation_is_stale` が別の細線化画像に対する記録だと判定し、
+            ユーザーがそれを選んだ場合に True。データセット切替のときだけ使う。
 
         Notes
         -----
@@ -2632,7 +2733,16 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # サイドカーを読む前に取る。その間に書き込みがあっても、保存時に黙って
             # 上書きせず確認が出るようにするためである。
             self._pending_sidecar_snapshot = (stem, read_sidecar_snapshot(stem))
-            self._restore_connect_plan(stem)
+            self._pending_stale_curation = ignore_saved_curation
+            if ignore_saved_curation:
+                # Unconnected, as for a bundle without a sidecar; the file on
+                # disk is left as it is (see `_stale_curation`).
+                # サイドカーの無いバンドルと同じく未連結で始める。ディスク上の
+                # ファイルはそのまま残す（`_stale_curation` を参照）。
+                self.connect_plan = ConnectionPlan(params=self.connect_params)
+                self._connect_saved_key = plan_state_key(None)
+            else:
+                self._restore_connect_plan(stem)
 
         # Capture the connection result now so the worker is not affected by
         # later edits; `ConnectionPlan` is immutable, so sharing it is safe.
@@ -2658,9 +2768,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         else:
             loaded_records = []
             try:
-                loaded_records = load_exclusions(
-                    exclusion_path_for(stem + BUNDLE_EXT)
-                )
+                if not ignore_saved_curation:
+                    loaded_records = load_exclusions(
+                        exclusion_path_for(stem + BUNDLE_EXT)
+                    )
             except Exception as e:
                 self._log(_("除外ファイルを読めませんでした: {err}").format(err=e))
         worker_anchors = [(r["x"], r["y"]) for r in loaded_records]
@@ -2907,6 +3018,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         if not reuse_exclusions:
             self._connect_history = []
             self._sidecar_snapshot = self._pending_sidecar_snapshot
+            self._stale_curation = self._pending_stale_curation
             self.title("{0} – {1}".format(
                 PLUGIN_INFO["name"], os.path.basename(stem) + BUNDLE_EXT,
             ))
@@ -3345,7 +3457,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._connect_saved_key is not None
             and self._current_connect_key() != self._connect_saved_key
         )
-        return self._exclusions_dirty or connect_dirty
+        return self._exclusions_dirty or connect_dirty or self._stale_curation
 
     def _refresh_curation_button(self) -> None:
         """
@@ -3787,6 +3899,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # What was just written becomes the baseline for later comparisons.
         # 今書き出した内容が、以後の比較の基準になる。
+        self._stale_curation = False
         self._exclusions_dirty = False
         self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
         self._connect_saved_key = self._current_connect_key()
@@ -3897,6 +4010,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 破棄された状態は次の読み込みで置き換わるまでメモリ上に残るため、これも
         # 基準として扱う。そうしなければ、次の編集を「ユーザーが今まさに書かない
         # と決めたファイル」と比較することになる。
+        self._stale_curation = False
         self._exclusions_dirty = False
         self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
         self._connect_saved_key = self._current_connect_key()

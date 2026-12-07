@@ -528,6 +528,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pan tool selected, and shows the right click that places a point in large
   bold type. The same button of Fiber Tracker (GUI04) is renamed 「全体表示」
   too, and keeps its place.
+- Fiber Tracker (GUI04) asks before opening a bundle whose saved exclusions and
+  connections (`<stem>_excluded.json`, `<stem>_connect.json`) were recorded
+  against a skeleton the bundle no longer holds, as after a re-analysis in
+  GUI01. 「はい」 opens it with nothing connected or excluded and leaves both
+  files on disk; 「除外・連結を保存」 is then enabled and replaces them with what
+  the window shows. Until now such a bundle failed to load with an error asking
+  to connect it again, so the files had to be deleted by hand. Curation saved
+  with 2.0.1 meets this check once its bundle is re-analyzed with this version
+  and the skeleton changes. Analysis results do not change.
 
 ### Fixed
 
