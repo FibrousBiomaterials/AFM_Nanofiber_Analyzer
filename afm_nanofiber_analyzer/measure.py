@@ -2542,6 +2542,12 @@ def _exclusion_anchors(bundle_path: str) -> List[Tuple[int, int]]:
         ``(x, y)`` anchors in input order; empty when no sidecar exists.
         入力順の ``(x, y)`` アンカー列。サイドカーが無ければ空。
 
+    Raises
+    ------
+    ValueError
+        If the bundle has been re-analyzed since the exclusions were saved
+        (`_refuse_curation_of_another_skeleton`).
+
     Notes
     -----
     The anchors are handed to `measure_bundle` rather than applied to the
@@ -2552,7 +2558,59 @@ def _exclusion_anchors(bundle_path: str) -> List[Tuple[int, int]]:
     `curate_fibers` に記載している。
     """
     records = load_exclusions(exclusion_path_for(bundle_path))
+    if records:
+        _refuse_curation_of_another_skeleton(bundle_path)
     return [(int(r["x"]), int(r["y"])) for r in records]
+
+
+def _refuse_curation_of_another_skeleton(bundle_path: str) -> None:
+    """
+    Refuse exclusions saved for a skeleton the bundle no longer holds.
+    バンドルがもう持たない細線化画像に対して保存した除外を拒否する。
+
+    Parameters
+    ----------
+    bundle_path
+        Bundle whose exclusions are about to be applied.
+        除外をこれから適用するバンドル。
+
+    Raises
+    ------
+    ValueError
+        If the connection sidecar beside the bundle records a skeleton digest
+        that differs from the bundle's skeleton now.
+
+    Notes
+    -----
+    An exclusion record names a pixel, not a fiber, and records no skeleton.
+    After a re-analysis the pixel can lie on another fiber or on none, so
+    applying it would exclude something else, or nothing, without notice.
+    GUI04 writes the exclusion sidecar together with the connection sidecar,
+    which records the digest of the skeleton both were saved on
+    (`ConnectionPlan.skeleton_digest`), so that digest is checked here even
+    when only the exclusions are applied. An exclusion sidecar without a
+    connection sidecar, or one whose connection sidecar records no digest,
+    cannot be checked and is applied as stored.
+    除外の記録は繊維ではなく画素を指し、細線化画像を記録していない。再解析の後は
+    その画素が別の繊維の上にあるか、どの繊維の上にもないことがあり、適用すると
+    別のものを除外する、あるいは何も除外しないことが、知らされないまま起こる。
+    GUI04 は除外サイドカーを連結サイドカーと一緒に書き、連結サイドカーが両方を
+    保存したときの細線化画像のダイジェスト（`ConnectionPlan.skeleton_digest`）を
+    記録しているので、除外だけを適用する場合もここでそのダイジェストを確かめる。
+    連結サイドカーの無い除外サイドカーや、連結サイドカーがダイジェストを記録して
+    いないものは確かめられないため、保存されたとおりに適用する。
+    """
+    plan = load_connect_plan(connect_path_for(bundle_path))
+    if plan is None or not plan.skeleton_digest:
+        return
+    skeleton = load_bundle(bundle_path, keys=["skeletonized"])["skeletonized"]
+    if skeleton_digest(skeleton) != plan.skeleton_digest:
+        raise ValueError(
+            "the exclusion file was saved for a different skeleton than this "
+            "bundle now contains (its connection file records that skeleton); "
+            "the bundle has been re-analyzed since, so curate it again in the "
+            "fiber tracker"
+        )
 
 
 def _curation_for(

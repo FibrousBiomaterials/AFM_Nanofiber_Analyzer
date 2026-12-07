@@ -963,6 +963,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   different kink count (13 and 14). **Kink counts, angles and densities of
   connected fibrils, in GUI04 and in GUI03 reading a saved connection file, can
   change from this version.**
+- Fiber Morphology Statistics (GUI03) no longer applies saved exclusions to a
+  bundle analyzed again since they were saved. An exclusion names a pixel and
+  records no skeleton, so with 「除外を適用」 checked and 「連結を適用」 cleared,
+  and for the skeleton-pixel heights, it was applied to the new skeleton without
+  notice and could exclude another fiber or none. The connection file saved
+  with it records the skeleton, and `measure._exclusion_anchors` now checks it
+  as `measure_bundle` checks a connection: such a bundle is reported as failed
+  to load. Results change only for those bundles, which are no longer measured.
 
 ### Removed
 

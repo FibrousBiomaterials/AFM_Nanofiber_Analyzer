@@ -30,7 +30,9 @@ bundles it hands over registered in the first group.
 
 With **Apply exclusions** and **Apply connection** checked (the default), the
 exclusions and connections saved in Fiber Tracker (GUI04) are applied, so the
-fibers aggregated are the ones shown there.
+fibers aggregated are the ones shown there. A bundle analyzed again in the Image
+Preprocessor after they were saved is reported as failed to load instead of
+being measured with them; open it in Fiber Tracker and save its curation again.
 
 ## Choosing what to compare
 

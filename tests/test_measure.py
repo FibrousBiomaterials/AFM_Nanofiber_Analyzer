@@ -40,6 +40,7 @@ from afm_nanofiber_analyzer.connect_selection import (
     connect_path_for,
     plan_from_chains,
     save_connect_plan,
+    skeleton_digest,
 )
 from afm_nanofiber_analyzer.fiber_connector import ConnectParams
 from afm_nanofiber_analyzer.fiber_selection import (
@@ -756,6 +757,53 @@ def test_skeleton_height_values_applies_the_exclusion_sidecar(measured, tmp_path
     curated, _errors2 = skeleton_height_values([copied], apply_exclusions=True)
     assert plain.size > 0
     assert curated.size == 0
+
+
+@pytest.mark.parametrize("same_skeleton", [True, False])
+def test_exclusions_saved_for_another_skeleton_are_refused(
+    measured, tmp_path, same_skeleton
+):
+    """
+    Exclusions alone are refused once the bundle's skeleton has changed.
+    バンドルの細線化画像が変わった後は、除外だけを適用する場合も拒否する。
+
+    An exclusion names a pixel and records no skeleton, so after a re-analysis
+    it would exclude whatever now lies there. The connection file saved with it
+    records the skeleton, and it is checked even when only the exclusions are
+    applied, by both collectors that read them. With the recorded skeleton
+    unchanged the exclusion applies as before.
+    除外は画素を指し、細線化画像を記録しないため、再解析の後はそこにあるものを
+    何でも除外してしまう。一緒に保存した連結ファイルが細線化画像を記録している
+    ので、除外だけを適用する場合も、除外を読む 2 つのコレクタの両方でそれを
+    確かめる。記録した細線化画像が変わっていなければ、除外は従来どおり適用される。
+    """
+    bundle_path, result = measured
+    copied = os.path.join(tmp_path, "copy.b2z")
+    shutil.copyfile(bundle_path, copied)
+    anchor = fiber_anchor(result.fibers[0])
+    save_exclusions(
+        exclusion_path_for(copied), "copy.b2z",
+        [{"x": anchor[0], "y": anchor[1], "note": "debris"}],
+    )
+    digest = (skeleton_digest(load_bundle(copied, keys=["skeletonized"])["skeletonized"])
+              if same_skeleton else "sha256:another-skeleton")
+    save_connect_plan(connect_path_for(copied), "copy.b2z",
+                      ConnectionPlan(skeleton_digest=digest))
+
+    measured_fibers, errors = collect_measure_results(
+        [copied], scale_um=SCALE_UM, apply_exclusions=True,
+    )
+    heights, height_errors = skeleton_height_values([copied], apply_exclusions=True)
+
+    if same_skeleton:
+        assert errors == [] and height_errors == []
+        assert len(measured_fibers[0][1].fibers) == len(result.fibers) - 1
+        assert heights.size == 0
+    else:
+        assert measured_fibers == [] and heights.size == 0
+        for found in (errors, height_errors):
+            assert [path for path, _message in found] == [copied]
+            assert "re-analyzed" in found[0][1]
 
 
 def test_skeleton_height_values_ignore_the_connection_sidecar(measured, tmp_path):
