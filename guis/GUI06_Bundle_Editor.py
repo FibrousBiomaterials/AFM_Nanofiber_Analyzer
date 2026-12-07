@@ -259,9 +259,14 @@ TOOL_CURSORS = {
     TOOL_EDIT_KINK: ("edit_kink.cur", "crosshair"),
 }
 # Pointer while the chosen tool cannot act (its layer hidden, its fibers being
-# traced) and while a stage runs.
+# traced) and while a stage runs. The blocked pointer lists names in order of
+# preference, because Tk knows "no" only on Windows and "notallowed" only on
+# macOS; the first one Tk accepts is used, and "circle" is known everywhere.
 # 選んだツールが働けない間（レイヤーが非表示、繊維を追跡中）と、段の実行中のポインタ。
-CURSOR_BLOCKED = "no"
+# 働けない間のポインタは名前を優先順に並べる。Tk が "no" を知っているのは Windows
+# だけ、"notallowed" は macOS だけなので、Tk が受け付けた最初の名前を使う。
+# "circle" はどの環境でも使える。
+CURSOR_BLOCKED = ("no", "notallowed", "circle")
 CURSOR_BUSY = "watch"
 CURSOR_HIDDEN = "none"
 
@@ -1243,6 +1248,7 @@ class App(tk.Tk, LogMixin):
         # （その描画要素、その下の画像、最後に覆った画面上の範囲）。
         self._cursor_shown: Any = ""
         self._cursor_specs: Dict[str, Any] = {}
+        self._cursor_blocked = CURSOR_BLOCKED[-1]
         self._tool_icons: List[tk.PhotoImage] = []
         # Set while the space bar is held over the image, which moves the
         # view with the left button whatever tool is chosen; and the last
@@ -2524,9 +2530,11 @@ class App(tk.Tk, LogMixin):
         このプラットフォームで各ツールが使えるポインタの形を決める。
 
         A cursor file is tried on the canvas first, and the tool falls back
-        to its Tk cursor name when Tk refuses the file.
+        to its Tk cursor name when Tk refuses the file. The pointer for a
+        tool that cannot act is the first name of `CURSOR_BLOCKED` Tk accepts.
         まずカーソルファイルをキャンバスで試し、Tk がファイルを受け付けなければ、
-        そのツールの Tk のカーソル名に切り替える。
+        そのツールの Tk のカーソル名に切り替える。ツールが働けない間のポインタは、
+        `CURSOR_BLOCKED` のうち Tk が受け付けた最初の名前にする。
         """
         widget = self.canvas.get_tk_widget()
         for tool, (filename, fallback) in TOOL_CURSORS.items():
@@ -2543,6 +2551,13 @@ class App(tk.Tk, LogMixin):
             except tk.TclError:
                 spec = fallback
             self._cursor_specs[tool] = spec
+        for name in CURSOR_BLOCKED:
+            try:
+                widget.configure(cursor=name)
+            except tk.TclError:
+                continue
+            self._cursor_blocked = name
+            break
         widget.configure(cursor="")
 
     def _build_brush_outline(self) -> None:
@@ -2611,7 +2626,7 @@ class App(tk.Tk, LogMixin):
         if self._busy:
             return CURSOR_BUSY
         if self._tool_blocked(tool):
-            return CURSOR_BLOCKED
+            return self._cursor_blocked
         if tool in BRUSH_TOOLS:
             return CURSOR_HIDDEN
         return self._cursor_specs.get(tool, "")

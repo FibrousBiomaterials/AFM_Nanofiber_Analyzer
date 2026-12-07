@@ -583,7 +583,11 @@ def test_pointer_shows_the_tool_and_the_brush_footprint(window, workspace):
     app.tool_var.set(gui06.TOOL_ERASER)
     app._on_tool_chosen()
     _canvas_event(app, "<Motion>", x, y)
-    assert str(widget.cget("cursor")) == gui06.CURSOR_BLOCKED
+    # Tk knows "no" only on Windows; elsewhere the next name Tk accepts is used.
+    # Tk が "no" を知っているのは Windows だけで、それ以外では次に受け付けた名前を使う。
+    blocked = "no" if sys.platform == "win32" else app._cursor_blocked
+    assert app._cursor_blocked in gui06.CURSOR_BLOCKED
+    assert str(widget.cget("cursor")) == blocked
     assert not any(artist.get_visible() for artist in app._brush_artists)
 
     app.set_layer_visible(gui06.LAYER_BINARIZED, True)
