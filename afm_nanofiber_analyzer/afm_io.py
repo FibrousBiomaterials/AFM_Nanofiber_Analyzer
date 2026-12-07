@@ -424,6 +424,37 @@ def _split_data_fields(line: str) -> List[str]:
     return [p.strip() for p in parts if p.strip() != ""]
 
 
+def _count_data_fields(line: str) -> int:
+    """
+    Count the fields of a data row without building them.
+    データ行のフィールド数を、フィールドを作らずに数える。
+
+    Returns the same number as ``len(_split_data_fields(line))``.
+    ``len(_split_data_fields(line))`` と同じ数を返す。
+
+    Notes
+    -----
+    The column check runs on every row of a scan while holding the
+    interpreter lock that the GUI thread also needs, so it avoids building
+    and stripping one string per field. A comma row with no whitespace and no
+    adjacent commas has empty parts only at a leading or trailing comma, so
+    its fields are counted from the commas alone; any other comma row falls
+    back to stripping each part.
+    列数確認はスキャンの全行に対し、GUI スレッドも必要とするインタプリタ
+    ロックを握ったまま走るため、フィールドごとに文字列を作って空白を除く
+    処理を避ける。空白も連続したカンマも含まないカンマ行では、空の部分は
+    先頭または末尾のカンマにしか生じないため、カンマの数だけからフィールド数
+    を求める。それ以外のカンマ行は各部分の空白を除いて数える。
+    """
+    s = line.strip()
+    if "," in s:
+        if ",," not in s and len(s.split(None, 1)) == 1:
+            return s.count(",") + 1 - s.startswith(",") - s.endswith(",")
+        return sum(1 for p in s.split(",") if p.strip() != "")
+    # str.split() yields only non-empty tokens that contain no whitespace.
+    return len(s.split())
+
+
 def _find_multi_column_start(lines: List[str]) -> Optional[Tuple[int, int]]:
     """
     Find the start of comma- or whitespace-separated multi-column data.
@@ -563,15 +594,15 @@ def _verify_multi_column_consistency(
         count, with guidance to pass an explicit format.
     """
     for i in range(skiprows, len(lines)):
-        stripped = _split_data_fields(lines[i])
-        if not stripped:
+        n_fields = _count_data_fields(lines[i])
+        if not n_fields:
             # Blank (e.g. trailing) lines are skipped by np.loadtxt as well.
             # 空行（末尾の空行など）は np.loadtxt 側でも読み飛ばされる。
             continue
-        if len(stripped) != n_cols:
+        if n_fields != n_cols:
             raise ValueError(
                 f"inconsistent column count in {path}: line {i + 1} has "
-                f"{len(stripped)} column(s), expected {n_cols}. Header "
+                f"{n_fields} column(s), expected {n_cols}. Header "
                 f"detection may have locked onto a metadata block; pass an "
                 f"explicit format (fmt='multi-column' or 'single-column') "
                 f"or inspect the input file."
