@@ -18,6 +18,7 @@ layer rows stay drawn when they are reordered.
 
 import os
 import shutil
+import sys
 
 import numpy as np
 import pytest
@@ -123,6 +124,24 @@ def _canvas_event(app, sequence, x, y) -> None:
     app.canvas.get_tk_widget().event_generate(
         sequence, x=int(round(display[0])),
         y=int(round(app.fig.bbox.height - display[1])))
+
+
+def _assert_tool_cursor(widget, tool) -> None:
+    """
+    Check that the pointer has the shape `tool` takes on this platform.
+    ポインタが、このプラットフォームで `tool` が取る形になっていることを確かめる。
+
+    Tk loads a ``.cur`` file only on Windows; elsewhere the window uses the
+    tool's Tk cursor name from `TOOL_CURSORS` (`App._resolve_cursors`).
+    Tk が ``.cur`` ファイルを読めるのは Windows だけで、それ以外ではウィンドウは
+    `TOOL_CURSORS` にあるそのツールの Tk のカーソル名を使う（`App._resolve_cursors`）。
+    """
+    filename, fallback = gui06.TOOL_CURSORS[tool]
+    shown = str(widget.cget("cursor"))
+    if sys.platform == "win32":
+        assert filename in shown
+    else:
+        assert shown == fallback
 
 
 def _fiber_middle(app):
@@ -556,7 +575,7 @@ def test_pointer_shows_the_tool_and_the_brush_footprint(window, workspace):
     widget = app.canvas.get_tk_widget()
 
     _canvas_event(app, "<Motion>", x, y)
-    assert "pan.cur" in str(widget.cget("cursor"))
+    _assert_tool_cursor(widget, gui06.TOOL_PAN)
 
     # The binarized image opens hidden, so the eraser cannot act on it yet.
     # 二値化画像は非表示で開くので、まだ消しゴムは働けない。
@@ -591,7 +610,7 @@ def test_pointer_shows_the_tool_and_the_brush_footprint(window, workspace):
     app.tool_var.set(gui06.TOOL_ADD_KINK)
     app._on_tool_chosen()
     _canvas_event(app, "<Motion>", x, y)
-    assert "add_kink.cur" in str(widget.cget("cursor"))
+    _assert_tool_cursor(widget, gui06.TOOL_ADD_KINK)
 
 
 def test_keys_over_the_image_pan_and_resize_the_brush(window, workspace):
@@ -627,7 +646,7 @@ def test_keys_over_the_image_pan_and_resize_the_brush(window, workspace):
     start = app.ax.transData.transform((x, y))
     widget.event_generate("<KeyPress-space>")
     _screen_event(app, "<Motion>", start)
-    assert "pan.cur" in str(widget.cget("cursor"))
+    _assert_tool_cursor(widget, gui06.TOOL_PAN)
     _screen_event(app, "<Button-1>", start)
     _screen_event(app, "<Motion>", (start[0] + 30, start[1]))
     _screen_event(app, "<ButtonRelease-1>", (start[0] + 30, start[1]))
