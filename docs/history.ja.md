@@ -339,7 +339,7 @@ Higher-plant のスキャンで、どの印にも対応しない 1.0.0 のキン
 キンクとしていた（`v1.0.0` の `KinkDetector._binary_decompose_simple` と
 `KinkDetector._detect_kink_from_decomposed_indices`）。この単純化と角度の測り方は、
 形式 1.0 のバンドルのために残してある現在の折れ線規則と同じで、
-[`algorithms.ja.md`](algorithms.ja.md) §4.6 の図 13 と図 14 が示す。現在の規則との違いは
+[`algorithms.ja.md`](algorithms.ja.md) §4.6 の図 15 と図 16 が示す。現在の規則との違いは
 2 つある。1 つは、直線からの曲がりが、頂点の位置の誤差から来る角度の誤差より大きいことを
 求める条件（§4.6 の式）で、2.0.0 で加わった（`04bc91a`）。もう 1 つは、3 px を解析の設定
 `kink_decompose_px`（既定 3 px）で変えられることである。

@@ -642,11 +642,29 @@ background pixel is itself, background pixels keep their values.
 This fill copies nearby background values as they are, so inside a hole it
 produces a flat surface that cannot reproduce a tilt. The trend fitted to the
 background pixels only (§1.2) is therefore subtracted from the image before the
-fill; on the detrended image a flat fill is harmless.
+fill.
 
 The filled surface is smoothed along X with the Savitzky–Golay filter (§1.2) and
 the trend is added back. This is the background, and `_bg_calibrate` subtracts it
 from the original image.
+
+![How trendfill fills the fiber holes](images/trendfill_fill.png)
+
+Figure 1<!--n:label-->: Step 3<!--n:label--> on a synthetic height image that is tilted and bowed, with two
+straight fibers along Y. The fiber mask is given rather than detected, so the
+figure does not depend on what the detection picks up in the synthetic noise;
+the fill, the smoothing and the subtraction are those of the code below.
+(a) The original height. The fiber mask (the holes) lies between the cyan
+lines, its left and right edges; its other edges are outside the image. (b) The
+trend, the quadratic surface fitted to the background pixels only. (c) The
+original minus the trend, with the same mask. (d) The dashed row: the original
+height and the trend. The holes are shaded in the cyan of the mask in this
+panel and the ones below. (e) The same row with the trend removed. Each hole is filled from its
+nearest background pixel, so its left half takes the value at its left edge and
+its right half the value at its right edge; the filled row is then smoothed
+along X. (f) The trend added back is the background. (g) The original minus the
+background. (Drawn by `scripts/make_doc_figures.py` with
+`BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
@@ -711,7 +729,7 @@ top-hat transform.
 
 ![The opening of tophat across a cross-section](images/tophat_profile.png)
 
-Figure 1<!--n:label-->: the opening on a synthetic cross-section across three objects. Only
+Figure 2<!--n:label-->: the opening on a synthetic cross-section across three objects. Only
 the opening is drawn; the trend removal and the smoothing of `_call_tophat` are
 left out. (a) Along a row, the disk is a flat bar as long as its diameter.
 Pushed up from below as far as it fits, it stays at the substrate under the
@@ -726,14 +744,14 @@ of `_call_tophat`.)
 
 ![The opening of tophat seen from above](images/tophat_top_view.png)
 
-Figure 2<!--n:label-->: the same opening seen from above, on a synthetic height image of two
+Figure 3<!--n:label-->: the same opening seen from above, on a synthetic height image of two
 narrow fibers (one of them curved) and a flat aggregate. The circles are the
 disk at the scale of the image, with the default diameter of
 25<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.tophat_se_size--> px. (a) The disk fits on the substrate and inside the aggregate,
 but it is wider than a fiber and cannot fit inside one. (b) The opening keeps
 the aggregate and not the fibers. (c) The original minus the opening keeps the
 fibers and removes the aggregate. (Drawn by `scripts/make_doc_figures.py`, as
-Figure 1<!--n:label-->.)
+Figure 2<!--n:label-->.)
 
 This method builds no fiber mask, so the trend surface is fitted over every
 pixel, fibers included. The opening is taken of the detrended image and smoothed
@@ -780,11 +798,11 @@ and the maximum filter cannot restore the result. On a flat image the values
 outside would equal those inside, so losing them changes nothing. On a tilted
 image they differ, so the opening departs from the plane and a band is left
 along the uphill edge ([Evaluation on particular data](validation.md) §1.4).
-Removing the tilt first removes what this departure comes from (Figure 3<!--n:label-->).
+Removing the tilt first removes what this departure comes from (Figure 4<!--n:label-->).
 
 ![Opening a tilted image as it is](images/tophat_tilt.png)
 
-Figure 3<!--n:label-->: a synthetic tilted image with two narrow fibers, opened as it is (a)
+Figure 4<!--n:label-->: a synthetic tilted image with two narrow fibers, opened as it is (a)
 and with the trend removed first, as `_call_tophat` does (b). Both panels show
 the original minus the opening, before the smoothing (`bg_open` of the code in
 b). The tilt is exaggerated for the drawing. (c) The dashed row of a around a
@@ -855,19 +873,30 @@ samples (values not hidden by fibers), or a degree below 2<!--n:literal in the q
 linearly instead.
 
 Line ends are deliberately **not extrapolated with a shape**. Beyond a line's
-first or last valid sample there is background data on one side only, so any
-shape a 1<!--n:definition-->-D method puts there — the spline's own extrapolation, or a linear
-ramp — is fitted to that single line, its error grows with the length of the
-run, and it is uncorrelated with the neighbouring lines, so each line paints its
-own band. `_spline1d_fill` instead holds, across each end run, the **mean of
+first or last valid sample there is background data on one side only.
+`_spline1d_fill` holds, across each end run, the **mean of
 that line's nearest `end_window` background samples**, with `end_window` set to
-`savgol_window` (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->). With the default `'x'`, what remains specific to
-one line of a detrended image is essentially its scan-line offset, which is
-constant along the line, so holding a level estimates it without extrapolating
-a slope (with `'y'`, the level held is that column's). Averaging many
-samples keeps pixel noise out of that level. Only a line with fewer than two
+`savgol_window` (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->); with `'y'`, the level held is that column's.
+Averaging many samples keeps pixel noise out of that level. Only a line with fewer than two
 valid samples is left unfilled; its pixels are filled from the nearest
 background pixel in 2<!--n:definition-->-D.
+
+![spline1d and trendfill filling the same holes](images/spline1d_fill.png)
+
+Figure 5<!--n:label-->: `trendfill` and `spline1d` filling the same holes, on a synthetic height
+image in which every scan line has a height offset of its own and an aggregate
+runs off the left end of every line. Both methods are given the same fiber mask,
+so they share the trend and differ only in the fill. (a) The height image, with
+the tilt removed for display. (b), (c) The original minus the background of each
+method. (d) The green dashed row with the trend removed, and how each method
+fills its holes. `trendfill` fills the end run with values of edge pixels of
+other lines; `spline1d` holds the mean of the
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of this line nearest to the end. (e) Down the cyan
+column, which lies under the aggregate on every line: the background each
+method builds there (trend removed), line by line, and the true background,
+known because the image is synthetic. `spline1d` follows the true background
+line by line; `trendfill` departs from it. (Drawn by
+`scripts/make_doc_figures.py`, as Figure 1<!--n:label-->.)
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
@@ -1529,14 +1558,14 @@ this order:
 image as background (§3.2), so it thins a fiber cut off by the image edge as a
 fiber that ends there. The thinned line runs through the middle of the shape,
 so at an end it bends to follow the shape of the end: at an obliquely cut end it
-bends toward a corner (`plain` in Figure 4<!--n:label-->). The fiber actually continues outside
+bends toward a corner (`plain` in Figure 6<!--n:label-->). The fiber actually continues outside
 the image, so this bend is not a real kink. Repeating the edge pixel values
 outward makes the fiber continue past the edge, and the line then reaches the
-edge without bending (`padded` in Figure 4<!--n:label-->).
+edge without bending (`padded` in Figure 6<!--n:label-->).
 
 ![Thinning a fiber that crosses the image at an angle](images/thin_border_oblique.png)
 
-Figure 4<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
+Figure 6<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
 angle and leaves through the top and the bottom edge (the whole image is shown;
 the blue line is the image edge). From the left: the height and the mask edge
 ("height and mask edge"), the result thinned without padding (`plain`), and the
@@ -1550,7 +1579,7 @@ of the cut (the left corner at the top, the right corner at the bottom); in
 `thin_ignoring_image_border`.
 
 **The side effect of padding.** A narrow fiber lying along the image edge
-(left in panel 1<!--n:label--> of Figure 5<!--n:label-->) gets thicker outward when the edge pixels are
+(left in panel 1<!--n:label--> of Figure 7<!--n:label-->) gets thicker outward when the edge pixels are
 repeated. The thinned line runs through the middle of the thickened blob, so it
 lands outside the original image, in the padding (panel 2<!--n:label-->). Cropping the
 padding off removes that line (panel 3<!--n:label-->).
@@ -1570,7 +1599,7 @@ the same with and without padding ([Evaluation on particular data](validation.md
 
 ![Thinning a fiber along the image edge and a fiber crossing it](images/thin_border_along_edge.png)
 
-Figure 5<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
+Figure 7<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
 (left) and a fiber crossing it (right); only the top of the image is shown, and
 the image edge (blue) is at the same height in all four panels. Panel 1<!--n:label--> is the
 image before padding. Panel 2<!--n:label--> is the padded image, with its top padding,
@@ -1584,7 +1613,7 @@ thinning does at any end. Panel 3<!--n:label--> is
 the result with the padding cropped off (`padded`): that line is gone. Panel 4<!--n:label-->
 is what `thin_ignoring_image_border` returns: only the fiber along the edge is
 back to `plain`, and the crossing fiber keeps the straight `padded` line.
-Green is the mask edge, red the skeleton. As in Figure 4<!--n:label-->, the mask is the
+Green is the mask edge, red the skeleton. As in Figure 6<!--n:label-->, the mask is the
 pixels higher than half the fiber height, for illustration.
 
 ```python
@@ -2034,7 +2063,7 @@ the hook has none of them.
 
 ![A hook made by a low skirt at a fiber tip, and its trimming](images/terminal_hook.png)
 
-Figure 6<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
+Figure 8<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
 round mound) above and to the right of its tip (the whole image is shown; the
 blue line is the image edge). From the left: the
 height and the mask edge ("height and mask edge"), the thinned result
@@ -2735,13 +2764,13 @@ the spread turning.
 At a corner of a real fiber of a bundled scan, the centerline is smooth, and
 on straight parts the angle between the segments to the neighbours is small. At
 the corner this angle stays below the threshold as well, because the turning is
-shared among several points before and after it (Figure 7<!--n:label-->, red in b).
+shared among several points before and after it (Figure 9<!--n:label-->, red in b).
 
 ![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
 
-Figure 7<!--n:label-->: a corner of one fiber of the bundled tunicate scan
+Figure 9<!--n:label-->: a corner of one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
-settings; the same fiber as in Figure 11<!--n:label-->.
+settings; the same fiber as in Figure 13<!--n:label-->.
 
 **Measuring across a longer piece picks up gentle curving too**
 
@@ -2751,7 +2780,7 @@ centred on a position $p$ as the **window** and its turning
 $T(p) = \theta(p + c) - \theta(p - c)$ as the turning across the window. The
 probe spreads a corner's turning over about $W$ of the centerline, so a length
 of $1.5\,W$ holds the whole rounded corner even when its centre is placed a
-little off. As Figure 7<!--n:label--> b shows, the turning read this way passes the threshold
+little off. As Figure 9<!--n:label--> b shows, the turning read this way passes the threshold
 at the corner and stays near 0<!--n:analytic (a straight line does not turn)--> on straight parts.
 
 But this turning appears wherever the fiber curves, corner or not. On a piece
@@ -2804,9 +2833,9 @@ When both flanks turn at the same rate, that rate is subtracted. A corner
 between straight parts has flanks that do not turn, so nothing is subtracted and
 $E = T$; a corner partway along a curve loses only the curve's share; and a part
 that curves at a steady rate loses all of its turning, so $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->
-(Figure 8<!--n:label-->).
+(Figure 10<!--n:label-->).
 
-In Figures 8<!--n:label--> to 7<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
+In Figures 10<!--n:label--> to 12<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
 centerline, with the window coloured green and the flanks hatched. The front
 end of the window is marked by a short pink bar and the back end by an orange
 one; the pink dashed line is the tangent to the centerline at the front end,
@@ -2823,7 +2852,7 @@ arrows at the front and back ends of the window.
 
 ![The shape and heading of three lines, with the turning T and the excess E](images/kink_heading.png)
 
-Figure 8<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
+Figure 10<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
 image; apparent width $W$ = 8<!--n:example--> px). Column 1<!--n:label-->: a corner between straight parts.
 The flanks do not turn, so nothing is subtracted and $E = T$. Column 2<!--n:label-->: a corner
 where the fiber curves with radius $4\,W$. The flanks turn the same way, so
@@ -2840,11 +2869,11 @@ against the output of `KinkDetector.judge_line`.
 When the two flanks turn the same way at different rates, the centerline could
 be assumed to keep turning at either rate; the rule takes the smaller and
 subtracts only its share. If one flank is straight, the smaller rate is 0<!--n:analytic (a straight line does not turn)--> and
-nothing is subtracted, as at a corner where a curve ends (Figure 9<!--n:label-->).
+nothing is subtracted, as at a corner where a curve ends (Figure 11<!--n:label-->).
 
 ![Corners between flanks that curve at different rates](images/kink_flank_rates.png)
 
-Figure 9<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
+Figure 11<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
 detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). Left and middle: the
 same line, which curves with radius $3\,W$ before the corner and $8\,W$ after it,
 both the same way; on the left the centerline is assumed at the front flank's
@@ -2855,7 +2884,7 @@ used (middle and right), the assumed centerline is drawn back from the back end,
 and $E$ is the angle its tangent makes with the tangent at the front end; drawn
 from either end, it gives the same $E$. The window is drawn at the corner
 itself; the kink the detector reports (×) lies a little before it. Other colours
-and lines mean the same as in Figure 8<!--n:label-->. The
+and lines mean the same as in Figure 10<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -2871,11 +2900,11 @@ the other flank:
 - **The other flank is straight or turns the other way**: the smaller of the two
   rates, counted in the window's sense, is 0<!--n:analytic (a straight line does not turn)--> or below, nothing is subtracted,
   and the corner keeps all of its turning, as at a corner where a curve ends
-  (Figure 9<!--n:label-->, right column).
+  (Figure 11<!--n:label-->, right column).
 - **Both flanks hold a corner turning the same way**: both rates are high, the
   smaller is subtracted as if it were a gentle curving of the fiber, and a
   corner between close neighbours of this kind can fall below the threshold
-  (Figure 10<!--n:label-->).
+  (Figure 12<!--n:label-->).
 
 On the bundled scans, a kink both of two people called clear more often has a
 flank turning the other way than both flanks turning the same way, and the rule
@@ -2883,11 +2912,11 @@ finds most kinks of either kind ([evaluation on particular data](validation.md) 
 
 ![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
 
-Figure 10<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
+Figure 12<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
 1.25<!--n:example--> W apart, so that a neighbouring corner lies in the middle of each flank and
 both flanks hold a corner turning the same way (given directly to the detector,
 not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window is at the middle
-corner. Colours and lines mean the same as in Figure 8<!--n:label-->. The
+corner. Colours and lines mean the same as in Figure 10<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -2924,11 +2953,11 @@ below).
 **Following the detector on a real fiber**
 
 The detector (`KinkDetector.judge_line`) works in the order below, followed
-here on one fiber of a bundled scan (Figure 11<!--n:label-->):
+here on one fiber of a bundled scan (Figure 13<!--n:label-->):
 
 ![The kink rule on one fiber of a bundled scan](images/kink_real_fiber.png)
 
-Figure 11<!--n:label-->: one fiber of the bundled tunicate scan
+Figure 13<!--n:label-->: one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
 settings.
 
@@ -3138,12 +3167,12 @@ mean heading over a stretch 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,
 where two bends turn back against each other to form a step) does not enter the
-arm's direction (Figure 12<!--n:label-->). The excess the bend was judged by is stored beside the
+arm's direction (Figure 14<!--n:label-->). The excess the bend was judged by is stored beside the
 angle too (§4.5).
 
 ![Two bends forming a step, and the arms of the first one](images/kink_arms.png)
 
-Figure 12<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
+Figure 14<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
 given directly to the detector, not taken from an image; apparent width $W$ =
 8<!--n:example--> px, bends $1.375\,W$ apart). Blue is the left arm of the first bend and orange
 its right arm, cut short before the second bend ($p_{\text{next}} - g$). The
@@ -3414,13 +3443,13 @@ $d$ tilts an arm of length $A$ by about $d/A$ radians. A vertex has an arm on
 each side, so the interior angle moves by about $2d/A$; the right-hand side is
 that error.
 
-Figures 13<!--n:label--> and 14<!--n:label--> apply the rule to a synthetic skeleton track: Figure 13<!--n:label-->
-shows the simplification one vertex at a time, and Figure 14<!--n:label--> the test at each
+Figures 15<!--n:label--> and 16<!--n:label--> apply the rule to a synthetic skeleton track: Figure 15<!--n:label-->
+shows the simplification one vertex at a time, and Figure 16<!--n:label--> the test at each
 interior vertex.
 
 ![How a skeleton track is simplified to a polyline](images/polyline_steps.png)
 
-Figure 13<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
+Figure 15<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
 path made of a short hook at one end, a straight run, an arc of radius 18<!--n:example--> px, a
 straight run, a corner and a straight run, and traced by the steps of §4.1, reduced to
 a polyline by `KinkDetector._binary_decompose_simple`. An index is a pixel's position
@@ -3434,7 +3463,7 @@ function returns.)
 
 ![The test at each interior vertex of the polyline](images/polyline_angles.png)
 
-Figure 14<!--n:label-->: the test at each interior vertex of the polyline of Figure 13<!--n:label-->
+Figure 16<!--n:label-->: the test at each interior vertex of the polyline of Figure 15<!--n:label-->
 (`KinkDetector._detect_kink_from_decomposed_indices`). The arcs mark each vertex's
 interior angle $\phi$, and the list on the right gives each vertex's $\phi$,
 $180^\circ - \phi$, $2d/A$ and verdict, where $A$ is the shorter of the two edges

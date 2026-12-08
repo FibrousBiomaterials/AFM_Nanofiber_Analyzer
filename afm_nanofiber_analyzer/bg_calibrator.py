@@ -784,16 +784,10 @@ class BGCalibrator:
 
         No shape is extrapolated past the line ends. Beyond the first/last
         valid sample of a line - a fiber touching the image edge along the
-        interpolation axis - there is background data on one side only, so
-        any shape a 1D method puts there is fitted to that single line, its
-        error grows with the run length, and it is uncorrelated with the
-        neighboring lines: holding the last sample constant streaks the image
-        edge, and the fitted spline's own extrapolation paints smooth bands.
-        These runs instead hold the mean of the line's nearest
-        ``savgol_window`` background samples (`_spline1d_fill`): on a
-        detrended image the per-line residual is essentially the scan-line
-        offset, which is constant along the line, and averaging keeps pixel
-        noise out of that level. Only a line with fewer than two valid samples
+        interpolation axis - there is background data on one side only.
+        These runs hold the mean of the line's nearest ``savgol_window``
+        background samples (`_spline1d_fill`); averaging keeps pixel noise out
+        of that level. Only a line with fewer than two valid samples
         is left unfilled there, and its pixels are filled from the nearest
         background pixel in 2D.
 
@@ -813,14 +807,9 @@ class BGCalibrator:
         再現する必要がない。
 
         ライン端より外側へ形を外挿しない。各ラインの最初/最後の有効サンプルより
-        外側 (補間軸の端にファイバーがかかる場合) は片側にしか背景データが無い
-        ため、1 次元手法がそこへ置く形はそのライン単独の当てはめになり、誤差は
-        区間長とともに増え、隣接ラインと無相関になる。最終サンプルの値を一定に
-        保てば画像端に細いスジが出て、フィットしたスプライン自身の外挿では
-        滑らかな帯が出る。そこでこの区間には、そのライン自身の最近傍
-        ``savgol_window`` 個の背景サンプルの平均を保持する (`_spline1d_fill`)。
-        デトレンド後にライン固有として残る量は実質的に走査ラインのオフセットで
-        あり、ライン方向に一定であるうえ、平均を取ることでその水準に画素ノイズが
+        外側 (補間軸の端にファイバーがかかる場合) は片側にしか背景データが無い。
+        この区間には、そのライン自身の最近傍 ``savgol_window`` 個の背景サンプルの
+        平均を保持する (`_spline1d_fill`)。平均を取ることで、その水準に画素ノイズが
         入らない。この区間を埋めずに残すのは有効サンプルが 2 点未満のラインだけで、
         その画素は 2 次元の最近傍背景画素から埋める。
 
@@ -950,26 +939,16 @@ class BGCalibrator:
         Per line, NaNs are filled by the pandas spline of the given order,
         falling back to linear when there are too few valid points, and that
         result is kept only between the first and the last valid sample.
-        Outside that span a line carries background data on one side only,
-        so any shape a 1D method puts there is an extrapolation fitted to
-        that one line: its error grows with the run length and is
-        uncorrelated between neighboring lines, so each line would paint its
-        own band. Those runs instead hold the mean of the line's nearest
-        ``end_window`` valid samples. On a detrended image the per-line
-        residual is essentially the scan-line offset, which is constant along
-        the line, so holding a level estimates it without extrapolating a
-        slope, and averaging keeps pixel noise out of that level; see
+        Outside that span a line carries background data on one side only;
+        those runs hold the mean of the line's nearest ``end_window`` valid
+        samples, and averaging keeps pixel noise out of that level; see
         `_call_spline1d`.
         各ラインの NaN は指定 order の pandas スプライン (有効点が少ない場合は
         線形へフォールバック) で埋め、その結果は最初と最後の有効サンプルの間
-        だけ採用する。この範囲の外側はラインの片側にしか背景データが無いため、
-        1 次元手法が置く形はそのライン単独で当てた外挿であり、誤差は区間長と
-        ともに増え、隣接ラインと無相関になる。結果として各ラインが自前の帯を
-        描いてしまう。そこでこの区間には、そのラインの最近傍 ``end_window``
-        個の有効サンプルの平均を保持する。デトレンド後にライン固有として残る
-        量は実質的に走査ラインのオフセットであり、ライン方向に一定なので、
-        水準を保持すれば傾きを外挿せずにこれを推定でき、平均を取ることでその
-        水準に画素ノイズが入らない (`_call_spline1d` 参照)。
+        だけ採用する。この範囲の外側はラインの片側にしか背景データが無い。この
+        区間には、そのラインの最近傍 ``end_window`` 個の有効サンプルの平均を
+        保持し、平均を取ることでその水準に画素ノイズが入らない
+        (`_call_spline1d` 参照)。
 
         A line with fewer than two valid samples is returned unchanged.
         有効サンプルが 2 点未満のラインはそのまま返す。
@@ -1019,27 +998,16 @@ class BGCalibrator:
             # ``copy=True`` で書き込み可能配列を保証する。
             filled = filled.to_numpy(copy=True)
 
-            # Replace whatever pandas produced outside the valid span. Both
-            # branches extrapolate a *shape* there - the spline branch its own
-            # fit (scipy ``ext=0``), the linear branch a constant at the last
-            # sample - fitted to one line, so the error grows with the run
-            # length and is uncorrelated between neighboring lines: each line
-            # paints its own band. Hold the mean of that line's nearest
-            # ``end_window`` background samples instead. On a detrended image
-            # the remaining per-line quantity is essentially the scan-line
-            # offset, which is constant along the line, so holding a level
-            # estimates it without extrapolating a slope, and averaging
+            # Replace whatever pandas produced outside the valid span - the
+            # spline branch's own extrapolation (scipy ``ext=0``), the linear
+            # branch's constant at the last sample - with the mean of that
+            # line's nearest ``end_window`` background samples. Averaging
             # ``end_window`` samples keeps the pixel noise out of that level.
-            # 有効範囲の外側に pandas が置いた値は差し替える。両分岐ともそこへ
-            # *形* を外挿しており (スプライン分岐は自身のフィット、scipy
-            # ``ext=0``。線形分岐は最終サンプルでの定数)、1 ライン単独の当てはめ
-            # なので誤差は区間長とともに増え、隣接ラインとは無相関になる。結果
-            # として各ラインが自前の帯を描く。代わりに、そのライン自身の最近傍
-            # ``end_window`` 個の背景サンプルの平均を保持する。デトレンド後に
-            # ライン固有として残る量は実質的に走査ラインのオフセットであり、
-            # ライン方向に一定なので、水準を保持すれば傾きを外挿せずにこれを
-            # 推定できる。``end_window`` 個を平均するのは、その水準に画素ノイズ
-            # を持ち込まないためである。
+            # 有効範囲の外側に pandas が置いた値 (スプライン分岐は自身の外挿、
+            # scipy ``ext=0``。線形分岐は最終サンプルでの定数) を、そのライン自身の
+            # 最近傍 ``end_window`` 個の背景サンプルの平均に差し替える。
+            # ``end_window`` 個を平均するのは、その水準に画素ノイズを持ち込まない
+            # ためである。
             valid_pos = np.flatnonzero(valid)
             first, last = valid_pos[0], valid_pos[-1]
             k = max(1, min(end_window, n_valid))

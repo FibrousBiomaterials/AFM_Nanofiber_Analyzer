@@ -17,11 +17,12 @@ about that fiber and fail to build when they no longer hold.
 The PNG files are written to ``docs/images/`` and are shared by
 ``docs/algorithms.md`` and ``docs/algorithms.ja.md``; their labels are fixed
 English, as for every plot in this project. The exceptions are the figures
-explaining the kink rules and the ``tophat`` background, which carry several
+explaining the kink rules and the background methods, which carry several
 sentences of reading instructions and are drawn once in each language
 (``kink_point_angles``, ``kink_heading``, ``kink_real_fiber``,
-``polyline_steps``, ``polyline_angles``, ``tophat_profile``,
-``tophat_top_view`` and ``tophat_tilt``, with ``.ja.png`` for Japanese); the
+``polyline_steps``, ``polyline_angles``, ``trendfill_fill``,
+``spline1d_fill``, ``tophat_profile``, ``tophat_top_view`` and
+``tophat_tilt``, with ``.ja.png`` for Japanese); the
 Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
@@ -33,9 +34,10 @@ Japanese ones need a Japanese font.
 
 PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が共有する。図中の
 文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則と
-``tophat`` の背景を説明する図で、読み方の文をいくつも含むため言語ごとに描く
+背景補正の方式を説明する図で、読み方の文をいくつも含むため言語ごとに描く
 （``kink_point_angles``・``kink_heading``・``kink_real_fiber``・``polyline_steps``・
-``polyline_angles``・``tophat_profile``・``tophat_top_view``・``tophat_tilt``。
+``polyline_angles``・``trendfill_fill``・``spline1d_fill``・``tophat_profile``・
+``tophat_top_view``・``tophat_tilt``。
 日本語版は ``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
@@ -2187,6 +2189,33 @@ def _band(xx, centre, half, edge, height):
 _TOPHAT_BG_COLOUR = "#1f5fbf"
 _TOPHAT_RAW_COLOUR = "#d95f02"
 
+# Height images of the background figures are drawn in afmhot, as AFM images
+# usually are. Anything drawn over them is a cool colour, never warm or white,
+# so it stays visible on every part of the scale: cyan for a mask or the disk,
+# green for the row or column a cross-section is taken along. A figure that
+# uses a row and a column draws no mask, and gives the column the cyan.
+# 背景補正の図の高さ画像は、AFM 像で一般的な afmhot で描く。その上に重ねるものは
+# 寒色にし、暖色や白は使わない。どの明るさの上でも見えるようにするためである。
+# マスクや円盤は水色、断面を取る行や列は緑にする。緑は、白地の断面図でも同じ色で
+# 使えるよう濃いめにする。行と列の両方を使う図はマスクを描かず、列を水色にする。
+_HEIGHT_CMAP = "afmhot"
+_MASK_COLOUR = "#00c8ff"
+_SECTION_COLOUR = "#1fa84f"
+_COLUMN_COLOUR = _MASK_COLOUR
+
+
+def _section_style(colour=_SECTION_COLOUR):
+    """
+    Line style of the row or column a cross-section is taken along.
+    断面を取る行や列の線の書式。
+
+    A dark edge keeps the line visible over the bright end of afmhot.
+    暗い縁取りで、afmhot の明るい部分の上でも線が見えるようにする。
+    """
+    import matplotlib.patheffects as pe
+    return dict(color=colour, lw=2.0,
+                path_effects=[pe.withStroke(linewidth=4.0, foreground="black")])
+
 _TOPHAT_TEXT = {
     "en": dict(
         a="a  The disk (diameter %d px) pushed up from below, as far as it fits",
@@ -2250,6 +2279,369 @@ _TOPHAT_TEXT = {
         edge_bar="中心が縁にある円盤：\n外側の半分は画像の外",
         gap="すき間 ＝ 帯"),
 }
+
+_FILL_COLOUR = "#d95f02"
+_TREND_COLOUR = "#7b3294"
+
+_FILL_TEXT = {
+    "en": dict(
+        c_title="trendfill: the background under the fibers, along the dashed row",
+        c_a="a  Original height;\nbetween the cyan lines: the fiber mask (holes)",
+        c_a2="b  Trend: a smooth quadratic\nsurface fitted to the background",
+        c_a3="c  Original − trend\n(cyan lines: the same mask as in a)",
+        c_b="d  Along the dashed row: the original height and the trend",
+        c_c="e  Trend removed: each hole filled with the nearest background value, "
+            "then smoothed along X",
+        c_d="f  Trend restored: the background",
+        c_e="g  Original − background",
+        trend_note=("trend = the gentle tilt and bow of the whole image,\n"
+                    "fitted as a quadratic surface to the background pixels only"),
+        original="original height", trend="trend",
+        samples="background pixels", nearest="filled from the nearest background pixel",
+        smoothed="smoothed along X", background="background", hole="hole",
+        halves="left half: the left edge's value\nright half: the right edge's value",
+        height="height (nm)", xlabel="position along the row (px)",
+        d_title="spline1d and trendfill fill the same holes differently",
+        d_a="a  Height image, tilt removed for display;\neach scan line has its own offset",
+        d_b="b  trendfill: original − background",
+        d_c="c  spline1d: original − background",
+        d_d="d  Along the green dashed row, trend removed: how each method fills the holes",
+        d_e="e  Down the cyan column, under the aggregate: each method's background "
+            "(trend removed), scan line by scan line",
+        tf_fill="trendfill: nearest background pixel",
+        sp_fill="spline1d: spline of this line",
+        end_window="the %d background values\naveraged for the end",
+        truth="true background in this column (known: the image is synthetic)",
+        tf_bg="trendfill", sp_bg="spline1d",
+        other_line="values of edge pixels\nof other lines",
+        row="scan line (row) number", level="background − trend (nm)"),
+    "ja": dict(
+        c_title="trendfill：繊維の下の背景を、破線の行で見る",
+        c_a="a  元の高さ。\n水色の線の間が繊維のマスク（穴）",
+        c_a2="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
+        c_a3="c  元の高さ − トレンド\n（水色の線は a と同じマスク）",
+        c_b="d  破線の行に沿って：元の高さとトレンド",
+        c_c="e  トレンドを引いた後：穴をいちばん近い背景の値で埋め、X 方向になめらかにする",
+        c_d="f  トレンドを戻したものが背景",
+        c_e="g  元の高さ − 背景",
+        trend_note=("トレンド ＝ 画像全体のゆるやかな傾きやたわみ。\n"
+                    "背景の画素だけに 2 次曲面を当てはめて求める"),
+        original="元の高さ", trend="トレンド",
+        samples="背景の画素", nearest="いちばん近い背景の画素の値で埋めたもの",
+        smoothed="X 方向になめらかにしたもの", background="背景", hole="穴",
+        halves="左半分：左の縁の値\n右半分：右の縁の値",
+        height="高さ（nm）", xlabel="行に沿った位置（画素）",
+        d_title="spline1d と trendfill は同じ穴を違う方法で埋める",
+        d_a="a  高さ画像（表示のため傾きを除く）。\n走査ラインごとに高さがずれている",
+        d_b="b  trendfill：元の高さ − 背景",
+        d_c="c  spline1d：元の高さ − 背景",
+        d_d="d  緑の破線の行に沿って（トレンドを引いた後）：各方式の穴の埋め方",
+        d_e="e  水色の線の列（凝集体の下）で、各方式が作った背景（トレンドを引いた値）を走査ラインごとに並べる",
+        tf_fill="trendfill：いちばん近い背景の画素",
+        sp_fill="spline1d：このラインのスプライン",
+        end_window="端の高さに平均する\n背景の値 %d 個",
+        truth="この列の正しい背景（作った画像なので分かる）",
+        tf_bg="trendfill", sp_bg="spline1d",
+        other_line="別のラインの\n縁の画素の値",
+        row="走査ライン（行）の番号", level="背景 − トレンド（nm）"),
+}
+
+
+def _masked_background(height, mask, method):
+    """
+    Run the real `BGCalibrator` with a given fiber mask.
+    与えた繊維マスクで、実際の `BGCalibrator` を実行する。
+
+    Notes
+    -----
+    `BGCalibrator.calibrate_with_mask` replaces the detected mask with the
+    given one and runs the rest of the method unchanged, so the figures of the
+    filling step do not depend on what the mask detection picks up in the
+    synthetic noise.
+    `BGCalibrator.calibrate_with_mask` は検出したマスクを与えたマスクに置き換え、
+    方式の残りをそのまま実行する。そのため穴埋めの図は、合成ノイズの中でマスク検出が
+    何を拾うかに左右されない。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    calibrator = build_stages(ProcParams(bg_method=method)).bg_calibrator
+    image = ProcessedImage(original_AFM=height, name=method)
+    calibrator.calibrate_with_mask(image, mask)
+    return calibrator, image.calibrated_image
+
+
+def _nearest_fill(calibrator, crop, mask):
+    """
+    Repeat the nearest-background fill of `BGCalibrator._bg_generate`.
+    `BGCalibrator._bg_generate` の最近傍の背景による穴埋めを繰り返す。
+
+    Returns the trend, the filled detrended image and the row each pixel took
+    its value from, and checks that they give the background the calibrator
+    stored, so the figure shows the code's own intermediate values.
+    トレンド、埋めたトレンド除去後の画像、各画素が値を取った行を返す。それらが
+    calibrator の保存した背景を与えることを確かめるので、図はコード自身の途中の値を
+    示す。
+    """
+    from scipy import signal
+    from scipy.ndimage import distance_transform_edt
+    trend = calibrator._fit_trend_surface(crop, ~mask)
+    detrended = crop - trend
+    nearest = distance_transform_edt(mask, return_distances=False, return_indices=True)
+    filled = detrended[tuple(nearest)]
+    background = signal.savgol_filter(filled, calibrator.savgol_window,
+                                      calibrator.savgol_polyorder) + trend
+    if not np.array_equal(background, calibrator.bg_sm):
+        raise RuntimeError("figure no longer matches BGCalibrator._bg_generate")
+    return trend, filled, nearest[0]
+
+
+def _runs(flags):
+    """
+    Return the ``(start, stop)`` index pairs of the True runs of a 1D array.
+    1 次元配列の True が続く区間の ``(開始, 終了)`` の組を返す。
+    """
+    edges = np.flatnonzero(np.diff(np.r_[0, flags.astype(int), 0]))
+    return list(zip(edges[0::2], edges[1::2]))
+
+
+def _draw_trendfill_fill(path, lang):
+    """
+    Draw how `trendfill` fills the fiber holes and builds the background.
+    `trendfill` が繊維の穴を埋めて背景を作る様子を描く。
+
+    Notes
+    -----
+    The fibers run exactly along Y, so the nearest background pixel of a hole
+    pixel lies on its own row and each half of a hole takes the value of the
+    edge beside it; the figure checks this on the row it draws.
+    繊維は Y 方向にまっすぐなので、穴の画素にいちばん近い背景の画素は同じ行にあり、
+    穴の左右の半分はそれぞれ隣の縁の値になる。図は描く行でこれを確かめる。
+    """
+    from scipy import signal
+    text = _FILL_TEXT[lang]
+    rng = np.random.default_rng(0)
+    shape = (160, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    substrate = 0.03 * cc + 0.02 * rr + 1.5 * ((cc - 150.0) / 150.0) ** 2
+    fibers = (2.0 * np.exp(-(cc - 100.0) ** 2 / (2 * 3.0 ** 2))
+              + 2.0 * np.exp(-(cc - 205.0) ** 2 / (2 * 4.5 ** 2)))
+    height = substrate + fibers + rng.normal(0.0, 0.05, shape)
+    mask = (fibers > 0.02)[1:, 1:]
+    calibrator, calibrated = _masked_background(height, mask, "trendfill")
+    crop = height[1:, 1:]
+    trend, filled, _ = _nearest_fill(calibrator, crop, mask)
+    row = shape[0] // 2
+    x = np.arange(crop.shape[1])
+    holes = _runs(mask[row])
+    detrended = crop[row] - trend[row]
+    for start, stop in holes:
+        values = filled[row, start:stop]
+        left, right = detrended[start - 1], detrended[stop]
+        if not np.all((values == left) | (values == right)):
+            raise RuntimeError("the trendfill figure no longer matches its labels")
+    smoothed = signal.savgol_filter(filled, calibrator.savgol_window,
+                                    calibrator.savgol_polyorder)[row]
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(13.0, 17.5))
+        grid = fig.add_gridspec(5, 1, height_ratios=(0.9, 1.0, 1.0, 1.0, 0.8))
+        # The original and the trend share one grey scale, so the trend is seen
+        # to be the shading of the original without the fibers.
+        # 元の高さとトレンドは同じ灰色の目盛りで描き、トレンドが繊維を除いた元の
+        # 高さの濃淡であることが見えるようにする。
+        top = grid[0].subgridspec(1, 3, wspace=0.08)
+        shading = dict(cmap=_HEIGHT_CMAP, vmin=float(crop.min()), vmax=float(crop.max()))
+        for col, (image_, title, kind) in enumerate((
+                (crop, "c_a", shading), (trend, "c_a2", shading),
+                (crop - trend, "c_a3", dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)))):
+            ax = fig.add_subplot(top[col])
+            ax.imshow(image_, **kind)
+            if col != 1:
+                ax.contour(mask, levels=[0.5], colors=_MASK_COLOUR, linewidths=1.6)
+            ax.axhline(row, ls="--", **_section_style())
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(text[title], fontsize=12, loc="left")
+        axes = [fig.add_subplot(grid[i]) for i in range(1, 5)]
+        for ax in axes[1:]:
+            ax.sharex(axes[0])
+        # The holes are shaded in the cyan of the mask lines above, so one
+        # colour means the mask throughout the figure.
+        # 穴は上の画像のマスクの線と同じ水色で塗り、図全体で 1 つの色が
+        # マスクを指すようにする。
+        for ax in axes:
+            for start, stop in holes:
+                ax.axvspan(start - 0.5, stop - 0.5, color=_MASK_COLOUR, alpha=0.15, lw=0)
+        ax = axes[0]
+        ax.plot(x, crop[row], color="black", lw=1.5, label=text["original"])
+        ax.plot(x, trend[row], color=_TREND_COLOUR, lw=2.2, ls="--", label=text["trend"])
+        ax.set_title(text["c_b"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper left")
+        ax.text(0.5, 0.95, text["trend_note"], transform=ax.transAxes, fontsize=11,
+                color=_TREND_COLOUR, ha="center", va="top", multialignment="left",
+                bbox=dict(boxstyle="round", fc="white", ec=_TREND_COLOUR))
+        ax = axes[1]
+        ax.plot(x, np.where(mask[row], np.nan, detrended), color="0.55", lw=1.2,
+                label=text["samples"])
+        ax.plot(x, np.where(mask[row], filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
+                label=text["nearest"])
+        ax.plot(x, smoothed, color=_TOPHAT_BG_COLOUR, lw=2.2, label=text["smoothed"])
+        start, stop = holes[0]
+        ax.annotate(text["halves"], xy=((start + stop) / 2.0, filled[row, start] + 0.02),
+                    xytext=(start - 60, 0.45), fontsize=11, color=_FILL_COLOUR,
+                    arrowprops=dict(arrowstyle="-|>", color=_FILL_COLOUR, lw=1.8))
+        ax.set_ylim(-0.4, 0.7)
+        ax.set_title(text["c_c"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper right")
+        ax = axes[2]
+        ax.plot(x, crop[row], color="black", lw=1.5, label=text["original"])
+        ax.plot(x, calibrator.bg_sm[row], color=_TOPHAT_BG_COLOUR, lw=2.5,
+                label=text["background"])
+        ax.set_title(text["c_d"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper left")
+        ax = axes[3]
+        ax.plot(x, calibrated[row], color="black", lw=1.5)
+        ax.axhline(0.0, color="0.6", lw=1.0)
+        ax.set_title(text["c_e"], fontsize=13, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        for ax in axes:
+            ax.set_ylabel(text["height"], fontsize=12)
+            ax.set_xlim(0, x[-1])
+        for start, stop in holes:
+            axes[0].text((start + stop) / 2.0, axes[0].get_ylim()[0], text["hole"],
+                         color="#0086b3", fontsize=11, ha="center", va="bottom")
+        fig.suptitle(text["c_title"], fontsize=14)
+        fig.tight_layout(rect=(0, 0, 1, 0.98))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_spline1d_fill(path, lang):
+    """
+    Draw how `spline1d` and `trendfill` fill the same holes.
+    `spline1d` と `trendfill` が同じ穴をどう埋めるかを描く。
+
+    Notes
+    -----
+    The image has a constant height offset per scan line and an object that
+    runs off the left end of every line. Both methods are given the same mask,
+    so they share the trend and differ only in the filling. `trendfill`
+    copies the edge pixel of the end run along the line; `spline1d` holds the
+    mean of the line's nearest ``savgol_window`` background values.
+    画像には走査ラインごとに一定の高さのずれがあり、どのラインでも左端まで続く物体が
+    ある。両方式に同じマスクを与えるので、トレンドは共通で、違いは穴埋めだけである。
+    `trendfill` は端の区間に縁の画素を写し、`spline1d` はそのラインの端に近い
+    ``savgol_window`` 個の背景の値の平均を置く。
+    """
+    text = _FILL_TEXT[lang]
+    rng = np.random.default_rng(2)
+    shape = (160, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    offsets = rng.normal(0.0, 0.1, shape[0])[:, None]
+    aggregate = 2.0 / (1.0 + np.exp((cc - (15.0 + 0.2 * rr)) / 1.5))
+    fiber = 2.0 * np.exp(-(cc - 170.0) ** 2 / (2 * 4.0 ** 2))
+    objects = np.maximum(aggregate, fiber)
+    height = 0.03 * cc + 0.02 * rr + offsets + objects + rng.normal(0.0, 0.05, shape)
+    mask = (objects > 0.02)[1:, 1:]
+    crop = height[1:, 1:]
+    tf, tf_image = _masked_background(height, mask, "trendfill")
+    sp, sp_image = _masked_background(height, mask, "spline1d")
+    trend, tf_filled, source_row = _nearest_fill(tf, crop, mask)
+    if not np.array_equal(trend, sp._fit_trend_surface(crop, ~mask)):
+        raise RuntimeError("the two methods no longer share the trend")
+    sp_filled = sp.bg_spline1d - trend
+    detrended = np.where(mask, np.nan, crop - trend)
+    row = 70
+    column = 10
+    window = sp.savgol_window
+    first = int(np.flatnonzero(~mask[row])[0])
+    end_level = np.mean(detrended[row, first:first + window])
+    # The image is synthetic, so the true background under the aggregate is
+    # known: the tilt plus the line's offset, without the noise.
+    # 作った画像なので、凝集体の下の正しい背景が分かる。傾きとそのラインのずれの和で、
+    # ノイズを含まない。
+    truth = (0.03 * cc + 0.02 * rr + offsets)[1:, 1:][:, column] - trend[:, column]
+    tf_error = np.std(tf.bg_sm[:, column] - trend[:, column] - truth)
+    sp_error = np.std(sp.bg_sm[:, column] - trend[:, column] - truth)
+    # The labels say spline1d holds the mean of the line's nearest values at
+    # the end and follows each line's level there, while trendfill copies
+    # pixels of other lines into the end run and does not.
+    # 図の文は、spline1d が端にそのラインの端に近い値の平均を置き、そこで各ラインの
+    # 水準に従うこと、trendfill は端の区間に別のラインの画素を写し、そうならない
+    # ことを述べる。
+    if not (np.allclose(sp_filled[row, :first], end_level)
+            and mask[:, column].all()
+            and sp_error < 0.5 * tf_error
+            and np.any(source_row[row, :first] != row)):
+        raise RuntimeError("the spline1d figure no longer matches its labels")
+
+    x = np.arange(crop.shape[1])
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(16.0, 13.0))
+        grid = fig.add_gridspec(3, 3, height_ratios=(1.0, 1.0, 0.9))
+        for col, (image_, title) in enumerate(((height - 0.03 * cc - 0.02 * rr, "d_a"),
+                                               (tf_image, "d_b"), (sp_image, "d_c"))):
+            ax = fig.add_subplot(grid[0, col])
+            ax.imshow(image_, cmap=_HEIGHT_CMAP, vmin=-0.5, vmax=3.5)
+            # Panel a is the uncropped height; b and c lack its first row and
+            # column, as every corrected image does.
+            # パネル a は切り落とす前の高さ。b と c は、補正後の画像と同じく最初の行と
+            # 列が無い。
+            shift = 1 if col == 0 else 0
+            # No dark edge here: on these thin lines it hides the colour that
+            # names the row and the column.
+            # ここでは暗い縁を付けない。細い線では、行と列を見分ける色が隠れるため。
+            ax.axhline(row + shift, ls="--", color=_SECTION_COLOUR, lw=2.0)
+            ax.axvline(column + shift, color=_COLUMN_COLOUR, lw=2.0)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(text[title], fontsize=12, loc="left")
+        ax = fig.add_subplot(grid[1, :])
+        for start, stop in _runs(mask[row]):
+            ax.axvspan(start - 0.5, stop - 0.5, color=_FILL_COLOUR, alpha=0.12, lw=0)
+        # The row's own pixels take the colour of its dashed line in the images.
+        # この行の画素は、画像の上の破線と同じ色で描く。
+        ax.plot(x, detrended[row], color=_SECTION_COLOUR, lw=1.3, label=text["samples"])
+        ax.plot(x, np.where(mask[row], tf_filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
+                label=text["tf_fill"])
+        ax.plot(x, np.where(mask[row], sp_filled[row], np.nan), color=_TOPHAT_BG_COLOUR,
+                lw=3.0, label=text["sp_fill"])
+        ax.plot([first, first + window - 1], [end_level - 0.25] * 2, color=_TOPHAT_BG_COLOUR,
+                lw=2.0, marker="|", ms=12)
+        ax.text(first + window / 2.0, end_level - 0.3, text["end_window"] % window,
+                color=_TOPHAT_BG_COLOUR, fontsize=11, ha="center", va="top")
+        ax.annotate(text["other_line"], xy=(first / 2.0, tf_filled[row, first // 2]),
+                    xytext=(first + window + 25, 0.35), fontsize=11, color=_FILL_COLOUR,
+                    arrowprops=dict(arrowstyle="-|>", color=_FILL_COLOUR, lw=1.8))
+        ax.set_xlim(0, x[-1])
+        ax.set_ylim(-0.75, 0.55)
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["level"], fontsize=12)
+        ax.set_title(text["d_d"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper right")
+        ax = fig.add_subplot(grid[2, :])
+        rows = np.arange(crop.shape[0])
+        # The true background is dots in the colour of the column's dashed line,
+        # and the methods are lines, so a method that finds it is seen as a line
+        # through the dots.
+        # 正しい背景は列の破線と同じ色の点、方式は線で描き、正しい背景を求められた方式は
+        # 点を通る線として見える。
+        ax.plot(rows, tf.bg_sm[:, column] - trend[:, column], color=_FILL_COLOUR, lw=2.0,
+                label=text["tf_bg"])
+        ax.plot(rows, sp.bg_sm[:, column] - trend[:, column], color=_TOPHAT_BG_COLOUR, lw=2.0,
+                label=text["sp_bg"])
+        ax.plot(rows, truth, "o", color=_COLUMN_COLOUR, ms=6,
+                label=text["truth"], zorder=5)
+        ax.set_xlim(0, rows[-1])
+        ax.set_ylim(-0.35, 0.45)
+        ax.set_xlabel(text["row"], fontsize=12)
+        ax.set_ylabel(text["level"], fontsize=12)
+        ax.set_title(text["d_e"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper right", ncol=3)
+        fig.suptitle(text["d_title"], fontsize=14)
+        fig.tight_layout(rect=(0, 0, 1, 0.98))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
 
 
 def _draw_tophat_profile(path, lang):
@@ -2384,13 +2776,13 @@ def _draw_tophat_top_view(path, lang):
         fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.8))
         for ax, image, title in zip(axes, (height, opening, residual),
                                     ("top_a", "top_b", "top_c")):
-            ax.imshow(image, cmap="gray", vmin=-0.3, vmax=3.3)
+            ax.imshow(image, cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=3.3)
             ax.set_title(text[title], fontsize=13, loc="left")
             ax.set_xticks([])
             ax.set_yticks([])
         ax = axes[0]
         for (cx, cy), key, side in circles:
-            ax.add_patch(Circle((cx, cy), size / 2.0, fill=False, ec="#00c8ff", lw=2.5))
+            ax.add_patch(Circle((cx, cy), size / 2.0, fill=False, ec=_MASK_COLOUR, lw=2.5))
             dx = {"right": size / 2.0 + 3, "left": -(size / 2.0 + 3), "center": 0}[side]
             dy = size / 2.0 + 3 if side == "center" else 0
             ax.text(cx + dx, cy + dy, text[key], color="black", fontsize=12,
@@ -2493,9 +2885,8 @@ def _draw_tophat_tilt(path, lang):
         grid = fig.add_gridspec(3, 2, height_ratios=(1.0, 1.0, 0.8))
         for col, (image_, title) in enumerate(((as_is, "tilt_a"), (code, "tilt_b"))):
             ax = fig.add_subplot(grid[0, col])
-            ax.imshow(image_, cmap="gray", vmin=-0.3, vmax=2.3)
-            ax.axhline(row, color=(_TOPHAT_RAW_COLOUR, _TOPHAT_BG_COLOUR)[col], ls="--",
-                       lw=2.0)
+            ax.imshow(image_, cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)
+            ax.axhline(row, ls="--", **_section_style())
             ax.set_title(text[title], fontsize=13, loc="left")
             ax.text(shape[1] - 4, 8, text["uphill"], color="black", fontsize=12, ha="right",
                     va="top", path_effects=outline)
@@ -2503,9 +2894,8 @@ def _draw_tophat_tilt(path, lang):
             ax.set_yticks([])
         fig.axes[0].annotate(text["band"], xy=(end - radius / 2.0, row + 30),
                              xytext=(end - size * 1.6, row + 55), fontsize=13,
-                             color=_TOPHAT_RAW_COLOUR, fontweight="bold", path_effects=outline,
-                             arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR,
-                                             lw=2.2))
+                             color="black", fontweight="bold", path_effects=outline,
+                             arrowprops=dict(arrowstyle="-|>", color=_MASK_COLOUR, lw=2.4))
 
         # c: around the first fiber.
         # c: 1 本目の繊維のまわり。
@@ -2634,9 +3024,13 @@ def main() -> None:
         _draw_polyline_steps(os.path.join(OUT_DIR, "polyline_steps%s.png" % suffix), lang)
         _draw_polyline_angles(os.path.join(OUT_DIR, "polyline_angles%s.png" % suffix), lang)
 
-    # The opening of the tophat background, on synthetic heights.
-    # tophat の背景のオープニングを、合成の高さで示す。
+    # How trendfill and spline1d fill the fiber holes, and the opening of the
+    # tophat background, on synthetic heights.
+    # trendfill と spline1d の穴の埋め方と、tophat の背景のオープニングを、合成の
+    # 高さで示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_trendfill_fill(os.path.join(OUT_DIR, "trendfill_fill%s.png" % suffix), lang)
+        _draw_spline1d_fill(os.path.join(OUT_DIR, "spline1d_fill%s.png" % suffix), lang)
         _draw_tophat_profile(os.path.join(OUT_DIR, "tophat_profile%s.png" % suffix), lang)
         _draw_tophat_top_view(os.path.join(OUT_DIR, "tophat_top_view%s.png" % suffix), lang)
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
