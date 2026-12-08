@@ -2281,19 +2281,22 @@ _TOPHAT_TEXT = {
 }
 
 _FILL_COLOUR = "#d95f02"
-_TREND_COLOUR = "#7b3294"
 
 _FILL_TEXT = {
     "en": dict(
-        c_title="trendfill: the background under the fibers, along the dashed row",
-        c_a="a  Original height;\nbetween the cyan lines: the fiber mask (holes)",
-        c_a2="b  Trend: a smooth quadratic\nsurface fitted to the background",
-        c_a3="c  Original − trend\n(cyan lines: the same mask as in a)",
-        c_b="d  Along the dashed row: the original height and the trend",
-        c_c="e  Trend removed: each hole filled with the nearest background value, "
-            "then smoothed along X",
-        c_d="f  Trend restored: the background",
-        c_e="g  Original − background",
+        c_title="trendfill: each step as an image (left) and along its dashed row (right)",
+        c_a="a  Original height; between the cyan\nlines: the fiber mask (holes)",
+        c_b="b  Trend: a smooth quadratic\nsurface fitted to the background",
+        c_c="c  Original − trend",
+        c_d="d  Background: the smoothed fill\nwith the trend added back",
+        c_e="e  Original − background",
+        c_a_plot="Along the dashed row",
+        c_b_plot="Along the dashed row (grey: the original height of a)",
+        c_c_plot="Along the dashed row: each hole filled with the nearest background "
+                 "value, then smoothed along X",
+        c_d_plot="Along the dashed row (grey: the original height of a)",
+        c_e_plot="Along the dashed row",
+        original_a="original height of a",
         trend_note=("trend = the gentle tilt and bow of the whole image,\n"
                     "fitted as a quadratic surface to the background pixels only"),
         original="original height", trend="trend",
@@ -2316,14 +2319,18 @@ _FILL_TEXT = {
         other_line="values of edge pixels\nof other lines",
         row="scan line (row) number", level="background − trend (nm)"),
     "ja": dict(
-        c_title="trendfill：繊維の下の背景を、破線の行で見る",
+        c_title="trendfill：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
         c_a="a  元の高さ。\n水色の線の間が繊維のマスク（穴）",
-        c_a2="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
-        c_a3="c  元の高さ − トレンド\n（水色の線は a と同じマスク）",
-        c_b="d  破線の行に沿って：元の高さとトレンド",
-        c_c="e  トレンドを引いた後：穴をいちばん近い背景の値で埋め、X 方向になめらかにする",
-        c_d="f  トレンドを戻したものが背景",
-        c_e="g  元の高さ − 背景",
+        c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
+        c_c="c  元の高さ − トレンド",
+        c_d="d  背景：なめらかにしたものに\nトレンドを戻したもの",
+        c_e="e  元の高さ − 背景",
+        c_a_plot="破線の行に沿って",
+        c_b_plot="破線の行に沿って（灰色は a の元の高さ）",
+        c_c_plot="破線の行に沿って：穴をいちばん近い背景の値で埋め、X 方向になめらかにする",
+        c_d_plot="破線の行に沿って（灰色は a の元の高さ）",
+        c_e_plot="破線の行に沿って",
+        original_a="a の元の高さ",
         trend_note=("トレンド ＝ 画像全体のゆるやかな傾きやたわみ。\n"
                     "背景の画素だけに 2 次曲面を当てはめて求める"),
         original="元の高さ", trend="トレンド",
@@ -2443,45 +2450,58 @@ def _draw_trendfill_fill(path, lang):
                                     calibrator.savgol_polyorder)[row]
 
     with plt.rc_context(_font_context(lang)):
-        fig = plt.figure(figsize=(13.0, 17.5))
-        grid = fig.add_gridspec(5, 1, height_ratios=(0.9, 1.0, 1.0, 1.0, 0.8))
-        # The original and the trend share one grey scale, so the trend is seen
-        # to be the shading of the original without the fibers.
-        # 元の高さとトレンドは同じ灰色の目盛りで描き、トレンドが繊維を除いた元の
-        # 高さの濃淡であることが見えるようにする。
-        top = grid[0].subgridspec(1, 3, wspace=0.08)
+        fig = plt.figure(figsize=(16.0, 18.0))
+        grid = fig.add_gridspec(5, 2, width_ratios=(1.0, 2.4), wspace=0.12, hspace=0.45,
+                                left=0.03, right=0.99, top=0.94, bottom=0.04)
+        # One row per step: the image on the left, and on the right that image
+        # read along its dashed row, in the green of the row. Grey is the
+        # original height of a, drawn for comparison; orange and blue are what
+        # the code computes in step c. The original, the trend and the
+        # background share one colour scale, so the trend is seen to be the
+        # shading of the original without the fibers.
+        # 1 行が 1 工程で、左が画像、右がその画像を破線の行に沿って読んだもので、行と
+        # 同じ緑で描く。灰色は比べるために重ねた a の元の高さ、オレンジと青は工程 c で
+        # コードが計算するもの。元の高さ・トレンド・背景は同じ色の目盛りで描き、
+        # トレンドが繊維を除いた元の高さの濃淡であることが見えるようにする。
         shading = dict(cmap=_HEIGHT_CMAP, vmin=float(crop.min()), vmax=float(crop.max()))
-        for col, (image_, title, kind) in enumerate((
-                (crop, "c_a", shading), (trend, "c_a2", shading),
-                (crop - trend, "c_a3", dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)))):
-            ax = fig.add_subplot(top[col])
-            ax.imshow(image_, **kind)
-            if col != 1:
-                ax.contour(mask, levels=[0.5], colors=_MASK_COLOUR, linewidths=1.6)
-            ax.axhline(row, ls="--", **_section_style())
+        residual = dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)
+        steps = (
+            (crop, shading, "c_a"), (trend, shading, "c_b"),
+            (crop - trend, residual, "c_c"), (calibrator.bg_sm, shading, "c_d"),
+            (calibrated, residual, "c_e"),
+        )
+        plots = []
+        for i, (image_, kind, key) in enumerate(steps):
+            ax = fig.add_subplot(grid[i, 0])
+            ax.imshow(image_, aspect="auto", **kind)
+            ax.contour(mask, levels=[0.5], colors=_MASK_COLOUR, linewidths=1.6)
+            ax.axhline(row, ls="--", color=_SECTION_COLOUR, lw=2.0)
             ax.set_xticks([])
             ax.set_yticks([])
-            ax.set_title(text[title], fontsize=12, loc="left")
-        axes = [fig.add_subplot(grid[i]) for i in range(1, 5)]
-        for ax in axes[1:]:
-            ax.sharex(axes[0])
-        # The holes are shaded in the cyan of the mask lines above, so one
-        # colour means the mask throughout the figure.
-        # 穴は上の画像のマスクの線と同じ水色で塗り、図全体で 1 つの色が
-        # マスクを指すようにする。
-        for ax in axes:
+            ax.set_title(text[key], fontsize=12, loc="left")
+            ax = fig.add_subplot(grid[i, 1], sharex=plots[0] if plots else None)
             for start, stop in holes:
                 ax.axvspan(start - 0.5, stop - 0.5, color=_MASK_COLOUR, alpha=0.15, lw=0)
-        ax = axes[0]
-        ax.plot(x, crop[row], color="black", lw=1.5, label=text["original"])
-        ax.plot(x, trend[row], color=_TREND_COLOUR, lw=2.2, ls="--", label=text["trend"])
-        ax.set_title(text["c_b"], fontsize=13, loc="left")
+            ax.set_title(text[key + "_plot"], fontsize=12, loc="left")
+            ax.set_ylabel(text["height"], fontsize=12)
+            plots.append(ax)
+        ax = plots[0]
+        ax.plot(x, crop[row], color=_SECTION_COLOUR, lw=1.5, label=text["original"])
+        for start, stop in holes:
+            ax.text((start + stop) / 2.0, 3.0, text["hole"], color="#0086b3", fontsize=11,
+                    ha="center", va="bottom")
+        ax.set_ylim(2.8, 12.8)
+        ax.legend(fontsize=11, loc="upper left")
+        ax = plots[1]
+        ax.plot(x, crop[row], color="0.65", lw=1.2, label=text["original_a"])
+        ax.plot(x, trend[row], color=_SECTION_COLOUR, lw=2.2, label=text["trend"])
+        ax.set_ylim(2.8, 12.8)
         ax.legend(fontsize=11, loc="upper left")
         ax.text(0.5, 0.95, text["trend_note"], transform=ax.transAxes, fontsize=11,
-                color=_TREND_COLOUR, ha="center", va="top", multialignment="left",
-                bbox=dict(boxstyle="round", fc="white", ec=_TREND_COLOUR))
-        ax = axes[1]
-        ax.plot(x, np.where(mask[row], np.nan, detrended), color="0.55", lw=1.2,
+                ha="center", va="top", multialignment="left",
+                bbox=dict(boxstyle="round", fc="white", ec="0.5"))
+        ax = plots[2]
+        ax.plot(x, np.where(mask[row], np.nan, detrended), color=_SECTION_COLOUR, lw=1.2,
                 label=text["samples"])
         ax.plot(x, np.where(mask[row], filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
                 label=text["nearest"])
@@ -2491,27 +2511,19 @@ def _draw_trendfill_fill(path, lang):
                     xytext=(start - 60, 0.45), fontsize=11, color=_FILL_COLOUR,
                     arrowprops=dict(arrowstyle="-|>", color=_FILL_COLOUR, lw=1.8))
         ax.set_ylim(-0.4, 0.7)
-        ax.set_title(text["c_c"], fontsize=13, loc="left")
         ax.legend(fontsize=11, loc="upper right")
-        ax = axes[2]
-        ax.plot(x, crop[row], color="black", lw=1.5, label=text["original"])
-        ax.plot(x, calibrator.bg_sm[row], color=_TOPHAT_BG_COLOUR, lw=2.5,
+        ax = plots[3]
+        ax.plot(x, crop[row], color="0.65", lw=1.2, label=text["original_a"])
+        ax.plot(x, calibrator.bg_sm[row], color=_SECTION_COLOUR, lw=2.2,
                 label=text["background"])
-        ax.set_title(text["c_d"], fontsize=13, loc="left")
+        ax.set_ylim(2.8, 12.8)
         ax.legend(fontsize=11, loc="upper left")
-        ax = axes[3]
-        ax.plot(x, calibrated[row], color="black", lw=1.5)
+        ax = plots[4]
+        ax.plot(x, calibrated[row], color=_SECTION_COLOUR, lw=1.5)
         ax.axhline(0.0, color="0.6", lw=1.0)
-        ax.set_title(text["c_e"], fontsize=13, loc="left")
         ax.set_xlabel(text["xlabel"], fontsize=12)
-        for ax in axes:
-            ax.set_ylabel(text["height"], fontsize=12)
-            ax.set_xlim(0, x[-1])
-        for start, stop in holes:
-            axes[0].text((start + stop) / 2.0, axes[0].get_ylim()[0], text["hole"],
-                         color="#0086b3", fontsize=11, ha="center", va="bottom")
-        fig.suptitle(text["c_title"], fontsize=14)
-        fig.tight_layout(rect=(0, 0, 1, 0.98))
+        ax.set_xlim(0, x[-1])
+        fig.suptitle(text["c_title"], fontsize=14, y=0.985)
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 

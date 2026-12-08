@@ -653,17 +653,18 @@ from the original image.
 Figure 1<!--n:label-->: Step 3<!--n:label--> on a synthetic height image that is tilted and bowed, with two
 straight fibers along Y. The fiber mask is given rather than detected, so the
 figure does not depend on what the detection picks up in the synthetic noise;
-the fill, the smoothing and the subtraction are those of the code below.
-(a) The original height. The fiber mask (the holes) lies between the cyan
-lines, its left and right edges; its other edges are outside the image. (b) The
+the fill, the smoothing and the subtraction are those of the code below. Each
+row is one step: on the left its image, on the right that image read along the
+green dashed row, drawn in the same green; grey is the original height of a,
+drawn for comparison. The fiber mask (the holes) lies between the cyan lines,
+its left and right edges (its other edges are outside the image), and the holes
+are shaded in the same cyan in the graphs. (a) The original height. (b) The
 trend, the quadratic surface fitted to the background pixels only. (c) The
-original minus the trend, with the same mask. (d) The dashed row: the original
-height and the trend. The holes are shaded in the cyan of the mask in this
-panel and the ones below. (e) The same row with the trend removed. Each hole is filled from its
-nearest background pixel, so its left half takes the value at its left edge and
-its right half the value at its right edge; the filled row is then smoothed
-along X. (f) The trend added back is the background. (g) The original minus the
-background. (Drawn by `scripts/make_doc_figures.py` with
+original minus the trend. Each hole is filled from its nearest background
+pixel, so its left half takes the value at its left edge and its right half
+the value at its right edge; the filled image is then smoothed along X.
+(d) The smoothed fill with the trend added back is the background. (e) The
+original minus the background. (Drawn by `scripts/make_doc_figures.py` with
 `BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
 
 ```python
