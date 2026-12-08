@@ -2287,16 +2287,17 @@ _FILL_TEXT = {
         c_title="trendfill: each step as an image (left) and along its dashed row (right)",
         c_a="a  Original height; between the cyan\nlines: the fiber mask (holes)",
         c_b="b  Trend: a smooth quadratic\nsurface fitted to the background",
-        c_c="c  Original − trend",
-        c_d="d  Background: the smoothed fill\nwith the trend added back",
-        c_e="e  Original − background",
+        c_c="c  Original − trend, each hole filled\nwith the nearest background value",
+        c_d="d  c smoothed along X (Savitzky–Golay\nfilter, %d px window)",
+        c_e="e  Background: d with the\ntrend added back",
+        c_f="f  Original − background",
         c_a_plot="Along the dashed row",
         c_b_plot="Along the dashed row (grey: the original height of a)",
-        c_c_plot="Along the dashed row: each hole filled with the nearest background "
-                 "value, then smoothed along X",
-        c_d_plot="Along the dashed row (grey: the original height of a)",
-        c_e_plot="Along the dashed row",
-        original_a="original height of a",
+        c_c_plot="Along the dashed row: the background pixels and the filled holes",
+        c_d_plot="Along the dashed row (grey: c)",
+        c_e_plot="Along the dashed row (grey: the original height of a)",
+        c_f_plot="Along the dashed row",
+        original_a="original height of a", filled_c="c (holes filled)",
         trend_note=("trend = the gentle tilt and bow of the whole image,\n"
                     "fitted as a quadratic surface to the background pixels only"),
         original="original height", trend="trend",
@@ -2322,15 +2323,17 @@ _FILL_TEXT = {
         c_title="trendfill：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
         c_a="a  元の高さ。\n水色の線の間が繊維のマスク（穴）",
         c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
-        c_c="c  元の高さ − トレンド",
-        c_d="d  背景：なめらかにしたものに\nトレンドを戻したもの",
-        c_e="e  元の高さ − 背景",
+        c_c="c  元の高さ − トレンド。穴は\nいちばん近い背景の値で埋める",
+        c_d="d  c を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）",
+        c_e="e  背景：d にトレンドを\n戻したもの",
+        c_f="f  元の高さ − 背景",
         c_a_plot="破線の行に沿って",
         c_b_plot="破線の行に沿って（灰色は a の元の高さ）",
-        c_c_plot="破線の行に沿って：穴をいちばん近い背景の値で埋め、X 方向になめらかにする",
-        c_d_plot="破線の行に沿って（灰色は a の元の高さ）",
-        c_e_plot="破線の行に沿って",
-        original_a="a の元の高さ",
+        c_c_plot="破線の行に沿って：背景の画素と、埋めた穴",
+        c_d_plot="破線の行に沿って（灰色は c）",
+        c_e_plot="破線の行に沿って（灰色は a の元の高さ）",
+        c_f_plot="破線の行に沿って",
+        original_a="a の元の高さ", filled_c="c（穴を埋めたもの）",
         trend_note=("トレンド ＝ 画像全体のゆるやかな傾きやたわみ。\n"
                     "背景の画素だけに 2 次曲面を当てはめて求める"),
         original="元の高さ", trend="トレンド",
@@ -2446,29 +2449,35 @@ def _draw_trendfill_fill(path, lang):
         left, right = detrended[start - 1], detrended[stop]
         if not np.all((values == left) | (values == right)):
             raise RuntimeError("the trendfill figure no longer matches its labels")
-    smoothed = signal.savgol_filter(filled, calibrator.savgol_window,
-                                    calibrator.savgol_polyorder)[row]
+    smoothed_image = signal.savgol_filter(filled, calibrator.savgol_window,
+                                          calibrator.savgol_polyorder)
+    if not np.allclose(smoothed_image + trend, calibrator.bg_sm):
+        raise RuntimeError("the trendfill figure no longer matches its labels")
+    smoothed = smoothed_image[row]
 
     with plt.rc_context(_font_context(lang)):
-        fig = plt.figure(figsize=(16.0, 18.0))
-        grid = fig.add_gridspec(5, 2, width_ratios=(1.0, 2.4), wspace=0.12, hspace=0.45,
-                                left=0.03, right=0.99, top=0.94, bottom=0.04)
+        fig = plt.figure(figsize=(16.0, 21.5))
+        grid = fig.add_gridspec(6, 2, width_ratios=(1.0, 2.4), wspace=0.12, hspace=0.45,
+                                left=0.03, right=0.99, top=0.94, bottom=0.035)
         # One row per step: the image on the left, and on the right that image
         # read along its dashed row, in the green of the row. Grey is the
-        # original height of a, drawn for comparison; orange and blue are what
-        # the code computes in step c. The original, the trend and the
-        # background share one colour scale, so the trend is seen to be the
-        # shading of the original without the fibers.
+        # previous image drawn for comparison, and orange marks the filled
+        # holes. The original, the trend and the background share one colour
+        # scale, so the trend is seen to be the shading of the original
+        # without the fibers; c and d, a tenth of a nanometre high, get a
+        # narrow scale of their own.
         # 1 行が 1 工程で、左が画像、右がその画像を破線の行に沿って読んだもので、行と
-        # 同じ緑で描く。灰色は比べるために重ねた a の元の高さ、オレンジと青は工程 c で
-        # コードが計算するもの。元の高さ・トレンド・背景は同じ色の目盛りで描き、
-        # トレンドが繊維を除いた元の高さの濃淡であることが見えるようにする。
+        # 同じ緑で描く。灰色は比べるために重ねた前の画像、オレンジは埋めた穴である。
+        # 元の高さ・トレンド・背景は同じ色の目盛りで描き、トレンドが繊維を除いた
+        # 元の高さの濃淡であることが見えるようにする。高さが 0.1 nm 程度の c と d には
+        # 狭い目盛りを使う。
         shading = dict(cmap=_HEIGHT_CMAP, vmin=float(crop.min()), vmax=float(crop.max()))
         residual = dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)
+        flat = dict(cmap=_HEIGHT_CMAP, vmin=-0.2, vmax=0.5)
         steps = (
-            (crop, shading, "c_a"), (trend, shading, "c_b"),
-            (crop - trend, residual, "c_c"), (calibrator.bg_sm, shading, "c_d"),
-            (calibrated, residual, "c_e"),
+            (crop, shading, "c_a"), (trend, shading, "c_b"), (filled, flat, "c_c"),
+            (smoothed_image, flat, "c_d"), (calibrator.bg_sm, shading, "c_e"),
+            (calibrated, residual, "c_f"),
         )
         plots = []
         for i, (image_, kind, key) in enumerate(steps):
@@ -2478,7 +2487,8 @@ def _draw_trendfill_fill(path, lang):
             ax.axhline(row, ls="--", color=_SECTION_COLOUR, lw=2.0)
             ax.set_xticks([])
             ax.set_yticks([])
-            ax.set_title(text[key], fontsize=12, loc="left")
+            title = text[key] % calibrator.savgol_window if key == "c_d" else text[key]
+            ax.set_title(title, fontsize=12, loc="left")
             ax = fig.add_subplot(grid[i, 1], sharex=plots[0] if plots else None)
             for start, stop in holes:
                 ax.axvspan(start - 0.5, stop - 0.5, color=_MASK_COLOUR, alpha=0.15, lw=0)
@@ -2505,7 +2515,6 @@ def _draw_trendfill_fill(path, lang):
                 label=text["samples"])
         ax.plot(x, np.where(mask[row], filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
                 label=text["nearest"])
-        ax.plot(x, smoothed, color=_TOPHAT_BG_COLOUR, lw=2.2, label=text["smoothed"])
         start, stop = holes[0]
         ax.annotate(text["halves"], xy=((start + stop) / 2.0, filled[row, start] + 0.02),
                     xytext=(start - 60, 0.45), fontsize=11, color=_FILL_COLOUR,
@@ -2513,12 +2522,17 @@ def _draw_trendfill_fill(path, lang):
         ax.set_ylim(-0.4, 0.7)
         ax.legend(fontsize=11, loc="upper right")
         ax = plots[3]
+        ax.plot(x, filled[row], color="0.65", lw=1.2, label=text["filled_c"])
+        ax.plot(x, smoothed, color=_SECTION_COLOUR, lw=2.2, label=text["smoothed"])
+        ax.set_ylim(-0.4, 0.7)
+        ax.legend(fontsize=11, loc="upper right")
+        ax = plots[4]
         ax.plot(x, crop[row], color="0.65", lw=1.2, label=text["original_a"])
         ax.plot(x, calibrator.bg_sm[row], color=_SECTION_COLOUR, lw=2.2,
                 label=text["background"])
         ax.set_ylim(2.8, 12.8)
         ax.legend(fontsize=11, loc="upper left")
-        ax = plots[4]
+        ax = plots[5]
         ax.plot(x, calibrated[row], color=_SECTION_COLOUR, lw=1.5)
         ax.axhline(0.0, color="0.6", lw=1.0)
         ax.set_xlabel(text["xlabel"], fontsize=12)

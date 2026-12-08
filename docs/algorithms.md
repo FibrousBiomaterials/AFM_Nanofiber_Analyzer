@@ -655,16 +655,19 @@ straight fibers along Y. The fiber mask is given rather than detected, so the
 figure does not depend on what the detection picks up in the synthetic noise;
 the fill, the smoothing and the subtraction are those of the code below. Each
 row is one step: on the left its image, on the right that image read along the
-green dashed row, drawn in the same green; grey is the original height of a,
-drawn for comparison. The fiber mask (the holes) lies between the cyan lines,
-its left and right edges (its other edges are outside the image), and the holes
-are shaded in the same cyan in the graphs. (a) The original height. (b) The
-trend, the quadratic surface fitted to the background pixels only. (c) The
-original minus the trend. Each hole is filled from its nearest background
-pixel, so its left half takes the value at its left edge and its right half
-the value at its right edge; the filled image is then smoothed along X.
-(d) The smoothed fill with the trend added back is the background. (e) The
-original minus the background. (Drawn by `scripts/make_doc_figures.py` with
+green dashed row, drawn in the same green; grey is an earlier image, drawn for
+comparison. The fiber mask (the holes) lies between the cyan lines, its left
+and right edges (its other edges are outside the image), and the holes are
+shaded in the same cyan in the graphs. (a) The original height. (b) The trend,
+the quadratic surface fitted to the background pixels only. (c) The original
+minus the trend, with each hole filled from its nearest background pixel, so
+its left half takes the value at its left edge and its right half the value at
+its right edge. (d) c smoothed along each row with the Savitzky–Golay filter of
+§1.2, with its window of
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> px: the pixel noise and the steps in the holes are smoothed out.
+(e) d with the trend added back is the background. (f) The original minus the
+background. c and d are drawn on a narrower colour scale than the other images.
+(Drawn by `scripts/make_doc_figures.py` with
 `BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
 
 ```python
