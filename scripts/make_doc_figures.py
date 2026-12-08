@@ -17,13 +17,13 @@ about that fiber and fail to build when they no longer hold.
 The PNG files are written to ``docs/images/`` and are shared by
 ``docs/algorithms.md`` and ``docs/algorithms.ja.md``; their labels are fixed
 English, as for every plot in this project. The exceptions are the figures
-explaining the kink rules and the background methods, which carry several
-sentences of reading instructions and are drawn once in each language
-(``kink_point_angles``, ``kink_heading``, ``kink_real_fiber``,
-``polyline_steps``, ``polyline_angles``, ``trendfill_fill``,
-``spline1d_fill``, ``tophat_profile``, ``tophat_top_view`` and
-``tophat_tilt``, with ``.ja.png`` for Japanese); the
-Japanese ones need a Japanese font.
+explaining the kink rules, the background methods and the skeleton cleanup
+passes, which carry several sentences of reading instructions and are drawn
+once in each language (``kink_point_angles``, ``kink_heading``,
+``kink_real_fiber``, ``polyline_steps``, ``polyline_angles``,
+``trendfill_fill``, ``spline1d_fill``, ``tophat_profile``,
+``tophat_top_view``, ``tophat_tilt`` and the ``skeleton_*`` figures, with
+``.ja.png`` for Japanese); the Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
 
@@ -33,11 +33,11 @@ Japanese ones need a Japanese font.
 作れない。
 
 PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が共有する。図中の
-文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則と
-背景補正の方式を説明する図で、読み方の文をいくつも含むため言語ごとに描く
-（``kink_point_angles``・``kink_heading``・``kink_real_fiber``・``polyline_steps``・
-``polyline_angles``・``trendfill_fill``・``spline1d_fill``・``tophat_profile``・
-``tophat_top_view``・``tophat_tilt``。
+文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則、
+背景補正の方式、細線化の掃除の処理を説明する図で、読み方の文をいくつも含むため
+言語ごとに描く（``kink_point_angles``・``kink_heading``・``kink_real_fiber``・
+``polyline_steps``・``polyline_angles``・``trendfill_fill``・``spline1d_fill``・
+``tophat_profile``・``tophat_top_view``・``tophat_tilt``・``skeleton_*`` の図。
 日本語版は ``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
@@ -2992,6 +2992,898 @@ def _draw_tophat_tilt(path, lang):
         plt.close(fig)
 
 
+# Colours of the skeleton-cleanup figures (§3.3-§3.8). Each keeps one meaning
+# within a figure: blue a skeleton pixel, magenta a pixel the step removes,
+# cyan a region the skeleton encloses. The height images under them are grey,
+# so no overlay colour has to compete with a warm colour scale.
+# 細線化の掃除の図（§3.3〜§3.8）の色。1 つの図の中では 1 つの意味だけを持たせる。
+# 青はスケルトンの画素、マゼンタはその処理が取り除く画素、水色はスケルトンが
+# 囲む領域。下に敷く高さ画像は灰色なので、重ねる色が暖色の目盛りと競合しない。
+_SKEL_COLOUR = "#1f5fbf"
+_CUT_COLOUR = "#d81b60"
+_LOW_BP_COLOUR = "#e07b00"
+_HIGH_BP_COLOUR = "#1fa84f"
+_ENCLOSED_COLOUR = "#00c8ff"
+_RING_COLOUR = "#ffd400"
+_END_COLOUR = "#e07b00"
+_BRANCH_COLOUR = "#1fa84f"
+
+_SKELETON_TEXT = {
+    "en": dict(
+        br_title="Branch pruning decided by branch-point height (§3.3)",
+        br_a="a  Branch points split by height\n(bp_height = %g nm)",
+        br_b="b  From each endpoint inside a range,\nwalk at most %d steps",
+        br_c="c  Branches removed, then thinned again",
+        low_bp="low branch point\n%.1f nm < %g nm", high_bp="high branch point\n%.1f nm ≥ %g nm",
+        box="endpoints are searched for only\ninside this range (about %d px\naround the low branch point)",
+        reach_low="reaches the low\nbranch point\n→ removed",
+        dead_end="dead end before any\nbranch point → removed",
+        touch_high="touches the high\nbranch point\n→ kept",
+        crossing="crossing of\n2 fibers\n(heights\nadd up)",
+        legend_skel="skeleton", legend_cut="removed",
+        cn_title="Why the background is split with 4-connectivity (§3.4)",
+        cn_a="a  Up/down/left/right only (4-connected):\nthe inside is a separate region",
+        cn_b="b  Diagonals too (8-connected):\nthe inside joins the outside",
+        inside="inside", outside="outside", leak="touch at a corner:\ninside and\noutside join",
+        lp_title="Collapsing false loops (§3.4): the loop is filled only when its inside is "
+                 "not far below the ridge",
+        lp_a="A  A hole in the mask\ninside one fiber",
+        lp_b="B  Two thin fibers crossing twice;\nthe enclosed inside is low",
+        lp_c="C  Two fibers that touch twice\nwith a narrow gap between them",
+        lp_before="before", lp_after="after",
+        lp_ratio="inside median %.2f nm\nridge median %.2f nm\nratio %.2f %s %g\n→ %s",
+        lp_fill="filled, thinned again", lp_keep="left as it is",
+        lp_one="one line", lp_merged="the two fibers become one line\ndown the gap",
+        lp_unchanged="unchanged",
+        lp_legend="green: mask edge   blue: skeleton   cyan: enclosed region "
+                  "(%d px or less)   yellow: the ridge around it",
+        sp_title="Pruning short spurs (§3.5): decided by length only, heights are not used",
+        sp_a="a  Walk from each endpoint to a junction",
+        sp_b="b  After pruning",
+        sp_short="%d px to a junction\n→ removed",
+        sp_long="more than %d px\nwithout a junction\n→ kept",
+        sp_border="endpoint within %d px\nof the image edge\n→ not walked, kept",
+        sp_legend="grey: mask   blue: skeleton   magenta: removed   "
+                  "the frame is the image edge",
+        sm_title="Removing small components and rings (§3.7)",
+        sm_a="a  Before", sm_b="b  After",
+        sm_line="has endpoints,\n%d px → kept",
+        sm_small="%d px < min_area = %d\n→ removed",
+        sm_ring="no endpoint (closed ring)\n→ removed",
+        sm_tail="a ring with a tail\nhas an endpoint → kept",
+        sm_legend="blue: skeleton   orange: endpoint   magenta: removed",
+        pt_title="Finding endpoints and branch points (§3.8): 3×3 templates",
+        pt_end="Endpoint templates", pt_branch="Branch-point templates",
+        pt_rot="×4: also turned by 90°, 180° and 270°",
+        pt_key_1="skeleton pixel (1)", pt_key_0="background (0)", pt_key_2="either (2)",
+        pt_key_c="the pixel being classified (centre)",
+        pt_names=dict(endpoint1="continues straight down", endpoint2="continues diagonally",
+                      endpoint_single="isolated pixel", vh_ybranch="Y shape",
+                      diagonal_ybranch="Y shape, diagonal", vh_tbranch="T shape",
+                      diagonal_tbranch="T shape, diagonal", vh_xbranch="cross",
+                      diagonal_xbranch="cross, diagonal", square_branch="2×2 block"),
+        pt_example="Applied to a skeleton (imp_tools.endPoints and imp_tools.branchedPoints)",
+        pt_ep="endpoint", pt_bp="branch point"),
+    "ja": dict(
+        br_title="分岐点の高さで決める枝刈り（§3.3）",
+        br_a="a  分岐点を高さで分ける\n（bp_height = %g nm）",
+        br_b="b  範囲の中の端点から、\n最大 %d 歩たどる",
+        br_c="c  刈った枝を引き、細線化し直した結果",
+        low_bp="低い分岐点\n%.1f nm < %g nm", high_bp="高い分岐点\n%.1f nm ≥ %g nm",
+        box="端点はこの範囲の中だけで\n探す（低い分岐点の\nまわり約 %d 画素）",
+        reach_low="低い分岐点に\n着いた → 刈る",
+        dead_end="分岐点に着く前に\n行き止まり → 刈る",
+        touch_high="高い分岐点に触れた\n→ 残す",
+        crossing="2 本の繊維の交差\n（高さが足される）",
+        legend_skel="スケルトン", legend_cut="刈った画素",
+        cn_title="背景を上下左右だけでつなぐ理由（§3.4）",
+        cn_a="a  上下左右だけでつなぐ（4 連結）：\n内側は別のかたまりになる",
+        cn_b="b  斜めもつなぐ（8 連結）：\n内側が外側とつながってしまう",
+        inside="内側", outside="外側", leak="角で触れる所で\n内側と外側がつながる",
+        lp_title="偽物の輪をつぶす（§3.4）：内側が尾根より十分低くなければ塗りつぶす",
+        lp_a="A  1 本の繊維の中の\nマスクの穴",
+        lp_b="B  2 か所で交差する細い 2 本の繊維。\n囲まれた内側は低い",
+        lp_c="C  2 か所で触れる 2 本の繊維。\n間に細い隙間がある",
+        lp_before="前", lp_after="後",
+        lp_ratio="内側の中央値 %.2f nm\n尾根の中央値 %.2f nm\n比 %.2f %s %g\n→ %s",
+        lp_fill="塗りつぶして細線化し直す", lp_keep="そのまま残す",
+        lp_one="1 本の線に戻る", lp_merged="2 本の繊維が、隙間の中を通る\n1 本の線にまとめられる",
+        lp_unchanged="変わらない",
+        lp_legend="緑：マスクの縁　青：スケルトン　水色：囲まれた領域（%d 画素以下）　"
+                  "黄：そのまわりの尾根",
+        sp_title="短いとげを刈る（§3.5）：長さだけで決め、高さは使わない",
+        sp_a="a  端点から合流点までたどる",
+        sp_b="b  刈った後",
+        sp_short="%d 画素で合流点に着く\n→ 刈る",
+        sp_long="%d 画素を超えても\n合流点に着かない\n→ 残す",
+        sp_border="端点が画像の端から\n%d 画素以内\n→ たどらずに残す",
+        sp_legend="灰色：マスク　青：スケルトン　マゼンタ：刈った画素　枠が画像の端",
+        sm_title="小さなかたまりと輪を取り除く（§3.7）",
+        sm_a="a  前", sm_b="b  後",
+        sm_line="端点があり %d 画素\n→ 残る",
+        sm_small="%d 画素 < min_area = %d\n→ 取り除く",
+        sm_ring="端点が無い（閉じた輪）\n→ 取り除く",
+        sm_tail="尾の付いた輪には\n端点がある → 残る",
+        sm_legend="青：スケルトン　オレンジ：端点　マゼンタ：取り除いた画素",
+        pt_title="端点と分岐点を見つける（§3.8）：3×3 のひな形",
+        pt_end="端点のひな形", pt_branch="分岐点のひな形",
+        pt_rot="×4：90 度・180 度・270 度回したものも使う",
+        pt_key_1="スケルトンの画素（1）", pt_key_0="背景（0）", pt_key_2="どちらでもよい（2）",
+        pt_key_c="調べる画素（中央）",
+        pt_names=dict(endpoint1="真下に続く", endpoint2="斜めに続く",
+                      endpoint_single="孤立した画素", vh_ybranch="Y 字形",
+                      diagonal_ybranch="Y 字形（斜め）", vh_tbranch="T 字形",
+                      diagonal_tbranch="T 字形（斜め）", vh_xbranch="十字形",
+                      diagonal_xbranch="十字形（斜め）", square_branch="2×2 のかたまり"),
+        pt_example="スケルトンに当てはめた例（imp_tools.endPoints と imp_tools.branchedPoints）",
+        pt_ep="端点", pt_bp="分岐点"),
+}
+
+
+def _outline():
+    """
+    Path effect that keeps a label readable over any pixel.
+    どの画素の上でも文字が読めるようにする縁取り。
+    """
+    import matplotlib.patheffects as pe
+    return [pe.withStroke(linewidth=4, foreground="white")]
+
+
+def _pixels(ax, pixels, colour, alpha=1.0):
+    """
+    Paint the nonzero pixels of an image in one colour.
+    画像の非ゼロの画素を 1 色で塗る。
+    """
+    from matplotlib.colors import to_rgba
+    layer = np.zeros(pixels.shape + (4,))
+    layer[np.asarray(pixels) > 0] = to_rgba(colour, alpha)
+    ax.imshow(layer, interpolation="nearest")
+
+
+def _pixel_boxes(ax, pixels, colour, lw=2.0):
+    """
+    Outline the nonzero pixels of an image as squares.
+    画像の非ゼロの画素を四角の枠で囲む。
+    """
+    from matplotlib.patches import Rectangle
+    for r, c in np.argwhere(np.asarray(pixels) > 0):
+        ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1.0, 1.0, fill=False, ec=colour, lw=lw))
+
+
+def _pixel_panel(ax, shape, title, grid_colour="0.6"):
+    """
+    Frame a panel that shows an image pixel by pixel, with a faint pixel grid.
+    画像を画素ごとに見せるパネルを、薄い画素の格子とともに整える。
+    """
+    rows, cols = shape
+    ax.vlines(np.arange(-0.5, cols), -0.5, rows - 0.5, color=grid_colour, lw=0.3, alpha=0.5)
+    ax.hlines(np.arange(-0.5, rows), -0.5, cols - 0.5, color=grid_colour, lw=0.3, alpha=0.5)
+    ax.set_xlim(-0.5, cols - 0.5)
+    ax.set_ylim(rows - 0.5, -0.5)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_title(title, fontsize=13, loc="left")
+
+
+def _label(ax, xy, text, colour="black", ha="left", va="center", fontsize=12):
+    """
+    Write an outlined label at a data position.
+    データ座標の位置に縁取りした文字を書く。
+    """
+    ax.text(xy[0], xy[1], text, color=colour, fontsize=fontsize, ha=ha, va=va,
+            path_effects=_outline(), zorder=8)
+
+
+def _arrow(ax, start, stop, colour="black"):
+    """
+    Draw an outlined arrow between two ``(col, row)`` positions.
+    2 つの ``(列, 行)`` の位置の間に縁取りした矢印を描く。
+    """
+    import matplotlib.patheffects as pe
+    ax.annotate("", xy=stop, xytext=start, zorder=7,
+                arrowprops=dict(arrowstyle="-|>", color=colour, lw=2.4, mutation_scale=18,
+                                path_effects=[pe.withStroke(linewidth=5, foreground="white")]))
+
+
+def _run_skeletonizer(height, mask):
+    """
+    Run the real `Skeletonizer` at the default settings on a synthetic mask.
+    合成のマスクに、既定の設定の実際の `Skeletonizer` をかける。
+
+    The calibrated image is the synthetic height itself, so the heights the
+    stage compares are the ones drawn.
+    背景補正後の画像は合成の高さそのものなので、この処理が比べる高さは図に描く
+    高さと同じである。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    skeletonizer = build_stages(ProcParams()).skeletonizer
+    image = ProcessedImage(original_AFM=height, name="figure")
+    image.calibrated_image = height
+    image.binarized_image = mask.astype(np.uint8)
+    skeletonizer(image)
+    return skeletonizer, image
+
+
+def _branch_walks(skeletonizer):
+    """
+    Repeat the walks of `Skeletonizer.track_branches`, keeping each walk's end.
+    `Skeletonizer.track_branches` の探索を繰り返し、各探索の終わり方も残す。
+
+    Returns one ``(rows, cols, outcome)`` per walked endpoint, with outcome
+    ``"dead"``, ``"low"``, ``"high"`` or ``"long"``, and checks that the
+    pruned walks give exactly the pixels the method returns.
+    たどった端点ごとに ``(行, 列, 終わり方)`` を返す。終わり方は ``"dead"``・
+    ``"low"``・``"high"``・``"long"`` のどれか。刈る探索の画素が、メソッドの返す
+    画素とちょうど一致することを確かめる。
+    """
+    skeleton = skeletonizer._init_skeleton_image
+    height, width = skeleton.shape
+    low = np.zeros(skeleton.shape, dtype=bool)
+    low[skeletonizer._coor_low_bps] = True
+    high = np.zeros(skeleton.shape, dtype=bool)
+    high[skeletonizer._coor_high_bps] = True
+    bl = skeletonizer.branch_length
+
+    def touches(mask, row, col):
+        return bool(mask[max(0, row - 1): row + 2, max(0, col - 1): col + 2].any())
+
+    walks = []
+    for start_x, start_y in zip(*skeletonizer._coor_close_eps):
+        if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
+            continue
+        x, y = int(start_x), int(start_y)
+        xtrack, ytrack, visited = [x], [y], {(x, y)}
+        outcome = "long"
+        for _ in range(bl):
+            next_pixels = [
+                (x + dx, y + dy)
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                if (dx, dy) != (0, 0)
+                and 0 <= x + dx < height and 0 <= y + dy < width
+                and skeleton[x + dx, y + dy]
+                and (x + dx, y + dy) not in visited
+            ]
+            if not next_pixels:
+                outcome = "dead"
+                break
+            if touches(low, x, y):
+                outcome = "low"
+                break
+            if touches(high, x, y):
+                outcome = "high"
+                break
+            x, y = next_pixels[0]
+            visited.add((x, y))
+            xtrack.append(x)
+            ytrack.append(y)
+        walks.append((np.array(xtrack), np.array(ytrack), outcome))
+    pruned = {(r, c) for xs, ys, how in walks if how in ("dead", "low") for r, c in zip(xs, ys)}
+    returned = set(zip(*(a.tolist() for a in skeletonizer.track_branches())))
+    if pruned != returned:
+        raise RuntimeError("figure no longer matches Skeletonizer.track_branches")
+    return walks
+
+
+def _draw_branch_pruning(path, lang):
+    """
+    Draw how `Skeletonizer.track_branches` prunes branches by branch-point height.
+    `Skeletonizer.track_branches` が分岐点の高さで枝を刈る様子を描く。
+
+    Notes
+    -----
+    Two 6 nm fibers cross, so the crossing is higher than ``bp_height``; a low
+    side ridge leaves a short branch at a low branch point, and a short
+    isolated fragment lies near it. The stage is the real `Skeletonizer` at
+    the default settings; the walks are repeated only to draw where each one
+    ends (`_branch_walks`).
+    高さ 6 nm の 2 本の繊維が交差するので、交差は ``bp_height`` より高い。低い
+    わきの尾根が低い分岐点に短い枝を残し、その近くに短い切れ端がある。処理は既定の
+    設定の実際の `Skeletonizer` で、探索は各探索の終わる所を描くためだけに繰り返す
+    （`_branch_walks`）。
+    """
+    from matplotlib.patches import Rectangle
+    from scipy.ndimage import maximum_filter
+    text = _SKELETON_TEXT[lang]
+    shape = (64, 72)
+    height = (3.0 * _ridge(shape, (34, -10), (34, 82), 1.8)
+              + 3.0 * _ridge(shape, (-10, 33), (42, 39), 1.8)
+              + _ridge(shape, (34, 46), (26, 46), 1.2)
+              + 3.0 * _ridge(shape, (43, 50), (43, 55), 1.2))
+    mask = height > 1.0
+    skeletonizer, _ = _run_skeletonizer(height, mask)
+    init = skeletonizer._init_skeleton_image
+    after = skeletonizer._nobranch_skeleton_image
+    walks = _branch_walks(skeletonizer)
+    outcomes = sorted(how for _, _, how in walks)
+    low = list(zip(*skeletonizer._coor_low_bps))
+    high = list(zip(*skeletonizer._coor_high_bps))
+    # The labels name one low branch point, a crossing of high branch points,
+    # one walk of each outcome drawn, and the dead-end fragment walked from
+    # both of its ends.
+    # 図の文は、低い分岐点 1 つ、高い分岐点からなる交差、描く各終わり方の探索、
+    # 両端からたどられる行き止まりの切れ端を述べる。
+    if not (len(low) == 1 and high and outcomes == ["dead", "dead", "high", "low"]):
+        raise RuntimeError("the branch-pruning figure no longer matches its labels")
+    k = skeletonizer.branch_length
+    low_image = np.zeros(shape)
+    low_image[skeletonizer._coor_low_bps] = 1.0
+    reach = np.argwhere(maximum_filter(low_image, size=2 * k, mode="constant", cval=0) > 0)
+    (r0, c0), (r1, c1) = reach.min(axis=0), reach.max(axis=0)
+    removed = (init > 0) & (after == 0)
+
+    rows, cols = slice(12, 52), slice(22, 66)
+    view = (rows.stop - rows.start, cols.stop - cols.start)
+    dr, dc = rows.start, cols.start
+    shown = dict(cmap="gray", vmin=0.0, vmax=1.1 * float(height.max()), interpolation="nearest")
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 3, figsize=(18.0, 6.6))
+        for ax, title in zip(axes, (text["br_a"] % skeletonizer.bp_height, text["br_b"] % k,
+                                    text["br_c"])):
+            ax.imshow(height[rows, cols], **shown)
+            _pixel_panel(ax, view, title)
+
+        ax = axes[0]
+        _pixels(ax, init[rows, cols], _SKEL_COLOUR)
+        for (r, c), colour in [(p, _LOW_BP_COLOUR) for p in low] + [(p, _HIGH_BP_COLOUR)
+                                                                    for p in high]:
+            ax.add_patch(Rectangle((c - dc - 0.5, r - dr - 0.5), 1, 1, color=colour, zorder=5))
+        ax.add_patch(Rectangle((c0 - dc - 0.5, r0 - dr - 0.5), c1 - c0 + 1, r1 - r0 + 1,
+                               fill=False, ec=_LOW_BP_COLOUR, lw=2.2, ls="--", zorder=6))
+        (lr, lc), (hr, hc) = low[0], high[0]
+        _label(ax, (lc - dc + 1.5, lr - dr - 2.5),
+               text["low_bp"] % (height[lr, lc], skeletonizer.bp_height), _LOW_BP_COLOUR,
+               va="bottom")
+        _label(ax, (hc - dc - 2.0, hr - dr + 3.0),
+               text["high_bp"] % (height[hr, hc], skeletonizer.bp_height), _HIGH_BP_COLOUR,
+               ha="right", va="top")
+        _label(ax, (hc - dc - 2.0, hr - dr - 6.0), text["crossing"], ha="right")
+        _label(ax, (c1 - dc + 0.5, r0 - dr - 1.0), text["box"] % k, _LOW_BP_COLOUR,
+               ha="right", va="bottom", fontsize=11)
+
+        ax = axes[1]
+        _pixels(ax, init[rows, cols] & ~removed[rows, cols], _SKEL_COLOUR)
+        _pixels(ax, removed[rows, cols], _CUT_COLOUR)
+        ax.add_patch(Rectangle((c0 - dc - 0.5, r0 - dr - 0.5), c1 - c0 + 1, r1 - r0 + 1,
+                               fill=False, ec=_LOW_BP_COLOUR, lw=2.2, ls="--", zorder=6))
+        labelled = set()
+        for xs, ys, how in walks:
+            if how in labelled:
+                continue
+            labelled.add(how)
+            start = (ys[0] - dc, xs[0] - dr)
+            stop = (ys[-1] - dc, xs[-1] - dr)
+            _arrow(ax, start, stop)
+            if how == "dead":
+                _label(ax, (min(start[0], stop[0]) - 0.5, start[1] + 2.0), text["dead_end"],
+                       _CUT_COLOUR, va="top")
+            elif how == "low":
+                _label(ax, (start[0] + 1.5, start[1] - 0.5), text["reach_low"], _CUT_COLOUR,
+                       va="top")
+            else:
+                _label(ax, (start[0] - 1.5, start[1] + 1.0), text["touch_high"],
+                       _SKEL_COLOUR, ha="right", va="top")
+
+        ax = axes[2]
+        _pixels(ax, after[rows, cols], _SKEL_COLOUR)
+        _pixel_boxes(ax, removed[rows, cols], _CUT_COLOUR)
+        handles = [Rectangle((0, 0), 1, 1, color=_SKEL_COLOUR),
+                   Rectangle((0, 0), 1, 1, fill=False, ec=_CUT_COLOUR, lw=2.0)]
+        ax.legend(handles, [text["legend_skel"], text["legend_cut"]], fontsize=11,
+                  loc="lower left")
+        fig.suptitle(text["br_title"], fontsize=15)
+        fig.tight_layout(rect=(0, 0, 1, 0.96))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_loop_connectivity(path, lang):
+    """
+    Draw why `collapse_skeleton_loops` labels the background with 4-connectivity.
+    `collapse_skeleton_loops` が背景を 4 連結で分ける理由を描く。
+
+    Notes
+    -----
+    The loop is a diamond of diagonal steps, the shape in which an 8-connected
+    background passes between two skeleton pixels that touch at a corner. Both
+    labelings are the OpenCV call the function makes, with the connectivity
+    changed.
+    輪は斜めの段からなるひし形で、8 連結の背景が角で触れる 2 つのスケルトンの画素の
+    間を通り抜ける形である。どちらのラベル付けも関数と同じ OpenCV の呼び出しで、
+    連結の仕方だけを変える。
+    """
+    text = _SKELETON_TEXT[lang]
+    size, centre, radius = 13, 6, 4
+    rr, cc = np.mgrid[0:size, 0:size]
+    skel = (np.abs(rr - centre) + np.abs(cc - centre) == radius).astype(np.uint8)
+    inv = (skel == 0).astype(np.uint8)
+    n4, labels4 = cv2.connectedComponents(inv, connectivity=4)
+    n8, labels8 = cv2.connectedComponents(inv, connectivity=8)
+    # 4-connected: the skeleton, the outside and the inside; 8-connected: the
+    # inside has joined the outside.
+    # 4 連結ではスケルトン・外側・内側の 3 つ、8 連結では内側が外側に加わる。
+    if not (n4 == 3 and labels4[centre, centre] != labels4[0, 0]
+            and n8 == 2 and labels8[centre, centre] == labels8[0, 0]):
+        raise RuntimeError("the connectivity figure no longer matches its labels")
+    # A corner where an inside pixel and an outside pixel touch diagonally
+    # between two skeleton pixels.
+    # 内側の画素と外側の画素が、2 つのスケルトンの画素の間で斜めに触れる角。
+    inner = (centre, centre + radius - 1)
+    outer = (centre - 1, centre + radius)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(12.0, 6.4))
+        for ax, labels, title in ((axes[0], labels4, text["cn_a"]),
+                                  (axes[1], labels8, text["cn_b"])):
+            outside = (labels == labels[0, 0]) & (skel == 0)
+            ax.imshow(np.ones((size, size)), cmap="gray", vmin=0, vmax=1)
+            _pixels(ax, outside, "0.8")
+            _pixels(ax, (skel == 0) & ~outside, _ENCLOSED_COLOUR, 0.6)
+            _pixels(ax, skel, _SKEL_COLOUR)
+            _pixel_panel(ax, (size, size), title, grid_colour="0.3")
+            _label(ax, (0.0, 0.0), text["outside"], fontsize=13, va="top")
+        _label(axes[0], (centre, centre), text["inside"], fontsize=13, ha="center")
+        ax = axes[1]
+        _label(ax, (centre, centre), text["inside"], fontsize=13, ha="center")
+        pair = np.zeros((size, size), dtype=bool)
+        pair[inner] = pair[outer] = True
+        _pixel_boxes(ax, pair, "black", lw=3.0)
+        ax.plot([inner[1], outer[1]], [inner[0], outer[0]], color="black", lw=2.5, zorder=7)
+        mid = ((inner[1] + outer[1]) / 2.0, (inner[0] + outer[0]) / 2.0)
+        ax.annotate(text["leak"], xy=mid, xytext=(size - 0.6, 0.2), fontsize=12, ha="right",
+                    va="top", path_effects=_outline(), zorder=8,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=2.0))
+        fig.suptitle(text["cn_title"], fontsize=15)
+        fig.tight_layout(rect=(0, 0, 1, 0.95))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _loop_enclosures(skel, height, max_loop_area):
+    """
+    Return the enclosed regions `collapse_skeleton_loops` examines, with their heights.
+    `collapse_skeleton_loops` が調べる囲まれた領域を、その高さとともに返す。
+
+    Each entry is ``(region, ring, inside median, ridge median)``, found with
+    the same calls as the function.
+    各要素は ``(領域, 尾根, 内側の中央値, 尾根の中央値)`` で、関数と同じ呼び出しで
+    求める。
+    """
+    inv = (skel == 0).astype(np.uint8)
+    n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    rows, cols = skel.shape
+    found = []
+    for i in range(1, n_labels):
+        x, y, cw, ch, area = stats[i]
+        if not (area <= max_loop_area and x > 0 and y > 0 and x + cw < cols and y + ch < rows):
+            continue
+        region = labels == i
+        dilated = cv2.dilate(region.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        ring = dilated & ~region & (skel > 0)
+        found.append((region, ring, float(np.median(height[region])),
+                      float(np.median(height[ring]))))
+    return found
+
+
+def _draw_loop_collapse(path, lang):
+    """
+    Draw how `collapse_skeleton_loops` fills an enclosure, or leaves it, by height.
+    `collapse_skeleton_loops` が囲みを高さで塗りつぶす、または残す様子を描く。
+
+    Notes
+    -----
+    Three synthetic cases go through the real `Skeletonizer` at the default
+    settings: a hole in the mask inside one fiber, an enclosure between two
+    thin fibers that cross twice, and the narrow gap between two fibers that
+    touch twice, the case §3.4 says the height check does not stop. The
+    "before" skeleton is the one the function receives, and "after" its
+    output.
+    合成の 3 つの場合を、既定の設定の実際の `Skeletonizer` に通す。1 本の繊維の中の
+    マスクの穴、2 か所で交差する細い 2 本の繊維の間の囲み、2 か所で触れる 2 本の
+    繊維の間の細い隙間（§3.4 が高さのチェックでは止まらないと述べる場合）である。
+    「前」は関数が受け取るスケルトン、「後」はその出力である。
+    """
+    from afm_nanofiber_analyzer.skeletonizer import (
+        DEFAULT_LOOP_HEIGHT_RATIO,
+        collapse_skeleton_loops,
+    )
+    text = _SKELETON_TEXT[lang]
+    shape = (40, 60)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+
+    wide = 2.0 * _ridge(shape, (20, -10), (20, 70), 3.0)
+    hole = ((rr - 20) / 1.6) ** 2 + ((cc - 30) / 4.0) ** 2 <= 1
+    line = 4.0 * np.exp(-(rr - 28.0) ** 2 / (2 * 0.8 ** 2))
+    arc = np.abs(np.hypot(rr - 44.0, cc - 30.0) - 22.0)
+    crossing = line + 4.0 * np.exp(-arc ** 2 / (2 * 0.8 ** 2))
+    gap = 3.0
+    lens = np.zeros(shape)
+    for side in (-1.0, 1.0):
+        points = [(20, -10), (20, 18), (20 + side * gap, 26), (20 + side * gap, 34), (20, 42),
+                  (20, 70)]
+        for p0, p1 in zip(points[:-1], points[1:]):
+            lens = np.maximum(lens, 2.0 * _ridge(shape, p0, p1, 1.5))
+    cases = (("lp_a", wide, (wide > 1.0) & ~hole, True),
+             ("lp_b", crossing, crossing > 1.0, False),
+             ("lp_c", lens, lens > 1.0, True))
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(18.0, 10.6))
+        for col, (key, height, mask, fills) in enumerate(cases):
+            skeletonizer, _ = _run_skeletonizer(height, mask)
+            before = skeletonizer._nobranch_skeleton_image
+            after = collapse_skeleton_loops(before, skeletonizer.max_loop_area, height)
+            found = _loop_enclosures(before, height, skeletonizer.max_loop_area)
+            # Each case has one enclosure, filled exactly when the labels say
+            # so; a filled case ends as one line without branch points.
+            # どの場合も囲みは 1 つで、図の文のとおりのときだけ塗りつぶされる。
+            # 塗りつぶした場合は、分岐点の無い 1 本の線になる。
+            if len(found) != 1:
+                raise RuntimeError("the loop figure no longer matches its labels")
+            region, ring, inside, ridge = found[0]
+            ratio = inside / ridge
+            changed = not np.array_equal(after, before)
+            if (changed != fills or (ratio >= DEFAULT_LOOP_HEIGHT_RATIO) != fills
+                    or (fills and imp_tools.branchedPoints(after).any())):
+                raise RuntimeError("the loop figure no longer matches its labels")
+            shown = dict(cmap="gray", vmin=0.0, vmax=1.1 * float(height.max()),
+                         interpolation="nearest")
+            ax = axes[0, col]
+            ax.imshow(height, **shown)
+            ax.contour(mask.astype(float), levels=[0.5], colors="#4fd06a", linewidths=1.2)
+            _pixels(ax, region, _ENCLOSED_COLOUR, 0.7)
+            _pixels(ax, before & ~ring, _SKEL_COLOUR)
+            _pixels(ax, ring, _RING_COLOUR)
+            _pixel_panel(ax, shape, text[key] + "  — " + text["lp_before"])
+            sign = "≥" if fills else "<"
+            verdict = text["lp_fill"] if fills else text["lp_keep"]
+            ax.text(0.5, 0.03, text["lp_ratio"] % (inside, ridge, ratio, sign,
+                                                    DEFAULT_LOOP_HEIGHT_RATIO, verdict),
+                    transform=ax.transAxes, ha="center", va="bottom", fontsize=11,
+                    bbox=dict(boxstyle="round", fc="white", ec="0.5"), zorder=9)
+            ax = axes[1, col]
+            ax.imshow(height, **shown)
+            _pixels(ax, after, _SKEL_COLOUR)
+            _pixel_panel(ax, shape, text[key].split()[0] + "  — " + text["lp_after"])
+            note = {"lp_a": "lp_one", "lp_b": "lp_unchanged", "lp_c": "lp_merged"}[key]
+            ax.text(0.5, 0.03, text[note], transform=ax.transAxes, ha="center", va="bottom",
+                    fontsize=12, bbox=dict(boxstyle="round", fc="white", ec="0.5"), zorder=9)
+        fig.suptitle(text["lp_title"], fontsize=15)
+        fig.text(0.5, 0.005, text["lp_legend"] % skeletonizer.max_loop_area, ha="center",
+                 va="bottom", fontsize=12)
+        fig.tight_layout(rect=(0, 0.03, 1, 0.95))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _spur_walks(skel, max_length, border_margin):
+    """
+    Repeat the first pass of `prune_short_spurs`, keeping each walk's end.
+    `prune_short_spurs` の最初の 1 回を繰り返し、各探索の終わり方も残す。
+
+    Returns one ``(path, outcome)`` per endpoint, with outcome ``"border"``
+    (not walked), ``"junction"`` (removed), ``"long"`` or ``"split"``.
+    端点ごとに ``(経路, 終わり方)`` を返す。終わり方は ``"border"``（たどらない）・
+    ``"junction"``（刈る）・``"long"``・``"split"`` のどれか。
+    """
+    from afm_nanofiber_analyzer.skeletonizer import _junction_degree
+    height, width = skel.shape
+    bp = imp_tools.branchedPoints(skel).astype(bool)
+    ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
+    walks = []
+    for sy, sx in zip(*np.where(ep_mask)):
+        path = [(int(sy), int(sx))]
+        if (sy < border_margin or sx < border_margin or sy >= height - border_margin
+                or sx >= width - border_margin):
+            walks.append((path, "border"))
+            continue
+        cy, cx = int(sy), int(sx)
+        outcome = "long"
+        while len(path) <= max_length:
+            candidates = []
+            hit_junction = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    ny, nx = cy + dy, cx + dx
+                    if not (0 <= ny < height and 0 <= nx < width):
+                        continue
+                    if not skel[ny, nx] or (ny, nx) in path:
+                        continue
+                    if bp[ny, nx] and _junction_degree(skel, ny, nx) >= 3:
+                        hit_junction = True
+                    else:
+                        candidates.append((ny, nx))
+            if hit_junction:
+                outcome = "junction"
+                break
+            if len(candidates) != 1:
+                outcome = "split"
+                break
+            cy, cx = candidates[0]
+            path.append((cy, cx))
+        walks.append((path, outcome))
+    return walks
+
+
+def _draw_spur_pruning(path, lang):
+    """
+    Draw how `prune_short_spurs` removes short spurs by length alone.
+    `prune_short_spurs` が長さだけで短いとげを刈る様子を描く。
+
+    Notes
+    -----
+    The mask is a fiber running across the whole image with three arms: a
+    short spur, a long arm, and a short arm reaching the bottom edge. The
+    skeleton is the real `thin_ignoring_image_border` output and the pruned
+    one the real `prune_short_spurs` output at the default length; the walks
+    are repeated only to draw where each ends (`_spur_walks`).
+    マスクは画像全体を横切る繊維で、短いとげ、長い腕、下端に届く短い腕の 3 本の腕を
+    持つ。スケルトンは実際の `thin_ignoring_image_border` の出力、刈った後は既定の
+    長さでの実際の `prune_short_spurs` の出力である。探索は各探索の終わる所を描く
+    ためだけに繰り返す（`_spur_walks`）。
+    """
+    import inspect
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    from afm_nanofiber_analyzer.skeletonizer import prune_short_spurs
+    text = _SKELETON_TEXT[lang]
+    shape = (34, 64)
+    mask = np.zeros(shape, dtype=np.uint8)
+    mask[27:30, :] = 1
+    mask[21:27, 11:14] = 1
+    mask[6:27, 33:36] = 1
+    mask[30:, 51:54] = 1
+    skel = thin_ignoring_image_border(mask)
+    max_length = ProcParams().spur_length
+    margin = inspect.signature(prune_short_spurs).parameters["border_margin"].default
+    pruned = prune_short_spurs(skel, max_length)
+    walks = _spur_walks(skel, max_length, margin)
+    removed = (skel > 0) & (pruned == 0)
+    cut = {p for steps, how in walks if how == "junction" for p in steps}
+    outcomes = sorted(how for _, how in walks)
+    # The labels name one removed spur, one long arm and three endpoints at
+    # the edge (both ends of the fiber and the short arm), and nothing else
+    # is removed.
+    # 図の文は、刈られるとげ 1 本、長い腕 1 本、端にある端点 3 つ（繊維の両端と
+    # 短い腕）を述べ、ほかに刈られる画素は無い。
+    if not (outcomes == ["border", "border", "border", "junction", "long"]
+            and cut == set(map(tuple, np.argwhere(removed)))):
+        raise RuntimeError("the spur figure no longer matches its labels")
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(17.0, 5.6))
+        for ax, title in zip(axes, (text["sp_a"], text["sp_b"])):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixels(ax, mask, "0.82")
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+            for side in ("top", "bottom", "left", "right"):
+                ax.spines[side].set_linewidth(2.5)
+        ax = axes[0]
+        _pixels(ax, skel & ~removed, _SKEL_COLOUR)
+        _pixels(ax, removed, _CUT_COLOUR)
+        for steps, how in walks:
+            (r0, c0), (r1, c1) = steps[0], steps[-1]
+            if how == "junction":
+                _arrow(ax, (c0, r0), (c1, r1))
+                _label(ax, (c0 + 2.0, r0), text["sp_short"] % len(steps), _CUT_COLOUR,
+                       va="top")
+            elif how == "long":
+                _arrow(ax, (c0, r0), (c1, r1))
+                _label(ax, (c0 + 2.0, r0), text["sp_long"] % max_length, _SKEL_COLOUR,
+                       va="top")
+            elif r0 >= shape[0] - margin:
+                ax.annotate(text["sp_border"] % margin, xy=(c0 + 0.6, r0), xytext=(c0 + 3.0, 17.0),
+                            fontsize=12, color=_SKEL_COLOUR, va="bottom",
+                            path_effects=_outline(), zorder=8,
+                            arrowprops=dict(arrowstyle="-|>", color=_SKEL_COLOUR, lw=2.0))
+        ax = axes[1]
+        _pixels(ax, pruned, _SKEL_COLOUR)
+        _pixel_boxes(ax, removed, _CUT_COLOUR)
+        fig.suptitle(text["sp_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["sp_legend"], ha="center", va="top", fontsize=12)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_small_and_ring(path, lang):
+    """
+    Draw what `Skeletonizer.remove_small_and_ring` removes.
+    `Skeletonizer.remove_small_and_ring` が取り除くものを描く。
+
+    Notes
+    -----
+    Four synthetic components are thinned with `thin_ignoring_image_border`
+    and given to the real method at the default ``min_area``: a line, a piece
+    smaller than ``min_area``, a closed ring, and a ring with a tail.
+    合成の 4 つのかたまりを `thin_ignoring_image_border` で細線化し、既定の
+    ``min_area`` の実際のメソッドに渡す。線、``min_area`` より小さい切れ端、閉じた
+    輪、尾の付いた輪である。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    text = _SKELETON_TEXT[lang]
+    skeletonizer = build_stages(ProcParams()).skeletonizer
+    shape = (30, 64)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    mask = np.zeros(shape, dtype=bool)
+    mask[4:7, 4:30] = True
+    mask[20:23, 6:12] = True
+    ring = np.hypot(rr - 18.0, cc - 30.0)
+    mask |= (ring >= 4.0) & (ring <= 6.5)
+    tailed = np.hypot(rr - 15.0, cc - 49.0)
+    mask |= (tailed >= 4.0) & (tailed <= 6.5)
+    mask[14:17, 54:61] = True
+    skel = thin_ignoring_image_border(mask.astype(np.uint8))
+    kept = skeletonizer.remove_small_and_ring(skel)
+    ends = imp_tools.endPoints(skel) > 0
+    n, labels = cv2.connectedComponents(skel)
+    parts = {name: labels[point] for name, point in
+             (("line", (5, 10)), ("small", (21, 8)), ("ring", (18, 25)), ("tail", (15, 59)))}
+    sizes = {name: int((labels == label).sum()) for name, label in parts.items()}
+    stays = {name: bool(kept[labels == label].any()) for name, label in parts.items()}
+    # The labels say: the line and the tailed ring stay, the small piece goes
+    # for its size and the closed ring for having no endpoint.
+    # 図の文：線と尾の付いた輪は残り、小さな切れ端は大きさで、閉じた輪は端点が
+    # 無いことで取り除かれる。
+    if not (n == 5 and len(set(parts.values())) == 4 and 0 not in parts.values()
+            and stays == dict(line=True, small=False, ring=False, tail=True)
+            and sizes["small"] < skeletonizer.min_area <= sizes["ring"]
+            and not ends[labels == parts["ring"]].any()
+            and ends[labels == parts["tail"]].any()):
+        raise RuntimeError("the small-and-ring figure no longer matches its labels")
+    removed = (skel > 0) & (kept == 0)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(17.0, 5.0))
+        for ax, title in zip(axes, (text["sm_a"], text["sm_b"])):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+        ax = axes[0]
+        _pixels(ax, skel, _SKEL_COLOUR)
+        _pixel_boxes(ax, ends, _END_COLOUR, lw=3.0)
+        _label(ax, (31.0, 5.0), text["sm_line"] % sizes["line"])
+        _label(ax, (6.0, 24.5), text["sm_small"] % (sizes["small"], skeletonizer.min_area),
+               va="top")
+        _label(ax, (30.0, 24.5), text["sm_ring"], ha="center", va="top")
+        _label(ax, (49.0, 21.5), text["sm_tail"], ha="center", va="top")
+        ax = axes[1]
+        _pixels(ax, kept, _SKEL_COLOUR)
+        _pixel_boxes(ax, removed, _CUT_COLOUR)
+        fig.suptitle(text["sm_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["sm_legend"], ha="center", va="top", fontsize=12)
+        fig.tight_layout(rect=(0, 0, 1, 0.93))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _pattern_from_kernel(kernel):
+    """
+    Turn an OpenCV hit-or-miss kernel back into the 0/1/2 table it was built from.
+    OpenCV の hit-or-miss カーネルを、元の 0/1/2 の表に戻す。
+
+    Inverts `imp_tools._to_cv2_hitmiss_kernel` (1 stays 1, -1 is 0, 0 is 2),
+    so the drawn templates are the ones the code matches.
+    `imp_tools._to_cv2_hitmiss_kernel` の逆（1 は 1、-1 は 0、0 は 2）なので、
+    描くひな形はコードが照らし合わせるものそのものである。
+    """
+    table = np.where(kernel == 1, 1, np.where(kernel == -1, 0, 2))
+    if not np.array_equal(imp_tools._to_cv2_hitmiss_kernel(table), kernel):
+        raise RuntimeError("figure no longer matches imp_tools._to_cv2_hitmiss_kernel")
+    return table
+
+
+def _draw_point_patterns(path, lang):
+    """
+    Draw the 3×3 templates of `imp_tools.endPoints` and `imp_tools.branchedPoints`.
+    `imp_tools.endPoints` と `imp_tools.branchedPoints` の 3×3 のひな形を描く。
+
+    Notes
+    -----
+    The templates are read back from the kernels the module builds
+    (`imp_tools._END_PATTERNS`, `imp_tools._BRANCH_PATTERNS`); the rotated
+    copies are represented by their first rotation, after checking that the
+    lists hold the four rotations in the order `_build_end_patterns` and
+    `_build_branch_patterns` add them. The example skeleton is a thinned
+    synthetic mask classified by the two real functions.
+    ひな形は、モジュールが作るカーネル（`imp_tools._END_PATTERNS`、
+    `imp_tools._BRANCH_PATTERNS`）から読み戻す。回したものは最初の向きで代表させ、
+    リストが `_build_end_patterns` と `_build_branch_patterns` の加える順に 4 つの
+    向きを持つことを先に確かめる。例のスケルトンは、合成のマスクを細線化し、
+    実際の 2 つの関数で分類したものである。
+    """
+    from matplotlib.patches import Rectangle
+    text = _SKELETON_TEXT[lang]
+    end_names = ("endpoint1", "endpoint2")
+    branch_names = ("vh_ybranch", "diagonal_ybranch", "vh_tbranch", "diagonal_tbranch")
+    ends = [_pattern_from_kernel(k) for k in imp_tools._END_PATTERNS]
+    branches = [_pattern_from_kernel(k) for k in imp_tools._BRANCH_PATTERNS]
+    for tables, names, fixed in ((ends, end_names, 1), (branches, branch_names, 3)):
+        n = len(names)
+        if len(tables) != 4 * n + fixed:
+            raise RuntimeError("figure no longer matches the imp_tools template lists")
+        for rot in range(4):
+            for i in range(n):
+                if not np.array_equal(tables[rot * n + i], np.rot90(tables[i], k=rot)):
+                    raise RuntimeError("figure no longer matches the imp_tools template lists")
+    end_rows = [(name, ends[i], True) for i, name in enumerate(end_names)]
+    end_rows.append(("endpoint_single", ends[-1], False))
+    branch_rows = [(name, branches[i], True) for i, name in enumerate(branch_names)]
+    branch_rows += [(name, branches[-3 + i], False)
+                    for i, name in enumerate(("vh_xbranch", "diagonal_xbranch", "square_branch"))]
+
+    shape = (24, 52)
+    mask = np.zeros(shape, dtype=bool)
+    mask[10:13, 3:48] = True
+    height = np.maximum(_ridge(shape, (2, 12), (21, 26), 1.3), _ridge(shape, (11, 36), (21, 44),
+                                                                       1.3))
+    mask |= height > RIDGE_HEIGHT_NM / 2
+    skel = thin_ignoring_image_border(mask.astype(np.uint8))
+    ep = imp_tools.endPoints(skel) > 0
+    bp = imp_tools.branchedPoints(skel) > 0
+    # The caption says the crossing on the left is found as two branch points
+    # and the junction on the right as one.
+    # 説明文は、左の交差が 2 つの分岐点として、右の合流が 1 つとして見つかると述べる。
+    crossing = bp[:, :28].sum()
+    if not (ep.sum() == 5 and crossing == 2 and bp[:, 28:].sum() == 1):
+        raise RuntimeError("the template figure no longer matches its example")
+
+    def draw_table(ax, table, x0, y0, cell):
+        for r in range(3):
+            for c in range(3):
+                value = table[r, c]
+                face = {1: _SKEL_COLOUR, 0: "white", 2: "0.88"}[value]
+                ax.add_patch(Rectangle((x0 + c * cell, y0 + r * cell), cell, cell, fc=face,
+                                       ec="0.35", lw=1.0, hatch="//" if value == 2 else None))
+        ax.add_patch(Rectangle((x0 + cell, y0 + cell), cell, cell, fill=False, ec="black",
+                               lw=3.0))
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(16.0, 15.0))
+        grid = fig.add_gridspec(2, 1, height_ratios=(6.6, 7.4), hspace=0.08, top=0.94,
+                                bottom=0.02, left=0.02, right=0.98)
+        ax = fig.add_subplot(grid[0])
+        cell, step = 1.0, 5.6
+        for row, (title, entries) in enumerate(((text["pt_end"], end_rows),
+                                                (text["pt_branch"], branch_rows))):
+            top = row * 6.4
+            ax.text(0.0, top, title, fontsize=14, fontweight="bold", va="bottom")
+            for i, (name, table, rotated) in enumerate(entries):
+                x0 = i * step
+                draw_table(ax, table, x0, top + 0.4, cell)
+                caption = (name + "\n" + text["pt_names"][name]
+                           + ("  ×4" if rotated else ""))
+                ax.text(x0 + 1.5 * cell, top + 0.4 + 3 * cell + 0.25, caption, fontsize=11,
+                        ha="center", va="top")
+        legend_y = 13.0
+        for i, (face, key, hatch) in enumerate(((_SKEL_COLOUR, "pt_key_1", None),
+                                                ("white", "pt_key_0", None),
+                                                ("0.88", "pt_key_2", "//"))):
+            x0 = i * 9.0
+            ax.add_patch(Rectangle((x0, legend_y), 0.8, 0.8, fc=face, ec="0.35", hatch=hatch))
+            ax.text(x0 + 1.1, legend_y + 0.4, text[key], fontsize=12, va="center")
+        ax.add_patch(Rectangle((27.0, legend_y), 0.8, 0.8, fill=False, ec="black", lw=3.0))
+        ax.text(28.1, legend_y + 0.4, text["pt_key_c"], fontsize=12, va="center")
+        ax.text(0.0, legend_y + 1.8, text["pt_rot"], fontsize=12, va="center")
+        ax.set_xlim(-0.3, 7 * step - 1.4)
+        ax.set_ylim(legend_y + 2.5, -0.9)
+        ax.set_aspect("equal")
+        ax.axis("off")
+
+        ax = fig.add_subplot(grid[1])
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixels(ax, skel, _SKEL_COLOUR)
+        _pixel_boxes(ax, ep, _END_COLOUR, lw=3.5)
+        _pixel_boxes(ax, bp, _BRANCH_COLOUR, lw=3.5)
+        _pixel_panel(ax, shape, text["pt_example"], grid_colour="0.4")
+        handles = [Rectangle((0, 0), 1, 1, fill=False, ec=_END_COLOUR, lw=3.0),
+                   Rectangle((0, 0), 1, 1, fill=False, ec=_BRANCH_COLOUR, lw=3.0)]
+        ax.legend(handles, [text["pt_ep"], text["pt_bp"]], fontsize=12, loc="upper right")
+        fig.suptitle(text["pt_title"], fontsize=15, y=0.985)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     note = ("blue line: image edge   green: mask edge (half maximum)   "
@@ -3024,6 +3916,18 @@ def main() -> None:
                   "green: mask edge   red: skeleton")
 
     _draw_hook(os.path.join(OUT_DIR, "terminal_hook.png"))
+
+    # The skeleton cleanup passes of §3.3-§3.8, each on a synthetic image run
+    # through the real code.
+    # §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに通した合成画像で示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        for name, draw in (("skeleton_branch_pruning", _draw_branch_pruning),
+                           ("skeleton_loop_connectivity", _draw_loop_connectivity),
+                           ("skeleton_loop_collapse", _draw_loop_collapse),
+                           ("skeleton_spur_pruning", _draw_spur_pruning),
+                           ("skeleton_small_and_ring", _draw_small_and_ring),
+                           ("skeleton_point_patterns", _draw_point_patterns)):
+            draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
 
     # Kink figures work on synthetic centerlines given directly to the
     # detector, with an apparent width of 8 px.
