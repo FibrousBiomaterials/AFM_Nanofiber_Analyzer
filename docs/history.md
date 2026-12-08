@@ -379,7 +379,7 @@ reported a kink when the angle was 150° or less
 (`KinkDetector._binary_decompose_simple` and
 `KinkDetector._detect_kink_from_decomposed_indices` at `v1.0.0`). This
 simplification and angle are those of the polyline rule the current code keeps
-for format 1.0 bundles, shown in Figures 10 and 11 of
+for format 1.0 bundles, shown in Figures 13 and 14 of
 [`algorithms.md`](algorithms.md) §4.6. The current rule differs in two ways. It
 also requires the bend away from straight to exceed the angular error the vertex
 position's error produces (the formula of §4.6), a condition added in 2.0.0

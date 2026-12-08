@@ -17,11 +17,12 @@ about that fiber and fail to build when they no longer hold.
 The PNG files are written to ``docs/images/`` and are shared by
 ``docs/algorithms.md`` and ``docs/algorithms.ja.md``; their labels are fixed
 English, as for every plot in this project. The exceptions are the figures
-explaining the kink rules that carry several sentences of reading
-instructions and are drawn once in each language (``kink_point_angles``,
-``kink_heading``, ``kink_real_fiber``, ``polyline_steps`` and
-``polyline_angles``, with ``.ja.png`` for Japanese); the Japanese ones need a
-Japanese font.
+explaining the kink rules and the ``tophat`` background, which carry several
+sentences of reading instructions and are drawn once in each language
+(``kink_point_angles``, ``kink_heading``, ``kink_real_fiber``,
+``polyline_steps``, ``polyline_angles``, ``tophat_profile``,
+``tophat_top_view`` and ``tophat_tilt``, with ``.ja.png`` for Japanese); the
+Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
 
@@ -31,10 +32,11 @@ Japanese font.
 作れない。
 
 PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が共有する。図中の
-文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則を
-説明する図で、読み方の文をいくつも含むため言語ごとに描く
+文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則と
+``tophat`` の背景を説明する図で、読み方の文をいくつも含むため言語ごとに描く
 （``kink_point_angles``・``kink_heading``・``kink_real_fiber``・``polyline_steps``・
-``polyline_angles``。日本語版は ``.ja.png``）。日本語版には日本語フォントが要る。
+``polyline_angles``・``tophat_profile``・``tophat_top_view``・``tophat_tilt``。
+日本語版は ``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
 # ===== Standard library =====
@@ -2148,6 +2150,432 @@ def _draw_polyline_angles(path, lang):
         plt.close(fig)
 
 
+def _tophat_element():
+    """
+    Return the structuring element `BGCalibrator._call_tophat` builds by default.
+    `BGCalibrator._call_tophat` が既定で作る構造要素を返す。
+
+    Notes
+    -----
+    The element is built with the same call as the code, at the default
+    `ProcParams.tophat_se_size`, so the figures follow a change of either.
+    コードと同じ呼び出しで、既定の `ProcParams.tophat_se_size` の大きさに作る。
+    どちらが変わっても図が追従する。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    size = ProcParams().tophat_se_size
+    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return se, size
+
+
+def _tophat_open(height, se):
+    """
+    Open a height image with the call `BGCalibrator._call_tophat` makes.
+    `BGCalibrator._call_tophat` と同じ呼び出しで高さ画像をオープニングする。
+    """
+    return cv2.morphologyEx(height.astype(np.float32), cv2.MORPH_OPEN, se).astype(np.float64)
+
+
+def _band(xx, centre, half, edge, height):
+    """
+    Height of a flat-topped band with soft edges (a wide aggregate).
+    縁がなだらかな平らな帯（幅の広い凝集体）の高さ。
+    """
+    return height / (1.0 + np.exp((np.abs(xx - centre) - half) / edge))
+
+
+_TOPHAT_BG_COLOUR = "#1f5fbf"
+_TOPHAT_RAW_COLOUR = "#d95f02"
+
+_TOPHAT_TEXT = {
+    "en": dict(
+        a="a  The disk (diameter %d px) pushed up from below, as far as it fits",
+        b="b  The highest level the disk reaches = opening = background",
+        c="c  Original − opening: what remains as the fibers",
+        height="height (nm)", xlabel="position across the fibers (px)",
+        thin="narrow fiber", medium="fiber nearly as wide\nas the disk",
+        wide="aggregate wider\nthan the disk",
+        stuck="cannot enter:\nstays at the substrate", base="enters the base only",
+        inside="fits inside", original="original height", opening="opening (background)",
+        kept="kept", lower="kept, but lower", removed="removed with the background",
+        top_title=("Seen from above: the circles are the disk at the same scale "
+                   "(diameter %d px)"),
+        top_a="a  Original height", top_b="b  Opening (background)",
+        top_c="c  Original − opening",
+        fits_bg="fits on the substrate", fits_blob="fits inside the aggregate",
+        no_fit="wider than the fiber:\ncannot fit inside it",
+        tilt_title="Opening a tilted image as it is: fibers come out lower, "
+                   "and a band is left along the uphill edge",
+        tilt_a="a  Opened as it is\n(original − opening)",
+        tilt_b="b  Trend removed first, as the code does\n(original − background)",
+        tilt_c="c  Opened as it is, along the dashed row: around a fiber",
+        tilt_d="d  The same row at the uphill edge",
+        tilt_e="e  Height left after subtraction, along the dashed row",
+        uphill="uphill →", band="band", no_detrend="opened as it is",
+        edge_zone="within the disk's\nradius of the edge", lower_fiber="fibers come out lower",
+        detrend="trend removed first",
+        residual="height left (nm)",
+        slope_bar="on the slope: stops\nwhere its downhill end\ntouches",
+        fiber_bar="under the fiber: stops above\nthe substrate below it",
+        substrate="substrate continued", image_edge="image edge",
+        edge_bar="centre at the edge: the outer\nhalf is outside the image",
+        gap="gap = band"),
+    "ja": dict(
+        a="a  円盤（直径 %d 画素）を下から、入るところまで押し上げる",
+        b="b  円盤が届くいちばん高い位置 ＝ オープニング ＝ 背景",
+        c="c  元の高さ − オープニング：繊維として残る部分",
+        height="高さ（nm）", xlabel="繊維を横切る方向の位置（画素）",
+        thin="細い繊維", medium="円盤に近い\n太さの繊維", wide="円盤より太い\n凝集体",
+        stuck="入れない：\n基板の高さにとどまる", base="根元にだけ入る",
+        inside="中に入る", original="元の高さ", opening="オープニング（背景）",
+        kept="残る", lower="残るが低くなる", removed="背景として引かれて消える",
+        top_title="上から見た図：円は同じ縮尺の円盤（直径 %d 画素）",
+        top_a="a  元の高さ", top_b="b  オープニング（背景）",
+        top_c="c  元の高さ − オープニング",
+        fits_bg="基板の上には入る", fits_blob="凝集体の中に入る",
+        no_fit="繊維より太いので\n繊維の中には入らない",
+        tilt_title="傾いたままオープニングすると：繊維が低く出て、上り側の縁に帯が残る",
+        tilt_a="a  傾いたままオープニングした場合\n（元の高さ − オープニング）",
+        tilt_b="b  先にトレンドを引いた場合（コードの処理）\n（元の高さ − 背景）",
+        tilt_c="c  傾いたままの破線の行の断面：繊維のまわり",
+        tilt_d="d  同じ行の上り側の縁",
+        tilt_e="e  破線の行で、引いた後に残る高さ",
+        uphill="上り →", band="帯", no_detrend="傾いたままオープニング",
+        edge_zone="縁から円盤の\n半径までの範囲", lower_fiber="繊維も低く出る",
+        detrend="先にトレンドを引く",
+        residual="残る高さ（nm）",
+        slope_bar="坂の上：下側の端が\n当たって止まる",
+        fiber_bar="繊維の下：真下の基板より\n高い位置で止まる",
+        substrate="基板の延長", image_edge="画像の端",
+        edge_bar="中心が縁にある円盤：\n外側の半分は画像の外",
+        gap="すき間 ＝ 帯"),
+}
+
+
+def _draw_tophat_profile(path, lang):
+    """
+    Draw the opening of `tophat` as a flat disk pushed up under a cross-section.
+    `tophat` のオープニングを、断面の下から押し上げる平らな円盤として描く。
+
+    Notes
+    -----
+    The image is constant along Y, so the opening of the 2D image by the disk
+    equals, on every row away from the top and bottom edges, the opening of the
+    row by a flat segment of the disk's diameter. Both the opening and the
+    height each bar reaches (the erosion) are taken from OpenCV with the
+    element `_call_tophat` uses. The trend removal and the smoothing of
+    `_call_tophat` are not drawn: the figure shows the opening alone.
+    画像は Y 方向に一定なので、上下の縁から離れた行では、円盤による 2 次元の
+    オープニングは、円盤の直径の長さの平らな線分による行のオープニングに等しい。
+    オープニングも各棒が届く高さ（収縮）も、`_call_tophat` と同じ構造要素で OpenCV
+    から取る。`_call_tophat` のトレンドの除去と平滑化は描かず、オープニングだけを示す。
+    """
+    import matplotlib.patheffects as pe
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    radius = size // 2
+    rows, cols = 81, 320
+    xx = np.tile(np.arange(cols, dtype=float), (rows, 1))
+    centres = (60, 145, 245)
+    height = (2.0 * np.exp(-(xx - centres[0]) ** 2 / (2 * 3.0 ** 2))
+              + 2.0 * np.exp(-(xx - centres[1]) ** 2 / (2 * 7.0 ** 2))
+              + _band(xx, centres[2], 30.0, 2.0, 3.0))
+    row = rows // 2
+    z = height[row]
+    opening = _tophat_open(height, se)[row]
+    erosion = cv2.erode(height.astype(np.float32), se).astype(np.float64)[row]
+    residual = z - opening
+    # The labels of panel c state these outcomes; stop if they no longer hold.
+    # パネル c の文はこれらの結果を述べる。成り立たなくなれば止める。
+    kept = residual[centres[0]] / z[centres[0]]
+    lower = residual[centres[1]] / z[centres[1]]
+    removed = residual[centres[2]] / z[centres[2]]
+    if not (kept > 0.95 and 0.3 < lower < 0.9 and removed < 0.05):
+        raise RuntimeError("the tophat profile figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    x = np.arange(cols)
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(3, 1, figsize=(12.0, 10.5), sharex=True)
+        ax = axes[0]
+        ax.fill_between(x, -0.4, z, color="0.85")
+        ax.plot(x, z, color="black", lw=2.0)
+        bars = ((20, None), (centres[0], "stuck"), (centres[1], "base"),
+                (centres[2], "inside"))
+        for c, key in bars:
+            level = erosion[c]
+            ax.plot([c - radius, c + radius], [level, level], color=_TOPHAT_BG_COLOUR,
+                    lw=7, solid_capstyle="butt", zorder=5)
+            ax.annotate("", xy=(c, level - 0.05), xytext=(c, level - 0.75),
+                        arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_BG_COLOUR, lw=2.2))
+            if key is not None:
+                ax.text(c + radius + 4, level + 0.15, text[key], color=_TOPHAT_BG_COLOUR,
+                        fontsize=12, ha="left", va="bottom", path_effects=outline, zorder=6)
+        for c, key, y in ((centres[0], "thin", 2.25), (centres[1], "medium", 2.25),
+                          (centres[2], "wide", 3.55)):
+            ax.text(c, y, text[key], fontsize=12, ha="center", va="bottom")
+        ax.set_title(text["a"] % size, fontsize=14, loc="left")
+
+        ax = axes[1]
+        ax.fill_between(x, -0.4, z, color="0.85")
+        ax.plot(x, z, color="black", lw=2.0, label=text["original"])
+        ax.plot(x, opening, color=_TOPHAT_BG_COLOUR, lw=3.0, label=text["opening"])
+        ax.legend(fontsize=12, loc="upper left")
+        ax.set_title(text["b"], fontsize=14, loc="left")
+
+        ax = axes[2]
+        ax.fill_between(x, -0.4, residual, color="0.85")
+        ax.plot(x, residual, color="black", lw=2.0)
+        for c, key in zip(centres, ("kept", "lower", "removed")):
+            ax.text(c, residual[c] + 0.25, text[key], fontsize=12, ha="center", va="bottom",
+                    fontweight="bold")
+        ax.set_title(text["c"], fontsize=14, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        for ax in axes:
+            ax.set_ylim(-0.4, 4.6)
+            ax.set_xlim(0, cols - 1)
+            ax.set_ylabel(text["height"], fontsize=12)
+        fig.tight_layout()
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_tophat_top_view(path, lang):
+    """
+    Draw the opening of `tophat` seen from above, with the disk at scale.
+    `tophat` のオープニングを上から見た図を、同じ縮尺の円盤とともに描く。
+
+    Notes
+    -----
+    The height image is synthetic: two narrow curved fibers, one straight
+    fiber, and a flat aggregate wider than the disk. The opening is the
+    OpenCV call `_call_tophat` makes, without its trend removal and smoothing.
+    高さ画像は合成で、曲がった細い繊維 2 本、まっすぐな繊維 1 本、円盤より広い平らな
+    凝集体からなる。オープニングは `_call_tophat` と同じ OpenCV の呼び出しで、
+    トレンドの除去と平滑化は省く。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.patches import Circle
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    shape = (200, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    # A narrow fiber along a circular arc, as distance from the arc.
+    # 円弧に沿った細い繊維。円弧からの距離で作る。
+    arc = np.abs(np.hypot(rr - 260.0, cc - 70.0) - 200.0)
+    straight = _ridge(shape, (-10, 150), (210, 120), sigma=3.0)
+    height = np.maximum(2.0 * np.exp(-arc ** 2 / (2 * 2.5 ** 2)), straight)
+    blob = np.hypot((rr - 55.0) / 32.0, (cc - 235.0) / 45.0)
+    height = np.maximum(height, 3.0 / (1.0 + np.exp((blob - 1.0) * 12.0)))
+    opening = _tophat_open(height, se)
+    residual = height - opening
+    # The labels say the aggregate goes into the background and a narrow fiber
+    # stays; the arc is checked away from where it crosses the straight fiber.
+    # 図の文は、凝集体が背景に入り、細い繊維が残ると述べる。円弧は、まっすぐな
+    # 繊維と交わる所を除いて確かめる。
+    arc_alone = (arc < 0.5) & (straight < 0.01)
+    if not (residual[blob < 0.7].max() < 0.15 and residual[arc_alone].min() > 1.8):
+        raise RuntimeError("the tophat top-view figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    circles = (((40, 150), "fits_bg", "right"), ((70, 60), "no_fit", "center"),
+               ((235, 55), "fits_blob", "center"))
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.8))
+        for ax, image, title in zip(axes, (height, opening, residual),
+                                    ("top_a", "top_b", "top_c")):
+            ax.imshow(image, cmap="gray", vmin=-0.3, vmax=3.3)
+            ax.set_title(text[title], fontsize=13, loc="left")
+            ax.set_xticks([])
+            ax.set_yticks([])
+        ax = axes[0]
+        for (cx, cy), key, side in circles:
+            ax.add_patch(Circle((cx, cy), size / 2.0, fill=False, ec="#00c8ff", lw=2.5))
+            dx = {"right": size / 2.0 + 3, "left": -(size / 2.0 + 3), "center": 0}[side]
+            dy = size / 2.0 + 3 if side == "center" else 0
+            ax.text(cx + dx, cy + dy, text[key], color="black", fontsize=12,
+                    ha={"right": "left", "left": "right", "center": "center"}[side],
+                    va="top" if side == "center" else "center", path_effects=outline)
+        fig.suptitle(text["top_title"] % size, fontsize=14)
+        fig.tight_layout()
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_tophat_tilt(path, lang):
+    """
+    Draw what opening a tilted image as it is does to fibers and the uphill edge.
+    傾いた画像をそのままオープニングしたとき、繊維と上り側の縁に起きることを描く。
+
+    Notes
+    -----
+    Panel a opens the tilted image as it is; panel b is the real
+    `BGCalibrator` with ``bg_method='tophat'``, which removes the trend before
+    opening. Both subtract the opened background before smoothing
+    (`BGCalibrator.bg_open`), so the panels differ only in the trend removal.
+    The image is constant along Y, so on the dashed row each disk is a flat
+    bar of its diameter, at the height of the OpenCV erosion at its centre;
+    the bars drawn in panels c and d are the ones that set the opening there.
+    パネル a は傾いた画像をそのままオープニングし、パネル b は ``bg_method='tophat'``
+    の実際の `BGCalibrator` で、オープニングの前にトレンドを引く。どちらも平滑化の前の
+    背景（`BGCalibrator.bg_open`）を引くので、違いはトレンドの除去だけである。
+    画像は Y 方向に一定なので、破線の行では各円盤は直径の長さの平らな板になり、
+    その高さは中心での OpenCV の収縮の値である。パネル c と d に描く板は、その位置の
+    オープニングを決める板である。
+    """
+    import matplotlib.patheffects as pe
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    radius = size // 2
+    shape = (160, 256)
+    slope = 0.1
+    fiber_x = (85, 165)
+    xx = np.tile(np.arange(shape[1], dtype=float), (shape[0], 1))
+    height = slope * xx
+    for c in fiber_x:
+        height = height + 2.0 * np.exp(-(xx - c) ** 2 / (2 * 3.0 ** 2))
+    as_is = height - _tophat_open(height, se)
+    image = ProcessedImage(original_AFM=height, name="tilt")
+    calibrator = build_stages(ProcParams(bg_method="tophat")).bg_calibrator
+    calibrator(image)
+    code = height - calibrator.bg_open
+    row = shape[0] // 2
+    z = height[row]
+    opening = _tophat_open(height, se)[row]
+    erosion = cv2.erode(height.astype(np.float32), se).astype(np.float64)[row]
+    end = shape[1] - 1
+    x0 = fiber_x[0]
+    # The bar that sets the opening at the fiber's top: the highest of the bars
+    # covering it.
+    # 繊維の頂上でオープニングを決める板。そこを覆う板のうちいちばん高いもの。
+    covering = np.arange(x0 - radius, x0 + radius + 1)
+    fiber_bar = int(covering[np.argmax(erosion[covering])])
+    # The figure states: the opening reproduces the slope away from fibers and
+    # edges; under a fiber it stops above the substrate below it; at the uphill
+    # edge the highest bar is centred on the edge and sits at the slope's height
+    # one radius inside, so a band is left there; removing the trend first, as
+    # the code does, leaves neither the band nor the lower fibers.
+    # 図が述べること：繊維と縁から離れた所ではオープニングは坂を再現する。繊維の
+    # 下では真下の基板より高い位置で止まる。上り側の縁では、いちばん高い板は中心が
+    # 縁にあり、縁から半径だけ内側の坂の高さにあるので、そこに帯が残る。コードの
+    # ように先にトレンドを引けば、帯も繊維が低く出ることも無い。
+    edge = slice(end - radius + 1, end + 1)
+    peaks = slice(60, 190)
+    if not (np.abs(opening[20:60] - slope * np.arange(20, 60)).max() < 1e-3
+            and opening[x0] == erosion[fiber_bar] and opening[x0] > slope * x0 + 0.5
+            and abs(opening[end] - erosion[end]) < 1e-6
+            and abs(opening[end] - slope * (end - radius)) < 1e-3
+            and as_is[row, edge].max() > 0.8 and np.abs(code[row, edge]).max() < 0.1
+            and as_is[row, peaks].max() < 0.8 * code[row, peaks].max()):
+        raise RuntimeError("the tophat tilt figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    x = np.arange(shape[1])
+
+    def bar(ax, centre, label, xy_text, ha):
+        level = erosion[centre]
+        lo, hi = centre - radius, centre + radius
+        inside_hi = min(hi, end)
+        ax.plot([lo, inside_hi], [level, level], color=_TOPHAT_BG_COLOUR, lw=7,
+                solid_capstyle="butt", zorder=5)
+        if hi > end:
+            ax.plot([end, hi], [level, level], color=_TOPHAT_BG_COLOUR, lw=3, ls=(0, (3, 2)),
+                    zorder=5)
+        ax.annotate("", xy=(centre, level - 0.05), xytext=(centre, level - 0.9),
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_BG_COLOUR, lw=2.2))
+        ax.text(*xy_text, label, color=_TOPHAT_BG_COLOUR, fontsize=12, ha=ha, va="center",
+                path_effects=outline, zorder=6)
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(15.0, 14.0))
+        grid = fig.add_gridspec(3, 2, height_ratios=(1.0, 1.0, 0.8))
+        for col, (image_, title) in enumerate(((as_is, "tilt_a"), (code, "tilt_b"))):
+            ax = fig.add_subplot(grid[0, col])
+            ax.imshow(image_, cmap="gray", vmin=-0.3, vmax=2.3)
+            ax.axhline(row, color=(_TOPHAT_RAW_COLOUR, _TOPHAT_BG_COLOUR)[col], ls="--",
+                       lw=2.0)
+            ax.set_title(text[title], fontsize=13, loc="left")
+            ax.text(shape[1] - 4, 8, text["uphill"], color="black", fontsize=12, ha="right",
+                    va="top", path_effects=outline)
+            ax.set_xticks([])
+            ax.set_yticks([])
+        fig.axes[0].annotate(text["band"], xy=(end - radius / 2.0, row + 30),
+                             xytext=(end - size * 1.6, row + 55), fontsize=13,
+                             color=_TOPHAT_RAW_COLOUR, fontweight="bold", path_effects=outline,
+                             arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR,
+                                             lw=2.2))
+
+        # c: around the first fiber.
+        # c: 1 本目の繊維のまわり。
+        ax = fig.add_subplot(grid[1, 0])
+        window = slice(48, 126)
+        bottom = slope * window.start - 1.2
+        ax.fill_between(x[window], bottom, z[window], color="0.85")
+        ax.plot(x[window], z[window], color="black", lw=2.0, label=text["original"])
+        ax.plot(x[window], slope * x[window], color="0.45", lw=1.5, ls=":",
+                label=text["substrate"])
+        ax.plot(x[window], opening[window], color=_TOPHAT_BG_COLOUR, lw=2.5,
+                label=text["opening"])
+        bar(ax, 62, text["slope_bar"], (50, slope * 62 + 1.6), "left")
+        bar(ax, fiber_bar, text["fiber_bar"], (fiber_bar + radius + 2, erosion[fiber_bar] - 0.6),
+            "left")
+        ax.set_xlim(window.start, window.stop - 1)
+        ax.set_ylim(bottom, slope * window.stop + 2.6)
+        ax.set_title(text["tilt_c"], fontsize=13, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["height"], fontsize=12)
+        ax.legend(fontsize=11, loc="upper left")
+
+        # d: the uphill edge; the disk centred on the edge reaches outside.
+        # d: 上り側の縁。中心が縁にある円盤は画像の外へはみ出す。
+        ax = fig.add_subplot(grid[1, 1])
+        lo = end - 2 * size
+        window = slice(lo, end + 1)
+        bottom = slope * lo - 1.2
+        ax.fill_between(x[window], bottom, z[window], color="0.85")
+        ax.plot(x[window], z[window], color="black", lw=2.0)
+        ax.plot(x[window], opening[window], color=_TOPHAT_BG_COLOUR, lw=2.5)
+        ax.fill_between(x[edge], opening[edge], z[edge], color=_TOPHAT_RAW_COLOUR, alpha=0.35,
+                        lw=0)
+        ax.axvline(end + 0.5, color="black", lw=1.5, ls="--")
+        ax.text(end + 1.5, slope * lo + 0.2, text["image_edge"], fontsize=12, ha="left",
+                va="bottom")
+        bar(ax, end, text["edge_bar"], (end - radius - 2, erosion[end] - 2.2), "right")
+        ax.annotate(text["gap"], xy=(end - 3, (opening[end] + z[end]) / 2.0),
+                    xytext=(end - size - 6, z[end] + 1.2), fontsize=12,
+                    color=_TOPHAT_RAW_COLOUR, fontweight="bold", path_effects=outline,
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR, lw=2.0))
+        ax.set_xlim(lo, end + radius + 14)
+        ax.set_ylim(bottom, slope * end + 2.6)
+        ax.set_title(text["tilt_d"], fontsize=13, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+
+        # e: what is left after subtraction, both ways.
+        # e: 引いた後に残る高さを両方の場合で。
+        ax = fig.add_subplot(grid[2, :])
+        ax.plot(x, as_is[row], color=_TOPHAT_RAW_COLOUR, lw=2.5, label=text["no_detrend"])
+        ax.plot(x, code[row], color=_TOPHAT_BG_COLOUR, lw=2.5, ls="--", label=text["detrend"])
+        ax.axvspan(end - radius + 0.5, end, color="0.88", zorder=0)
+        ax.text(end - radius - 3, 1.6, text["edge_zone"], fontsize=11, ha="right",
+                va="center")
+        peak = int(np.argmax(as_is[row, peaks])) + peaks.start
+        ax.annotate(text["lower_fiber"], xy=(peak + 2, as_is[row, peak]),
+                    xytext=(peak + 18, 1.05), fontsize=12, color=_TOPHAT_RAW_COLOUR,
+                    fontweight="bold",
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR, lw=2.0))
+        ax.set_xlim(0, end)
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["residual"], fontsize=12)
+        ax.set_title(text["tilt_e"], fontsize=13, loc="left")
+        ax.legend(fontsize=12, loc="upper left")
+        fig.suptitle(text["tilt_title"], fontsize=14)
+        fig.tight_layout(rect=(0, 0, 1, 0.97))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     note = ("blue line: image edge   green: mask edge (half maximum)   "
@@ -2205,6 +2633,13 @@ def main() -> None:
     for suffix, lang in (("", "en"), (".ja", "ja")):
         _draw_polyline_steps(os.path.join(OUT_DIR, "polyline_steps%s.png" % suffix), lang)
         _draw_polyline_angles(os.path.join(OUT_DIR, "polyline_angles%s.png" % suffix), lang)
+
+    # The opening of the tophat background, on synthetic heights.
+    # tophat の背景のオープニングを、合成の高さで示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_tophat_profile(os.path.join(OUT_DIR, "tophat_profile%s.png" % suffix), lang)
+        _draw_tophat_top_view(os.path.join(OUT_DIR, "tophat_top_view%s.png" % suffix), lang)
+        _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
 
 if __name__ == "__main__":
