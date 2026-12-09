@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Optional
 
 import cv2
 import numpy as np
+from scipy.ndimage import binary_dilation, binary_erosion, generate_binary_structure
 from scipy.ndimage import label as ndi_label
 from scipy.ndimage import maximum as ndi_maximum
 from scipy.sparse import csr_matrix
@@ -20,13 +21,15 @@ from skimage.filters import (
     apply_hysteresis_threshold, frangi, threshold_local, threshold_otsu,
     threshold_triangle,
 )
-from skimage.morphology import (
-    binary_dilation, binary_erosion, closing, thin,
-)
+from skimage.morphology import closing, thin
 from skimage.transform import hough_line, hough_line_peaks
 
 if TYPE_CHECKING:
     from .processed_image import ProcessedImage
+
+# 3x3 cross: the pixel and its four orthogonal neighbours.
+# 3x3 の十字形。画素とその上下左右の 4 近傍。
+_CROSS_FOOTPRINT = generate_binary_structure(2, 1)
 
 # Tiny denominator offset guarding the straightness-ratio division against an
 # empty edge map (zero-sum denominator).
@@ -820,7 +823,14 @@ class Segmenter:
             クロージングの後の真偽値マスク。
         """
         out_binary_image = binary_image.copy()
-        out_binary_image = binary_erosion(out_binary_image)
+        # Pixels outside the image count as fiber (border_value=1), so the
+        # erosion does not eat into a component from the scan border: a fiber
+        # cut by the border is thinned only where it has real background.
+        # 画像の外の画素を繊維とみなす（border_value=1）。走査の縁から成分を
+        # 削らないためで、縁で切れた繊維は、実際に背景と接する側だけが削られる。
+        out_binary_image = binary_erosion(
+            out_binary_image, structure=_CROSS_FOOTPRINT, border_value=1
+        )
         n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
             np.uint8(out_binary_image), 8
         )
@@ -832,7 +842,7 @@ class Segmenter:
             *_, area = stats[i]
             if area <= self.area_min_connecting:
                 out_binary_image[label_image == i] = 0
-        out_binary_image = binary_dilation(out_binary_image)
+        out_binary_image = binary_dilation(out_binary_image, structure=_CROSS_FOOTPRINT)
         out_binary_image = closing(out_binary_image).astype(bool)
         return out_binary_image
 
