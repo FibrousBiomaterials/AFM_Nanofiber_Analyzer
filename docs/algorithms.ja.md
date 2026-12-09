@@ -164,11 +164,15 @@ d: スケルトン（§3、青）と、その端点（橙）と分岐点（緑�
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__call__
+# bg_method で選ばれた方式の処理を呼ぶ
 if self.bg_method == 'tophat':
+    # §1.4
     self._call_tophat(image)
 elif self.bg_method == 'spline1d':
+    # §1.5
     self._call_spline1d(image)
 else:
+    # 既定の方式（§1.3）
     self._call_trendfill(image)
 ```
 
@@ -226,7 +230,9 @@ X 方向だけにかけるのは、走査ライン（行）ごとの高さの水
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
+# 保存用の高さには、中央値フィルタをかけない
 image.calibrated_image = calibrated_image
+# 二値化と細線化が読む高さ。apply_median が有効なときだけ中央値フィルタをかける
 image.detection_image = (
     cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
     if self.apply_median else calibrated_image
@@ -267,18 +273,24 @@ $$
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
 y_grid, x_grid = np.mgrid[0:h, 0:w]
+# 座標を、画像の端から端までが式の x_n、y_n の範囲になるように直す
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
 ones = np.ones_like(x_n)
+# 当てはめに使うのは背景の画素の高さだけ
 z = image[valid_mask]
+# まず二次曲面（式の六つの項）、だめなら平面の項で試す
 for terms in (
     (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
     (x_n, y_n, ones),
 ):
+    # 最小二乗法で係数を求める
     design = np.column_stack([t[valid_mask] for t in terms])
     coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
+    # 係数が一通りに決まったときだけ、その曲面を返す
     if rank == design.shape[1]:
         return sum(c * t for c, t in zip(coef, terms))
+# どちらも決まらなければ、背景の平均の高さの平らな面を返す
 return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
 ```
 
@@ -292,26 +304,21 @@ return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
 画像も「繊維のマスク」と呼ぶが、§2 の二値化で作るマスクとは別のもので、背景を
 見積もるためだけに使う。
 
-`_call_trendfill` は、次のように処理を呼び出す。
+`_call_trendfill` は、次のように処理を呼び出す。コメントは、各行を説明している手順を示す。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
+# 手順 1：繊維の画素を見つける
 self._detect_fiber_mask(image.original_image)
+# 手順 2 と手順 3 の前半：マスクを掃除して太らせ、穴を埋めて背景を作る
 self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
+# 省略：他の方式の途中結果を消しておく（理由は §1.4 の最後）
 ...
+# 手順 3 の最後：元の画像から背景を引く
 calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+# 保存する（§1.2 の最後の中央値フィルタ）
 self._store(image, calibrated_image)
 ```
-
-各行と、この後の手順 1<!--n:label-->〜3<!--n:label--> などとの対応は次のとおりである。
-
-| コードの行 | 説明している箇所 |
-|---|---|
-| `_detect_fiber_mask(...)` | 手順 1<!--n:label-->（繊維の画素を見つける） |
-| `_bg_generate(...)` | 手順 2<!--n:label-->（マスクの掃除と膨張）と、手順 3<!--n:label--> のうち背景を作るところ（トレンドを引く・穴埋め・平滑化・トレンドを戻す） |
-| `...`（省略した行） | 他の方式の途中結果を消しておく（理由は §1.4 の最後） |
-| `_bg_calibrate(...)` | 手順 3<!--n:label--> の最後（元の画像から背景を引く） |
-| `_store(...)` | §1.2 の「最後の中央値フィルタ（任意）」 |
 
 #### 手順 1 — 高さの差の分布から繊維の画素を見つける
 
@@ -319,9 +326,13 @@ self._store(image, calibrated_image)
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._detect_fiber_mask
+# 隣り合う画素の高さの差（横と縦）
 self.dif_x, self.dif_y = self._difXY(original)
+# 差のヒストグラムの山に、ガウス関数＋直線を当てはめる
 self.histx, self.histy, self.outx, self.outy = self._bg_fit(self.dif_x, self.dif_y)
+# 山の幅を基準に、差を上り・平ら・下りの三値の地図にする
 self.tri_difx, self.tri_dify = self._dif_sep(self.dif_x, self.dif_y, self.outx, self.outy)
+# 地図を行ごと・列ごとに読み、繊維を横切る並びに印を付ける
 self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self.tri_dify)
 ```
 
@@ -331,7 +342,9 @@ self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._difXY
+# 横方向の差：右の画素の高さから左の画素の高さを引く
 dif_x = image[:, 1:] - image[:, 0:-1]
+# 縦方向の差：下の画素の高さから上の画素の高さを引く
 dif_y = image[1:, :] - image[0:-1, :]
 return dif_x, dif_y
 ```
@@ -369,30 +382,39 @@ AFM は、探針を 1<!--n:count--> 本の走査ラインに沿って往復さ�
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
 values = np.ravel(dif)
+# 差の中央値
 center = float(np.median(values))
+# 頑健な標準偏差：中央絶対偏差に定数を掛ける
 scale = 1.4826 * float(np.median(np.abs(values - center)))
+# ばらつきが測れなければ、範囲を決めない（全範囲を使う）
 if not np.isfinite(scale) or scale <= 0.0:
     return None
+# 中央値の両側に、頑健な標準偏差の定数倍の範囲
 half = _NOISE_RANGE_SIGMAS * scale
 return center - half, center + half
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit
+# 横方向の差のヒストグラム。範囲はノイズの範囲だけ
 histx = np.histogram(np.ravel(dif_x), bins=bin_n,
                      range=BGCalibrator._noise_range(dif_x))
 ...
+# 各区間の中心の値
 h_arrayx = (histx[1][1:] + histx[1][:-1]) / 2
 ...
+# 当てはめるモデル：ガウス関数（山）＋直線（山の下の土台）
 bg = PolynomialModel(prefix='bg_', degree=1)
 pV1 = GaussianModel(prefix='pv1_')
 model = pV1 + bg
+# 初期値：土台は平らで高さなし、山の中心は差の中央値、幅は四分位範囲から
 pars_x = model.make_params()
 pars_x['bg_c0'].set(0)
 pars_x['bg_c1'].set(0)
 pars_x['pv1_amplitude'].set(dif_x.size / 10)
 pars_x['pv1_center'].set(np.median(dif_x))
 pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 1.349)
+# ヒストグラムに当てはめる
 outx = model.fit(histx[0], pars_x, x=h_arrayx)
 ```
 
@@ -417,9 +439,11 @@ Y の地図も、Y の当てはめ結果から同じやり方で作る。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._dif_sep
+# 式の μ − κσ と μ + κσ
 outx_min = outx.best_values['pv1_center'] - self.threshold_factor * outx.best_values['pv1_sigma']
 outx_max = outx.best_values['pv1_center'] + self.threshold_factor * outx.best_values['pv1_sigma']
 ...
+# 下の境目より小さい差は下り、上の境目より大きい差は上り、それ以外は平ら
 tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 ```
 
@@ -466,39 +490,49 @@ tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 上り（画素 2〜3<!--n:example-->）・平ら（画素 4<!--n:example-->）・下り（画素 5〜6<!--n:example-->）がパターン 1<!--n:label--> に当たり、
 画素 2〜5<!--n:example--> に印が付く。下りの最後の画素 6<!--n:example--> は高さ 0<!--n:example--> で、印に含めない。
 
-下のコードでは、`l_arr` が各区間の値、`arg_arr` が各区間の始まる位置である。
-パターン 1<!--n:label--> は、てっぺんの平らな区間（0<!--n:label--> の区間）が `fiber_detect_factor` より短いときに
-採る。パターン 2<!--n:label--> は、上り（+1<!--n:label-->）の区間の始まりから下り（−1<!--n:label-->）の区間の終わりまでの
-長さが `noise_detect_factor` を超えるときに採る。それより短いパターン 2<!--n:label--> の印は、
-代わりに `short_x` に入れる。Y の走査は、行と列を入れ替えただけの同じコードである。
+Y の走査は、行と列を入れ替えただけの同じコードである。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._extract_fiber
+# 繊維の印の地図と、長さが足りない短い印の地図
 tri_difx_fill = np.zeros(tri_difx.shape)
 short_x = np.zeros(tri_difx.shape, dtype=bool)
+# 行を一本ずつ読む
 for j in range(tri_difx.shape[0]):
     row = tri_difx[j, :]
+    # 値が変わる位置で、行を同じ値の区間に分ける
     change_pos = np.where(np.diff(row) != 0)[0]
+    # l_arr：各区間の値（上り・平ら・下り）
     l_arr = np.empty(len(change_pos) + 1, dtype=row.dtype)
     l_arr[0] = row[0]
     l_arr[1:] = row[change_pos + 1]
+    # arg_arr：各区間の始まる位置
     arg_arr = np.empty(len(change_pos) + 1, dtype=np.intp)
     arg_arr[0] = 0
     arg_arr[1:] = change_pos + 1
     n = len(l_arr)
+    # 区間が四つより少ない行は、調べずに飛ばす
     if n < 4:
         continue
+    # パターン一：上り・平ら・下りと続く区間
     mask1 = (l_arr[:-3] == 1) & (l_arr[1:-2] == 0) & (l_arr[2:-1] == -1)
+    # 平らな区間が fiber_detect_factor より短いものだけを採る
     gap1_ok = (arg_arr[2:-1] - arg_arr[1:-2]) < self.fiber_detect_factor
+    # 上りの始まりから下りの終わりの手前までに印を付ける
     for vi in np.where(mask1 & gap1_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 3] - 1] = 1
+    # パターン二：上りのすぐ後に下りが続く区間
     mask2 = (l_arr[:-2] == 1) & (l_arr[1:-1] == -1)
+    # 上りと下りを合わせた長さが noise_detect_factor を超えるものだけを採る
     gap2_ok = (arg_arr[2:] - arg_arr[:-2]) > self.noise_detect_factor
     for vi in np.where(mask2 & gap2_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = 1
+    # 短いものは、いったん短い印の地図に入れる
     for vi in np.where(mask2 & ~gap2_ok)[0]:
         short_x[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = True
+# 省略：Y の地図を列ごとに読む、同じ処理
 ...
+# 短い印のうち、ほかの印と並んで長い物体をなすものを繊維の印に加える
 tri_difx_fill[self._lined_up_marks(tri_difx_fill, short_x)] = 1
 tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 ```
@@ -521,26 +555,31 @@ tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 keep = np.zeros(short.shape, dtype=bool)
 if not short.any():
     return keep
+# 採った印と短い印を合わせて、斜めの隣も含めたかたまりに分ける
 union = ((fill > 0) | short).astype(np.uint8)
 n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(union, connectivity=8)
 limit = self.noise_detect_factor
 accepted = np.zeros(n_cc, dtype=bool)
+# 短い印を含むかたまりだけを調べる
 for k in np.unique(labels[short]):
+    # かたまりを囲む長方形の幅と高さ
     w = stats[k, cv2.CC_STAT_WIDTH]
     h = stats[k, cv2.CC_STAT_HEIGHT]
+    # 辺が上限より長ければ、差し渡しも長いので残す
     if max(w, h) > limit:
         accepted[k] = True
+    # 対角線だけが上限より長いときは、最大の差し渡しを測って決める
     elif np.hypot(w, h) > limit:
         x0 = stats[k, cv2.CC_STAT_LEFT]
         y0 = stats[k, cv2.CC_STAT_TOP]
         accepted[k] = _max_extent_px(labels[y0:y0 + h, x0:x0 + w] == k) > limit
+# 残すかたまりに属する短い印の画素
 keep[short] = accepted[labels[short]]
 return keep
 ```
 
-ほとんどのかたまりは、最大フェレ径を測るまでもなく外接矩形で決まる。辺の一つが
-上限より長い矩形には、それより長い差し渡しがある。対角線が上限より長くない矩形には、
-それより長い差し渡しはありえない。
+ほとんどのかたまりは、最大フェレ径を測るまでもなく外接矩形で決まる。対角線が上限より
+長くない矩形には、それより長い差し渡しはありえないので、そのかたまりは捨てる。
 
 ![trendfill の最初の手順が繊維の画素に印を付ける様子](images/bg_gradient_marks.ja.png)
 
@@ -605,15 +644,19 @@ e、f: 行ごとの走査と列ごとの走査でついた印。紫はパター�
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# X と Y の印を同じマス目にそろえて合わせる（どちらかで印が付けば繊維）
 raw_mask = (np.abs(tri_difx_fill[1:, :]) + np.abs(tri_dify_fill[:, 1:])) > 0
+# 膨張するときだけ、小さなかたまりを消す
 if self.mask_dilation > 0 and self.min_mask_component_area > 1:
     n_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(
         raw_mask.astype(np.uint8), connectivity=8,
     )
+    # 背景を除き、面積が min_mask_component_area 以上のかたまりを残す
     keep = np.zeros(n_cc, dtype=bool)
     if n_cc > 1:
         keep[1:] = cc_stats[1:, cv2.CC_STAT_AREA] >= self.min_mask_component_area
     raw_mask = keep[cc_labels]
+# 膨張：四方に mask_dilation 画素ずつ広がる正方形の窓で太らせる
 if self.mask_dilation > 0:
     kernel = np.ones(
         (self.mask_dilation * 2 + 1, self.mask_dilation * 2 + 1),
@@ -633,6 +676,7 @@ else:
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# マスクが与えられていれば、検出したマスクの代わりにそれを使う
 if self._given_fiber_mask is not None:
     fiber_mask = self._given_fiber_mask
 ```
@@ -669,17 +713,24 @@ c と d は、ほかの画像より狭い色の目盛りで描いてある。（
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# 最初の行と列を切り落とした画像（表記規則）
 crop = original[1:, 1:]
+# 背景の画素だけの画像（穴は値なし）
 bg_only = np.where(~fiber_mask, crop, float('nan'))
 valid_mask = ~fiber_mask
+# 背景の画素がまったく無ければ、背景を全面ゼロにする
 if not valid_mask.any():
     return bg_only, np.zeros_like(crop, dtype=np.float64)
+# 背景の画素だけに当てはめたトレンド（§1.2）を引く
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = crop - bg_trend
+# 各画素について、いちばん近い背景の画素の位置
 nearest_idx = distance_transform_edt(
     fiber_mask, return_distances=False, return_indices=True,
 )
+# 穴を、その画素の値で埋める
 bg_int = detrended[tuple(nearest_idx)]
+# X 方向になめらかにし（§1.2）、トレンドを戻したものが背景
 bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
@@ -688,6 +739,7 @@ return bg_only, bg_sm
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_calibrate
+# 最初の行と列を切り落とした元の画像から、背景を引く
 height_bgcalib = original[1:, 1:] - bg_sm
 return height_bgcalib
 ```
@@ -752,35 +804,30 @@ white top-hat と呼ばれる操作にあたる。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
+# 直径 tophat_se_size の円盤
 se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
+# 繊維も含めた全部の画素にトレンドを当てはめる（§1.2）
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
+# トレンドを引いた画像にオープニングをかける（下の一つ目のポイント）
 opened_detrended = cv2.morphologyEx(
     (original - bg_trend).astype(np.float32), cv2.MORPH_OPEN, se,
 ).astype(np.float64)
+# 途中結果として残すだけで、この後の計算には使わない
 self.bg_open = opened_detrended + bg_trend
+# X 方向になめらかにし（§1.2）、トレンドを戻したものが背景
 self.bg_sm = signal.savgol_filter(
     opened_detrended, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
+# 最初の行と列を切り落として（表記規則）、元の画像から背景を引く
 calibrated_image = original[1:, 1:] - self.bg_sm[1:, 1:]
+# 画像全体の中央値を引く（下の二つ目のポイント）
 calibrated_image -= np.median(calibrated_image)
 ```
-
-各行と、それを説明している箇所の対応は次のとおりである。
-
-| コードの行 | 説明している箇所 |
-|---|---|
-| `se = ...` | 直径 `tophat_se_size` の円盤を作る（この節の冒頭） |
-| `bg_trend = ...` | 繊維も含めた全部の画素にトレンドを当てはめる（§1.2 の「トレンドの当てはめ」） |
-| `opened_detrended = ...` | トレンドを引いた画像にオープニングをかける（下の「先に傾き（トレンド）を引いてからオープニングをかける」） |
-| `self.bg_open = ...` | オープニングの結果にトレンドを戻したもの（実装上の途中結果。この後の計算には使わない） |
-| `self.bg_sm = ...` | X 方向に Savitzky–Golay フィルタでなめらかにし、トレンドを戻して背景にする（§1.2） |
-| `calibrated_image = ...` | 元の画像から背景を引く。最初の行と列を切り落とす理由は「全体を通じた表記規則」にある |
-| `calibrated_image -= ...` | 画像全体の中央値を引く（下の「最後に中央値を引いて高さをそろえ直す」） |
 
 欠かせないポイントが 2<!--n:count--> つある。
 
@@ -877,15 +924,21 @@ Savitzky–Golay フィルタをかける。この順番の違いに、結果を
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
+# trendfill と同じ繊維のマスクを作る（§1.3 の手順 1 と手順 2）
 self._detect_fiber_mask(original)
+# ここで作られる背景は捨て、どこが背景の画素かだけを使う
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
+# 省略：他の方式の途中結果を消し、端を切り落とした画像と背景の画素の印を用意する。背景の画素が無ければ、トレンドも背景も全面ゼロにする
 ...
+# 背景の画素だけに当てはめたトレンドを引き、繊維の画素は値なしにする
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
+# ラインごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
 )
+# それでも埋まらない画素は、二次元でいちばん近い背景の画素の値で埋める
 unfilled = np.isnan(bg_int)
 if unfilled.any():
     nearest_idx = distance_transform_edt(
@@ -893,39 +946,35 @@ if unfilled.any():
     )
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
+# トレンドを、平滑化より先に足し戻す
 bg_int = bg_int + bg_trend
+# 省略：平滑化する前の背景を途中結果として残す
 ...
+# X 方向になめらかにしたものが背景（§1.2）
 self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+# 元の画像から背景を引く（表記規則）
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
-各行と、それを説明している箇所の対応は次のとおりである。
-
-| コードの行 | 説明している箇所 |
-|---|---|
-| `_detect_fiber_mask(...)`、`_bg_generate(...)` | `trendfill` と同じ繊維のマスクを作る（§1.3 の手順 1<!--n:label-->・2<!--n:label-->）。`_bg_generate` が作る背景は捨て、どこが背景の画素か（`bg_only`）だけを使う |
-| 最初の `...`（省略した行） | 端を切り落とした画像と、背景の画素の印を用意する（実装上の準備）。背景の画素がまったく無いときは、トレンドも背景も全面ゼロにする |
-| `bg_trend = ...`、`detrended = ...` | 背景の画素だけにトレンドを当てはめて引き、繊維の画素は空き（値なし）にする（この節の 2<!--n:label--> 番目の段落） |
-| `bg_int = self._spline1d_fill(...)` | ラインごとにスプラインで穴を埋め、両端は一定の高さで埋める（この節の最初の段落と、両端の扱いの段落。下の `_spline1d_fill` のコード） |
-| `unfilled = ...` から `if unfilled.any():` の終わりまで | それでも埋まらない画素を、2<!--n:definition--> 次元でいちばん近い背景の画素の値で埋める（両端の扱いの段落の最後） |
-| `bg_int = bg_int + bg_trend` | トレンドを、平滑化より**先に**足し戻す（この節の 2<!--n:label--> 番目の段落） |
-| 後の `...`（省略した行） | 平滑化する前の背景を残しておく（実装上の途中結果） |
-| `self.bg_sm = ...` | X 方向に Savitzky–Golay フィルタでなめらかにする（§1.2） |
-| `calibrated_image = ...` | 元の画像から背景を引く（「全体を通じた表記規則」） |
+`_spline1d_fill` は、ライン 1<!--n:count--> 本ごとに次のように埋める。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
+# 有効サンプルが少なすぎるラインは埋めずに残す
 if n_valid < 2:
     continue
 s = pd.Series(line)
+# 有効サンプルが足りて次数も十分なら平滑化スプライン、そうでなければ直線で埋める
 if n_valid >= order + 1 and order >= 2:
     filled = s.interpolate(method='spline', order=order,
                            limit_direction='both')
 else:
     filled = s.interpolate(method='linear', limit_direction='both')
 filled = filled.to_numpy(copy=True)
+# 最初と最後の有効サンプルの位置
 valid_pos = np.flatnonzero(valid)
 first, last = valid_pos[0], valid_pos[-1]
+# 両端の外側は外挿せず、端にいちばん近い背景の値を平均した一定の高さで埋める
 k = max(1, min(end_window, n_valid))
 filled[:first] = np.mean(line[valid_pos[:k]])
 filled[last + 1:] = np.mean(line[valid_pos[-k:]])
@@ -1766,51 +1815,56 @@ image.binarized_image = no_small_binary_image4
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
+# 高さは detection_image から読む（§1.2）
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image
+# §3.1：画像の端で繊維を切らずに細線化する（細線化の仕組みは §3.2）
 init_skeleton_image = thin_ignoring_image_border(image.binarized_image)
+# 省略：途中の結果を残す（get_close_eps は最初のスケルトンをここから読む）
 ...
+# §3.3：分岐点を高さで分け、低い分岐点の近くの端点から伸びる短い枝を刈る
 self.set_low_bp_coor(heights, init_skeleton_image, self.bp_height)
 self.get_close_eps()
 nobranch_image = self.prune_branches(init_skeleton_image)
+# 省略：途中の結果を残す
 ...
+# §3.3 の最後：刈った跡を幅一画素に整えるため、もう一度細線化する
 nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
+# 省略：途中の結果を残す
 ...
+# §3.4：偽物の輪をつぶす
 cleaned_skeleton_image = collapse_skeleton_loops(
     nobranch_skeleton_image, self.max_loop_area, heights
 )
+# §3.5：短いとげを刈る
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
 )
+# §3.6：線の端のフックを切り取る
 cleaned_skeleton_image = prune_terminal_hooks(
     cleaned_skeleton_image, heights
 )
+# §3.5 をもう一度：フックを切って短くなった腕を刈る（理由は §3.6 の最後）
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
 )
+# 省略：途中の結果を残す
 ...
+# §3.7：小さなかたまりと輪を取り除く
 nosmall_skeleton_image = self.remove_small_and_ring(cleaned_skeleton_image)
+# 省略：途中の結果を残し、最後のスケルトンをつながったかたまりに分ける
 ...
+# 最後のスケルトンを保存する
 image.skeleton_image = nosmall_skeleton_image
+# 省略：かたまりに分けた結果を保存する
 ...
+# §3.8：端点と分岐点の地図を作る
 image.ep = imp_tools.endPoints(nosmall_skeleton_image)
 image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 ```
 
-以下の節は、このコードの順番に沿って説明する。各行と節の対応は次のとおりである。
-
-| コードの行 | 説明している節 |
-|---|---|
-| `thin_ignoring_image_border(...)` | §3.1（中で使う細線化の仕組みは §3.2） |
-| `set_low_bp_coor(...)`、`get_close_eps()`、`prune_branches(...)` | §3.3 |
-| `skeletonize(nobranch_image)` | §3.3 の最後（枝を刈った後にもう一度細線化する） |
-| `collapse_skeleton_loops(...)` | §3.4 |
-| `prune_short_spurs(...)` | §3.5。`prune_terminal_hooks` の後にもう一度実行する（§3.6 の最後） |
-| `prune_terminal_hooks(...)` | §3.6 |
-| `remove_small_and_ring(...)` | §3.7 |
-| `imp_tools.endPoints(...)`、`imp_tools.branchedPoints(...)` | §3.8 |
-| `...`（省略した行） | 途中の結果を残しておく行（実装上のもの。`get_close_eps` は最初のスケルトンをここから読む）と、最後のスケルトンをつながったかたまりに分けて記録する行 |
+以下の節は、このコードの順番に沿って説明する。コメントは、各行を説明している節を示す。
 
 ### 3.1 最初の細線化 — 画像の端で繊維を切らない
 
@@ -1886,15 +1940,21 @@ cropped off）は拡張した部分を切り落とした結果（`padded`）で�
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::thin_ignoring_image_border
+# マスクを、繊維か背景かだけの白黒にする
 mask = (np.asarray(binary_image) > 0).astype(np.uint8)
+# 手順 1：拡張する幅が無ければ、そのまま細線化して終わる
 if pad <= 0:
     return thin(mask).astype(np.uint8)
+# 手順 2：端の画素の値を外へくり返して並べ、細線化してから拡張した部分を切り落とす
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
+# 手順 3：マスクのかたまりごとに、padded に残ったスケルトンの画素を数える
 n_labels, labels = cv2.connectedComponents(mask)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
+# 一画素も残らなかったかたまり（背景の番号は除く）
 lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
+# それらのかたまりだけを拡張せずに細線化し、その結果に戻す
 if lost.size:
     in_lost = np.isin(labels, lost)
     plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
@@ -2033,7 +2093,9 @@ mask                        thin
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.set_low_bp_coor
+# 最初のスケルトンの分岐点
 all_bps = imp_tools.branchedPoints(init_skeleton_image)
+# bp_height より低い分岐点と、それ以上の分岐点
 low_bp_coor = np.where(all_bps & (calibrated_image < bp_height))
 high_bp_coor = np.where(all_bps & (calibrated_image >= bp_height))
 ```
@@ -2049,13 +2111,17 @@ high_bp_coor = np.where(all_bps & (calibrated_image >= bp_height))
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.get_close_eps
+# 最初のスケルトンの端点
 all_eps_image = imp_tools.endPoints(self._init_skeleton_image)
+# 低い分岐点の印
 _low_bps_image = np.zeros_like(self._init_skeleton_image, dtype=np.uint8)
 _low_bps_image[self._coor_low_bps] = 1
+# 印を、一辺が branch_length の二倍の正方形に広げる
 k = self.branch_length
 dilated_low_bps = maximum_filter(
     _low_bps_image.astype(float), size=2 * k, mode='constant', cval=0, origin=0
 )
+# その範囲に入る端点だけを、探索の出発点にする
 close_eps = all_eps_image & (dilated_low_bps > 0).astype(np.uint8)
 self._coor_close_eps = np.where(close_eps)
 ```
@@ -2079,25 +2145,29 @@ self._coor_close_eps = np.where(close_eps)
 数画素だけすぐ上の行を通っている。この形は最初の細線化（§3.1）でできたもので、刈る前から
 同じである。（作図: `scripts/make_doc_figures.py`。既定の設定の実際の `Skeletonizer` で描く。）
 
-各歩では、まず行き止まりかどうか、次に低い分岐点に接しているか、最後に高い
-分岐点に接しているかを調べる。どれも、今いる画素の周りの 3<!--n:definition-->×3<!--n:definition--> 画素で調べる。
-腕を刈るときは、それまでにたどった画素を枝として記録する。下のコードでは、
-`x` が行番号、`y` が列番号である。
+行き止まりかどうかも、分岐点に接しているかも、今いる画素の周りの 3<!--n:definition-->×3<!--n:definition--> 画素で
+調べる。
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.track_branches
+# 今いる画素の周りの三×三画素に、mask の画素があるか
 def touches(mask: np.ndarray, row: int, col: int) -> bool:
     return bool(mask[max(0, row - 1): row + 2, max(0, col - 1): col + 2].any())
+# 出発点は get_close_eps が選んだ端点（x が行番号、y が列番号）
 starts_x, starts_y = self._coor_close_eps
 bl = self.branch_length
 for start_x, start_y in zip(starts_x, starts_y):
+    # 画像の端の近くにある端点は調べない
     if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
         continue
     x, y = int(start_x), int(start_y)
     xtrack = [x]
     ytrack = [y]
+    # もう通った画素の記録は、端点ごとに別々に持つ
     visited = {(x, y)}
+    # 最大 branch_length 歩たどる
     for _ in range(bl):
+        # まだ通っていない、隣のスケルトンの画素
         next_pixels = [
             (x + dx, y + dy)
             for dx in (-1, 0, 1) for dy in (-1, 0, 1)
@@ -2106,16 +2176,20 @@ for start_x, start_y in zip(starts_x, starts_y):
             and skeleton[x + dx, y + dy]
             and (x + dx, y + dy) not in visited
         ]
+        # 行き止まり：刈る
         if not next_pixels:
             branches_coor_x += xtrack
             branches_coor_y += ytrack
             break
+        # 低い分岐点に接した：刈る
         if touches(image_low_bps, x, y):
             branches_coor_x += xtrack
             branches_coor_y += ytrack
             break
+        # 高い分岐点に接した：残す
         if touches(image_high_bps, x, y):
             break
+        # 次の画素へ進む（候補が複数あれば、最初のもの）
         x, y = next_pixels[0]
         visited.add((x, y))
         xtrack.append(x)
@@ -2136,7 +2210,9 @@ for start_x, start_y in zip(starts_x, starts_y):
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.prune_branches
+# track_branches が刈ると決めた画素の地図
 branches_image = self.calc_branches_image(init_skeleton_image)
+# それをスケルトンから引く
 return init_skeleton_image - branches_image
 ```
 
@@ -2230,6 +2306,7 @@ a: 上下左右だけでつなぐと（4<!--n:definition--> 連結。`collapse_s
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::collapse_skeleton_loops
+# スケルトンでない画素を、上下左右だけでつながったかたまりに分ける
 inv = (skel == 0).astype(np.uint8)
 n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
     inv, connectivity=4
@@ -2237,27 +2314,35 @@ n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
 height, width = skel.shape
 fill_labels = []
 for i in range(1, n_labels):
+    # 囲む長方形と面積
     x, y, cw, ch, area = stats[i]
+    # 面積が max_loop_area を超えるもの、長方形が画像の端に触れるものは、調べない
     if not (area <= max_loop_area and x > 0 and y > 0
             and x + cw < width and y + ch < height):
         continue
+    # 高さのチェック
     if calibrated_image is not None:
+        # 穴の周りの小さな範囲を切り出す
         x0, y0 = max(0, x - 2), max(0, y - 2)
         x1, y1 = min(width, x + cw + 2), min(height, y + ch + 2)
         hole_local = labels[y0:y1, x0:x1] == i
+        # 周りの尾根：穴を膨らませた範囲に入るスケルトンの画素
         dilated = cv2.dilate(
             hole_local.astype(np.uint8), np.ones((5, 5), np.uint8)
         )
         ring = (dilated > 0) & ~hole_local & (skel[y0:y1, x0:x1] > 0)
         cal_local = calibrated_image[y0:y1, x0:x1]
         if ring.any():
+            # 内側の高さの中央値と、周りの尾根の高さの中央値
             interior_h = float(np.median(cal_local[hole_local]))
             ridge_h = float(np.median(cal_local[ring]))
+            # 内側が尾根の高さの min_height_ratio 倍より低ければ、塗りつぶさない
             if interior_h < min_height_ratio * ridge_h:
                 continue
     fill_labels.append(i)
 if not fill_labels:
     return skel
+# 選んだ穴を塗りつぶし、細線化し直して、二重の経路を一本の線に戻す
 filled = (skel > 0) | np.isin(labels, fill_labels)
 return skeletonize(filled).astype(np.uint8)
 ```
@@ -2315,19 +2400,23 @@ b: `prune_short_spurs` の結果。マゼンタの枠が刈った画素である
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs
+# 刈るとげが無くなるまで、画像全体をくり返し調べる
 while True:
+    # 分岐点の地図は、各回の最初に作る
     bp = imp_tools.branchedPoints(skel).astype(bool)
     if not bp.any():
         return skel
     ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
     removed = False
     for sy, sx in zip(*np.where(ep_mask)):
+        # 画像の端から border_margin 以内の端点は調べない
         if (sy < border_margin or sx < border_margin
                 or sy >= height - border_margin
                 or sx >= width - border_margin):
             continue
         path = [(int(sy), int(sx))]
         cy, cx = int(sy), int(sx)
+        # max_length（spur_length）を超えて歩いたら止まる（刈らない）
         while len(path) <= max_length:
             candidates = []
             hit_junction = False
@@ -2338,21 +2427,26 @@ while True:
                     ny, nx = cy + dy, cx + dx
                     if not (0 <= ny < height and 0 <= nx < width):
                         continue
+                    # スケルトンでない画素と、もう通った画素は見ない
                     if not skel[ny, nx] or (ny, nx) in path:
                         continue
+                    # 隣の画素を今も三つ以上持つ分岐点なら、合流点に着いた
                     if bp[ny, nx] and _junction_degree(skel, ny, nx) >= 3:
                         hit_junction = True
                     else:
                         candidates.append((ny, nx))
+            # 合流点に着いた：たどってきた腕を刈る（合流点は残す）
             if hit_junction:
                 for py, px in path:
                     skel[py, px] = 0
                 removed = True
                 break
+            # 道が分かれたか、行き止まりになった：刈らない
             if len(candidates) != 1:
                 break
             cy, cx = candidates[0]
             path.append((cy, cx))
+    # この回に一本も刈らなければ終わる
     if not removed:
         return skel
 ```
@@ -2406,6 +2500,18 @@ while True:
 「繊維をたどる線は高さの尾根の上になければならない」という考えで、尾根から外れて
 低くなった画素だけを切り取る。
 
+![フックの折り返し点の見つけ方と、切り取る範囲](images/skeleton_hook_apex.ja.png)
+
+図 19<!--n:label-->: `prune_terminal_hooks` が図 18<!--n:label--> のフックを切り取る手順。a: 端点からたどった道
+（図 18<!--n:label--> の先端を拡大。灰色が高さ、青がスケルトン）。折り返し点（黒の枠）での内角は、
+6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> 歩先の点へ向かうベクトルと、端点へ戻るベクトルのなす角である。緑の枠が本体の
+画素、マゼンタの枠が取り除いた画素である。b: 各歩 $j$ での内角。内角が
+120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さい歩のうち、いちばん奥のものが折り返し点になる。c: 道の各画素の
+高さ。本体の画素の高さの中央値の半分を上限とし、端点から順に、上限より低いあいだだけ
+画素を取り除く（マゼンタ）。切り取りは、高さが上限を超える最初の画素で止まる。（作図:
+`scripts/make_doc_figures.py`。取り除く画素が、実際の `prune_terminal_hooks` が取り除く画素と
+一致することを確かめる。）
+
 コードでは、各端点から線を最大 30<!--x:12 + 6 + 12--> px たどる（`_walk_from_endpoint`）。内訳は、
 折り返し点を探す端から 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px、その点の 6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> 歩先の向きを見る分、本体の高さを
 測る 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_BODY_WINDOW--> 画素である。たどった
@@ -2426,38 +2532,51 @@ _HOOK_BODY_WINDOW = 12
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::prune_terminal_hooks
+# 端点から一本道を最大 walk_cap 画素たどる
 path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
 n = len(path)
 py = np.array([p[0] for p in path], dtype=float)
 px = np.array([p[1] for p in path], dtype=float)
+# 折り返し点を探す：端から max_hook_length 以内で、内角が上限より小さい点のうち、いちばん奥のもの
 apex = -1
 for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
+    # 本体へ向かうベクトル（_HOOK_DIRECTION_WINDOW 歩先の点へ）
     body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
     body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
+    # 端点へ戻るベクトル
     end_y = py[0] - py[j]
     end_x = px[0] - px[j]
     norm_body = float(np.hypot(body_y, body_x))
     norm_end = float(np.hypot(end_y, end_x))
     if norm_body == 0.0 or norm_end == 0.0:
         continue
+    # 二つのベクトルのなす角（内角）
     cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
     angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
     if angle < max_apex_angle_deg:
         apex = j
+# 折り返し点が無い端は切らない
 if apex < 0:
     continue
+# 本体の画素：折り返し点より先の画素
 body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
+# 本体の画素が少なすぎれば切らない
 if len(body_px) < 4:
     continue
+# 本体の高さ：それらの画素の高さの中央値
 body_median = float(np.median(
     [calibrated_image[p] for p in body_px]
 ))
+# 切る高さの上限：本体の高さの max_height_ratio 倍
 threshold = max_height_ratio * body_median
+# 本体の高さが正でなければ切らない
 if threshold <= 0.0:
     continue
+# 端点から順に、上限より低い画素を数える（折り返し点の手前まで）
 run = 0
 while run < apex and calibrated_image[path[run]] < threshold:
     run += 1
+# それらの画素を取り除く
 for i in range(run):
     skel[path[i]] = 0
 ```
@@ -2478,7 +2597,7 @@ for i in range(run):
 
 ![小さなかたまりと輪を取り除く](images/skeleton_small_and_ring.ja.png)
 
-図 19<!--n:label-->: 細線化した合成のかたまり 4<!--n:count--> つ（a）と、`remove_small_and_ring` の結果（b）。
+図 20<!--n:label-->: 細線化した合成のかたまり 4<!--n:count--> つ（a）と、`remove_small_and_ring` の結果（b）。
 オレンジの枠が端点（`imp_tools.endPoints`）、マゼンタの枠が取り除いた画素である。左下の
 切れ端は `min_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> 画素）より小さいので、中央の閉じた輪は端点を 1<!--n:count--> つも
 持たないので取り除かれる。右の輪は、輪の部分は閉じていても尾の先に端点があるので残る。
@@ -2488,11 +2607,15 @@ for i in range(run):
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.remove_small_and_ring
 returned_image = np.copy(skeleton_image)
+# スケルトンをつながったかたまりに分ける
 nLabels, label_Images, data, center = cv2.connectedComponentsWithStats(returned_image)
+# 端点を一つも持たないかたまり（閉じた輪）
 ep = imp_tools.endPoints(returned_image)
 ring_frac_label = np.setdiff1d(np.arange(1, nLabels), label_Images[ep > 0])
+# 画素数が min_area より少ないかたまり
 areas = np.array([data[i][4] for i in range(1, nLabels)])
 small_labels = np.nonzero(areas < self.min_area)[0] + 1
+# どちらかに当たるかたまりを取り除く
 remove_labels = np.union1d(small_labels, ring_frac_label)
 if remove_labels.size > 0:
     returned_image[np.isin(label_Images, remove_labels)] = 0
@@ -2519,7 +2642,7 @@ OpenCV の形に直す）。
 
 ![端点と分岐点のひな形](images/skeleton_point_patterns.ja.png)
 
-図 20<!--n:label-->: 上: `imp_tools.endPoints` と `imp_tools.branchedPoints` が照らし合わせる 3<!--n:definition-->×3<!--n:definition--> のひな形。下のコードの表の名前を
+図 21<!--n:label-->: 上: `imp_tools.endPoints` と `imp_tools.branchedPoints` が照らし合わせる 3<!--n:definition-->×3<!--n:definition--> のひな形。下のコードの表の名前を
 付けた。青が 1<!--n:definition-->（スケルトンの画素）、白が 0<!--n:definition-->（背景）、斜線が 2<!--n:definition-->（どちらでもよい）、
 太枠が調べる画素である。「×4<!--n:count-->」の付いたひな形は、90<!--n:definition--> 度ずつ回した 4<!--n:count--> つの向きを
 すべて使う。下: 細線化した合成のスケルトンに `imp_tools.endPoints`（オレンジ）と
@@ -2529,25 +2652,33 @@ OpenCV の形に直す）。
 
 ```python
 # source: afm_nanofiber_analyzer/imp_tools.py::_build_branch_patterns, _build_end_patterns
+# 分岐点のひな形：十字形（縦横と斜め）
 vh_xbranch = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]])
 diagonal_xbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 1]])
+# Y 字形（縦横と斜め）
 vh_ybranch = np.array([[1, 0, 1], [0, 1, 0], [2, 1, 2]])
 diagonal_ybranch = np.array([[0, 1, 2], [1, 1, 2], [2, 2, 1]])
+# T 字形（縦横と斜め）
 vh_tbranch = np.array([[0, 0, 0], [1, 1, 1], [0, 1, 0]])
 diagonal_tbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 0]])
+# 正方形のかたまり
 square_branch = np.array([[2, 2, 2], [1, 1, 2], [1, 1, 2]])
 patterns = []
+# Y 字形と T 字形は、九十度ずつ回した四つの向きをすべて使う
 for rot_time in range(4):
     for branch_pattern in [vh_ybranch, diagonal_ybranch, vh_tbranch, diagonal_tbranch]:
         patterns.append(_to_cv2_hitmiss_kernel(np.rot90(branch_pattern, k=rot_time)))
+# 十字形と正方形は、回さずに使う
 for branch_pattern in [vh_xbranch, diagonal_xbranch, square_branch]:
     patterns.append(_to_cv2_hitmiss_kernel(branch_pattern))
 return patterns
 ...
+# 端点のひな形：真下に続く形、斜め下に続く形、孤立した画素
 endpoint1 = np.array([[0, 0, 0], [0, 1, 0], [2, 1, 2]])
 endpoint2 = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
 endpoint_single = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]])
 patterns = []
+# 孤立した画素のほかは、四つの向きをすべて使う
 for rot_time in range(4):
     for end_pattern in [endpoint1, endpoint2]:
         patterns.append(_to_cv2_hitmiss_kernel(np.rot90(end_pattern, k=rot_time)))
@@ -2565,25 +2696,35 @@ return patterns
 
 ```python
 # source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
+# _hitmiss_table：近傍のすべての並びを、それぞれ三×三のマスに描く
 codes = np.arange(512)
 tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
+# 並びどうしの間に背景をはさんで、横一列に並べる
 cells = np.zeros((5, 512, 4), dtype=np.uint8)
 cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
 canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
+# ひな形と一度だけ照らし合わせる
 hits = np.zeros_like(canvas)
 for p in patterns:
     hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
+# 各並びの中央の画素の結果が、表になる
 return (hits[2, 2::4] > 0).astype(np.uint8)
 ...
+# 近傍の各マスに付ける重み
 _NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
 ...
+# _hitmiss_union：スケルトンの外側を背景の画素で囲む（画像の縁ではスキャンが終わっているとみなす）
 padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
 foreground = (padded != 0).astype(np.float32)
+# 各画素の近傍に番号を付ける
 codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
+# その番号で表から結果を読む
 return np.ascontiguousarray(table[codes.astype(np.uint16)])
 ...
+# branchedPoints：分岐点のひな形で分類する
 return _hitmiss_union(skel, _BRANCH_PATTERNS)
 ...
+# endPoints：端点のひな形で分類する
 return _hitmiss_union(skel, _END_PATTERNS)
 ```
 
@@ -2613,30 +2754,43 @@ return _hitmiss_union(skel, _END_PATTERNS)
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.__call__
+# §4.1：分岐点の周りを消し、L 字の角を取って、枝分かれの無い線のかたまりに分ける
 no_bp_skel = imp_tools.remove_bp(image.skeleton_image)
 no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
 nLabels, label_image, data, center = cv2.connectedComponentsWithStats(no_Lcorner_skel)
+# 分岐点の地図（中心線は、分岐点のそばでは位置を測らない。§4.2）
 branch_points = getattr(image, "bp", None)
 if branch_points is None:
     branch_points = imp_tools.branchedPoints(image.skeleton_image)
+# 省略：結果を集める一覧を用意する
 ...
+# かたまりを一つずつ処理する
 for label in range(1, nLabels):
+    # かたまりを囲む長方形だけを切り出す
     x, y, w, h, area = data[label]
     sub_label = label_image[y:y+h, x:x+w]
     target_image = (sub_label == label).astype(np.uint8)
     try:
+        # §4.1：一方の端点からもう一方まで、画素を並び順どおりにたどる
         _xtrack_local, _ytrack_local = imp_tools.tracking(target_image)
+# 省略：端点がちょうど二つでないかたまりは、ログに書いて飛ばす
 ...
+    # 切り出した範囲の座標を、画像の座標に戻す
     _xtrack = _xtrack_local + x
     _ytrack = _ytrack_local + y
+    # §4.2：中心線を置く
     placed = place_centerline(
         image.calibrated_image, _xtrack, _ytrack, branch_points,
         method=self.centerline_method, aspect=pixel_aspect,
     )
+# 省略：見かけの幅と、それが測れたかどうかを記録する
 ...
+    # §4.3 と §4.4：中心線の上でキンクと、判定しない折れを決める
     judged = self.judge_line(
         placed.x, placed.y, placed.width_px, pixel_aspect)
+# 省略：かたまりごとの結果を記録する
 ...
+    # 画像全体の一覧に加える。位置は、中心線の点に対応するスケルトンの画素で書く
     all_kink_coordinate_x.extend(_xtrack[kink_indices])
     all_kink_coordinate_y.extend(_ytrack[kink_indices])
     all_kink_angles.extend(list(kink_angles))
@@ -2667,6 +2821,7 @@ for label in range(1, nLabels):
 
 ```python
 # source: afm_nanofiber_analyzer/imp_tools.py::remove_bp
+# 各分岐点を中心とする正方形の画素を消す
 bp = branchedPoints(imgcopy)
 bp_coor = np.where(bp)
 for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
@@ -2674,6 +2829,7 @@ for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
     max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
     max(int(bp_y) - remove_size, 0): bp_y + remove_size + 1,
     ] = 0
+# 面積が min_area より小さいかたまりを捨てる
 if min_area != 0:
     tmp_nlabels, tmp_label_image = cv2.connectedComponents(np.uint8(imgcopy))
     sizes = np.bincount(tmp_label_image.ravel())
@@ -2684,18 +2840,22 @@ if min_area != 0:
 
 ```python
 # source: afm_nanofiber_analyzer/imp_tools.py::remove_Lcorner
+# L 字の角のひな形（上と左に続く形。省略した三つは、上と右、左と下、右と下に続く形）
 corner = np.array([[0, 1, 0],
                    [1, 1, 0],
                    [0, 0, 0]])
 ...
+# 四つのひな形のどれかに当たる画素を、角として印を付ける
 for corner_pattern in [corner, corner2, corner3, corner4]:
     h = cv2.morphologyEx(src, cv2.MORPH_HITMISS, _to_cv2_hitmiss_kernel(corner_pattern))
     hits += np.where(h > 0, 1, 0).astype(np.uint8)
+# 角の画素を取り除く
 Lremoved_img = imgcopy - hits
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/imp_tools.py::tracking
+# 端点がちょうど二つでなければ、たどれない
 ep = endPoints(imgcopy)
 ep_y, ep_x = np.where(ep)
 if len(ep_y) != 2:
@@ -2703,22 +2863,42 @@ if len(ep_y) != 2:
         "tracking requires exactly 2 endpoints; "
         f"detected {len(ep_y)} endpoint(s)"
     )
+# 省略：画像を左上から行ごとに読んで先に来る端点を出発点、もう一方を終点にする
 ...
+# 一画素ずつ進む
 for i in range(np.sum(imgcopy)):
+    # 今いる画素を消してから、周りの三×三画素に残っている画素を探す
     imgcopy[y, x] = 0
     window = imgcopy[y - 1: y + 2, x - 1: x + 2]
     direction_y, direction_x = np.where(window != 0)
+    # 残っていなければ止まる
     if len(direction_y) == 0:
         break
+    # 見つかった最初の画素へ進み、記録する
     dy = int(direction_y[0]) - 1
     dx = int(direction_x[0]) - 1
     y += dy
     x += dx
     xtrack.append(x)
     ytrack.append(y)
+    # 終点に着いたら止まる
     if x == ep_x_end and y == ep_y_end:
         break
 ```
+
+![たどれる線を用意する三つの処理](images/track_preparation.ja.png)
+
+図 22<!--n:label-->: 既定の設定で解析した同梱の NDTOC スキャン（`testdata/NDTOC250306.000.txt`）の、画像の
+右端の一部に、§4.1 の 3<!--n:count--> つの処理をかけたもの。灰色が背景補正後の高さ、青がスケルトンで
+ある。a: `imp_tools.remove_bp` が、分岐点（黒の枠）を中心とする 3<!--n:definition-->×3<!--n:definition--> の正方形（黒の破線）の
+画素を消す（マゼンタの枠）。分岐点の右に残る短い切れ端は、`min_area` =
+10<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(min_area)--> 画素より小さいので捨てる（オレンジの枠）。b: `imp_tools.remove_Lcorner` が L 字の角の
+画素（緑の枠。隣の画素が上と左にだけある）を取り除く。その前後の画素は、斜めにつながった
+まま残る。c: `imp_tools.tracking` が、残ったかたまりごとに、画像を左上から行ごとに読んで
+先に来る端点（黒丸）から、もう一方の端点（白い四角）までたどる。数字は始点からたどった
+画素の数で、黒の破線の枠が a と b の範囲である。（作図: `scripts/make_doc_figures.py`。
+3<!--n:count--> つの処理がどれも働く場所を探して描き、各トラックが本文の述べる端点から始まることを
+確かめる。）
 
 `remove_bp` が分岐点の周りを消してから追跡するので、キンク検出にも、同じ追跡の
 経路を使う高さの読み取りにも、分岐点のすぐ近くの画素は入らない。これはねらい
@@ -2826,7 +3006,7 @@ for i in range(np.sum(imgcopy)):
 
 ![断面の上に中心線を置く様子](images/centerline_placement.ja.png)
 
-図 21<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
+図 23<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
 スケルトントラックは、2<!--n:count--> 本が近づく所で繊維の頂点の線を高い繊維の側へ引き寄せた
 ものである。マスクがその側に広がると、スケルトンはそのように動く。a: スケルトン
 トラック（青の画素）、基準線（破線）、`centerline.place_centerline` が返す中心線
@@ -2845,9 +3025,11 @@ $1.5\,W$ 以内に断面が半値まで下がらないので、この断面は�
 
 ```python
 # source: afm_nanofiber_analyzer/centerline.py::place_centerline
+# 手順 1：見かけの幅 W を測る
 width, measured = measure_apparent_width(
     height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
     adaptive_range=width_adaptive, symmetric_section=symmetric_section)
+# 手順 2 以降：W を尺度に、選ばれた方式で各点を置き、信頼できる点に印を付け、頂点の高さを読む
 lx, ly, reliable, crest = _refine(
     height, x, y, width, branch_points, method, aspect, symmetric_section)
 return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
@@ -2863,8 +3045,10 @@ X と Y のサンプリング間隔（nm/px）が違う走査でこれを画素�
 
 ```python
 # source: afm_nanofiber_analyzer/bundle_schema.py::pixel_aspect
+# 走査範囲が記録されていなければ、正方画素として扱う
 if not scan_size_um:
     return 1.0
+# Y のサンプリング間隔 ÷ X のサンプリング間隔
 rows, cols = int(stored_shape[0]), int(stored_shape[1])
 return (pixel_size_nm(scan_size_um[1], rows)
         / pixel_size_nm(scan_size_um[0], cols))
@@ -3034,12 +3218,12 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 広がった回転のうち一部しか表さない。
 
 同梱スキャンの実際の繊維の角でも、中心線はなめらかで、まっすぐな所では隣の点との線分の角度は
-小さい。角でもこの角度は、回転を前後の何点かで分け合うのでしきい値に届かない（図 22<!--n:label--> の b の赤）。
+小さい。角でもこの角度は、回転を前後の何点かで分け合うのでしきい値に届かない（図 24<!--n:label--> の b の赤）。
 
 ![実際の繊維の角で、隣の点との角度と折れの区間での回転を比べる](images/kink_point_angles.ja.png)
 
-図 22<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
-（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 26<!--n:label--> と同じ繊維である。
+図 24<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
+（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 28<!--n:label--> と同じ繊維である。
 
 **長めの部分の両端で測ると、ゆるやかな曲がりまで拾う**
 
@@ -3047,7 +3231,7 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 位置 $p$ を中心とする長さ $2c$（$c = 0.75\,W$）の部分を**折れの区間**とし、その両端の向きの差
 $T(p) = \theta(p + c) - \theta(p - c)$ を、折れの区間での回転とする。探針は角の回転を中心線の上で
 約 $W$ に広げるので、長さが $1.5\,W$ あれば、角の中心の位置が多少ずれても丸まった角を丸ごと
-含む。図 22<!--n:label--> の b のとおり、こうして読む回転は角でしきい値を超え、まっすぐな所ではほぼ
+含む。図 24<!--n:label--> の b のとおり、こうして読む回転は角でしきい値を超え、まっすぐな所ではほぼ
 0<!--n:analytic (a straight line does not turn)--> にとどまる。
 
 ところがこの回転は、角が無くても、繊維が曲がっていれば生じる。半径 $R$ で曲がる部分では、
@@ -3093,9 +3277,9 @@ $r_{\text{L}}$ と $r_{\text{R}}$ は、前と後ろの区間の回転率であ�
 
 前後の区間が同じ回転率で曲がるときは、その回転率を差し引く。まっすぐな部分にはさまれた角では
 前後の区間が回らないので何も差し引かず、$E = T$ になる。カーブの途中の角ではカーブの分だけが
-差し引かれる。一定の回転率で曲がる部分では回転をすべて差し引き、$E$ はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる（図 23<!--n:label-->）。
+差し引かれる。一定の回転率で曲がる部分では回転をすべて差し引き、$E$ はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる（図 25<!--n:label-->）。
 
-図 23<!--n:label-->〜25<!--n:label--> の上段は繊維（幅 $W$ の灰色の帯）とその中心線で、折れの区間を緑で塗り、前後の区間を
+図 25<!--n:label-->〜27<!--n:label--> の上段は繊維（幅 $W$ の灰色の帯）とその中心線で、折れの区間を緑で塗り、前後の区間を
 斜線で示してある。折れの区間の前の端をピンク、後ろの端をオレンジの短い棒で示し、ピンクの破線は
 前の端での中心線の接線、オレンジの破線は後ろの端での中心線の接線（両側へ延ばしてある）で、この
 二本がなす角が $T$ である。黒の一点鎖線は、前の端から前後の区間の回転率のうち小さいほうのまま
@@ -3107,7 +3291,7 @@ $r_{\text{L}}$ と $r_{\text{R}}$ は、前と後ろの区間の回転率であ�
 
 ![三本の線の形と向き、回転 T と超過回転 E](images/kink_heading.ja.png)
 
-図 23<!--n:label-->: 合成した 3<!--n:count--> 本の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅 $W$ は
+図 25<!--n:label-->: 合成した 3<!--n:count--> 本の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅 $W$ は
 8<!--n:example--> px）。1<!--n:label--> 列目: まっすぐな部分にはさまれた角。前後の区間は回らないので何も差し引かず、
 $E = T$ になる。2<!--n:label--> 列目: 半径 $4\,W$ で曲がっている所にある角。前後の区間も同じ向きに回るので
 その分を差し引き、$E$ は $T$ より小さくなるが、しきい値には届く。3<!--n:label--> 列目: 一定の回転率で曲がる
@@ -3119,17 +3303,17 @@ $E = T$ になる。2<!--n:label--> 列目: 半径 $4\,W$ で曲がっている�
 
 前後の区間が同じ側へ異なる回転率で曲がるときは、どちらの回転率でも中心線が曲がり続けたと
 仮定できるが、規則は小さいほうの回転率を選び、その分だけを差し引く。片方がまっすぐなら小さいほうは
-0<!--n:analytic (a straight line does not turn)--> で、曲線が終わる所の角のように、何も差し引かない（図 24<!--n:label-->）。
+0<!--n:analytic (a straight line does not turn)--> で、曲線が終わる所の角のように、何も差し引かない（図 26<!--n:label-->）。
 
 ![異なる回転率で曲がる前後の区間にはさまれた角](images/kink_flank_rates.ja.png)
 
-図 24<!--n:label-->: 40<!--n:example--> 度の角がある合成の中心線 2<!--n:count--> 本（画像を通さず、線を検出器に直接渡した。見かけの幅
+図 26<!--n:label-->: 40<!--n:example--> 度の角がある合成の中心線 2<!--n:count--> 本（画像を通さず、線を検出器に直接渡した。見かけの幅
 $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後ろを半径 $8\,W$ で、どちらも同じ側へ曲がる同じ線。左は
 規則が使わない大きいほうの前の区間の回転率で、中央は規則が使う小さいほうの後ろの区間の回転率で、
 中心線を仮定した。右: 角の前を半径 $3\,W$ で曲がり、後ろはまっすぐに進む。後ろの区間の回転率を使う列
 （中央と右）では、仮定した中心線を後ろの端から戻る向きに延ばし、その接線と前の端での接線がなす角を $E$
 とした。どちらの端から延ばしても $E$ は同じである。折れの区間は角そのものの位置に置いてあり、検出器が
-報告するキンク（×）はそれより少し手前にある。ほかの色と線の意味は図 23<!--n:label--> と同じ。図に書いた前後の区間の
+報告するキンク（×）はそれより少し手前にある。ほかの色と線の意味は図 25<!--n:label--> と同じ。図に書いた前後の区間の
 回転と差し引く角度は `scripts/make_doc_figures.py` が計算し、各線で検出器が見つけるキンクの数を
 `KinkDetector.judge_line` の出力と照合して確かめる。
 
@@ -3141,10 +3325,10 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
 
 - **もう一方の区間がまっすぐか、逆側へ曲がる**: 折れの区間と同じ向きに数えた 2<!--n:count--> つの回転率のうち
   小さいほうは 0<!--n:analytic (a straight line does not turn)--> 以下になり、何も差し引かれず、曲線が終わる所の角と同じように、角の
-  回転はすべて残る（図 24<!--n:label--> の右の列）。
+  回転はすべて残る（図 26<!--n:label--> の右の列）。
 - **前後の区間の両方に同じ側へ折れる角がある**: どちらの回転率も大きくなり、小さいほうが繊維の
   ゆるやかな曲がりであるかのように差し引かれる。こうした隣の角が近くにある角は、しきい値を
-  下回ることがある（図 25<!--n:label-->）。
+  下回ることがある（図 27<!--n:label-->）。
 
 同梱スキャンで 2<!--n:count--> 人とも明瞭なキンクとした角では、前後の区間の両方が同じ側へ曲がるものより、
 片方が逆側へ曲がるもののほうが多く、規則はどちらの場合も大半を見つける
@@ -3152,9 +3336,9 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
 
 ![前後の区間の中に隣の角がある角](images/kink_neighbour_corners.ja.png)
 
-図 25<!--n:label-->: 左に 60<!--n:example--> 度ずつ折れる角が 3<!--n:count--> つ 1.25<!--n:example--> W 間隔で並び、隣の角が前後の区間それぞれの中央に入って、
+図 27<!--n:label-->: 左に 60<!--n:example--> 度ずつ折れる角が 3<!--n:count--> つ 1.25<!--n:example--> W 間隔で並び、隣の角が前後の区間それぞれの中央に入って、
 前後の区間の両方に同じ側へ折れる角がある合成の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅
-$W$ は 8<!--n:example--> px）。折れの区間は真ん中の角に置いてある。色と線の意味は図 23<!--n:label--> と同じ。図に書いた
+$W$ は 8<!--n:example--> px）。折れの区間は真ん中の角に置いてある。色と線の意味は図 25<!--n:label--> と同じ。図に書いた
 前後の区間の回転と差し引く角度は `scripts/make_doc_figures.py` が計算し、各線で検出器が見つける
 キンクの数を `KinkDetector.judge_line` の出力と照合して確かめる。
 
@@ -3187,11 +3371,11 @@ $$
 **実際の繊維で、検出器が行う順に見る**
 
 検出器（`KinkDetector.judge_line`）は次の順に処理する。同梱スキャンの繊維 1<!--n:count--> 本でたどったものを
-図 26<!--n:label--> に示す。
+図 28<!--n:label--> に示す。
 
 ![同梱スキャンの繊維一本にキンク規則を当てはめる](images/kink_real_fiber.ja.png)
 
-図 26<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
+図 28<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
 （`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本。
 
 - **中心線と幅を受け取る**（a、b）: §4.2 で置いた中心線と、同じ断面から測った見かけの幅
@@ -3250,28 +3434,38 @@ $1/4$ である。
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_CORE_WIDTHS, _FLANK_WIDTHS, _HEADING_SIGMA_WIDTHS
+# 折れの区間の半分の長さ c（W の何倍か）
 _CORE_WIDTHS = 0.75
+# 前後の区間の長さ f（W の何倍か）
 _FLANK_WIDTHS = 1.0
+# 向きをならすガウス関数の標準偏差（W の何倍か）
 _HEADING_SIGMA_WIDTHS = 0.25
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_heading_profile
+# 同じ位置に重なった点を除く
 seg = np.hypot(np.diff(x), np.diff(y))
 keep = np.concatenate([[True], seg > 1e-9])
+# 残した各点が、元の中心線の何番目の点か
 orig = np.nonzero(keep)[0]
 x, y = x[keep], y[keep]
 if x.size < 2:
     return None
+# 各点までの弧長
 s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
 length = float(s[-1])
+# 弧長で等間隔に点を取り直す
 su = np.arange(0.0, length + 1e-9, _HEADING_STEP_PX)
 if su.size < 2:
     return None
 xu = np.interp(su, s, x)
 yu = np.interp(su, s, y)
+# 隣どうしの点を結ぶ向き（一周したところで値が跳ばないようにつなぐ）
 theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
+# その向きの位置は、隣どうしの点の中間
 sm = su[:-1] + 0.5 * _HEADING_STEP_PX
+# 向きをガウス関数でならす
 heading = _smooth_extrapolated(
     theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
 )
@@ -3281,39 +3475,58 @@ return orig, s, length, sm, heading
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
 width = float(width_px)
+# 折れの区間の半分の長さ c と、前後の区間の長さ f
 c = _CORE_WIDTHS * width
 f = _FLANK_WIDTHS * width
+# 弧長で取り直した点での、ならした向き
 profile = _heading_profile(x, y, width)
+# 省略：向きが求められないほど短い中心線では何も判定しない。橋渡し部（§4.4）の弧長の範囲を求める
 ...
+# 超過回転で表したしきい値と、探索の下限 F
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
 search = min(np.radians(_SEARCH_FLOOR_DEG), turn_threshold)
+# 曲率と、候補に採る曲率の下限
 curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
 curvature_floor = _CURVATURE_FLOOR_FRAC * search / (2.0 * c)
+# この距離より近い候補どうしは、一つの折れとみなす
 radius = _SUPPRESS_WIDTHS * width
+# 位置 p での、折れの区間の回転 T と超過回転 E
 def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
+    # 折れの区間の回転 T
     core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
     sense = np.sign(core)
+    # 前後の区間の回転率（中心線の端で短くなった区間も f で割る）
     left = (np.interp(p - c, sm, heading)
             - np.interp(np.maximum(sm[0], p - c - f), sm, heading)) / f
     right = (np.interp(np.minimum(sm[-1], p + c + f), sm, heading)
              - np.interp(p + c, sm, heading)) / f
+    # 折れと同じ向きに数えた二つの回転率のうち、小さいほう（負なら零）
     background = np.maximum(0.0, np.minimum(sense * left, sense * right))
+    # E は、|T| から、その率で折れの区間の長さだけ曲がった分を引いたもの
     return core, np.abs(core) - 2.0 * c * background
+# 両端から c 以上離れた位置
 grid = sm[(sm >= c) & (sm <= length - c)]
+# 省略：ノイズ床を求める（既定では使わない）
 ...
+# キンクとする水準：しきい値とノイズ床の大きいほう
 kink_level = max(turn_threshold, floor)
+# 位置 p の超過回転。折れとして残す条件を満たさなければ None
 def excess_at(p: float) -> Optional[float]:
+    # 両端から c 以上離れていること
     if p < c or p > length - c:
         return None
     core, excess = excess_profile(np.array([p]))
+    # |T| が F 以上であること
     if abs(float(core[0])) < search:
         return None
     excess = float(excess[0])
+    # E が F 以上であること
     return excess if excess >= search else None
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_SEARCH_FLOOR_DEG
+# 探索の下限 F（度）
 _SEARCH_FLOOR_DEG = 10.0
 ```
 
@@ -3349,6 +3562,7 @@ $0.75\,W$ より近い候補どうしは、1<!--n:count--> つの折れとみな
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
+# 候補その一：曲率の極大のうち、曲率の下限以上のもの
 fine: List[Tuple[float, float]] = []
 for i in range(1, curvature.size - 1):
     if (curvature[i] >= curvature[i - 1] and curvature[i] > curvature[i + 1]
@@ -3356,8 +3570,10 @@ for i in range(1, curvature.size - 1):
         excess = excess_at(float(sm[i]))
         if excess is not None:
             fine.append((excess, float(sm[i])))
+# 候補その二：|T| の極大。ただし、超過回転が同じ以上の曲率の極大の候補が近くにある所は除く
 coarse: List[Tuple[float, float]] = []
 if grid.size >= 3:
+    # 両端から c 以上離れた各位置での |T|
     window_turn = np.abs(np.interp(grid + c, sm, heading)
                          - np.interp(grid - c, sm, heading))
     for i in range(1, grid.size - 1):
@@ -3369,6 +3585,7 @@ if grid.size >= 3:
             if excess is not None and all(
                     abs(p - q) > radius or e < excess for e, q in fine):
                 coarse.append((excess, p))
+# 超過回転の大きい順に見て、残した候補のどれからも radius より遠いものだけを残す
 kept: List[Tuple[float, float]] = []
 for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
     if all(abs(p - q) > radius for _, q in kept):
@@ -3386,12 +3603,12 @@ for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
 半分だけ離れたところ（探針が折れを丸めてしまう範囲の外側）から、$W$ 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> 個分の長さの
 区間で平均した向きである。区間は次の折れの手前で打ち切る。こうして、近くにある
 次の折れ（たとえば、2<!--n:count--> つの折れが向きを戻し合って段差をつくるときの 2<!--n:label--> つ目の折れ）
-の曲がりが、腕の向きに入り込まないようにする（図 27<!--n:label-->）。判定に使った超過回転も、
+の曲がりが、腕の向きに入り込まないようにする（図 29<!--n:label-->）。判定に使った超過回転も、
 角度の隣に保存する（§4.5）。
 
 ![段差をつくる一対の折れと、最初の折れの腕](images/kink_arms.png)
 
-図 27<!--n:label-->: それぞれ 45<!--n:example--> 度曲がる 2<!--n:count--> つの折れが段差をつくる、合成の中心線（画像を通さず、
+図 29<!--n:label-->: それぞれ 45<!--n:example--> 度曲がる 2<!--n:count--> つの折れが段差をつくる、合成の中心線（画像を通さず、
 線を検出器に直接渡した。見かけの幅 $W$ は 8<!--n:example--> px、折れの間隔は $1.375\,W$）。
 青が 1<!--n:label--> つ目の折れの左の腕、橙が右の腕で、右の腕は 2<!--n:label--> つ目の折れの手前
 （$p_{\text{next}} - g$）で打ち切ってある。点線は、打ち切らなかった場合の右の腕である。
@@ -3452,50 +3669,68 @@ $\phi$ は折れでの接線のなす角よりおよそ $2W/R$ rad 鋭くなり�
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS
+# 折れと腕の間の隙間 g（W の何倍か）
 _ARM_GAP_WIDTHS = 0.5
+# 腕の長さ a（W の何倍か）
 _ARM_LENGTH_WIDTHS = 1.0
+# 腕の最短の長さ（W の何倍か）
 _ARM_MIN_WIDTHS = 0.25
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_arm_interior_angle
+# 隙間 g と腕の長さ a
 gap = _ARM_GAP_WIDTHS * width
 arm = _ARM_LENGTH_WIDTHS * width
+# 左の腕：向きを求めた最初の点と、前の折れから g の所で打ち切る
 left_lo = max(float(sm[0]), p - gap - arm)
 if prev_bend is not None:
     left_lo = max(left_lo, prev_bend + gap)
 left_hi = p - gap
+# 右の腕：向きを求めた最後の点と、次の折れの g 手前で打ち切る
 right_lo = p + gap
 right_hi = min(float(sm[-1]), p + gap + arm)
 if next_bend is not None:
     right_hi = min(right_hi, next_bend - gap)
+# どちらかの腕が短すぎれば、角度は求めない
 shortest = _ARM_MIN_WIDTHS * width
 if left_hi - left_lo < shortest or right_hi - right_lo < shortest:
     return float("nan")
+# 腕の向き：区間の中に等間隔に取った点で読んだ向きの平均
 def mean_heading(lo: float, hi: float) -> float:
     return float(np.mean(np.interp(np.linspace(lo, hi, 16), sm, heading)))
+# 内角 φ
 turn = abs(mean_heading(right_lo, right_hi) - mean_heading(left_lo, left_hi))
 return max(np.pi - turn, 0.0)
 ```
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
+# §4.4：判定しない、両端のそばの範囲
 margin = END_MARGIN_WIDTHS * width
+# 腕を区切る折れ：残した折れのうち、キンクの水準に届いたものすべて
 positions = sorted(q for e, q in kept if e >= kink_level)
+# 省略：結果の一覧を用意する
 ...
 for excess, p in kept:
+    # 弧長で p にいちばん近い中心線の点
     index = int(orig[int(np.argmin(np.abs(s - p)))])
+    # 二つの折れが同じ点に重なったら、先に来た（超過回転の大きい）ほうを残す
     if index in taken:
         continue
     taken.add(index)
+    # キンクの水準に届かない折れは、どこにも残さない
     if excess < kink_level:
         continue
+    # §4.4：端のそばの折れは判定しない
     if not margin <= p <= length - margin:
         unjudged.append((index, UNJUDGED_NEAR_END))
+    # §4.4：折れの区間が橋渡し部にかかる折れは、判定すると選ばれていなければ判定しない
     elif not judge_bridges and any(
             a <= p + c and b >= p - c for a, b in bridges):
         unjudged.append((index, UNJUDGED_AT_BRIDGE))
     else:
+        # それ以外はキンク：前後でいちばん近い、腕を区切る折れまでで腕を取り、内角を角度にする
         before = [q for q in positions if q < p]
         after = [q for q in positions if q > p]
         angle = _arm_interior_angle(
@@ -3503,11 +3738,14 @@ for excess, p in kept:
             max(before) if before else None,
             min(after) if after else None,
         )
+        # 腕が取れなければ、π − E を角度にする
         if not np.isfinite(angle):
             angle = np.pi - excess
         kinks.append((index, angle, excess))
+# 中心線の点の順に並べる
 kinks.sort()
 unjudged.sort()
+# 角度を、零と π からわずかに内側の範囲に収める
 def columns(bends):
     indices = np.array([k for k, _, _ in bends], dtype=np.intp)
     angles = np.clip(
@@ -3522,6 +3760,7 @@ kink_indices, kink_angles, kink_excess = columns(kinks)
 
 ```python
 # source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
+# 角度をラジアンから度に直す
 angles = tuple(float(np.degrees(a)) for a in f.kink_angles)
 ```
 
@@ -3644,12 +3883,12 @@ $$
 頂点が $d$ ずれると、長さ $A$ の腕は約 $d/A$ ラジアン傾く。腕は頂点の両側に
 1<!--n:count--> 本ずつあるので、内角は約 $2d/A$ 動く。式の右辺はこの誤差である。
 
-図 28<!--n:label--> と図 29<!--n:label--> は、合成のスケルトントラックにこの規則を当てはめたものである。図 28<!--n:label--> は
-単純化の手順を頂点 1<!--n:count--> つごとに、図 29<!--n:label--> は内側の各頂点での判定を示す。
+図 30<!--n:label--> と図 31<!--n:label--> は、合成のスケルトントラックにこの規則を当てはめたものである。図 30<!--n:label--> は
+単純化の手順を頂点 1<!--n:count--> つごとに、図 31<!--n:label--> は内側の各頂点での判定を示す。
 
 ![スケルトントラックを折れ線に単純化する手順](images/polyline_steps.ja.png)
 
-図 28<!--n:label-->: 一方の端の短い折れ返し、直線、半径 18<!--n:example--> px の円弧、直線、角、直線からなる経路に
+図 30<!--n:label-->: 一方の端の短い折れ返し、直線、半径 18<!--n:example--> px の円弧、直線、角、直線からなる経路に
 沿った帯を細線化し、§4.1 の手順でたどった合成のスケルトントラック（灰色の画素）を、
 `KinkDetector._binary_decompose_simple` が折れ線にする手順。番号は、トラックの中での画素の
 順番（0<!--n:definition--> から数える）である。各パネルは頂点を 1<!--n:count--> つ加える手順で、太い青線が調べた弦、
@@ -3660,7 +3899,7 @@ $$
 
 ![折れ線の内側の各頂点での判定](images/polyline_angles.ja.png)
 
-図 29<!--n:label-->: 図 28<!--n:label--> の折れ線の内側の各頂点での判定
+図 31<!--n:label-->: 図 30<!--n:label--> の折れ線の内側の各頂点での判定
 （`KinkDetector._detect_kink_from_decomposed_indices`）。弧は各頂点の内角 $\phi$ を示し、右に
 各頂点の $\phi$、$180^\circ - \phi$、$2d/A$ と判定を並べる。$A$ は頂点の前後の辺（腕）のうち
 短いほうの長さ $\min(A_{\text{prev}},\, A_{\text{next}})$ である。キンクとした頂点を赤で示す。
@@ -3679,34 +3918,40 @@ $$
 判定する（`KinkDetector.kinks_and_decomposed_from_track`）。こうして、1<!--n:count--> 枚の画像の
 中に 2<!--n:count--> つの規則のキンクが混ざることはない。
 
-コードでは、折れ線は両端の 2<!--n:literal in the quoted code--> 点から始まる。弦ごとに、その弦からいちばん遠い
-トラックの点を調べ、`threshold_distance`（`kink_decompose_px`）以上離れていれば
-頂点に加える。これを、どの点も自分の弦から `threshold_distance` 未満に収まる
-まで繰り返す。その後、内側の各頂点の角度を調べる。
+`KinkDetector._binary_decompose_simple` が折れ線を作り、
+`KinkDetector._detect_kink_from_decomposed_indices` が内側の各頂点を判定する。
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector._binary_decompose_simple
+# 折れ線は両端の点から始まる
 decomposed_indices = [0, n_pts - 1]
 updated = True
+# 頂点が加わらなくなるまでくり返す
 while updated:
     updated = False
+    # 隣り合う頂点を結ぶ弦ごとに
     for n, (i, j) in enumerate(zip(decomposed_indices[:-1], decomposed_indices[1:])):
+        # 間にトラックの点が無い弦は調べない
         if j - i < 2:
             continue
         ax = cx[i]; ay = cy[i]
         bx = cx[j]; by = cy[j]
         abx = bx - ax
         aby = by - ay
+        # 弦の長さ
         length_ab = (abx * abx + aby * aby) ** 0.5
         if length_ab == 0.0:
             continue
+        # 弦の間にあるトラックの点の、弦を通る直線からの距離
         xs = cx[i + 1:j]
         ys = cy[i + 1:j]
         dist = np.abs(abx * (ys - ay) - aby * (xs - ax)) / length_ab
+        # いちばん遠い点
         k = int(dist.argmax())
         farthest_distance = dist[k]
         if farthest_distance == 0:
             continue
+        # threshold_distance（kink_decompose_px）以上離れていれば、そこに頂点を加え、最初の弦から調べ直す
         elif farthest_distance >= threshold_distance:
             added_indices = [k + i + 1]
             decomposed_indices = decomposed_indices[:n + 1] + added_indices + decomposed_indices[n + 1:]
@@ -3716,20 +3961,26 @@ while updated:
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector._detect_kink_from_decomposed_indices
+# 内側の各頂点から、前の頂点と次の頂点へ向かうベクトル
 v1x = cx[prev_idx] - cx[mid_idx]
 v1y = cy[prev_idx] - cy[mid_idx]
 v2x = cx[next_idx] - cx[mid_idx]
 v2y = cy[next_idx] - cy[mid_idx]
+# 二つのベクトルのなす角が、頂点の内角 φ
 dot = v1x * v2x + v1y * v2y
 norm1 = np.sqrt(v1x ** 2 + v1y ** 2)
 norm2 = np.sqrt(v2x ** 2 + v2y ** 2)
 angles = np.arccos(dot / (norm1 * norm2))
+# 内角が threshold_angle（kinkangle_deg）以下のもの
 mask = angles <= threshold_angle
+# 短いほうの腕の長さ A
 arm = np.minimum(norm1, norm2)
+# 頂点の位置の誤差から来る角度の誤差（式の右辺）
 with np.errstate(divide="ignore", invalid="ignore"):
     angular_error = np.where(arm > 0.0,
                              2.0 * self.threshold_distance / arm,
                              np.inf)
+# 直線から曲がっている分 π − φ が、その誤差より大きいものを残す
 mask &= (np.pi - angles) > angular_error
 return mid_idx[mask], angles[mask]
 ```

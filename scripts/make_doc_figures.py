@@ -9,8 +9,8 @@ changes::
 
     .venv\\Scripts\\python.exe scripts\\make_doc_figures.py
 
-Three figures (``kink_point_angles``, ``kink_real_fiber`` and
-``pipeline_overview``) instead show a bundled scan, analyzed with the default
+Four figures (``kink_point_angles``, ``kink_real_fiber``,
+``pipeline_overview`` and ``track_preparation``) instead show a bundled scan, analyzed with the default
 settings into the kink reference's cache; they check the statements the text
 makes about it and fail to build when they no longer hold.
 
@@ -25,12 +25,14 @@ drawn once in each language (``kink_point_angles``, ``kink_heading``,
 ``trendfill_fill``, ``spline1d_fill``, ``tophat_profile``,
 ``tophat_top_view``, ``tophat_tilt``, the ``skeleton_*`` figures,
 ``pipeline_overview``, ``bg_gradient_marks``, ``binarize_thresholds``,
-``binarize_linearity``, ``binarize_closing`` and ``centerline_placement``, with ``.ja.png`` for
+``binarize_linearity``, ``binarize_closing``, ``centerline_placement`` and
+``track_preparation``, with ``.ja.png`` for
 Japanese); the Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
 
-3 つの図（``kink_point_angles``・``kink_real_fiber``・``pipeline_overview``）だけは、
+4 つの図（``kink_point_angles``・``kink_real_fiber``・``pipeline_overview``・
+``track_preparation``）だけは、
 既定の設定で解析した同梱スキャンを描く。解析結果はキンク基準のキャッシュに置く。
 これらの図は、本文がそれについて述べることを確かめ、成り立たなくなれば作れない。
 
@@ -41,7 +43,8 @@ PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が�
 ``kink_heading``・``kink_real_fiber``・``polyline_steps``・``polyline_angles``・
 ``trendfill_fill``・``spline1d_fill``・``tophat_profile``・``tophat_top_view``・
 ``tophat_tilt``・``skeleton_*`` の図・``pipeline_overview``・``bg_gradient_marks``・
-``binarize_thresholds``・``binarize_linearity``・``binarize_closing``・``centerline_placement``。日本語版は
+``binarize_thresholds``・``binarize_linearity``・``binarize_closing``・``centerline_placement``・
+``track_preparation``。日本語版は
 ``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
@@ -249,6 +252,25 @@ def _draw_padding(height, mask, rows, cols, path, note):
     plt.close(fig)
 
 
+def _hook_scene():
+    """
+    Build the synthetic fiber whose tip skirt makes a hook, and thin it.
+    先端の裾がフックを作る合成の繊維を作り、細線化する。
+
+    Returns the height, the mask cut low enough to include the skirt, and the
+    real `thin_ignoring_image_border` skeleton.
+    高さ、裾まで含むよう低く切ったマスク、実際の `thin_ignoring_image_border` の
+    スケルトンを返す。
+    """
+    shape = (40, 60)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    fiber = _ridge(shape, (20, -10), (20, 38), sigma=1.6)
+    skirt = 0.5 * np.exp(-((rr - 12) ** 2 / (2 * 7.0 ** 2) + (cc - 40) ** 2 / (2 * 5.0 ** 2)))
+    height = np.maximum(fiber, skirt)
+    mask = height > 0.3
+    return height, mask, thin_ignoring_image_border(mask.astype(np.uint8))
+
+
 def _draw_hook(path):
     """
     Draw how a low skirt at a fiber tip makes a hook and how it is trimmed.
@@ -264,13 +286,7 @@ def _draw_hook(path):
     状況である。スケルトンは実際の `thin_ignoring_image_border` の出力、切除後は
     実際の `prune_terminal_hooks` の出力である。
     """
-    shape = (40, 60)
-    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
-    fiber = _ridge(shape, (20, -10), (20, 38), sigma=1.6)
-    skirt = 0.5 * np.exp(-((rr - 12) ** 2 / (2 * 7.0 ** 2) + (cc - 40) ** 2 / (2 * 5.0 ** 2)))
-    height = np.maximum(fiber, skirt)
-    mask = height > 0.3
-    skeleton = thin_ignoring_image_border(mask.astype(np.uint8))
+    height, mask, skeleton = _hook_scene()
     trimmed = prune_terminal_hooks(skeleton.copy(), height)
     if trimmed.sum() >= skeleton.sum():
         raise RuntimeError("the synthetic hook is no longer trimmed by prune_terminal_hooks")
@@ -5420,6 +5436,362 @@ def _draw_centerline(path, lang):
         plt.close(fig)
 
 
+_BODY_COLOUR = "#1fa84f"
+
+_HOOK_APEX_TEXT = {
+    "en": dict(
+        title="How prune_terminal_hooks finds the apex of a hook and how far it trims (§3.6)",
+        a="a  The path walked from the endpoint\n(the tip of the previous figure, enlarged)",
+        b="b  Interior angle at each step j",
+        c="c  Height of each pixel on the path",
+        endpoint="endpoint (step 0)",
+        apex="apex (step %d)",
+        angle="interior angle\n%.0f° < %.0f°",
+        to_body="to step %d\n(%d steps on)",
+        body="body pixels\n(steps %d–%d)",
+        j_axis="step j from the endpoint", angle_axis="interior angle (degrees)",
+        limit="limit %.0f°",
+        deepest="apex: the deepest step\nbelow the limit (j = %d)",
+        step_axis="step from the endpoint", height_axis="height after background correction (nm)",
+        median="body height (median) %.1f nm",
+        threshold="trimming limit %.1f nm\n(%.1f × body height)",
+        stop="first pixel above the limit:\ntrimming stops (steps %d–%d removed)",
+        legend="grey: height   blue: skeleton   magenta box: removed   "
+               "green box: body pixels   black box: apex"),
+    "ja": dict(
+        title="prune_terminal_hooks がフックの折り返し点を見つけ、どこまで切るかを決める（§3.6）",
+        a="a  端点からたどった道\n（前の図の先端を拡大）",
+        b="b  各歩 j での内角",
+        c="c  道の各画素の高さ",
+        endpoint="端点（0 歩目）",
+        apex="折り返し点（%d 歩目）",
+        angle="内角\n%.0f° < %.0f°",
+        to_body="%d 歩目へ\n（%d 歩先）",
+        body="本体の画素\n（%d〜%d 歩目）",
+        j_axis="端点からの歩数 j", angle_axis="内角（度）",
+        limit="上限 %.0f°",
+        deepest="折り返し点：上限より小さい\nうちいちばん奥（j = %d）",
+        step_axis="端点からの歩数", height_axis="背景補正後の高さ (nm)",
+        median="本体の高さ（中央値）%.1f nm",
+        threshold="切る高さの上限 %.1f nm\n（本体の高さの %.1f 倍）",
+        stop="上限を超える最初の画素で\n切るのを止める（%d〜%d 歩目を除去）",
+        legend="灰色：高さ　青：スケルトン　マゼンタの枠：取り除いた画素　"
+               "緑の枠：本体の画素　黒の枠：折り返し点"),
+}
+
+
+def _draw_hook_apex(path, lang):
+    """
+    Draw the steps of `prune_terminal_hooks` on the hook of `_hook_scene`.
+    `_hook_scene` のフックに対する `prune_terminal_hooks` の手順を描く。
+
+    Notes
+    -----
+    The walk, the interior angles, the apex, the body median and the trimmed
+    run are recomputed with the function's own helper and constants, and the
+    figure is refused when the trimmed pixels differ from those the real
+    function removes.
+    道、内角、折り返し点、本体の中央値、切る範囲は、関数自身の補助関数と定数で
+    計算し直す。取り除く画素が実際の関数のものと違えば、図は作らない。
+    """
+    from matplotlib.patches import Arc, Rectangle
+
+    from afm_nanofiber_analyzer import skeletonizer as skl
+    text = _HOOK_APEX_TEXT[lang]
+    height, _mask, skel = _hook_scene()
+    trimmed = prune_terminal_hooks(skel.copy(), height)
+    window = skl._HOOK_DIRECTION_WINDOW
+    body_window = skl._HOOK_BODY_WINDOW
+    limit = skl.DEFAULT_HOOK_APEX_ANGLE_DEG
+    ratio = skl.DEFAULT_HOOK_HEIGHT_RATIO
+    ends = [tuple(int(v) for v in p) for p in np.argwhere(imp_tools.endPoints(skel) > 0)]
+    inner = [p for p in ends if min(p[0], p[1], skel.shape[0] - 1 - p[0],
+                                    skel.shape[1] - 1 - p[1]) >= 2]
+    if len(inner) != 1:
+        raise RuntimeError("the hook figure expects one endpoint away from the image edge")
+    cap = skl.DEFAULT_HOOK_LENGTH + window + body_window
+    walk = skl._walk_from_endpoint(skel, inner[0][0], inner[0][1], cap)
+    py = np.array([p[0] for p in walk], dtype=float)
+    px = np.array([p[1] for p in walk], dtype=float)
+    steps, angles = [], []
+    for j in range(1, min(skl.DEFAULT_HOOK_LENGTH, len(walk) - window - 1) + 1):
+        body = np.array([py[j + window] - py[j], px[j + window] - px[j]])
+        back = np.array([py[0] - py[j], px[0] - px[j]])
+        cos = body @ back / (np.hypot(*body) * np.hypot(*back))
+        steps.append(j)
+        angles.append(float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))))
+    below = [j for j, a in zip(steps, angles) if a < limit]
+    apex = max(below)
+    body_px = walk[apex + 1: apex + 1 + body_window]
+    body_median = float(np.median([height[p] for p in body_px]))
+    threshold = ratio * body_median
+    heights = np.array([height[p] for p in walk])
+    run = 0
+    while run < apex and heights[run] < threshold:
+        run += 1
+    removed = {tuple(int(v) for v in p) for p in np.argwhere((skel > 0) & (trimmed == 0))}
+    # The labels say: some steps before the apex are above the limit, the
+    # apex is the deepest step below it, and trimming stops before the apex.
+    # 図の文：折り返し点より手前に上限以上の歩があり、折り返し点は上限より小さい
+    # うちいちばん奥で、切るのは折り返し点の手前で止まる。
+    if not (removed == set(walk[:run]) and 0 < run < apex
+            and any(a >= limit for a in angles) and heights[run] >= threshold):
+        raise RuntimeError("the hook-apex figure no longer matches prune_terminal_hooks")
+    apex_angle = angles[steps.index(apex)]
+
+    r0, r1, c0, c1 = 6, 26, 20, 46
+    crop = (slice(r0, r1), slice(c0, c1))
+    shape = (r1 - r0, c1 - c0)
+
+    def local(p):
+        return p[1] - c0, p[0] - r0
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(20.0, 7.0))
+        grid = fig.add_gridspec(1, 3, width_ratios=(1.35, 1.0, 1.1), wspace=0.25)
+        ax = fig.add_subplot(grid[0])
+        ax.imshow(height[crop], cmap="gray", vmin=0.0, vmax=2.4)
+        _pixel_panel(ax, shape, text["a"], grid_colour="0.4")
+        _pixels(ax, skel[crop], _SKEL_COLOUR)
+        _pixel_boxes(ax, ((skel > 0) & (trimmed == 0))[crop], _CUT_COLOUR, lw=2.5)
+        for p in body_px:
+            x, y = local(p)
+            ax.add_patch(Rectangle((x - 0.5, y - 0.5), 1.0, 1.0, fill=False,
+                                   ec=_BODY_COLOUR, lw=2.5))
+        ax_x, ax_y = local(walk[apex])
+        ax.add_patch(Rectangle((ax_x - 0.5, ax_y - 0.5), 1.0, 1.0, fill=False, ec="black", lw=3.5))
+        target = walk[apex + window]
+        _arrow(ax, (ax_x, ax_y), local(target))
+        _arrow(ax, (ax_x, ax_y), local(walk[0]))
+        t_body = np.degrees(np.arctan2(target[0] - walk[apex][0], target[1] - walk[apex][1]))
+        t_end = np.degrees(np.arctan2(walk[0][0] - walk[apex][0], walk[0][1] - walk[apex][1]))
+        t1, t2 = (t_body, t_end) if (t_end - t_body) % 360 < 180 else (t_end, t_body)
+        ax.add_patch(Arc((ax_x, ax_y), 5.0, 5.0, theta1=t1, theta2=t2, color="black", lw=2.0,
+                         zorder=7))
+        ex, ey = local(walk[0])
+        _label(ax, (ex + 1.0, ey), text["endpoint"])
+        _label(ax, (ax_x + 0.8, ax_y + 1.0), text["apex"] % apex, va="top")
+        _label(ax, (ax_x - 2.0, ax_y - 4.2), text["angle"] % (apex_angle, limit), ha="center",
+               va="bottom")
+        tx, ty = local(target)
+        _label(ax, (tx, ty - 1.0), text["to_body"] % (apex + window, window), ha="center",
+               va="bottom")
+        first_x, _fy = local(body_px[0])
+        last_x, _ly = local(body_px[-1])
+        _label(ax, ((first_x + last_x) / 2.0, ty + 1.0),
+               text["body"] % (apex + 1, apex + len(body_px)), colour=_BODY_COLOUR,
+               ha="center", va="top")
+
+        ax = fig.add_subplot(grid[1])
+        ax.plot(steps, angles, "o-", color="black", lw=1.6, ms=6)
+        ax.axhline(limit, color="0.4", ls="--", lw=1.4)
+        ax.text(steps[0], limit - 2.0, text["limit"] % limit, color="0.3", fontsize=12, va="top")
+        ax.plot([apex], [apex_angle], "s", ms=14, mfc="none", mec="black", mew=2.5)
+        ax.annotate(text["deepest"] % apex, xy=(apex, apex_angle),
+                    xytext=(apex + 0.3, apex_angle + 52.0), ha="right", fontsize=12,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=1.4))
+        ax.set_xlabel(text["j_axis"], fontsize=12)
+        ax.set_ylabel(text["angle_axis"], fontsize=12)
+        ax.set_xticks(steps)
+        ax.set_title(text["b"], fontsize=13, loc="left")
+
+        ax = fig.add_subplot(grid[2])
+        idx = np.arange(len(walk))
+        ax.axvspan(apex + 0.5, apex + len(body_px) + 0.5, color=_BODY_COLOUR, alpha=0.15, lw=0)
+        kept_idx = idx[run:]
+        ax.plot(kept_idx, heights[run:], "o", color=_SKEL_COLOUR, ms=6)
+        ax.plot(idx[:run], heights[:run], "o", color=_CUT_COLOUR, ms=7)
+        ax.plot([apex], [heights[apex]], "s", ms=14, mfc="none", mec="black", mew=2.5)
+        ax.axhline(body_median, color=_BODY_COLOUR, lw=1.8)
+        ax.axhline(threshold, color="black", ls="--", lw=1.4)
+        ax.text(len(walk) - 0.5, body_median - 0.06, text["median"] % body_median,
+                color=_BODY_COLOUR, fontsize=12, ha="right", va="top")
+        ax.text(len(walk) - 0.5, threshold - 0.06, text["threshold"] % (threshold, ratio),
+                fontsize=12, ha="right", va="top")
+        ax.annotate(text["stop"] % (0, run - 1), xy=(run, heights[run]),
+                    xytext=(run - 9.5, heights[run] + 0.45), fontsize=12,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=1.4))
+        ax.set_xlabel(text["step_axis"], fontsize=12)
+        ax.set_ylabel(text["height_axis"], fontsize=12)
+        ax.set_ylim(0.0, body_median * 1.35)
+        ax.set_title(text["c"], fontsize=13, loc="left")
+
+        fig.suptitle(text["title"], fontsize=15)
+        fig.text(0.5, 0.0, text["legend"], ha="center", va="top", fontsize=12)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_TRACK_PREP_TEXT = {
+    "en": dict(
+        title="Preparing traceable lines (§4.1), on the bundled scan %s",
+        a="a  remove_bp: erase the 3×3 square\naround each branch point",
+        b="b  remove_Lcorner: remove the corner\npixel of an L",
+        c="c  tracking: walk each component\nfrom one endpoint to the other",
+        bp="branch point",
+        erased="erased (%d px)",
+        small="piece of %d px < min_area = %d\n→ dropped",
+        corner="L corner: neighbours\nonly up and left\n→ removed",
+        edge="image edge",
+        start="start", end="end",
+        zoom="area of a and b",
+        legend="grey: height after background correction   blue: skeleton   "
+               "magenta box: erased around a branch point   orange box: small piece dropped\n"
+               "green box: L corner   black box: branch point   "
+               "numbers in c: pixels walked from the start "
+               "(pieces running out of c are not marked)"),
+    "ja": dict(
+        title="たどれる線を用意する（§4.1）：同梱スキャン %s",
+        a="a  remove_bp：各分岐点のまわりの\n3×3 の正方形を消す",
+        b="b  remove_Lcorner：L 字の角の画素を\n取り除く",
+        c="c  tracking：かたまりごとに、一方の\n端点からもう一方までたどる",
+        bp="分岐点",
+        erased="消した画素（%d 画素）",
+        small="%d 画素 < min_area = %d の\n切れ端 → 捨てる",
+        corner="L 字の角：隣の画素が\n上と左にだけある\n→ 取り除く",
+        edge="画像の端",
+        start="始点", end="終点",
+        zoom="a・b の範囲",
+        legend="灰色：背景補正後の高さ　青：スケルトン　マゼンタの枠：分岐点のまわりで消した画素　"
+               "オレンジの枠：捨てた小さな切れ端\n緑の枠：L 字の角　黒の枠：分岐点　"
+               "c の数字：始点からたどった画素の数（c の範囲からはみ出すかたまりには印を付けない）"),
+}
+
+
+def _draw_track_preparation(path, lang):
+    """
+    Draw the three steps of §4.1 on the part of a bundled scan where they all act.
+    §4.1 の 3 つの処理を、どれもが働く同梱スキャンの一部で描く。
+
+    Notes
+    -----
+    The bundled NDTOC scan is analyzed with the defaults; the figure looks for
+    an L corner that `imp_tools.remove_Lcorner` removes next to a branch point
+    and a piece `imp_tools.remove_bp` drops for its size, and is refused when
+    there is none. The tracks are the real `imp_tools.tracking` output on each
+    component's bounding box, as `KinkDetector.__call__` calls it.
+    同梱の NDTOC スキャンを既定の設定で解析する。分岐点のそばで
+    `imp_tools.remove_Lcorner` が取り除く L 字の角と、`imp_tools.remove_bp` が
+    大きさで捨てる切れ端を探し、無ければ図は作らない。トラックは、
+    `KinkDetector.__call__` と同じく、各かたまりの外接矩形に実際の
+    `imp_tools.tracking` をかけたものである。
+    """
+    from matplotlib.patches import Rectangle
+
+    from afm_nanofiber_analyzer.blosc2_io import load_bundle
+    text = _TRACK_PREP_TEXT[lang]
+    bundle_path, input_path, _fibers = _bundled_scan("NDTOC")
+    bundle = load_bundle(bundle_path)
+    skel = (np.asarray(bundle["skeletonized"]) > 0).astype(np.uint8)
+    calibrated = np.asarray(bundle["calibrated"], dtype=float)
+    rows, cols = skel.shape
+    bp = imp_tools.branchedPoints(skel) > 0
+    no_bp_all = imp_tools.remove_bp(skel, min_area=0)
+    no_bp = imp_tools.remove_bp(skel)
+    no_corner = imp_tools.remove_Lcorner(no_bp)
+    erased = (skel > 0) & (no_bp_all == 0)
+    small = (no_bp_all > 0) & (no_bp == 0)
+    corners = (no_bp > 0) & (no_corner == 0)
+
+    zoom = None
+    for r, c in np.argwhere(corners):
+        z = (max(r - 17, 0), min(r + 10, rows), max(c - 22, 0), min(c + 15, cols))
+        win = (slice(z[0], z[1]), slice(z[2], z[3]))
+        if bp[win].sum() == 1 and small[win].any():
+            zoom = z
+            break
+    if zoom is None:
+        raise RuntimeError("no L corner beside a branch point and a dropped piece was found")
+    zwin = (slice(zoom[0], zoom[1]), slice(zoom[2], zoom[3]))
+
+    n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(no_corner)
+    near = sorted(set(np.unique(labels[zwin])) - {0})
+    lo_r = min(stats[k, cv2.CC_STAT_TOP] for k in near)
+    hi_r = max(stats[k, cv2.CC_STAT_TOP] + stats[k, cv2.CC_STAT_HEIGHT] for k in near)
+    lo_c = min(stats[k, cv2.CC_STAT_LEFT] for k in near)
+    hi_c = max(stats[k, cv2.CC_STAT_LEFT] + stats[k, cv2.CC_STAT_WIDTH] for k in near)
+    big = (max(lo_r - 3, 0), min(hi_r + 3, rows), max(lo_c - 3, 0), min(hi_c + 3, cols))
+    bwin = (slice(big[0], big[1]), slice(big[2], big[3]))
+    tracks = []
+    for k in near:
+        x, y, w, h, _area = stats[k]
+        ty, tx = imp_tools.tracking((labels[y:y + h, x:x + w] == k).astype(np.uint8))[::-1]
+        ends = np.argwhere(imp_tools.endPoints((labels == k).astype(np.uint8)) > 0)
+        start = (int(ty[0]) + y, int(tx[0]) + x)
+        # The text says the walk starts at the endpoint met first reading the
+        # image row by row from the top left.
+        # 本文：たどり始めるのは、画像を左上から行ごとに読んで先に来る端点である。
+        if len(ends) != 2 or start != tuple(int(v) for v in ends[0]):
+            raise RuntimeError("tracking no longer starts at the first endpoint in raster order")
+        tracks.append((np.asarray(ty) + y, np.asarray(tx) + x))
+    import inspect
+    min_area = inspect.signature(imp_tools.remove_bp).parameters["min_area"].default
+    n_small = int(small[zwin].sum())
+    if not 0 < n_small < min_area:
+        raise RuntimeError("the dropped piece no longer matches its label")
+    n_erased = int(erased[zwin].sum())
+
+    def show(ax, window, title):
+        r0, c0 = window[0].start, window[1].start
+        part = calibrated[window]
+        lo, hi = np.percentile(calibrated[bwin], (1, 99.5))
+        ax.imshow(part, cmap="gray", vmin=lo, vmax=hi)
+        _pixel_panel(ax, part.shape, title, grid_colour="0.4")
+        if window[1].stop == cols:
+            ax.axvline(part.shape[1] - 0.5, color="black", lw=3.0)
+        return r0, c0
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(17.0, 13.0))
+        grid = fig.add_gridspec(2, 2, width_ratios=(1.0, 1.25), hspace=0.18, wspace=0.08)
+
+        ax = fig.add_subplot(grid[0, 0])
+        r0, c0 = show(ax, zwin, text["a"])
+        _pixels(ax, skel[zwin], _SKEL_COLOUR)
+        _pixel_boxes(ax, erased[zwin], _CUT_COLOUR, lw=2.5)
+        _pixel_boxes(ax, small[zwin], _LOW_BP_COLOUR, lw=2.5)
+        for r, c in np.argwhere(bp[zwin]):
+            ax.add_patch(Rectangle((c - 1.5, r - 1.5), 3.0, 3.0, fill=False, ec="black",
+                                   lw=1.6, ls="--"))
+            ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1.0, 1.0, fill=False, ec="black", lw=3.5))
+            _label(ax, (c - 2.0, r - 2.2), text["bp"], ha="right", va="bottom")
+            _label(ax, (c - 2.0, r + 1.0), text["erased"] % n_erased, colour=_CUT_COLOUR,
+                   ha="right", va="top")
+        sr, sc = np.argwhere(small[zwin]).mean(axis=0)
+        _label(ax, (sc - 1.0, sr + 2.5), text["small"] % (n_small, min_area), colour="black",
+               ha="center", va="top")
+        _label(ax, (zwin[1].stop - c0 - 1.0, 1.0), text["edge"], ha="right", va="top")
+
+        ax = fig.add_subplot(grid[1, 0])
+        show(ax, zwin, text["b"])
+        _pixels(ax, no_bp[zwin], _SKEL_COLOUR)
+        _pixel_boxes(ax, corners[zwin], _BODY_COLOUR, lw=3.5)
+        cr, cc = np.argwhere(corners[zwin])[0]
+        _label(ax, (cc + 1.5, cr + 2.0), text["corner"], va="top")
+
+        ax = fig.add_subplot(grid[:, 1])
+        r0, c0 = show(ax, bwin, text["c"])
+        _pixels(ax, no_corner[bwin], _SKEL_COLOUR)
+        ax.add_patch(Rectangle((zwin[1].start - c0 - 0.5, zwin[0].start - r0 - 0.5),
+                               zwin[1].stop - zwin[1].start, zwin[0].stop - zwin[0].start,
+                               fill=False, ec="black", lw=1.8, ls="--"))
+        _label(ax, (zwin[1].start - c0 - 1.0, zwin[0].start - r0 - 1.0), text["zoom"],
+               ha="right", va="bottom")
+        for ty, tx in tracks:
+            ax.plot(tx[0] - c0, ty[0] - r0, "o", ms=13, mfc="black", mec="white", mew=2.0,
+                    zorder=9)
+            ax.plot(tx[-1] - c0, ty[-1] - r0, "s", ms=13, mfc="white", mec="black", mew=2.5,
+                    zorder=9)
+            _label(ax, (tx[0] - c0 + 1.5, ty[0] - r0), text["start"], fontsize=13)
+            _label(ax, (tx[-1] - c0 - 1.5, ty[-1] - r0), text["end"], ha="right", fontsize=13)
+            for i in range(10, len(tx) - 5, 10):
+                _label(ax, (tx[i] - c0 - 1.2, ty[i] - r0), str(i), ha="right", fontsize=11)
+        fig.suptitle(text["title"] % os.path.basename(input_path), fontsize=15)
+        fig.text(0.5, 0.07, text["legend"], ha="center", va="top", fontsize=12)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     note = ("blue line: image edge   green: mask edge (half maximum)   "
@@ -5457,7 +5829,8 @@ def main() -> None:
     # through the real code.
     # §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに通した合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
-        for name, draw in (("skeleton_branch_pruning", _draw_branch_pruning),
+        for name, draw in (("skeleton_hook_apex", _draw_hook_apex),
+                           ("skeleton_branch_pruning", _draw_branch_pruning),
                            ("skeleton_loop_split", _draw_loop_split),
                            ("skeleton_loop_connectivity", _draw_loop_connectivity),
                            ("skeleton_loop_collapse", _draw_loop_collapse),
@@ -5465,6 +5838,11 @@ def main() -> None:
                            ("skeleton_small_and_ring", _draw_small_and_ring),
                            ("skeleton_point_patterns", _draw_point_patterns)):
             draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
+
+    # The preparation of traceable lines (§4.1), on part of a bundled scan.
+    # たどれる線の用意（§4.1）を、同梱スキャンの一部で示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_track_preparation(os.path.join(OUT_DIR, "track_preparation%s.png" % suffix), lang)
 
     # Kink figures work on synthetic centerlines given directly to the
     # detector, with an apparent width of 8 px.
