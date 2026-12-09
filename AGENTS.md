@@ -1243,10 +1243,21 @@ stage, every rule, and every stored quantity (for example the kink angle) is
 shown with its code and, where there is one, its formula. Quote code only as a
 verified excerpt: a fenced block whose first line is
 `# source: <path>::<symbol>` (several symbols of one file may be listed,
-comma-separated), with `...` on its own line for omitted code, quoting code
-only — no comments, docstrings, or method indentation. `scripts/doc_excerpts.py`
-compares every excerpt with the code it names, and requires the English and
-Japanese versions to quote identical code. When a change alters a quoted line,
+comma-separated), with `...` on its own line for omitted code, quoting the
+source's code only — not its comments, docstrings, or method indentation.
+`scripts/doc_excerpts.py` compares every excerpt with the code it names, and
+requires the English and Japanese versions to quote identical code.
+
+An excerpt may carry comments written for the document, each on a line of its
+own above the code it explains (a comment at the end of a code line no longer
+matches the source), in the language of the document it is in. Such a comment
+is the document's prose: it is not compared with the code, it is left out when
+the two languages are compared, and it says what the lines below do in the
+terms of the explanation (the step, the section, the meaning of a value). It
+holds no number other than a step or section label (`手順 3`, `step 3`,
+`§2.6`), because numbers inside code blocks escape the check of §8.15; a
+threshold, a default or a result goes in the prose with its marker.
+`scripts/doc_excerpts.py` rejects any other number in such a comment. When a change alters a quoted line,
 update the excerpt and the prose around it in both documents. Never paste code
 any other way: an unverified excerpt is exactly the stale explanation this rule
 exists to prevent.

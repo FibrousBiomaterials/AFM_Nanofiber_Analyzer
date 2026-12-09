@@ -373,6 +373,60 @@ def test_stale_excerpt_is_detected(doc_en, doc_ja):
     assert any("_ARM_GAP_WIDTHS" in p for p in problems), problems
 
 
+_COMMENT_SOURCE = "def f(x):\n    a = x + 1\n    return a\n"
+
+
+def _comment_doc(comment: str, code: str = "a = x + 1\nreturn a") -> str:
+    """A document with one excerpt of ``m.py::f`` carrying ``comment``."""
+    return f"text\n\n```python\n# source: m.py::f\n{comment}\n{code}\n```\n"
+
+
+def _comment_problems(doc_en: str, doc_ja: str) -> list:
+    """Check a document pair against `_COMMENT_SOURCE`."""
+    excerpts = _doc_excerpts()
+    problems, _quoted = excerpts.check_pair_excerpts(
+        {"en.md": doc_en, "ja.md": doc_ja}, {"m.py": _COMMENT_SOURCE}.get
+    )
+    return problems
+
+
+@pytest.mark.parametrize("comment_en, comment_ja", [
+    ("# add one", "# 足す"),
+    ("# Step 2: add (§2.1)", "# 手順 2：足す（§2.1）"),
+])
+def test_excerpt_comments_may_differ_by_language(comment_en, comment_ja):
+    """
+    Each language explains the same code in comments of its own language.
+    各言語は、同じコードをそれぞれの言語のコメントで説明できる。
+    """
+    assert _comment_problems(_comment_doc(comment_en), _comment_doc(comment_ja)) == []
+
+
+def test_number_in_an_excerpt_comment_is_rejected():
+    """
+    A number other than a step or section label belongs in the checked prose.
+    手順・節の番号以外の数は、検査される本文に書く。
+    """
+    problems = _comment_problems(_comment_doc("# add 0.3 nm"), _comment_doc("# 0.3 nm を足す"))
+    assert len(problems) == 2, problems
+    assert all("comment holds a number" in p for p in problems), problems
+
+
+def test_trailing_comment_and_different_code_are_rejected():
+    """
+    A comment at the end of a code line no longer matches the source, and the
+    two languages must still quote the same code.
+    行末のコメントはソースと一致しなくなり、2 言語は同じコードを引用しなければならない。
+    """
+    trailing = _comment_problems(
+        _comment_doc("# c", "a = x + 1  # add\nreturn a"),
+        _comment_doc("# c", "a = x + 1  # 足す\nreturn a"),
+    )
+    assert any("no longer matches the source" in p for p in trailing), trailing
+    different = _comment_problems(_comment_doc("# c"), _comment_doc("# c", "return a"))
+    assert any("quote different code" in p for p in different), different
+
+
 def test_algorithm_code_matches_documented_fingerprint():
     """
     What the algorithm modules compute is unchanged since the document was reviewed.

@@ -19,10 +19,16 @@ constant; several constants of one file may be listed, separated by commas. A
 line holding only ``...`` marks omitted code. The source side is compared with
 its docstrings and comments removed, and blank lines and indentation are ignored
 on both sides, so a method body is quoted dedented and without its comments.
+A line of its own starting with ``#`` in an excerpt is the document's own
+explanation of the code below it: it is not compared with the code, it is left
+out when the two languages of a pair are compared, and it may hold no number
+other than a step or section label.
 ヘッダはファイルと、関数・メソッド（``Class.method``）・モジュール定数を指す。
 1 ファイルの複数の定数をカンマ区切りで並べてもよい。``...`` だけの行は省略を表す。
 ソース側は docstring とコメントを除いてから照合し、空行と字下げは両側で無視するため、
-メソッド本体は字下げを外し、コメントを省いて引用する。
+メソッド本体は字下げを外し、コメントを省いて引用する。コード片の中で ``#`` から
+始まる行は、その下のコードについての文書側の説明である。コードとは照合せず、
+対の 2 言語を比べるときも除き、手順と節の番号以外の数を書いてはならない。
 
 `scripts/check_gui04_docs.py`, `scripts/check_algorithm_docs.py` and
 `tests/test_algorithm_docs.py` all use this module, so the two document pairs
@@ -737,6 +743,44 @@ def headings(text: str) -> List[str]:
     return levels
 
 
+def _block_without_comments(block: Sequence[str]) -> List[str]:
+    """
+    Return a source block with its comment lines removed, header kept.
+    出典ヘッダを残し、コメントだけの行を除いたブロックを返す。
+
+    The two languages of a document pair quote identical code but explain it
+    in comments of their own language, so they are compared without those.
+    文書の対の 2 言語は同じコードを引用するが、コメントはそれぞれの言語で書く
+    ため、コメントを除いて比べる。
+    """
+    return list(block[:1]) + [line for line in block[1:]
+                              if not line.strip().startswith("#")]
+
+
+# A number a comment in an excerpt may hold: a step or a section label. Any
+# other number belongs in the prose, where `check_doc_numbers.py` checks it;
+# numbers inside code blocks are not checked there.
+# コード片のコメントに書いてよい数：手順と節の番号。それ以外の数は本文に書く。
+# 本文の数は `check_doc_numbers.py` が検査するが、コードブロックの中の数は検査しない。
+_COMMENT_LABEL = re.compile(r"§\d+(?:\.\d+)*|手順\s*\d+|\b[Ss]teps?\s+\d+")
+
+
+def excerpt_comment_problems(lines: Sequence[str]) -> List[str]:
+    """
+    Report the comments of an excerpt that hold a number other than a label.
+    コード片のコメントのうち、番号以外の数を含むものを報告する。
+    """
+    problems = []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("#") and re.search(r"\d", _COMMENT_LABEL.sub("", text)):
+            problems.append(
+                f"comment holds a number that is not a step or section label "
+                f"(write it in the prose): {text!r}"
+            )
+    return problems
+
+
 def _normalise(lines: Sequence[str]) -> List[str]:
     """Strip each line and drop blank and comment-only lines."""
     out = []
@@ -821,7 +865,8 @@ def check_pair_excerpts(
     """
     problems: List[str] = []
     rels = list(docs)
-    blocks = [source_blocks(docs[rel]) for rel in rels]
+    blocks = [[_block_without_comments(b) for b in source_blocks(docs[rel])]
+              for rel in rels]
     if len(blocks) == 2 and blocks[0] != blocks[1]:
         problems.append(
             f"{rels[0]} and {rels[1]} quote different code; the excerpts must "
@@ -834,6 +879,8 @@ def check_pair_excerpts(
         quoted[rel] = set()
         for keys, lines in excerpts(docs[rel]):
             quoted[rel].update(keys)
+            for issue in excerpt_comment_problems(lines):
+                problems.append(f"{rel}: excerpt of {', '.join(keys)}: {issue}")
             joined: List[str] = []
             for key in keys:
                 path, name = split_symbol(key)

@@ -25,7 +25,7 @@ drawn once in each language (``kink_point_angles``, ``kink_heading``,
 ``trendfill_fill``, ``spline1d_fill``, ``tophat_profile``,
 ``tophat_top_view``, ``tophat_tilt``, the ``skeleton_*`` figures,
 ``pipeline_overview``, ``bg_gradient_marks``, ``binarize_thresholds``,
-``binarize_linearity`` and ``centerline_placement``, with ``.ja.png`` for
+``binarize_linearity``, ``binarize_closing`` and ``centerline_placement``, with ``.ja.png`` for
 Japanese); the Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
@@ -41,7 +41,7 @@ PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が�
 ``kink_heading``・``kink_real_fiber``・``polyline_steps``・``polyline_angles``・
 ``trendfill_fill``・``spline1d_fill``・``tophat_profile``・``tophat_top_view``・
 ``tophat_tilt``・``skeleton_*`` の図・``pipeline_overview``・``bg_gradient_marks``・
-``binarize_thresholds``・``binarize_linearity``・``centerline_placement``。日本語版は
+``binarize_thresholds``・``binarize_linearity``・``binarize_closing``・``centerline_placement``。日本語版は
 ``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
@@ -4931,6 +4931,216 @@ def _draw_linearity(path, lang):
         plt.close(fig)
 
 
+_MASK_GREY = "#8c8c8c"
+_DILATED_COLOUR = "#e07b00"
+_FILLED_COLOUR = "#1f5fbf"
+
+_CLOSING_TEXT = {
+    "en": dict(
+        title="A closing: a dilation, then an erosion of its result (window: the pixel and its "
+              "neighbours above, below, left and right)",
+        a="a  The mask: a band with a narrow crack and a small hole",
+        b="b  After the dilation",
+        c="c  After the erosion = the closing",
+        d="d  A break in a line 1 px thick",
+        e="e  After the dilation",
+        f="f  After the erosion = the closing",
+        made="fiber beside it in the window\n→ made fiber",
+        stays="window all fiber\n→ stays fiber",
+        edge="background in the window\n→ removed",
+        notch="background in the window\n→ removed: a notch remains",
+        broken="background above and below\n→ removed",
+        filled="filled", open="still open",
+        legend="grey: pixels of the mask   orange: pixels the dilation added   "
+               "blue: pixels the closing filled\n"
+               "outline: the window at one pixel (green: the pixel becomes or stays fiber, "
+               "magenta: it is removed)"),
+    "ja": dict(
+        title="クロージング：膨張し、その結果を収縮する（窓は、画素とその上下左右）",
+        a="a  元のマスク：細い割れ目と小さな穴のある帯",
+        b="b  膨張の後",
+        c="c  収縮の後 ＝ クロージングの結果",
+        d="d  太さ 1 画素の線の切れ目",
+        e="e  膨張の後",
+        f="f  収縮の後 ＝ クロージングの結果",
+        made="窓に繊維がある\n→ 繊維にする",
+        stays="窓がすべて繊維\n→ 繊維のまま残る",
+        edge="窓に背景がある\n→ 消える",
+        notch="窓に背景がある\n→ 消える：欠けが残る",
+        broken="窓の上下が背景\n→ 消える",
+        filled="埋まった", open="開いたまま",
+        legend="灰：元のマスクの画素　　橙：膨張で増えた画素　　青：クロージングで埋まった画素\n"
+               "枠：ある画素での窓（緑：その画素は繊維になる・繊維のまま残る、マゼンタ：消える）"),
+}
+
+
+def _cross_window(ax, row, col, colour):
+    """
+    Outline the 3 x 3 cross window centred on one pixel, and mark its centre.
+    1 つの画素を中心とする 3×3 の十字形の窓を枠で囲み、中心に印を付ける。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.patches import Polygon
+    x, y = col, row
+    corners = [(x - 0.5, y - 1.5), (x + 0.5, y - 1.5), (x + 0.5, y - 0.5), (x + 1.5, y - 0.5),
+               (x + 1.5, y + 0.5), (x + 0.5, y + 0.5), (x + 0.5, y + 1.5), (x - 0.5, y + 1.5),
+               (x - 0.5, y + 0.5), (x - 1.5, y + 0.5), (x - 1.5, y - 0.5), (x - 0.5, y - 0.5)]
+    ax.add_patch(Polygon(corners, closed=True, fill=False, ec=colour, lw=2.6, zorder=6,
+                         path_effects=[pe.withStroke(linewidth=4.5, foreground="white")]))
+    ax.plot([x], [y], "o", color=colour, ms=6, mec="white", mew=1.2, zorder=7)
+
+
+def _closing_scenes():
+    """
+    The two synthetic masks of the closing figure.
+    クロージングの図の 2 つの合成マスク。
+
+    Returns ``(band, line)``. ``band`` is a band five pixels thick with a
+    one-pixel crack across it and a one-pixel hole; ``line`` is a line one pixel
+    thick with a one-pixel break. Both stay away from the image border, where
+    `skimage.morphology.closing` behaves differently.
+    ``(band, line)`` を返す。``band`` は太さ 5 画素の帯で、幅 1 画素の割れ目が横切り、
+    1 画素の穴がある。``line`` は太さ 1 画素の線で、1 画素の切れ目がある。どちらも、
+    `skimage.morphology.closing` のふるまいが変わる画像の縁から離して置く。
+    """
+    band = np.zeros((14, 26), dtype=bool)
+    band[5:10, 2:24] = True
+    band[5:10, 11] = False
+    band[7, 18] = False
+    line = np.zeros((9, 26), dtype=bool)
+    line[4, 2:24] = True
+    line[4, 11] = False
+    return band, line
+
+
+def _draw_closing(path, lang):
+    """
+    Draw why a closing fills narrow gaps, with the window of the dilation and the erosion.
+    クロージングが細い隙間を埋める理由を、膨張と収縮の窓とともに描く。
+
+    Notes
+    -----
+    The two masks of `_closing_scenes` are closed with
+    `skimage.morphology.closing`, the call `Segmenter.__call__` makes, and with
+    its dilation and erosion run one after the other; the figure is built only
+    when the two agree and every outcome its labels state holds.
+    `_closing_scenes` の 2 つのマスクを、`Segmenter.__call__` と同じ
+    `skimage.morphology.closing` と、その膨張と収縮を続けてかけたものとで閉じる。
+    両者が一致し、図の文が述べる結果がすべて成り立つときだけ図を作る。
+    """
+    from skimage.morphology import closing, dilation, erosion
+    text = _CLOSING_TEXT[lang]
+    band, line = _closing_scenes()
+    crack, inside, hole, top_mouth = (7, 11), (8, 11), (7, 18), (5, 11)
+    outer_edge, gap = (4, 5), (4, 11)
+    results = []
+    for mask in (band, line):
+        dilated = dilation(mask)
+        closed = closing(mask)
+        if not np.array_equal(closed, erosion(dilated)):
+            raise RuntimeError("closing is no longer the erosion of the dilation")
+        results.append((mask, dilated, closed))
+    (_, band_dilated, band_closed), (_, line_dilated, line_closed) = results
+    filled = band_closed & ~band
+    expected = np.zeros_like(band)
+    expected[6:9, 11] = True
+    expected[hole] = True
+
+    def window(image, centre):
+        r, c = centre
+        return [image[r, c], image[r - 1, c], image[r + 1, c], image[r, c - 1], image[r, c + 1]]
+
+    # The labels say: a crack pixel has fiber beside it in its window and is
+    # made fiber; inside the crack the window is all fiber after the dilation
+    # and the pixel stays; at the crack's mouth and at the outer edge the
+    # dilation added, the window holds background and the pixel is removed, so
+    # the crack is filled inside and notched at both mouths, and the hole is
+    # filled; the break in the thin line is closed by the dilation and, with
+    # background above and below it, opened again.
+    # 図の文：割れ目の画素は窓に繊維があるので繊維になる。割れ目の内側では膨張の後の
+    # 窓がすべて繊維で、その画素は残る。割れ目の口と、膨張で増えた外側の縁では窓に
+    # 背景があり、その画素は消える。そのため割れ目は内側が埋まって両端の口に欠けが
+    # 残り、穴は埋まる。細い線の切れ目は膨張でふさがり、上下が背景なので再び開く。
+    if not (np.array_equal(filled, expected)
+            and not band[crack] and any(window(band, crack)) and band_dilated[crack]
+            and all(window(band_dilated, inside)) and band_closed[inside]
+            and band_dilated[top_mouth] and not all(window(band_dilated, top_mouth))
+            and not band_closed[top_mouth]
+            and band_dilated[outer_edge] and not band[outer_edge]
+            and not all(window(band_dilated, outer_edge)) and not band_closed[outer_edge]
+            and line_dilated[gap] and not line_dilated[gap[0] - 1, gap[1]]
+            and not line_dilated[gap[0] + 1, gap[1]] and not line_closed[gap]
+            and np.array_equal(line_closed, line)):
+        raise RuntimeError("the closing figure no longer matches its labels")
+    # The text of §2.7 also says: at the image border the closing reads the
+    # outside as the image mirrored at the border, so it is the closing of the
+    # mirror-extended image; a fiber with one row of background between it and
+    # the border is extended to the border except at both ends of that row,
+    # and one with two rows is unchanged.
+    # §2.7 の本文はさらに次を述べる：画像の縁では、クロージングは画像の外を縁で鏡に
+    # 映した画像として読むので、鏡に映して広げた画像のクロージングと同じになる。
+    # 縁との間に背景が 1 列しかない繊維は、その列の両端を除いて縁まで伸び、2 列ある
+    # 繊維は変わらない。
+    for mask in (band, line):
+        if not np.array_equal(closing(mask), closing(np.pad(mask, 4, mode="symmetric"))[4:-4, 4:-4]):
+            raise RuntimeError("the closing no longer reads the outside as the mirrored image")
+    for rows_between in (1, 2):
+        near = np.zeros((8, 16), dtype=bool)
+        near[rows_between:rows_between + 3, 3:13] = True
+        grown = closing(near) & ~near
+        expected = np.zeros_like(near)
+        if rows_between == 1:
+            expected[0, 4:12] = True
+        if not np.array_equal(grown, expected):
+            raise RuntimeError("the closing at the image border no longer matches §2.7")
+
+    rows = (band.shape[0], line.shape[0])
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(24.0, 8.4),
+                                 gridspec_kw=dict(height_ratios=rows, hspace=0.25, wspace=0.05))
+        for row_axes, (mask, dilated, closed), titles in zip(
+                axes, results, (("a", "b", "c"), ("d", "e", "f"))):
+            for ax, title in zip(row_axes, titles):
+                ax.imshow(np.ones(mask.shape), cmap="gray", vmin=0, vmax=1)
+                _pixel_panel(ax, mask.shape, text[title], grid_colour="0.4")
+            _pixels(row_axes[0], mask, _MASK_GREY)
+            _pixels(row_axes[1], mask, _MASK_GREY)
+            _pixels(row_axes[1], dilated & ~mask, _DILATED_COLOUR)
+            _pixels(row_axes[2], mask, _MASK_GREY)
+            _pixels(row_axes[2], closed & ~mask, _FILLED_COLOUR)
+
+        ax_a, ax_b, ax_c = axes[0]
+        _cross_window(ax_a, *crack, _KEEP_COLOUR)
+        _label(ax_a, (crack[1] + 2.0, 2.4), text["made"], fontsize=14)
+        _arrow(ax_a, (crack[1] + 1.8, 3.0), (crack[1] + 0.6, 5.3))
+        _cross_window(ax_b, *inside, _KEEP_COLOUR)
+        _label(ax_b, (inside[1] + 2.6, 12.0), text["stays"], fontsize=14)
+        _arrow(ax_b, (inside[1] + 2.4, 11.6), (inside[1] + 0.6, 9.7))
+        _cross_window(ax_b, *top_mouth, _REMOVE_COLOUR)
+        _label(ax_b, (top_mouth[1] + 2.0, 1.6), text["notch"], fontsize=14)
+        _arrow(ax_b, (top_mouth[1] + 1.8, 2.2), (top_mouth[1] + 0.6, 3.4))
+        _cross_window(ax_b, *outer_edge, _REMOVE_COLOUR)
+        _label(ax_b, (0.0, 1.4), text["edge"], fontsize=14)
+        _arrow(ax_b, (outer_edge[1] - 3.0, 2.4), (outer_edge[1] - 1.4, 3.7))
+        _label(ax_c, (crack[1] + 1.8, 12.2), text["filled"], fontsize=14)
+        _arrow(ax_c, (crack[1] + 1.6, 11.8), (crack[1] + 0.3, 8.7))
+        _label(ax_c, (hole[1] + 1.8, 12.2), text["filled"], fontsize=14)
+        _arrow(ax_c, (hole[1] + 1.6, 11.8), (hole[1] + 0.2, 7.6))
+
+        ax_d, ax_e, ax_f = axes[1]
+        _cross_window(ax_d, *gap, _KEEP_COLOUR)
+        _label(ax_d, (gap[1] + 2.0, 1.2), text["made"], fontsize=14)
+        _cross_window(ax_e, *gap, _REMOVE_COLOUR)
+        _label(ax_e, (gap[1] + 1.6, 1.2), text["broken"], fontsize=14)
+        _label(ax_f, (gap[1] + 1.8, 7.2), text["open"], fontsize=14)
+        _arrow(ax_f, (gap[1] + 1.6, 6.9), (gap[1] + 0.2, 4.6))
+
+        fig.suptitle(text["title"], fontsize=17)
+        fig.text(0.5, 0.06, text["legend"], ha="center", va="top", fontsize=14)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 _CREST_COLOUR = "#e07b00"
 _HALF_COLOUR = "#1fa84f"
 _REFERENCE_STYLE = (0, (5, 3))
@@ -5293,15 +5503,16 @@ def main() -> None:
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
     # What each stage writes, on part of a bundled scan; the gradient marks of
-    # trendfill, the two thresholds and the linearity filter of binarization,
-    # and the placing of the centerline, on synthetic images.
+    # trendfill, the two thresholds, the linearity filter and the closing of
+    # binarization, and the placing of the centerline, on synthetic images.
     # 同梱スキャンの一部で各段階が書き出すもの。trendfill の勾配の印、二値化の
-    # 2 つのしきい値と直線性フィルタ、中心線の置き方を合成画像で示す。
+    # 2 つのしきい値と直線性フィルタとクロージング、中心線の置き方を合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("pipeline_overview", _draw_pipeline_overview),
                            ("bg_gradient_marks", _draw_gradient_marks),
                            ("binarize_thresholds", _draw_two_thresholds),
                            ("binarize_linearity", _draw_linearity),
+                           ("binarize_closing", _draw_closing),
                            ("centerline_placement", _draw_centerline)):
             draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
 
