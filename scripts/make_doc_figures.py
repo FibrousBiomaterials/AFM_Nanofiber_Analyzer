@@ -3025,10 +3025,31 @@ _SKELETON_TEXT = {
         touch_high="touches the high\nbranch point\n→ kept",
         crossing="crossing of\n2 fibers\n(heights\nadd up)",
         legend_skel="skeleton", legend_cut="removed",
-        cn_title="Why the background is split with 4-connectivity (§3.4)",
-        cn_a="a  Up/down/left/right only (4-connected):\nthe inside is a separate region",
-        cn_b="b  Diagonals too (8-connected):\nthe inside joins the outside",
-        inside="inside", outside="outside", leak="touch at a corner:\ninside and\noutside join",
+        sl_title="Why loops are collapsed (§3.4): a loop splits one fiber into several "
+                 "(part of %s)",
+        sl_height="Height after background correction\n(nothing drawn)",
+        sl_mask="Mask from binarization (white: fiber)\nwith a hole inside the fiber",
+        sl_a="a  Skeleton with the loop kept\n(max_loop_area = 0): %d branch points",
+        sl_b="b  a cut at the branch points and\ntraced (§4.1): %d separate fibers",
+        sl_c="c  Loop collapsed (default settings):\none line, %d fiber",
+        sl_piece="fiber %d",
+        sl_legend="green line: mask edge\nblue: skeleton\nblack box: branch point\n"
+                  "magenta: pixels removed when cutting\n"
+                  "other colours: pieces traced as\nseparate fibers (one colour each)\n\n"
+                  "a–c are drawn over the height in grey",
+        cn_title="Finding the hole a skeleton loop encloses (§3.4): "
+                 "why the background is joined only up, down, left and right",
+        cn_a="a  Up/down/left/right only (4-connected, what the code does):\n"
+             "the inside is a region of its own and is found as a hole",
+        cn_b="b  If diagonals were joined too (8-connected):\n"
+             "the inside joins the outside and no hole is found",
+        inside="inside", outside="outside",
+        inside_joined="inside\n(same region\nas the outside)",
+        leak="the two boxed background\npixels (one inside, one\noutside) touch at a corner\n"
+             "between two blue pixels:\nhere the inside joins\nthe outside",
+        cn_legend="blue: skeleton (one loop of diagonal steps)   "
+                  "cyan: background region not touching the image edge (a hole)   "
+                  "grey: background region touching the image edge",
         lp_title="Collapsing false loops (§3.4): the loop is filled only when its inside is "
                  "not far below the ridge",
         lp_a="A  A hole in the mask\ninside one fiber",
@@ -3080,10 +3101,29 @@ _SKELETON_TEXT = {
         touch_high="高い分岐点に触れた\n→ 残す",
         crossing="2 本の繊維の交差\n（高さが足される）",
         legend_skel="スケルトン", legend_cut="刈った画素",
-        cn_title="背景を上下左右だけでつなぐ理由（§3.4）",
-        cn_a="a  上下左右だけでつなぐ（4 連結）：\n内側は別のかたまりになる",
-        cn_b="b  斜めもつなぐ（8 連結）：\n内側が外側とつながってしまう",
-        inside="内側", outside="外側", leak="角で触れる所で\n内側と外側がつながる",
+        sl_title="輪をつぶす理由（§3.4）：輪があると 1 本の繊維がいくつにも分かれる"
+                 "（%s の一部）",
+        sl_height="背景補正後の高さ\n（何も描いていない）",
+        sl_mask="二値化のマスク（白が繊維）\n繊維の中に穴がある",
+        sl_a="a  輪を残したとき（max_loop_area = 0）の\nスケルトン：分岐点 %d 個",
+        sl_b="b  a を分岐点で切ってたどると（§4.1）：\n別々の繊維 %d 本",
+        sl_c="c  輪をつぶしたとき（既定の設定）：\n1 本の線、繊維 %d 本",
+        sl_piece="繊維 %d",
+        sl_legend="緑の線：マスクの縁\n青：スケルトン\n黒枠：分岐点\nマゼンタ：切ったときに消えた画素\n"
+                  "ほかの色：別々の繊維として\nたどられる断片（1 色が 1 本）\n\n"
+                  "a〜c は灰色の高さの上に描く",
+        cn_title="スケルトンの輪が囲む穴の見つけ方（§3.4）：背景を上下左右だけでつなぐ理由",
+        cn_a="a  上下左右だけでつなぐ（4 連結。コードの分け方）：\n"
+             "内側が別のかたまりになり、穴として見つかる",
+        cn_b="b  斜めもつないだとすると（8 連結）：\n"
+             "内側が外側と同じかたまりになり、穴が見つからない",
+        inside="内側", outside="外側",
+        inside_joined="内側\n（外側と\n同じかたまり）",
+        leak="黒枠の背景の 2 画素\n（内側と外側）が、\n青の 2 画素の間で\n"
+             "角どうし触れる。\nここで内側と外側が\nつながる",
+        cn_legend="青：スケルトン（斜めの段でつながった 1 本の輪）　"
+                  "水色：画像の端に触れない背景のかたまり（穴）　"
+                  "灰色：画像の端に触れる背景のかたまり",
         lp_title="偽物の輪をつぶす（§3.4）：内側が尾根より十分低くなければ塗りつぶす",
         lp_a="A  1 本の繊維の中の\nマスクの穴",
         lp_b="B  2 か所で交差する細い 2 本の繊維。\n囲まれた内側は低い",
@@ -3381,6 +3421,165 @@ def _draw_branch_pruning(path, lang):
         plt.close(fig)
 
 
+# One colour per traced piece in the loop-split figure; none of them is the
+# blue, green, magenta or cyan the other skeleton figures give a meaning.
+# 輪で分かれる図の、たどった断片ごとの色。どれも、ほかの細線化の図が意味を
+# 持たせる青・緑・マゼンタ・水色ではない。
+_PIECE_COLOURS = ("#e07b00", "#7b3fbf", "#009e8f", "#8c5a2b")
+
+# The loop of the loop-split figure: one fiber of the bundled Bruker scan whose
+# mask has a hole, listed as "fiber" in LOOP_LABELS of scripts/measure_docs.py,
+# drawn as the window ``(x0, x1, y0, y1)`` of the analysis image.
+# 輪で分かれる図の輪。マスクに穴のある、同梱の Bruker スキャンの繊維 1 本で、
+# scripts/measure_docs.py の LOOP_LABELS に "fiber" として載っている。解析画像の
+# ``(x0, x1, y0, y1)`` の範囲を描く。
+LOOP_SPLIT_SCAN = "NDTOC"
+LOOP_SPLIT_WINDOW = (739, 783, 334, 378)
+
+
+def _traced_pieces(skeleton, window):
+    """
+    Cut a skeleton at its branch points and trace the pieces in a window, as GUI04 and kink detection do.
+    GUI04 とキンク検出と同じく、スケルトンを分岐点で切り、範囲の中の断片をたどる。
+
+    Returns the image `imp_tools.remove_bp` and `imp_tools.remove_Lcorner`
+    leave, and one boolean image per piece that reaches into the window,
+    ordered by the column of its first pixel there. Each piece is traced
+    inside its bounding box, as `FiberTrackingImage` traces it; a piece
+    `imp_tools.tracking` refuses raises, because the figure would then no
+    longer show what its labels say.
+    `imp_tools.remove_bp` と `imp_tools.remove_Lcorner` が残す画像と、範囲の中に
+    入る断片ごとの真偽値画像を返す。断片は範囲の中の最初の画素の列の順に並べる。
+    各断片は `FiberTrackingImage` と同じく外接矩形の中でたどる。たどれない断片が
+    あれば、図が文のとおりでなくなるので例外にする。
+    """
+    x0, x1, y0, y1 = window
+    cut = imp_tools.remove_Lcorner(imp_tools.remove_bp(skeleton.astype(np.uint8)))
+    _n, labels, stats, _centres = cv2.connectedComponentsWithStats(cut)
+    inside = labels[y0:y1, x0:x1]
+    pieces = []
+    for i in np.unique(inside[inside > 0]):
+        x, y, w, h, _area = stats[i]
+        box = (slice(max(y - 1, 0), y + h + 1), slice(max(x - 1, 0), x + w + 1))
+        imp_tools.tracking((labels[box] == i).astype(np.uint8))
+        pieces.append(labels == i)
+    pieces.sort(key=lambda p: np.argwhere(p[y0:y1, x0:x1])[:, 1].min())
+    return cut, pieces
+
+
+def _draw_loop_split(path, lang):
+    """
+    Draw how a skeleton loop splits one fiber of a bundled scan into several traced fibers.
+    スケルトンの輪が、同梱スキャンの繊維 1 本を、たどられる何本もの繊維に分ける様子を描く。
+
+    Notes
+    -----
+    The scan is calibrated and binarized with the defaults, and the mask is
+    thinned twice by the real `Skeletonizer`: with ``max_loop_area`` = 0,
+    which keeps every loop, and at the default settings. The first skeleton
+    is then cut at its branch points and traced as `FiberTrackingImage`
+    traces a bundle's skeleton. The height and the mask are drawn first with
+    nothing over them, so the hole can be seen where the loop forms.
+    スキャンを既定の設定で背景補正・二値化し、そのマスクを実際の `Skeletonizer` で
+    2 回細線化する。すべての輪を残す ``max_loop_area`` = 0 と、既定の設定である。
+    最初のスケルトンを、`FiberTrackingImage` がバンドルのスケルトンをたどるのと同じく、
+    分岐点で切ってたどる。輪のできる所に穴があることが見えるように、高さとマスクを
+    まず何も重ねずに描く。
+    """
+    import kink_reference_score as krs
+    from afm_nanofiber_analyzer.afm_io import load_afm_image
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+
+    text = _SKELETON_TEXT[lang]
+    raw = np.asarray(load_afm_image(os.path.join(PROJECT_ROOT, krs.SCANS[LOOP_SPLIT_SCAN])),
+                     dtype=float)
+    stages = build_stages(ProcParams())
+    image = ProcessedImage(raw, LOOP_SPLIT_SCAN)
+    stages.bg_calibrator(image)
+    stages.segmenter(image)
+    height = np.asarray(image.calibrated_image, dtype=float)
+    mask = np.asarray(image.binarized_image) > 0
+
+    def skeleton(params):
+        thinned = ProcessedImage(raw, LOOP_SPLIT_SCAN)
+        thinned.calibrated_image = image.calibrated_image
+        thinned.binarized_image = image.binarized_image
+        build_stages(params).skeletonizer(thinned)
+        return np.asarray(thinned.skeleton_image) > 0
+
+    looped = skeleton(ProcParams(max_loop_area=0))
+    collapsed = skeleton(ProcParams())
+    x0, x1, y0, y1 = LOOP_SPLIT_WINDOW
+    crop = (slice(y0, y1), slice(x0, x1))
+    branch = imp_tools.branchedPoints(looped.astype(np.uint8)) > 0
+    cut, pieces = _traced_pieces(looped, LOOP_SPLIT_WINDOW)
+    _cut_c, pieces_c = _traced_pieces(collapsed, LOOP_SPLIT_WINDOW)
+    # In the window the loop gives two branch points and four fibers;
+    # collapsed, the same fiber is one line without branch points.
+    # 範囲の中では、輪があると分岐点 2 つと繊維 4 本、つぶすと分岐点の無い 1 本の
+    # 線になる。
+    if (int(branch[crop].sum()) != 2 or len(pieces) != 4 or len(pieces_c) != 1
+            or (imp_tools.branchedPoints(collapsed.astype(np.uint8))[crop] > 0).any()):
+        raise RuntimeError("the loop-split figure no longer matches its labels")
+    part = height[crop]
+    scale = dict(vmin=float(np.percentile(part, 1)), vmax=float(np.percentile(part, 99.5)))
+    shape = part.shape
+
+    def grey(ax):
+        ax.imshow(part, cmap="gray", interpolation="nearest", **scale)
+        ax.contour(mask[crop].astype(float), levels=[0.5], colors="#4fd06a", linewidths=1.2)
+
+    def piece_labels(ax, traced):
+        # The fiber rises to the right, so a label above and left of a piece's
+        # middle pixel stays off the line.
+        # 繊維は右上がりなので、断片の真ん中の画素の左上に置いた文字は線に重ならない。
+        for number, piece in enumerate(traced, start=1):
+            rows, cols = np.nonzero(piece[crop])
+            k = np.argsort(cols, kind="stable")[len(cols) // 2]
+            _label(ax, (cols[k] - 1.0, rows[k] - 1.0), text["sl_piece"] % number,
+                   ha="right", va="bottom", fontsize=13)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(17.0, 12.4), layout="constrained")
+        fig.get_layout_engine().set(w_pad=0.25, h_pad=0.12)
+        axes = axes.ravel()
+        shown = axes[0].imshow(part, cmap="afmhot", interpolation="nearest", **scale)
+        _pixel_panel(axes[0], shape, text["sl_height"], grid_colour="none")
+        # The colour bar sits outside the panel, so all panels keep one size.
+        # カラーバーは枠の外に置き、どのパネルも同じ大きさに保つ。
+        bar = fig.colorbar(shown, cax=axes[0].inset_axes([1.03, 0.0, 0.045, 1.0]))
+        bar.set_label("height (nm)")
+        axes[1].imshow(mask[crop], cmap="gray", interpolation="nearest", vmin=0, vmax=1)
+        _pixel_panel(axes[1], shape, text["sl_mask"], grid_colour="none")
+        ax = axes[2]
+        grey(ax)
+        _pixels(ax, looped[crop], _SKEL_COLOUR)
+        _pixel_boxes(ax, branch[crop], "black", lw=2.5)
+        _pixel_panel(ax, shape, text["sl_a"] % int(branch[crop].sum()))
+        ax = axes[3]
+        grey(ax)
+        _pixels(ax, (looped & (cut == 0))[crop], _CUT_COLOUR)
+        for piece, colour in zip(pieces, _PIECE_COLOURS):
+            _pixels(ax, piece[crop], colour)
+        _pixel_boxes(ax, branch[crop], "black", lw=2.5)
+        piece_labels(ax, pieces)
+        _pixel_panel(ax, shape, text["sl_b"] % len(pieces))
+        ax = axes[4]
+        grey(ax)
+        for piece, colour in zip(pieces_c, _PIECE_COLOURS):
+            _pixels(ax, piece[crop], colour)
+        piece_labels(ax, pieces_c)
+        _pixel_panel(ax, shape, text["sl_c"] % len(pieces_c))
+        axes[5].axis("off")
+        axes[5].text(0.0, 0.5, text["sl_legend"], ha="left", va="center", fontsize=13,
+                     transform=axes[5].transAxes)
+        fig.suptitle(text["sl_title"] % krs.SCANS[LOOP_SPLIT_SCAN].replace(os.sep, "/"),
+                     fontsize=15)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 def _draw_loop_connectivity(path, lang):
     """
     Draw why `collapse_skeleton_loops` labels the background with 4-connectivity.
@@ -3416,7 +3615,7 @@ def _draw_loop_connectivity(path, lang):
     outer = (centre - 1, centre + radius)
 
     with plt.rc_context(_font_context(lang)):
-        fig, axes = plt.subplots(1, 2, figsize=(12.0, 6.4))
+        fig, axes = plt.subplots(1, 2, figsize=(15.0, 6.4))
         for ax, labels, title in ((axes[0], labels4, text["cn_a"]),
                                   (axes[1], labels8, text["cn_b"])):
             outside = (labels == labels[0, 0]) & (skel == 0)
@@ -3428,16 +3627,20 @@ def _draw_loop_connectivity(path, lang):
             _label(ax, (0.0, 0.0), text["outside"], fontsize=13, va="top")
         _label(axes[0], (centre, centre), text["inside"], fontsize=13, ha="center")
         ax = axes[1]
-        _label(ax, (centre, centre), text["inside"], fontsize=13, ha="center")
+        _label(ax, (centre, centre), text["inside_joined"], fontsize=13, ha="center")
         pair = np.zeros((size, size), dtype=bool)
         pair[inner] = pair[outer] = True
         _pixel_boxes(ax, pair, "black", lw=3.0)
         ax.plot([inner[1], outer[1]], [inner[0], outer[0]], color="black", lw=2.5, zorder=7)
         mid = ((inner[1] + outer[1]) / 2.0, (inner[0] + outer[0]) / 2.0)
-        ax.annotate(text["leak"], xy=mid, xytext=(size - 0.6, 0.2), fontsize=12, ha="right",
-                    va="top", path_effects=_outline(), zorder=8,
+        # The note sits right of the panel: inside it, any place wide enough
+        # for it covers part of the loop.
+        # 説明は枠の右の外に置く。枠の中では、収まる幅のどこに置いても輪の一部を隠す。
+        ax.annotate(text["leak"], xy=mid, xytext=(size + 0.6, mid[1]), fontsize=12, ha="left",
+                    va="center", annotation_clip=False, zorder=8,
                     arrowprops=dict(arrowstyle="-|>", color="black", lw=2.0))
         fig.suptitle(text["cn_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["cn_legend"], ha="center", va="top", fontsize=12)
         fig.tight_layout(rect=(0, 0, 1, 0.95))
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
@@ -5045,6 +5248,7 @@ def main() -> None:
     # §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに通した合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("skeleton_branch_pruning", _draw_branch_pruning),
+                           ("skeleton_loop_split", _draw_loop_split),
                            ("skeleton_loop_connectivity", _draw_loop_connectivity),
                            ("skeleton_loop_collapse", _draw_loop_collapse),
                            ("skeleton_spur_pruning", _draw_spur_pruning),

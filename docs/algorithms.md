@@ -1980,9 +1980,31 @@ always comes from `skimage.morphology.thin` (§3.1).
 ### 3.4 Collapse loop artefacts
 
 A hole in the binary mask survives topology-preserving thinning (§3.2) as a
-double path around it, which puts branch points on its ring.
-`collapse_skeleton_loops` finds such background regions **enclosed** by the
-skeleton.
+double path around it, which puts branch points on its ring. Later processing
+cuts the skeleton at its branch points and traces each piece left as a separate
+fiber (§4.1). One fiber with a hole is therefore split into the part before the
+loop, the 2<!--n:count--> paths on either side of the loop, and the part after it: 1<!--n:count--> fiber is
+counted as several short fibers, and the length of the looped stretch is
+counted twice (Figure 13<!--n:label-->). To avoid this, `collapse_skeleton_loops` finds such
+background regions **enclosed** by the skeleton and fills them.
+
+![A loop splits one fiber into several](images/skeleton_loop_split.png)
+
+Figure 13<!--n:label-->: part of `testdata/NDTOC250306.000.txt` holding
+1<!--n:count--> fiber, background-corrected and binarized with the defaults, its mask thinned by
+the real `Skeletonizer`. The left 2<!--n:count--> images of the top row are the corrected
+height and the binarization mask with nothing drawn over them. The mask has a
+hole inside the fiber, and in the height image that place does not look like a
+dip below the fiber around it. a: with `max_loop_area` = 0<!--n:example-->, which keeps the loop,
+the skeleton (blue) is a double path around the hole, with 2<!--n:count--> branch points (black
+boxes) at the ends of the loop. b: the skeleton of a, cut at its branch points
+with `imp_tools.remove_bp` and `imp_tools.remove_Lcorner` and traced with
+`imp_tools.tracking` as in §4.1, becomes 4<!--n:count--> separate fibers in this window (1<!--n:count--> colour
+per fiber; magenta marks the pixels removed in the process). The 2<!--n:count--> fibers on
+either side of the loop are the same stretch of the same fiber. c: at the
+default settings the loop is collapsed, leaving 1<!--n:count--> line without branch points in
+this window: 1<!--n:count--> fiber. a–c are drawn over the height in grey, with the mask edge
+as a green line. (Drawn by `scripts/make_doc_figures.py`.)
 
 The skeleton is connected including diagonals (8<!--n:definition-->-connected), so the background is
 split into components connected only up, down, left and right (4<!--n:literal in the quoted code-->-connected).
@@ -1999,7 +2021,7 @@ coordinate, such as kinks and endpoints, do not change there.
 
 ![Why the background is connected only up, down, left and right](images/skeleton_loop_connectivity.png)
 
-Figure 13<!--n:label-->: the background around a diamond-shaped ring made only of diagonal steps
+Figure 14<!--n:label-->: the background around a diamond-shaped ring made only of diagonal steps
 (blue), split in 2<!--n:count--> ways. a: connected only up, down, left and right
 (4<!--n:definition-->-connected, as `collapse_skeleton_loops` splits it), the inside of the ring (cyan)
 is a component separate from the outside (grey). b: connected diagonally too
@@ -2030,7 +2052,7 @@ contain such slivers is reported in §3.3 there.
 
 ![Loops that are collapsed and a loop that is kept](images/skeleton_loop_collapse.png)
 
-Figure 14<!--n:label-->: the skeleton `collapse_skeleton_loops` receives (top row) and its result
+Figure 15<!--n:label-->: the skeleton `collapse_skeleton_loops` receives (top row) and its result
 (bottom row), for 3<!--n:count--> synthetic height images run through `Skeletonizer` at the
 default settings. Green is the mask edge, blue the skeleton, cyan the enclosure
 the function examines (at most `max_loop_area` = 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> pixels and not touching
@@ -2130,7 +2152,7 @@ The walk from the endpoint stops at the first of these:
 
 ![Pruning short spurs](images/skeleton_spur_pruning.png)
 
-Figure 15<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> arms,
+Figure 16<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> arms,
 and its thinning (blue); the frame is the image edge. a: the walks from the
 endpoints toward a junction. The short spur on the left reaches a junction
 within `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) and is pruned (magenta). The middle arm
@@ -2199,7 +2221,7 @@ the hook has none of them.
 
 ![A hook made by a low skirt at a fiber tip, and its trimming](images/terminal_hook.png)
 
-Figure 16<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
+Figure 17<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
 round mound) above and to the right of its tip (the whole image is shown; the
 blue line is the image edge). From the left: the
 height and the mask edge ("height and mask edge"), the thinned result
@@ -2316,7 +2338,7 @@ attached to them. The rings removed on the bundled scans are in
 
 ![Removing small components and rings](images/skeleton_small_and_ring.png)
 
-Figure 17<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and the result of
+Figure 18<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and the result of
 `remove_small_and_ring` (b). Orange outlines mark endpoints (`imp_tools.endPoints`)
 and magenta outlines the removed pixels. The fragment at the bottom left is
 removed because it is smaller than `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels), and the
@@ -2364,7 +2386,7 @@ may be either (`_to_cv2_hitmiss_kernel` converts the table to OpenCV's form).
 
 ![Endpoint and branch-point templates](images/skeleton_point_patterns.png)
 
-Figure 18<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
+Figure 19<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
 the code below. Blue is 1<!--n:definition--> (a skeleton pixel), white 0<!--n:definition--> (background), hatching
 2<!--n:definition--> (either), and the thick frame the pixel being classified. A template marked
 "×4<!--n:count-->" is used in all 4<!--n:count--> orientations, turned by 90<!--n:definition-->° steps. Bottom,
@@ -2699,7 +2721,7 @@ in five steps:
 
 ![Placing the centerline on the cross-sections](images/centerline_placement.png)
 
-Figure 19<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
+Figure 20<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
 beside it. The skeleton track is the fiber's crest pulled toward the taller
 fiber where the two come close, as a skeleton is where the mask widens on that
 side. a: the skeleton track (blue pixels), the reference line (dashed) and the
@@ -2944,13 +2966,13 @@ the spread turning.
 At a corner of a real fiber of a bundled scan, the centerline is smooth, and
 on straight parts the angle between the segments to the neighbours is small. At
 the corner this angle stays below the threshold as well, because the turning is
-shared among several points before and after it (Figure 20<!--n:label-->, red in b).
+shared among several points before and after it (Figure 21<!--n:label-->, red in b).
 
 ![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
 
-Figure 20<!--n:label-->: a corner of one fiber of the bundled tunicate scan
+Figure 21<!--n:label-->: a corner of one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
-settings; the same fiber as in Figure 24<!--n:label-->.
+settings; the same fiber as in Figure 25<!--n:label-->.
 
 **Measuring across a longer piece picks up gentle curving too**
 
@@ -2960,7 +2982,7 @@ centred on a position $p$ as the **window** and its turning
 $T(p) = \theta(p + c) - \theta(p - c)$ as the turning across the window. The
 probe spreads a corner's turning over about $W$ of the centerline, so a length
 of $1.5\,W$ holds the whole rounded corner even when its centre is placed a
-little off. As Figure 20<!--n:label--> b shows, the turning read this way passes the threshold
+little off. As Figure 21<!--n:label--> b shows, the turning read this way passes the threshold
 at the corner and stays near 0<!--n:analytic (a straight line does not turn)--> on straight parts.
 
 But this turning appears wherever the fiber curves, corner or not. On a piece
@@ -3013,9 +3035,9 @@ When both flanks turn at the same rate, that rate is subtracted. A corner
 between straight parts has flanks that do not turn, so nothing is subtracted and
 $E = T$; a corner partway along a curve loses only the curve's share; and a part
 that curves at a steady rate loses all of its turning, so $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->
-(Figure 21<!--n:label-->).
+(Figure 22<!--n:label-->).
 
-In Figures 21<!--n:label--> to 23<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
+In Figures 22<!--n:label--> to 24<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
 centerline, with the window coloured green and the flanks hatched. The front
 end of the window is marked by a short pink bar and the back end by an orange
 one; the pink dashed line is the tangent to the centerline at the front end,
@@ -3032,7 +3054,7 @@ arrows at the front and back ends of the window.
 
 ![The shape and heading of three lines, with the turning T and the excess E](images/kink_heading.png)
 
-Figure 21<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
+Figure 22<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
 image; apparent width $W$ = 8<!--n:example--> px). Column 1<!--n:label-->: a corner between straight parts.
 The flanks do not turn, so nothing is subtracted and $E = T$. Column 2<!--n:label-->: a corner
 where the fiber curves with radius $4\,W$. The flanks turn the same way, so
@@ -3049,11 +3071,11 @@ against the output of `KinkDetector.judge_line`.
 When the two flanks turn the same way at different rates, the centerline could
 be assumed to keep turning at either rate; the rule takes the smaller and
 subtracts only its share. If one flank is straight, the smaller rate is 0<!--n:analytic (a straight line does not turn)--> and
-nothing is subtracted, as at a corner where a curve ends (Figure 22<!--n:label-->).
+nothing is subtracted, as at a corner where a curve ends (Figure 23<!--n:label-->).
 
 ![Corners between flanks that curve at different rates](images/kink_flank_rates.png)
 
-Figure 22<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
+Figure 23<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
 detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). Left and middle: the
 same line, which curves with radius $3\,W$ before the corner and $8\,W$ after it,
 both the same way; on the left the centerline is assumed at the front flank's
@@ -3064,7 +3086,7 @@ used (middle and right), the assumed centerline is drawn back from the back end,
 and $E$ is the angle its tangent makes with the tangent at the front end; drawn
 from either end, it gives the same $E$. The window is drawn at the corner
 itself; the kink the detector reports (×) lies a little before it. Other colours
-and lines mean the same as in Figure 21<!--n:label-->. The
+and lines mean the same as in Figure 22<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -3080,11 +3102,11 @@ the other flank:
 - **The other flank is straight or turns the other way**: the smaller of the two
   rates, counted in the window's sense, is 0<!--n:analytic (a straight line does not turn)--> or below, nothing is subtracted,
   and the corner keeps all of its turning, as at a corner where a curve ends
-  (Figure 22<!--n:label-->, right column).
+  (Figure 23<!--n:label-->, right column).
 - **Both flanks hold a corner turning the same way**: both rates are high, the
   smaller is subtracted as if it were a gentle curving of the fiber, and a
   corner between close neighbours of this kind can fall below the threshold
-  (Figure 23<!--n:label-->).
+  (Figure 24<!--n:label-->).
 
 On the bundled scans, a kink both of two people called clear more often has a
 flank turning the other way than both flanks turning the same way, and the rule
@@ -3092,11 +3114,11 @@ finds most kinks of either kind ([evaluation on particular data](validation.md) 
 
 ![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
 
-Figure 23<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
+Figure 24<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
 1.25<!--n:example--> W apart, so that a neighbouring corner lies in the middle of each flank and
 both flanks hold a corner turning the same way (given directly to the detector,
 not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window is at the middle
-corner. Colours and lines mean the same as in Figure 21<!--n:label-->. The
+corner. Colours and lines mean the same as in Figure 22<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -3133,11 +3155,11 @@ below).
 **Following the detector on a real fiber**
 
 The detector (`KinkDetector.judge_line`) works in the order below, followed
-here on one fiber of a bundled scan (Figure 24<!--n:label-->):
+here on one fiber of a bundled scan (Figure 25<!--n:label-->):
 
 ![The kink rule on one fiber of a bundled scan](images/kink_real_fiber.png)
 
-Figure 24<!--n:label-->: one fiber of the bundled tunicate scan
+Figure 25<!--n:label-->: one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
 settings.
 
@@ -3347,12 +3369,12 @@ mean heading over a stretch 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,
 where two bends turn back against each other to form a step) does not enter the
-arm's direction (Figure 25<!--n:label-->). The excess the bend was judged by is stored beside the
+arm's direction (Figure 26<!--n:label-->). The excess the bend was judged by is stored beside the
 angle too (§4.5).
 
 ![Two bends forming a step, and the arms of the first one](images/kink_arms.png)
 
-Figure 25<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
+Figure 26<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
 given directly to the detector, not taken from an image; apparent width $W$ =
 8<!--n:example--> px, bends $1.375\,W$ apart). Blue is the left arm of the first bend and orange
 its right arm, cut short before the second bend ($p_{\text{next}} - g$). The
@@ -3623,13 +3645,13 @@ $d$ tilts an arm of length $A$ by about $d/A$ radians. A vertex has an arm on
 each side, so the interior angle moves by about $2d/A$; the right-hand side is
 that error.
 
-Figures 26<!--n:label--> and 27<!--n:label--> apply the rule to a synthetic skeleton track: Figure 26<!--n:label-->
-shows the simplification one vertex at a time, and Figure 27<!--n:label--> the test at each
+Figures 27<!--n:label--> and 28<!--n:label--> apply the rule to a synthetic skeleton track: Figure 27<!--n:label-->
+shows the simplification one vertex at a time, and Figure 28<!--n:label--> the test at each
 interior vertex.
 
 ![How a skeleton track is simplified to a polyline](images/polyline_steps.png)
 
-Figure 26<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
+Figure 27<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
 path made of a short hook at one end, a straight run, an arc of radius 18<!--n:example--> px, a
 straight run, a corner and a straight run, and traced by the steps of §4.1, reduced to
 a polyline by `KinkDetector._binary_decompose_simple`. An index is a pixel's position
@@ -3643,7 +3665,7 @@ function returns.)
 
 ![The test at each interior vertex of the polyline](images/polyline_angles.png)
 
-Figure 27<!--n:label-->: the test at each interior vertex of the polyline of Figure 26<!--n:label-->
+Figure 28<!--n:label-->: the test at each interior vertex of the polyline of Figure 27<!--n:label-->
 (`KinkDetector._detect_kink_from_decomposed_indices`). The arcs mark each vertex's
 interior angle $\phi$, and the list on the right gives each vertex's $\phi$,
 $180^\circ - \phi$, $2d/A$ and verdict, where $A$ is the shorter of the two edges
