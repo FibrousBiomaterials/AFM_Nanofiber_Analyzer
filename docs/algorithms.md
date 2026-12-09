@@ -1070,6 +1070,24 @@ no_small_binary_image4 = closing(recovered_union).astype(bool)
 image.binarized_image = no_small_binary_image4
 ```
 
+This code only chains the steps of the table; each function does the
+computing. Points that are easy to miss when reading it:
+
+- Only steps 1<!--n:label-->, 5<!--n:label--> and 6<!--n:label--> read the heights (`heights`). The other steps receive only
+  the mask of the step before.
+- When step 4<!--n:label--> (`if self.apply_no_connecting:`) is off, the result of step 3<!--n:label--> is
+  passed on as it is, and `no_connecting_binary_image` is the same array as
+  `no_linear_binary_image`.
+- The result of step 6<!--n:label--> (`ridge_recovered_image`) holds only the recovered pixels,
+  not the whole mask. It is therefore added to the result of step 5<!--n:label--> with
+  `self.no_low_binary_image | self.ridge_recovered_image` (an OR) before the
+  closing of step 7<!--n:label-->. When ridge recovery is off, or the pixel size (nm/px,
+  `nm_per_px`) is unknown, it is all false and adding it changes nothing (§2.6).
+- The variable assigned in
+  `no_small_binary_image4 = closing(recovered_union).astype(bool)` is, despite
+  its name, not an intermediate result with small components removed but the
+  final result of this stage, handed to the next stage as `binarized_image`.
+
 ### 2.1 Two thresholds, ANDed
 
 `_binaryzation` requires a pixel to pass **both** tests:

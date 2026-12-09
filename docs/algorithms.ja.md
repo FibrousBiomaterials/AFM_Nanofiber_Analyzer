@@ -1002,6 +1002,21 @@ no_small_binary_image4 = closing(recovered_union).astype(bool)
 image.binarized_image = no_small_binary_image4
 ```
 
+このコードは、表の手順を順につなぐだけで、計算そのものは各関数が行う。読むときに
+見落としやすいのは次の点である。
+
+- 高さ（`heights`）を読むのは手順 1<!--n:label-->・5<!--n:label-->・6<!--n:label--> だけである。ほかの手順は、前の手順のマスクだけを
+  受け取る。
+- 手順 4<!--n:label-->（`if self.apply_no_connecting:`）が無効のときは、手順 3<!--n:label--> の結果がそのまま次へ渡る。
+  このとき `no_connecting_binary_image` は `no_linear_binary_image` と同じ配列である。
+- 手順 6<!--n:label--> の結果（`ridge_recovered_image`）は、拾い直した画素だけで、マスク全体ではない。
+  そのため `self.no_low_binary_image | self.ridge_recovered_image`（論理和）で手順 5<!--n:label--> の結果に
+  足してから、手順 7<!--n:label--> のクロージングをかける。リッジ回収が無効のときや、サンプリング
+  間隔（nm/px、`nm_per_px`）が分からないときは、すべて偽なので、足しても何も変わらない（§2.6）。
+- `no_small_binary_image4 = closing(recovered_union).astype(bool)` で代入する変数は、名前に
+  反して、小さいかたまりを除いた途中の結果ではなく、この段階の最終結果である。これが
+  `binarized_image` として次の段階に渡る。
+
 ### 2.1 2 つのしきい値の両方を超える画素を残す
 
 `_binaryzation` は、**2<!--n:count--> つのしきい値の両方**を超えた画素だけを繊維とする。
