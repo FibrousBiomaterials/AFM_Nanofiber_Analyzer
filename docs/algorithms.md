@@ -33,12 +33,8 @@ named on this page is checked against the source by
 `tests/test_algorithm_docs.py` on every run of the test suite, so a rename or
 removal fails the build rather than silently leaving this page wrong.
 
-Each computation is also shown **with the code that performs it**. The one exception
-is the placement of the centerline (the line drawn along a fiber's height
-ridge) in §4.2: the same code is quoted in
-[GUI04 fiber measurements](gui04_measurements.md) (GUI04 is the window that
-measures and inspects fibers one at a time) §2, so only the entry function is
-quoted here. Every code block starts with a header naming where it comes from:
+Each computation is also shown **with the code that performs it**. Every code
+block starts with a header naming where it comes from:
 
 ```text
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._binaryzation
@@ -2832,7 +2828,8 @@ and branch-point patterns. The
 resulting `ep` and `bp` maps are stored in the bundle and are what downstream
 tracing and the isolation test in `measure.isolated_fiber_flags` (whether a fiber
 was measured over its whole length, without being cut by a crossing or the
-image edge; used by GUI04) read.
+image edge; used by GUI04, the window that measures and inspects fibers one
+at a time) read.
 
 A pattern is a 3<!--n:definition-->×3<!--n:definition--> table whose centre is the pixel being tested. A 1<!--n:definition--> in the
 table is a skeleton pixel, a 0<!--n:definition--> a cell that must be background, and a 2<!--n:definition--> a cell that
@@ -3142,79 +3139,345 @@ fiber; the centerline decides only where each of its points lies.
 
 In this section a height cross-section taken across the fiber is read as a
 hill: its top is the **crest** and the low ground on either side the
-**base**. Which maximum is the crest, and how the base height is taken, differ between step 1<!--n:label-->, which measures the
-width, and step 3<!--n:label-->, which places the point; each step says how.
+**base**. The crest is chosen by the same climb in step 1<!--n:label-->, which measures the width,
+and in step 3<!--n:label-->, which places the point. How the base height is taken differs between
+them, and each step says how.
 
 With the default method, each skeleton point is moved onto the fiber's height
 in five steps:
 
 1. `centerline.measure_apparent_width` measures the fiber's apparent width
-   $W$. At each track point it takes the height cross-section across the track,
-   12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px to either side. The track's direction there is the direction between
-   the points 3<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_TANGENT_HALF--> steps before and after it (`_unit_tangents`); it comes from the
-   skeleton track alone and does not use $W$, so it is available before step 2<!--n:label-->,
-   which does. Each section gives its full width at half maximum (the width of
-   the part at least half-way from the base to the crest). The base height here is
-   the value 10<!--n:literal percentile in centerline.measure_apparent_width--> % of the way up the section's values sorted from lowest. The crest
-   is the first maximum reached by climbing uphill from the track point
-   (`_climb_to_maximum`, the same climb as step 3<!--n:label-->), not the highest value of
-   the section, so a taller fiber elsewhere within 12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px on either side does not set the
-   half maximum as long as the fiber has a maximum of its own (a faint fiber
-   that is only a shoulder on a taller one's flank climbs to the taller one's
-   crest). A taller fiber so close that the section between them stays above
-   the half maximum still widens the width across both. A track point that
-   lies below that half maximum is on the flank rather than on the fiber, and
-   its section is not used. $W$ is the
-   median of this width over the track, one value per fiber. If the range read
-   is shorter than 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$, the cross-sections are read again over 2<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ to either side
-   (at most 96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px) and $W$ is measured again: the base is a low value of
-   the section, so it lies on the background only while the range reaches well
-   beyond the fiber, and a fiber spread over many pixels, as at a fine pixel
-   size, would otherwise take its base on its own skirt and read narrow. The
-   longer reading is kept only if, in at least half the sections used, the
-   part above the half maximum holds a single crest: from the crest outward the
-   section never rises again by more than 0.1<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SECOND_CREST_FRAC--> of the crest's height above the
-   base. A longer range also lowers the base beside a neighbouring fiber, whose
-   crest the width could then take in; when that happens, the shorter reading is
-   kept (`_width_in_range`). Every length in the steps that follow is a multiple of $W$,
-   so those steps mean the same thing at any scan size.
+   $W$. $W$ is one value per fiber, and every length in the steps that follow is
+   a multiple of $W$, so those steps mean the same thing at any scan size.
+
+   **Reading $W$ over one range** (`_width_in_range`). At each track point $i$,
+   the height $h_i(s)$ is read along the direction perpendicular to the track
+   (the normal), at distances $s$ from the point with $-R \le s \le R$, every
+   0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px. This is the **cross-section** of point $i$, and $R$ is the
+   **range** to either side. The first range is 12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px. The track's direction
+   there is the direction between the points 3<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_TANGENT_HALF--> steps before and after it
+   (`_unit_tangents`); it comes from the skeleton track alone and does not use
+   $W$, so it is available before step 2<!--n:label-->, which does. Each cross-section gives
+   the following values.
+
+   - base $b_i$: the value 10<!--n:literal percentile in centerline._width_in_range--> % of the way up the values of $h_i$ sorted from
+     lowest
+   - crest $t_i$: the height of the first maximum reached by climbing uphill
+     from $s = 0$ (`_climb_to_maximum`, the same climb as step 3<!--n:label-->)
+   - half maximum $\ell_i = b_i + (t_i - b_i)/2$
+   - width $w_i = s_i^{+} - s_i^{-}$, where $s_i^{-}$ and $s_i^{+}$ are the ends of
+     the run in which $h_i(s) \ge \ell_i$ holds without a gap, going left and
+     right from $s = 0$
+
+   The crest is not the highest value of the cross-section, so that a fiber
+   taller than the one measured, elsewhere in the range, does not set the half
+   maximum. If the measured fiber has a maximum of its own, the climb stops
+   there. If the measured fiber is so low that it is only a shoulder on a
+   taller fiber's flank, the climb goes on to the taller fiber's crest. A taller
+   fiber so close that the cross-section between them stays above the half
+   maximum still widens the run across both.
+
+   These cross-sections are not used:
+
+   - those with $h_i(0) < \ell_i$: the track point lies on a flank, not on the
+     fiber.
+   - those whose run reaches either end of the range ($s = \pm R$): the
+     cross-section never fell back to the half maximum, so what was measured is
+     the range, not a width.
+
+   The apparent width over range $R$, $W(R)$, is the median of $w_i$ over the
+   cross-sections used. When fewer cross-sections are usable than half the
+   track points, $W$ is not measured ("What placing the centerline also reports"
+   below). Alongside it, $p(R)$ is the fraction of the cross-sections used whose
+   run holds a single crest. A run holds a single crest when, walking from the
+   highest point of the run toward either end of the run, the cross-section
+   never rises by more than 0.1<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SECOND_CREST_FRAC--> of the crest's height $t_i - b_i$ above the
+   lowest point passed so far. $p(R)$ is used by the re-reading below.
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_width_in_range
+   # the normal, and the positions s at which the cross-section is read
+   tx, ty = _unit_tangents(x, y, _WIDTH_TANGENT_HALF)
+   nx, ny = -ty, tx
+   offsets = np.arange(-search, search + 1e-9, _WIDTH_STEP_PX)
+   profiles = _bilinear(
+       np.asarray(height, dtype=np.float64),
+       (y[:, None] + ny[:, None] * offsets[None, :]) / float(aspect),
+       x[:, None] + nx[:, None] * offsets[None, :],
+   )
+   # crest: the first maximum climbed to from the centre (the else branch only when reading an older bundle format)
+   centre = offsets.size // 2
+   if peak == WIDTH_PEAK_NEAREST:
+       top = profiles[np.arange(x.size),
+                      _climb_to_maximum(profiles, centre, symmetric_section)]
+   else:
+       top = profiles.max(axis=1)
+   # base and half maximum
+   base = np.percentile(profiles, 10.0, axis=1)
+   level = base + 0.5 * (top - base)
+   above = profiles >= level[:, None]
+   # the ends of the run above half maximum going left and right from the centre, and its width
+   left_of_centre = above[:, :centre][:, ::-1]
+   right_of_centre = above[:, centre + 1:]
+   lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                          np.argmin(left_of_centre, axis=1))
+   hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                          np.argmin(right_of_centre, axis=1))
+   widths = offsets[hi] - offsets[lo]
+   # runs reaching the end of the range, and points on a flank, are not used
+   usable = (lo > 0) & (hi < offsets.size - 1)
+   if peak == WIDTH_PEAK_NEAREST:
+       usable &= above[:, centre]
+   # with fewer than half the cross-sections usable, no width is measured
+   if usable.sum() < max(1, x.size // 2):
+       return None, 0.0
+   # single crest: walk from the run's highest point to either end and measure the rise above the lowest point passed
+   rows = np.flatnonzero(usable)
+   run_profiles = profiles[rows]
+   cols = np.arange(offsets.size)[None, :]
+   in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+   peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+   tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+   rightward = in_run & (cols >= peak_at)
+   leftward = in_run & (cols <= peak_at)
+   low_right = np.minimum.accumulate(
+       np.where(rightward, run_profiles, np.inf), axis=1)
+   low_left = np.minimum.accumulate(
+       np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+   rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                       axis=1)
+   rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                      axis=1)
+   single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
+   single_frac = single / float(usable.sum())
+   # apparent width: the median width of the cross-sections used (too small a value is raised to a floor)
+   width = float(np.median(widths[usable]))
+   if not np.isfinite(width) or width <= 0.0:
+       return None, single_frac
+   return max(width, _MIN_WIDTH_PX), single_frac
+   ```
+
+   **Reading a longer range** (`measure_apparent_width`). The base $b_i$ is the
+   value 10<!--n:literal percentile in centerline._width_in_range--> % of the way up the cross-section, so it lies on the background
+   only while the range reaches well beyond the fiber; otherwise a fiber spread
+   over many pixels, as at a fine pixel size, takes its base on its own skirt
+   and reads narrow. So while the range $R$ is shorter than 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$, $R$ is
+   widened to 2<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ and the cross-sections are read again ($R$ never exceeds
+   96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px). The $W$ here is the last one accepted. A longer range lowers the base,
+   so the $W$ read again can be larger than before, and the widened range can
+   still be too short for it; the condition is therefore checked again after
+   every reading.
+
+   A longer range, however, lowers the half maximum along with the base. The
+   valley between the fiber and a neighbouring one can then stay above the half
+   maximum, and the run can spread onto the neighbour; such a run holds two<!--n:count-->
+   crests. A reading over a longer range is therefore accepted only when $p(R)$
+   is at least one half. Otherwise the re-reading stops and the last accepted
+   $W$ is used.
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width
+   search = _WIDTH_SEARCH_PX
+   width, _single = _width_in_range(height, x, y, aspect, peak, search,
+                                    symmetric_section)
+   # stop once the range reaches its cap, or is long enough for the last accepted width
+   while (adaptive_range and width is not None and search < _WIDTH_SEARCH_MAX_PX
+          and search < _WIDTH_RANGE_MIN_WIDTHS * width):
+       # widen the range to a multiple of the last accepted width (up to the cap)
+       search = min(_WIDTH_SEARCH_MAX_PX,
+                    max(_WIDTH_RANGE_WIDTHS * width, search + _WIDTH_STEP_PX))
+       wider, single = _width_in_range(height, x, y, aspect, peak, search,
+                                       symmetric_section)
+       # if fewer than half the cross-sections hold a single crest, discard this reading and stop
+       if wider is None or single < 0.5:
+           break
+       # the width is updated only when a reading is accepted
+       width = wider
+   ```
 2. The track smoothed by a Gaussian of standard deviation $W/4$ is the
-   **reference line**. Each reference point is the origin from which that
-   point's lateral position is measured, and the reference line's direction
-   gives the direction it is measured in: the normal to the fiber. The smoothed
-   position is not used as the centerline itself, because that would round real
-   corners; the centerline's position is set by the lateral offset measured from
-   the height in the next step.
-3. `centerline.refine_centerline` reads the cross-section along that normal
-   ($2.25\,W$ to either side of the reference point), climbs from the reference
-   point to the first crest uphill — not the highest point read, so a higher
-   neighbour cannot capture the centerline — and places the point at the
-   **midpoint of the two positions where the cross-section falls to half-way
-   between its base and its crest** (the half maximum). The base here is the
-   lower of the minima within $1.5\,W$ on each side of the crest, and the
-   half-maximum positions are searched for within the same range. Where the
-   cross-section rises on both sides of the reference point, it is climbed to
-   the nearer crest, and to the higher one when both are equally near, and the
-   cross-section is read at positions that mirror about the reference point:
-   tracing a fiber the other way reverses the normal and mirrors every
-   cross-section, so preferring one side, or reading the two sides at
-   different positions, would move the centerline, and every curvature and
-   kink read from it, with the direction the fiber happened to be traced in.
-   The same climb sets the crest step 1<!--n:label--> measures $W$ from.
+   **reference line** (Figure 23<!--n:label-->, dashed in a); $\mathbf{f}_i$ is its position at point $i$. Counted in
+   points, the standard deviation is $(W/4)/\Delta$, where $\Delta$ is the mean
+   distance between neighbouring track points. Before smoothing, both ends of
+   the track are extended straight in their own direction
+   (`_smooth_extrapolated`); extending them by repeating the end value would
+   pull the ends inward along the track. Each reference point is the origin
+   from which that point's lateral position is measured, and the unit vector
+   $\mathbf{n}_i$ perpendicular to the reference line gives the direction it is
+   measured in: the normal to the fiber. The smoothed position is not used as
+   the centerline itself, because that would round real corners; the
+   centerline's position is set by the lateral offset $y_i$ measured from the
+   height in the next step.
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # mean distance between neighbouring points
+   mean_step = max(float(np.hypot(np.diff(x), np.diff(y)).mean()), 1e-9)
+   # the smoothing widths (multiples of W) differ for the wide method
+   wide = method == HALF_MAX_05W_CENTERLINE
+   frame_widths = _WIDE_SMOOTH_WIDTHS if wide else _FRAME_SIGMA_WIDTHS
+   offset_widths = _WIDE_SMOOTH_WIDTHS if wide else _OFFSET_SMOOTH_WIDTHS
+   # reference line: the track, ends extended, smoothed by a Gaussian
+   sigma = frame_widths * width / mean_step
+   fx = _smooth_extrapolated(x, sigma)
+   fy = _smooth_extrapolated(y, sigma)
+   # normal: the unit vector perpendicular to the reference line
+   tx = np.gradient(fx)
+   ty = np.gradient(fy)
+   norm = np.hypot(tx, ty)
+   norm[norm == 0.0] = 1.0
+   nx, ny = -ty / norm, tx / norm
+   ```
+
+3. `centerline.refine_centerline` (computed by `_refine`) reads, at each point
+   $i$, the height $h_i(s)$ at distance $s$ from the reference point along the
+   normal, for $-2.25\,W \le s \le 2.25\,W$, every 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px. The positions $s$
+   are laid out from $s = 0$ outward at the same spacing on both sides, so the
+   two sides are read at mirrored positions: tracing a fiber the other way
+   reverses the normal and mirrors every cross-section, so reading the two
+   sides at different positions would move the centerline, and every curvature
+   and kink read from it, with the direction the fiber happened to be traced
+   in. Each cross-section gives the following values.
+
+   - crest position $k_i$: the first maximum reached by climbing uphill from
+     $s = 0$ (`_climb_to_maximum`, the same climb as step 1<!--n:label-->). Where the
+     cross-section rises on both sides of $s = 0$, it is climbed to the nearer
+     maximum, and to the higher one when both are equally near. It is not the
+     highest point read, so a higher neighbour cannot capture the centerline.
+     The crest height is $t_i = h_i(k_i)$.
+   - base $b_i$: the lower of the minima within $1.5\,W$ on each side of the
+     crest
+   - half maximum $\ell_i = b_i + (t_i - b_i)/2$
+   - offset $y_i = (x_i^{-} + x_i^{+})/2$, where $x_i^{-}$ and $x_i^{+}$ are
+     the positions, within $1.5\,W$ of the crest on the left and right, where
+     the cross-section first falls below the half maximum seen from the crest.
+     Each is interpolated linearly between the two<!--n:count--> neighbouring samples on
+     either side of the half maximum.
+
+   That is, the point is placed at the **midpoint of the two positions where
+   the cross-section falls to the half maximum** (Figure 23<!--n:label--> b).
+
+   ![Placing the centerline on the cross-sections](images/centerline_placement.png)
+
+   Figure 23<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
+   beside it. The skeleton track is the fiber's crest pulled toward the taller
+   fiber where the two come close, as a skeleton is where the mask widens on that
+   side. a: the skeleton track (blue pixels), the reference line of step 2<!--n:label--> (dashed) and
+   the centerline placed in step 5<!--n:label--> (purple; what `centerline.place_centerline` returns); the yellow lines are
+   the cross-sections drawn in b and c. b: step 3<!--n:label-->, a cross-section along the normal of the
+   reference line. From the reference-line point it is climbed to the first crest
+   (orange), not to the taller fiber's crest further along it; the base is the
+   lower minimum within $1.5\,W$ of the crest (grey band), and the point is placed
+   at the midpoint of the two half-maximum crossings (purple diamond). c: an example of a cross-section step 4<!--n:label--> does not use; where the
+   two fibers come closer, the cross-section does not fall to the half maximum
+   within $1.5\,W$ of the crest on the taller fiber's side, so it is not used
+   (step 4<!--n:label-->). d: the smoothing of step 4<!--n:label-->: the offset measured on each cross-section used (dots) and the
+   offsets after Whittaker smoothing (purple), which the centerline is placed
+   with; in the grey range the cross-sections are not used and the offset is
+   interpolated. The dotted lines above and below are $\pm 0.75\,W$, to which the
+   offset is clipped. (Drawn by `scripts/make_doc_figures.py`, which repeats the
+   cross-sections and checks that they give the centerline
+   `centerline.place_centerline` returns.)
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_climb_to_maximum
+   # from the differences between neighbouring samples: which way the section rises, and where the climb stops
+   n, ns = prof.shape
+   dif = np.diff(prof, axis=1)
+   k = np.full(n, c)
+   rises_right = dif[:, c] > 0
+   rises_left = dif[:, c - 1] < 0
+   stop_right = dif[:, c:] <= 0
+   right_end = np.minimum(
+       np.where(stop_right.any(1), stop_right.argmax(1), stop_right.shape[1]) + c, ns - 1)
+   stop_left = dif[:, :c][:, ::-1] >= 0
+   left_end = c - np.where(stop_left.any(1), stop_left.argmax(1), c)
+   # only when reading an older bundle format: rising on both sides, climb right
+   if not symmetric:
+       k = np.where(rises_right, right_end, k)
+       return np.where(~rises_right & rises_left, left_end, k)
+   # rising on both sides: climb to the nearer maximum, or the higher one if equally near
+   rows = np.arange(n)
+   right_steps = right_end - c
+   left_steps = c - left_end
+   right_wins = (right_steps < left_steps) | (
+       (right_steps == left_steps) & (prof[rows, right_end] > prof[rows, left_end]))
+   left_wins = (left_steps < right_steps) | (
+       (right_steps == left_steps) & (prof[rows, left_end] > prof[rows, right_end]))
+   k = np.where(rises_right & (~rises_left | right_wins), right_end, k)
+   return np.where(rises_left & (~rises_right | left_wins), left_end, k)
+   ```
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # the range read: the reach for the crest plus the reach for the base and half maximum
+   reach = _CREST_REACH_WIDTHS * width
+   half_reach = _HALF_MAX_REACH_WIDTHS * width
+   # positions s laid out from the reference point at the same spacing on both sides (the else branch only when reading an older bundle format)
+   if symmetric_section:
+       half_grid = np.arange(0.0, reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+       s = np.concatenate((-half_grid[:0:-1], half_grid))
+   else:
+       s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+   ns = s.size
+   prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
+                    fx[:, None] + nx[:, None] * s[None, :])
+   rows = np.arange(n)
+   col = np.arange(ns)[None, :]
+   # crest
+   c = int(np.argmin(np.abs(s)))
+   k = _climb_to_maximum(prof, c, symmetric_section)
+   peak = prof[rows, k]
+   # a test of step 4: is the crest near the reference point
+   within_reach = np.abs(s[k]) < reach - 0.5 * _WIDTH_STEP_PX
+   # base and half maximum, within a fixed reach on either side of the crest
+   window = np.abs(s[None, :] - s[k][:, None]) <= half_reach
+   left = window & (col < k[:, None])
+   right = window & (col > k[:, None])
+   left_min = np.where(left, prof, np.inf).min(1)
+   right_min = np.where(right, prof, np.inf).min(1)
+   left_min = np.where(np.isfinite(left_min), left_min, peak)
+   right_min = np.where(np.isfinite(right_min), right_min, peak)
+   base = np.minimum(left_min, right_min)
+   amplitude = peak - base
+   level = base + 0.5 * amplitude
+   # the first sample below half maximum on each side, seen from the crest
+   below = prof < level[:, None]
+   li = np.where(left & below, col, -1).max(1)
+   ri = np.where(right & below, col, ns).min(1)
+   # a test of step 4: crest near, half maximum reached on both sides, and a hill at all
+   resolved = within_reach & (li >= 0) & (ri < ns) & (amplitude > 0)
+   # offset: the half-maximum crossings interpolated between samples, and their midpoint
+   offset = s[k].astype(np.float64)
+   r = np.nonzero(resolved)[0]
+   if r.size:
+       jl = li[r]
+       pl0 = prof[r, jl]
+       pl1 = prof[r, jl + 1]
+       xl = s[jl] + (level[r] - pl0) / np.where(pl1 != pl0, pl1 - pl0, 1.0) * _WIDTH_STEP_PX
+       jr = ri[r]
+       pr0 = prof[r, jr - 1]
+       pr1 = prof[r, jr]
+       xr = s[jr - 1] + (pr0 - level[r]) / np.where(pr0 != pr1, pr0 - pr1, 1.0) * _WIDTH_STEP_PX
+       offset[r] = 0.5 * (xl + xr)
+   ```
+
 4. A cross-section that cannot locate this one fiber is marked unreliable, and
    its offset is interpolated from the reliable points around it instead of
-   measured. These are:
+   measured. These are as follows (Figure 23<!--n:label--> c shows a cross-section of the
+   fourth kind):
    - sections within $W$ of a branch point;
-   - sections whose half-maximum width exceeds $1.5\,W$ (two fibers side by side);
+   - sections whose half-maximum width $x_i^{+} - x_i^{-}$ exceeds $1.5\,W$
+     (two fibers side by side);
    - sections whose reference point lies outside the half-maximum run of the
-     hill found (the hill belongs to another fiber, not this one);
+     hill found ($x_i^{-} \le 0 \le x_i^{+}$ does not hold; the hill belongs to
+     another fiber, not this one);
    - sections where, within $1.5\,W$ of the crest, the half-maximum crossing is
      missing on at least one side;
    - sections whose crest, found by climbing, does not lie within $0.75\,W$ of
      the reference point (`_CREST_REACH_WIDTHS`; a distant crest belongs to
      another object; the limit is taken inside $0.75\,W$ by half the step at
      which the section is read, a step of 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px);
-   - sections whose hill height (crest minus base) is below
+   - sections whose hill height $t_i - b_i$ is 0<!--n:analytic (no hill)-->, and sections whose hill height (crest minus base) is below
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median over this fiber's sections (too faint).
 
    The offsets are joined along the track by Whittaker smoothing (Whittaker,
@@ -3230,41 +3493,75 @@ in five steps:
    The weight $w_i$ is 1<!--n:definition--> at a reliable point and 0<!--n:definition--> at an unreliable one, and all
    points are solved together (`_whittaker_first_order`). An unreliable point's
    offset therefore becomes the value that joins the reliable points on either
-   side smoothly (this is the interpolation), and the reliable points' offsets
+   side smoothly (this is the interpolation; Figure 23<!--n:label--> d), and the reliable points' offsets
    are smoothed slightly as well. A larger $\lambda$ smooths more;
    $\lambda = (W/4 \div \text{point spacing})^2$ (the point spacing is the mean
    distance between neighbouring track points, so this is $W/4$ counted in
    points, squared).
-5. Each centerline point is placed at its reference point moved along the normal by
-   its offset, which is clipped to $\pm 0.75\,W$, and
-   kept between the outermost pixel centres of the image. At a
-   fiber that runs off the scan, steps 2–4<!--n:label--> can otherwise carry the last points
-   past the edge, where no height was measured.
 
-![Placing the centerline on the cross-sections](images/centerline_placement.png)
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # keep only sections whose reference point lies inside the half-maximum run, and whose run is not too wide
+   owns = (xl <= 0.0) & (xr >= 0.0)
+   narrow = (xr - xl) <= _MAX_SECTION_WIDTHS * width
+   resolved[r[~(owns & narrow)]] = False
+   # drop sections whose hill is too low against the median of the located sections
+   typical = float(np.median(amplitude[resolved])) if resolved.any() else float(np.median(amplitude))
+   weight = (resolved & (amplitude >= _MIN_CREST_AMPLITUDE_FRAC * typical)).astype(np.float64)
+   ...
+   # drop sections near a branch point
+   if branch_points is not None:
+       mask = np.asarray(branch_points)
+       radius = _JUNCTION_WIDTHS * width
+       x0 = max(int(np.floor(x.min() - radius)), 0)
+       x1 = min(int(np.ceil(x.max() + radius)) + 1, mask.shape[1])
+       y0 = max(int(np.floor((y.min() - radius) / a)), 0)
+       y1 = min(int(np.ceil((y.max() + radius) / a)) + 1, mask.shape[0])
+       by, bx = np.nonzero(mask[y0:y1, x0:x1])
+       if bx.size:
+           d2 = ((x[:, None] - (bx + x0)[None, :]) ** 2
+                 + (y[:, None] - (by + y0)[None, :] * a) ** 2).min(1)
+           weight[d2 < radius * radius] = 0.0
+   # join the offsets smoothly, and clip them for step 5
+   lam = (offset_widths * width / mean_step) ** 2
+   lateral = np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach)
+   reliable = weight > 0.0
+   ```
 
-Figure 23<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
-beside it. The skeleton track is the fiber's crest pulled toward the taller
-fiber where the two come close, as a skeleton is where the mask widens on that
-side. a: the skeleton track (blue pixels), the reference line (dashed) and the
-centerline `centerline.place_centerline` returns (purple); the yellow lines are
-the cross-sections drawn in b and c. b: a cross-section along the normal of the
-reference line. From the reference-line point it is climbed to the first crest
-(orange), not to the taller fiber's crest further along it; the base is the
-lower minimum within $1.5\,W$ of the crest (grey band), and the point is placed
-at the midpoint of the two half-maximum crossings (purple diamond). c: where the
-two fibers come closer, the cross-section does not fall to the half maximum
-within $1.5\,W$ of the crest on the taller fiber's side, so it is not used
-(step 4<!--n:label-->). d: the offset measured on each cross-section used (dots) and the
-offsets after Whittaker smoothing (purple), which the centerline is placed
-with; in the grey range the cross-sections are not used and the offset is
-interpolated. (Drawn by `scripts/make_doc_figures.py`, which repeats the
-cross-sections and checks that they give the centerline
-`centerline.place_centerline` returns.)
+   The `...` in the excerpt above leaves out code that runs only when another
+   centerline method is chosen ("Choosing another centerline" below).
 
-The computation is shown step by step, with its code, in
-[GUI04 fiber measurements](gui04_measurements.md) §2; kink detection calls the
-same function:
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_whittaker_first_order
+   n = target.size
+   if n == 1:
+       return target.astype(np.float64).copy()
+   # the z minimizing the expression above solves a tridiagonal linear system
+   main = weight + 1e-6 + lam * np.concatenate([[1.0], np.full(n - 2, 2.0), [1.0]])
+   off = np.full(n - 1, -lam)
+   return _solve_tridiagonal(off, main, off, weight * target)
+   ```
+
+5. Each centerline point is placed at its reference point moved along the
+   normal by its offset, $\mathbf{f}_i + z_i\,\mathbf{n}_i$ (purple in Figure 23<!--n:label--> a). The offset is
+   clipped to $\pm 0.75\,W$ (the `np.clip` in the excerpt above), and the point
+   is kept between the outermost pixel centres of the image. At a fiber that
+   runs off the scan, steps 2–4<!--n:label--> can otherwise carry the last points past the
+   edge, where no height was measured.
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # move the reference point along the normal by the smoothed offset
+   line_x = fx + nx * lateral
+   line_y = fy + ny * lateral
+   ...
+   # keep the point between the outermost pixel centres of the image
+   line_x = np.clip(line_x, 0.0, img.shape[1] - 1.0)
+   line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
+   ```
+
+Steps 1–5<!--n:label--> above are called together by the following function. Kink detection
+and GUI04 both place the centerline with it:
 
 ```python
 # source: afm_nanofiber_analyzer/centerline.py::place_centerline
@@ -3634,7 +3931,9 @@ the other flank:
   corner between close neighbours of this kind can fall below the threshold
   (Figure 27<!--n:label-->).
 
-On the bundled scans, a kink both of two people called clear more often has a
+Two of the authors of this software marked kinks on the bundled scans,
+independently of each other and without seeing the detector's output
+([evaluation on particular data](validation.md) §4.19). A kink both of them called clear more often has a
 flank turning the other way than both flanks turning the same way, and the rule
 finds most kinks of either kind ([evaluation on particular data](validation.md) §4.20).
 
@@ -4107,8 +4406,9 @@ fibers scanned with a blunter probe have a larger $W$, every length of the rule
 spans more of the fiber, and kink results from scans taken with different
 probes are not judged at the same scale even at the same pixel size. How many widths
 each length is, however, does not follow uniquely from theory; the values are
-empirical, checked against a visual reference on the bundled scans
-([Evaluation on particular data](validation.md) §4.4).
+empirical, checked against the **visual reference** (clear kinks marked by an AI
+coding agent on the height images of the bundled scans;
+[Evaluation on particular data](validation.md) §4.4).
 
 Fixed in pixels rather than in multiples of $W$ are:
 
@@ -4137,8 +4437,7 @@ within $1.5\,W$ of an end of the centerline is **not judged** (not counted as a
 kink), for two reasons:
 
 - Near an end, the arm on the end's side is short: shorter than the length the
-  visual reference (clear kinks marked by an AI coding agent on the height
-  images of the bundled scans, [Evaluation on particular data](validation.md) §4.4) needed
+  visual reference (§4.3; [Evaluation on particular data](validation.md) §4.4) needed
   before it called a bend a clear kink.
 - A track end is either a real fiber end or a cut that `imp_tools.remove_bp`
   made at a crossing (§4.1), and at a cut the centerline can bend with the

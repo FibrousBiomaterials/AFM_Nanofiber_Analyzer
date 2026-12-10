@@ -31,10 +31,7 @@
 ソースコードと突き合わせる。名前が変わったり消えたりするとテストが失敗するので、
 間違った記述が誰にも気付かれずに残ることはない。
 
-それぞれの処理は、**その計算を行うコードと一緒に**示す。ただし §4.2 の中心線（繊維の
-高さの尾根に沿って引く線）の作成処理は、[GUI04 のファイバー計測](gui04_measurements.ja.md)
-（GUI04 は、繊維を 1<!--n:count--> 本ずつ計測して確かめる画面）の §2 が同じコードを引用して
-いるので、ここでは処理全体をまとめて呼び出す関数だけを引用する。コードブロックの先頭には、
+それぞれの処理は、**その計算を行うコードと一緒に**示す。コードブロックの先頭には、
 そのコードがどこから来たかを示す見出し行（ヘッダ）がある。
 
 ```text
@@ -2629,7 +2626,7 @@ return returned_image
 `imp_tools.endPoints` と `imp_tools.branchedPoints` は、スケルトンの各画素の周りの
 3<!--n:definition-->×3<!--n:definition--> 画素を、端点や分岐点の並び方のひな形と照らし合わせて分類する。できた `ep`（端点）と `bp`（分岐点）の地図は
 バンドルに保存され、後の追跡や、`measure.isolated_fiber_flags` の孤立判定（その
-繊維が交差や画像の端で切れずに、全長を測れているかの判定。GUI04 が使う）が使う。
+繊維が交差や画像の端で切れずに、全長を測れているかの判定。繊維を 1<!--n:count--> 本ずつ計測して確かめる画面 GUI04 が使う）が使う。
 
 ひな形は 3<!--n:definition-->×3<!--n:definition--> の表で、中央が調べる画素である。表の 1<!--n:definition--> はスケルトンの画素、0<!--n:definition--> は
 背景でなければならないマス、2<!--n:definition--> はどちらでもよいマスを表す（`_to_cv2_hitmiss_kernel` が
@@ -2928,61 +2925,305 @@ for i in range(np.sum(imgcopy)):
 既定の方式では、スケルトンの各点を、次の 5<!--n:count--> つの手順で繊維の高さの上へ動かす。
 
 この節では、繊維を横切る向きにとった高さの断面を山の形とみて、その頂上を**頂点**、
-山の両側の低いところを**ふもと**と呼ぶ。どの極大を頂点とするかと、ふもとの高さの取り方は、
-幅を測る手順 1<!--n:label--> と、位置を決める手順 3<!--n:label--> とで違う（それぞれの手順で説明する）。
+山の両側の低いところを**ふもと**と呼ぶ。頂点は、幅を測る手順 1<!--n:label--> でも、位置を決める
+手順 3<!--n:label--> でも、同じ上り方で選ぶ。ふもとの高さの取り方は 2<!--n:count--> つの手順で違う（それぞれの手順で
+説明する）。
 
-1. `centerline.measure_apparent_width` が、繊維の見かけの幅 $W$ を測る。トラックの
-   各点で、トラックの向きに直角な方向に、その点から左右 12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px の範囲で高さの
-   断面をとる。トラックの向きは、その点の前後 3<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_TANGENT_HALF--> 点目どうしを結んだ向きである
-   （`_unit_tangents`）。この向きはスケルトントラックだけから決まり、$W$ を使わない
-   ので、$W$ を使う手順 2<!--n:label--> より先に求められる。各断面で半値全幅（ふもとから
-   測って、頂点までの高さの半分以上ある部分の幅）を求める。ここでのふもとの高さには、
-   断面の値を低い順に並べて下から 10<!--n:literal percentile in centerline.measure_apparent_width--> % の位置にある値を使う。頂点は、
-   断面のいちばん高い値ではなく、トラックの点から坂を上って最初に着く極大
-   （`_climb_to_maximum`。手順 3<!--n:label--> と同じ上り方）である。そのため、左右
-   12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px の中の別の場所にある高い繊維が、繊維が自身の極大を持つ限り、半値を決める
-   ことはない（高い繊維の斜面の肩にすぎない淡い繊維は、高い繊維の頂点まで上る）。間の
-   断面が半値より下がらないほど近い高い繊維があると、幅は両方にまたがって広がる。
-   トラックの点がその半値より低ければ、その点は繊維の上ではなく斜面にあり、その断面は
-   使わない。$W$ は、
-   トラック全体でのこの幅の中央値で、繊維ごとに 1<!--n:count--> つの値である。読んだ範囲が
-   1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$ より短ければ、左右 2<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ の範囲（最大 96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px）で断面を読み直して $W$ を
-   測り直す。ふもとは断面の低い方の値なので、範囲が繊維の外まで十分に届いているときだけ
-   背景の上に来る。そうしないと、細かい画素で撮った場合のように多くの画素にまたがる繊維では、
-   ふもとが自身の裾に来て幅が細く読まれる。長い範囲での読み取りは、使った断面の半数以上で、
-   半値より上の部分が頂点を 1<!--n:count--> つしか含まないときだけ使う。頂点から外側へ向かって、断面が
-   ふもとからの頂点の高さの 0.1<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SECOND_CREST_FRAC--> 倍を超えて再び上がることがなければ、頂点は 1<!--n:count--> つとする。
-   範囲を長くすると隣の繊維の脇でもふもとが下がり、幅がその頂点まで取り込みうるためで、
-   そうなったときは短い範囲での読み取りを残す（`_width_in_range`）。この後の手順の長さはすべて $W$ の何倍かで決めるので、
-   スキャンの大きさが違っても同じ意味になる。
-2. トラックを、標準偏差 $W/4$ のガウス関数でなめらかにし、これを**基準線**とする。
-   基準線の各点は、その点の横方向の位置を測るときの原点になる。基準線の向きから
-   は、測る方向（繊維に直角な方向、法線方向）が決まる。なめらかにした位置を
-   そのまま中心線にはしない。そうすると本物の角まで丸まってしまうからである。
-   中心線の位置は、次の手順で高さから測った横方向のずれ（オフセット）で決まる。
-3. `centerline.refine_centerline` が、その法線に沿って断面を読み（基準線の点から両側に
-   $2.25\,W$）、基準線の点から坂を上って、最初に着く頂点を見つける。読んだ範囲で
-   いちばん高い点を選ぶわけではないので、もっと高い隣の繊維に中心線を横取りされる
-   ことはない。そのうえで点を、**断面の高さが、ふもとと頂点のちょうど中間の高さ
-   （半値）まで下がる 2<!--n:count--> つの位置の真ん中**に置く。ここでのふもとは、頂点から左右
-   それぞれ $1.5\,W$ 以内の最低値のうち、低いほうである。半値まで下がる位置も、この
-   範囲の中で探す。断面が基準線の点の両側で上り坂のときは、近いほうの頂点へ、同じ
-   近さなら高いほうへ上り、断面は基準線の点について鏡映対称な位置で読む。繊維を逆向き
-   に追跡すると法線が反転して各断面が左右反転するため、一方の側を優先したり、両側を
-   違う位置で読んだりすると、中心線と、そこから読む曲率とキンクがすべて、繊維を
-   たまたまどちら向きに追跡したかで動いてしまう。手順 1<!--n:label--> で $W$ を読む頂点も、
-   同じ上り方で決める。
+1. `centerline.measure_apparent_width` が、繊維の見かけの幅 $W$ を測る。$W$ は繊維ごとに
+   1<!--n:count--> つの値で、この後の手順の長さはすべて $W$ の何倍かで決める。そのため、スキャンの
+   大きさが違っても同じ意味になる。
+
+   **ある範囲で $W$ を読む**（`_width_in_range`）。トラックの点 $i$ ごとに、トラックに直角な
+   方向（法線）に沿って、点からの距離 $s$ での高さ $h_i(s)$ を、$-R \le s \le R$ の範囲で
+   0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px おきに読む。これを点 $i$ の**断面**、$R$ を片側の**範囲**と呼ぶ。最初の範囲は
+   12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px である。トラックの向きは、その点の前後 3<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_TANGENT_HALF--> 点目どうしを結んだ向きである
+   （`_unit_tangents`）。この向きはスケルトントラックだけから決まり、$W$ を使わないので、
+   $W$ を使う手順 2<!--n:label--> より先に求められる。各断面から、次の値を求める。
+
+   - ふもと $b_i$: $h_i$ の値を低い順に並べて、下から 10<!--n:literal percentile in centerline._width_in_range--> % の位置にある値
+   - 頂点 $t_i$: $s = 0$ から坂を上って最初に着く極大での高さ（`_climb_to_maximum`。
+     手順 3<!--n:label--> と同じ上り方）
+   - 半値 $\ell_i = b_i + (t_i - b_i)/2$
+   - 幅 $w_i = s_i^{+} - s_i^{-}$: $s = 0$ から左右へ、$h_i(s) \ge \ell_i$ が途切れずに続く区間の
+     両端の位置を $s_i^{-}$、$s_i^{+}$ とする
+
+   頂点を断面のいちばん高い値にしないのは、範囲の中の別の場所にある、測っている繊維より
+   高い繊維に、半値を決めさせないためである。測っている繊維が自身の極大を持っていれば、
+   坂を上るのはそこで止まる。測っている繊維が、高い繊維の斜面の肩にすぎないほど低いときは、
+   高い繊維の頂点まで上る。また、間の断面が半値より下がらないほど高い繊維が近くにあると、
+   区間は両方にまたがって広がる。
+
+   次の断面は使わない。
+
+   - $h_i(0) < \ell_i$ の断面: トラックの点が、繊維の上ではなく斜面にある。
+   - 区間が左右どちらかの範囲の端（$s = \pm R$）に届く断面: 半値まで下がらなかったので、
+     測ったのは幅ではなく範囲である。
+
+   範囲 $R$ での見かけの幅 $W(R)$ は、使った断面の $w_i$ の中央値である。使える断面が
+   トラックの点の半数に満たないときは、$W$ を測れなかったとする（下の「中心線と一緒に
+   返すもの」）。同時に、使った断面のうち、区間が頂点を 1<!--n:count--> つしか含まないものの割合
+   $p(R)$ を数える。区間の中でいちばん高い点から区間の両端へ向かって歩き、それまでに
+   通った最も低い点から、頂点の高さ $t_i - b_i$ の 0.1<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SECOND_CREST_FRAC--> 倍を超えて上がる所が無ければ、
+   頂点は 1<!--n:count--> つとする。$p(R)$ は、下の読み直しで使う。
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_width_in_range
+   # 法線と、断面を読む位置 s
+   tx, ty = _unit_tangents(x, y, _WIDTH_TANGENT_HALF)
+   nx, ny = -ty, tx
+   offsets = np.arange(-search, search + 1e-9, _WIDTH_STEP_PX)
+   profiles = _bilinear(
+       np.asarray(height, dtype=np.float64),
+       (y[:, None] + ny[:, None] * offsets[None, :]) / float(aspect),
+       x[:, None] + nx[:, None] * offsets[None, :],
+   )
+   # 頂点：中央から坂を上って最初に着く極大（else は古い形式のバンドルを読むときだけ）
+   centre = offsets.size // 2
+   if peak == WIDTH_PEAK_NEAREST:
+       top = profiles[np.arange(x.size),
+                      _climb_to_maximum(profiles, centre, symmetric_section)]
+   else:
+       top = profiles.max(axis=1)
+   # ふもとと半値
+   base = np.percentile(profiles, 10.0, axis=1)
+   level = base + 0.5 * (top - base)
+   above = profiles >= level[:, None]
+   # 中央から左右へ、半値以上が途切れずに続く区間の両端と、その幅
+   left_of_centre = above[:, :centre][:, ::-1]
+   right_of_centre = above[:, centre + 1:]
+   lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                          np.argmin(left_of_centre, axis=1))
+   hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                          np.argmin(right_of_centre, axis=1))
+   widths = offsets[hi] - offsets[lo]
+   # 範囲の端に届いた区間と、斜面の上にある点の断面は使わない
+   usable = (lo > 0) & (hi < offsets.size - 1)
+   if peak == WIDTH_PEAK_NEAREST:
+       usable &= above[:, centre]
+   # 使える断面が半数に満たなければ、幅は測れない
+   if usable.sum() < max(1, x.size // 2):
+       return None, 0.0
+   # 頂点が一つかどうか：区間でいちばん高い点から両端へ歩き、通った最も低い点からの上がりを測る
+   rows = np.flatnonzero(usable)
+   run_profiles = profiles[rows]
+   cols = np.arange(offsets.size)[None, :]
+   in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+   peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+   tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+   rightward = in_run & (cols >= peak_at)
+   leftward = in_run & (cols <= peak_at)
+   low_right = np.minimum.accumulate(
+       np.where(rightward, run_profiles, np.inf), axis=1)
+   low_left = np.minimum.accumulate(
+       np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+   rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                       axis=1)
+   rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                      axis=1)
+   single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
+   single_frac = single / float(usable.sum())
+   # 見かけの幅：使った断面の幅の中央値（細すぎる値には下限を与える）
+   width = float(np.median(widths[usable]))
+   if not np.isfinite(width) or width <= 0.0:
+       return None, single_frac
+   return max(width, _MIN_WIDTH_PX), single_frac
+   ```
+
+   **範囲を広げて読み直す**（`measure_apparent_width`）。ふもと $b_i$ は断面の下から
+   10<!--n:literal percentile in centerline._width_in_range--> % の値なので、範囲が繊維の外まで十分に届いているときだけ背景の上に来る。
+   そうでないと、細かい画素で撮った場合のように多くの画素にまたがる繊維では、ふもとが
+   自身の裾に来て、幅が細く読まれる。そこで、範囲 $R$ が 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$ より短い間は、
+   $R$ を 2<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ に広げて読み直す（$R$ は 96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px を超えない）。ここでの $W$ は、最後に採用した
+   $W$ である。広げるとふもとが下がるので、読み直した $W$ は前より大きくなることがあり、
+   そのときは広げた範囲でもまだ足りないことがある。そのため、読み直すたびに、この条件を
+   もう一度調べる。
+
+   ただし範囲を広げると、ふもとが下がるのにつれて半値も下がる。すると、隣の繊維との間の
+   谷が半値より下がらなくなり、区間が隣の繊維まで広がることがある。そうした区間は頂点を
+   2<!--n:count--> つ含む。そこで、読み直した結果は $p(R)$ が半分以上のときだけ採用する。半分に満たなければ、
+   読み直しをやめ、最後に採用した $W$ を使う。
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width
+   search = _WIDTH_SEARCH_PX
+   width, _single = _width_in_range(height, x, y, aspect, peak, search,
+                                    symmetric_section)
+   # 範囲が上限に達するか、最後に採用した幅に対して足りれば止める
+   while (adaptive_range and width is not None and search < _WIDTH_SEARCH_MAX_PX
+          and search < _WIDTH_RANGE_MIN_WIDTHS * width):
+       # 範囲を、最後に採用した幅の何倍かに広げる（上限まで）
+       search = min(_WIDTH_SEARCH_MAX_PX,
+                    max(_WIDTH_RANGE_WIDTHS * width, search + _WIDTH_STEP_PX))
+       wider, single = _width_in_range(height, x, y, aspect, peak, search,
+                                       symmetric_section)
+       # 頂点が一つの断面が半分に満たなければ、読み直した結果を捨てて止める
+       if wider is None or single < 0.5:
+           break
+       # 採用したときだけ幅を更新する
+       width = wider
+   ```
+2. トラックを、標準偏差 $W/4$ のガウス関数でなめらかにし、これを**基準線**とする（図 23<!--n:label--> の a の破線）。点 $i$ の
+   基準線の位置を $\mathbf{f}_i$ と書く。標準偏差は点の数に直して $(W/4)/\Delta$ である
+   （$\Delta$ は、トラックの隣り合う点どうしの距離の平均）。なめらかにする前に、トラックの
+   両端を端の向きにまっすぐ延ばしておく（`_smooth_extrapolated`）。端の値をくり返して
+   延ばすと、端がトラックに沿って内側へ引き込まれるからである。
+   基準線の各点は、その点の横方向の位置を測るときの原点になる。基準線の向きに直角な
+   単位ベクトル $\mathbf{n}_i$ が、測る方向（繊維に直角な方向、法線方向）である。
+   なめらかにした位置をそのまま中心線にはしない。そうすると本物の角まで丸まってしまう
+   からである。中心線の位置は、次の手順で高さから測った横方向のずれ（オフセット）
+   $y_i$ で決まる。
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # 点どうしの距離の平均
+   mean_step = max(float(np.hypot(np.diff(x), np.diff(y)).mean()), 1e-9)
+   # ならす幅（W の何倍か）は、幅の広い方式とそれ以外で違う
+   wide = method == HALF_MAX_05W_CENTERLINE
+   frame_widths = _WIDE_SMOOTH_WIDTHS if wide else _FRAME_SIGMA_WIDTHS
+   offset_widths = _WIDE_SMOOTH_WIDTHS if wide else _OFFSET_SMOOTH_WIDTHS
+   # 基準線：両端を延ばしたトラックをガウス関数でならす
+   sigma = frame_widths * width / mean_step
+   fx = _smooth_extrapolated(x, sigma)
+   fy = _smooth_extrapolated(y, sigma)
+   # 法線：基準線の向きに直角な単位ベクトル
+   tx = np.gradient(fx)
+   ty = np.gradient(fy)
+   norm = np.hypot(tx, ty)
+   norm[norm == 0.0] = 1.0
+   nx, ny = -ty / norm, tx / norm
+   ```
+
+3. `centerline.refine_centerline`（計算するのは `_refine`）が、各点 $i$ で、基準線の点から
+   法線に沿って距離 $s$ の高さ $h_i(s)$ を、$-2.25\,W \le s \le 2.25\,W$ の範囲で
+   0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px おきに読む。$s$ の位置は $s = 0$ から両側へ同じ間隔で並べ、左右で鏡に
+   映したように同じ位置で読む。繊維を逆向きに追跡すると法線が反転して各断面が
+   左右反転するため、両側を違う位置で読むと、中心線と、そこから読む曲率とキンクが、
+   繊維をたまたまどちら向きに追跡したかで動いてしまうからである。各断面から、次の
+   値を求める。
+
+   - 頂点の位置 $k_i$: $s = 0$ から坂を上って最初に着く極大（`_climb_to_maximum`。手順 1<!--n:label--> と
+     同じ上り方）。断面が $s = 0$ の両側で上り坂のときは、近いほうの極大へ、同じ近さなら
+     高いほうへ上る。読んだ範囲でいちばん高い点を選ぶわけではないので、もっと高い
+     隣の繊維に中心線を横取りされることはない。頂点の高さを $t_i = h_i(k_i)$ とする。
+   - ふもと $b_i$: 頂点から左右それぞれ $1.5\,W$ 以内の最低値のうち、低いほう
+   - 半値 $\ell_i = b_i + (t_i - b_i)/2$
+   - オフセット $y_i = (x_i^{-} + x_i^{+})/2$: 頂点から左右へ $1.5\,W$ 以内で、断面が頂点から
+     見て初めて半値を下回る所を $x_i^{-}$、$x_i^{+}$ とする。どちらも、半値をはさむ
+     隣り合う 2<!--n:count--> つの標本の間を直線で補間して求める。
+
+   つまり点は、**断面の高さが半値まで下がる 2<!--n:count--> つの位置の真ん中**に置く（図 23<!--n:label--> の b）。
+
+   ![断面の上に中心線を置く様子](images/centerline_placement.ja.png)
+
+   図 23<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
+   スケルトントラックは、2<!--n:count--> 本が近づく所で繊維の頂点の線を高い繊維の側へ引き寄せた
+   ものである。マスクがその側に広がると、スケルトンはそのように動く。a: スケルトン
+   トラック（青の画素）、手順 2<!--n:label--> の基準線（破線）、手順 5<!--n:label--> で置いた中心線（`centerline.place_centerline`
+   が返すもの。紫）。黄色の線は b と c に描く断面である。b: 手順 3<!--n:label-->。基準線の法線に沿った断面。基準線の点
+   から最初の頂点（橙）へ登り、断面の先にある高い繊維の頂点へは登らない。ふもとは頂点
+   から $1.5\,W$ 以内（灰色の帯）の最低値のうち低いほうで、点は 2<!--n:count--> つの半値の交点の
+   中点（紫のひし形）に置く。c: 手順 4<!--n:label--> で使わない断面の例。2<!--n:count--> 本がさらに近づいた所では、高い繊維の側で、頂点から
+   $1.5\,W$ 以内に断面が半値まで下がらないので、この断面は使わない（手順 4<!--n:label-->）。d: 手順 4<!--n:label--> の平滑化。使った
+   各断面で測ったオフセット（点）と、Whittaker 平滑化の後のオフセット（紫）。中心線は
+   後者で置く。灰色の範囲は使わない断面で、オフセットは補間される。上下の点線は、
+   オフセットを切り詰める $\pm 0.75\,W$ である。（作図:
+   `scripts/make_doc_figures.py`。断面を繰り返し、それが `centerline.place_centerline` の
+   返す中心線を与えることを確かめる。）
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_climb_to_maximum
+   # 隣の標本との差から、右へ上る・左へ上る、どこで上りが止まるかを求める
+   n, ns = prof.shape
+   dif = np.diff(prof, axis=1)
+   k = np.full(n, c)
+   rises_right = dif[:, c] > 0
+   rises_left = dif[:, c - 1] < 0
+   stop_right = dif[:, c:] <= 0
+   right_end = np.minimum(
+       np.where(stop_right.any(1), stop_right.argmax(1), stop_right.shape[1]) + c, ns - 1)
+   stop_left = dif[:, :c][:, ::-1] >= 0
+   left_end = c - np.where(stop_left.any(1), stop_left.argmax(1), c)
+   # 古い形式のバンドルを読むときだけ：両側が上り坂なら右へ上る
+   if not symmetric:
+       k = np.where(rises_right, right_end, k)
+       return np.where(~rises_right & rises_left, left_end, k)
+   # 両側が上り坂なら、近いほう、同じ近さなら高いほうへ上る
+   rows = np.arange(n)
+   right_steps = right_end - c
+   left_steps = c - left_end
+   right_wins = (right_steps < left_steps) | (
+       (right_steps == left_steps) & (prof[rows, right_end] > prof[rows, left_end]))
+   left_wins = (left_steps < right_steps) | (
+       (right_steps == left_steps) & (prof[rows, left_end] > prof[rows, right_end]))
+   k = np.where(rises_right & (~rises_left | right_wins), right_end, k)
+   return np.where(rises_left & (~rises_right | left_wins), left_end, k)
+   ```
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # 断面を読む範囲：頂点を探す範囲に、ふもとと半値を探す範囲を足したもの
+   reach = _CREST_REACH_WIDTHS * width
+   half_reach = _HALF_MAX_REACH_WIDTHS * width
+   # 位置 s を基準線の点から両側へ同じ間隔で並べる（else は古い形式のバンドルを読むときだけ）
+   if symmetric_section:
+       half_grid = np.arange(0.0, reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+       s = np.concatenate((-half_grid[:0:-1], half_grid))
+   else:
+       s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
+   ns = s.size
+   prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
+                    fx[:, None] + nx[:, None] * s[None, :])
+   rows = np.arange(n)
+   col = np.arange(ns)[None, :]
+   # 頂点
+   c = int(np.argmin(np.abs(s)))
+   k = _climb_to_maximum(prof, c, symmetric_section)
+   peak = prof[rows, k]
+   # 手順 4 の判定：頂点が基準線の点の近くにあるか
+   within_reach = np.abs(s[k]) < reach - 0.5 * _WIDTH_STEP_PX
+   # ふもとと半値：頂点から左右に決まった範囲の中で求める
+   window = np.abs(s[None, :] - s[k][:, None]) <= half_reach
+   left = window & (col < k[:, None])
+   right = window & (col > k[:, None])
+   left_min = np.where(left, prof, np.inf).min(1)
+   right_min = np.where(right, prof, np.inf).min(1)
+   left_min = np.where(np.isfinite(left_min), left_min, peak)
+   right_min = np.where(np.isfinite(right_min), right_min, peak)
+   base = np.minimum(left_min, right_min)
+   amplitude = peak - base
+   level = base + 0.5 * amplitude
+   # 頂点から見て、左右それぞれで初めて半値を下回る標本
+   below = prof < level[:, None]
+   li = np.where(left & below, col, -1).max(1)
+   ri = np.where(right & below, col, ns).min(1)
+   # 手順 4 の判定：頂点が近くにあり、両側で半値まで下がり、山の高さがある断面
+   resolved = within_reach & (li >= 0) & (ri < ns) & (amplitude > 0)
+   # オフセット：半値を下回る所を標本の間で直線補間し、その真ん中をとる
+   offset = s[k].astype(np.float64)
+   r = np.nonzero(resolved)[0]
+   if r.size:
+       jl = li[r]
+       pl0 = prof[r, jl]
+       pl1 = prof[r, jl + 1]
+       xl = s[jl] + (level[r] - pl0) / np.where(pl1 != pl0, pl1 - pl0, 1.0) * _WIDTH_STEP_PX
+       jr = ri[r]
+       pr0 = prof[r, jr - 1]
+       pr1 = prof[r, jr]
+       xr = s[jr - 1] + (pr0 - level[r]) / np.where(pr0 != pr1, pr0 - pr1, 1.0) * _WIDTH_STEP_PX
+       offset[r] = 0.5 * (xl + xr)
+   ```
+
 4. この 1<!--n:count--> 本の繊維の位置を決められない断面には「信頼できない」と印を付け、その
-   オフセットは測らずに、周りの信頼できる点から補間する。次の断面がこれにあたる。
+   オフセットは測らずに、周りの信頼できる点から補間する。次の断面がこれにあたる（図 23<!--n:label--> の c は、4<!--n:label--> つ目の条件にあたる断面）。
    - 分岐点から $W$ 以内の断面
-   - 半値の幅が $1.5\,W$ を超える断面（繊維が 2<!--n:count--> 本並んでいる）
-   - 基準線の点が、見つけた山の半値の範囲の外にある断面（見つけた山が、この繊維
-     ではなく別の繊維のもの）
+   - 半値の幅 $x_i^{+} - x_i^{-}$ が $1.5\,W$ を超える断面（繊維が 2<!--n:count--> 本並んでいる）
+   - 基準線の点が、見つけた山の半値の範囲の外にある断面（$x_i^{-} \le 0 \le x_i^{+}$ でない。
+     見つけた山が、この繊維ではなく別の繊維のもの）
    - 頂点から $1.5\,W$ 以内に、半値まで下がる位置が左右のどちらか一方でも見つからない断面
    - 坂を上って見つけた頂点が、基準線の点から $0.75\,W$ の範囲（`_CREST_REACH_WIDTHS`）の
      中に無い断面（離れた頂点は別の物体のもの。境目は $0.75\,W$ から、断面を読む間隔
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px の半分だけ内側にとる）
-   - 山の高さ（頂点とふもとの差）が、この繊維の断面での中央値の
+   - 山の高さ（頂点とふもとの差）$t_i - b_i$ が 0<!--n:analytic (no hill)--> の断面と、この繊維の断面での中央値の
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> 倍に届かない断面（信号が弱すぎる）
 
    各点のオフセットは、Whittaker 平滑化（Whittaker、1922<!--n:citation-->、*Proc. Edinburgh Math. Soc.*
@@ -2997,33 +3238,73 @@ for i in range(np.sum(imgcopy)):
 
    重み $w_i$ は、信頼できる点で 1<!--n:definition-->、信頼できない点で 0<!--n:definition--> であり、すべての点を一度に
    計算する（`_whittaker_first_order`）。そのため、信頼できない点のオフセットは、
-   両側の信頼できる点からなめらかにつながる値になる（これが補間にあたる）。信頼
+   両側の信頼できる点からなめらかにつながる値になる（これが補間にあたる。図 23<!--n:label--> の d）。信頼
    できる点のオフセットも、少しならされる。$\lambda$ が大きいほど強くならし、
    $\lambda = (W/4 \div \text{点の間隔})^2$ とする（点の間隔は、トラックの隣り合う点どうしの距離の
    平均。$W/4$ を点の数に直した値の 2<!--n:definition--> 乗である）。
-5. 中心線の各点を、基準線の点から法線方向にそのオフセットだけ動かした位置に置く。
-   オフセットは $\pm 0.75\,W$ を超えないように切り詰める。ただし、画像のいちばん外側の画素の中心より外には出さない。スキャンの範囲の
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # 基準線の点が半値の範囲の内側にあり、半値の幅が広すぎない断面だけを残す
+   owns = (xl <= 0.0) & (xr >= 0.0)
+   narrow = (xr - xl) <= _MAX_SECTION_WIDTHS * width
+   resolved[r[~(owns & narrow)]] = False
+   # 山の高さが、決められた断面での中央値に比べて低すぎる断面も外す
+   typical = float(np.median(amplitude[resolved])) if resolved.any() else float(np.median(amplitude))
+   weight = (resolved & (amplitude >= _MIN_CREST_AMPLITUDE_FRAC * typical)).astype(np.float64)
+   ...
+   # 分岐点の近くの断面も外す
+   if branch_points is not None:
+       mask = np.asarray(branch_points)
+       radius = _JUNCTION_WIDTHS * width
+       x0 = max(int(np.floor(x.min() - radius)), 0)
+       x1 = min(int(np.ceil(x.max() + radius)) + 1, mask.shape[1])
+       y0 = max(int(np.floor((y.min() - radius) / a)), 0)
+       y1 = min(int(np.ceil((y.max() + radius) / a)) + 1, mask.shape[0])
+       by, bx = np.nonzero(mask[y0:y1, x0:x1])
+       if bx.size:
+           d2 = ((x[:, None] - (bx + x0)[None, :]) ** 2
+                 + (y[:, None] - (by + y0)[None, :] * a) ** 2).min(1)
+           weight[d2 < radius * radius] = 0.0
+   # オフセットをならしてつなぎ、手順 5 のために切り詰める
+   lam = (offset_widths * width / mean_step) ** 2
+   lateral = np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach)
+   reliable = weight > 0.0
+   ```
+
+   上の抜粋の `...` で省いたのは、ほかの方式の中心線を選んだときだけ働くコードである
+   （下の「別の中心線を選ぶ」）。
+
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_whittaker_first_order
+   n = target.size
+   if n == 1:
+       return target.astype(np.float64).copy()
+   # 上の式を最小にする z は、三重対角の連立一次方程式の解になる
+   main = weight + 1e-6 + lam * np.concatenate([[1.0], np.full(n - 2, 2.0), [1.0]])
+   off = np.full(n - 1, -lam)
+   return _solve_tridiagonal(off, main, off, weight * target)
+   ```
+
+5. 中心線の各点を、基準線の点から法線方向にそのオフセットだけ動かした位置
+   $\mathbf{f}_i + z_i\,\mathbf{n}_i$ に置く（図 23<!--n:label--> の a の紫）。オフセットは $\pm 0.75\,W$ を超えないように切り詰める
+   （上の抜粋の `np.clip`）。ただし、画像のいちばん外側の画素の中心より外には出さない。スキャンの範囲の
    外へ続く繊維では、手順 2〜4<!--n:label--> が最後の点を画像の縁の外（高さを測っていない
    位置）へ運んでしまうことがあるからである。
 
-![断面の上に中心線を置く様子](images/centerline_placement.ja.png)
+   ```python
+   # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # 基準線の点から法線方向に、ならしたオフセットだけ動かす
+   line_x = fx + nx * lateral
+   line_y = fy + ny * lateral
+   ...
+   # 画像のいちばん外側の画素の中心より外へは出さない
+   line_x = np.clip(line_x, 0.0, img.shape[1] - 1.0)
+   line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
+   ```
 
-図 23<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
-スケルトントラックは、2<!--n:count--> 本が近づく所で繊維の頂点の線を高い繊維の側へ引き寄せた
-ものである。マスクがその側に広がると、スケルトンはそのように動く。a: スケルトン
-トラック（青の画素）、基準線（破線）、`centerline.place_centerline` が返す中心線
-（紫）。黄色の線は b と c に描く断面である。b: 基準線の法線に沿った断面。基準線の点
-から最初の頂点（橙）へ登り、断面の先にある高い繊維の頂点へは登らない。ふもとは頂点
-から $1.5\,W$ 以内（灰色の帯）の最低値のうち低いほうで、点は 2<!--n:count--> つの半値の交点の
-中点（紫のひし形）に置く。c: 2<!--n:count--> 本がさらに近づいた所では、高い繊維の側で、頂点から
-$1.5\,W$ 以内に断面が半値まで下がらないので、この断面は使わない（手順 4<!--n:label-->）。d: 使った
-各断面で測ったオフセット（点）と、Whittaker 平滑化の後のオフセット（紫）。中心線は
-後者で置く。灰色の範囲は使わない断面で、オフセットは補間される。（作図:
-`scripts/make_doc_figures.py`。断面を繰り返し、それが `centerline.place_centerline` の
-返す中心線を与えることを確かめる。）
-
-計算の各手順は、コードと一緒に [GUI04 のファイバー計測](gui04_measurements.ja.md)
-§2 で説明している。キンク検出も同じ関数を呼ぶ。
+上の手順 1〜5<!--n:label--> は、次の関数がまとめて呼ぶ。キンク検出も GUI04 も、
+同じ関数で中心線を作る。
 
 ```python
 # source: afm_nanofiber_analyzer/centerline.py::place_centerline
@@ -3332,7 +3613,8 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
   ゆるやかな曲がりであるかのように差し引かれる。こうした隣の角が近くにある角は、しきい値を
   下回ることがある（図 27<!--n:label-->）。
 
-同梱スキャンで 2<!--n:count--> 人とも明瞭なキンクとした角では、前後の区間の両方が同じ側へ曲がるものより、
+本ソフトウェアの著者 2<!--n:count--> 人が、検出器の出力を見ずに互いに独立に付けたキンクの印
+（[個別データでの評価](validation.ja.md) §4.19）で、2<!--n:count--> 人とも明瞭なキンクとした角では、前後の区間の両方が同じ側へ曲がるものより、
 片方が逆側へ曲がるもののほうが多く、規則はどちらの場合も大半を見つける
 （[個別データでの評価](validation.ja.md) §4.20）。
 
@@ -3777,8 +4059,9 @@ angles = tuple(float(np.degrees(a)) for a in f.kink_angles)
 広がりも含まれる（§4.2）ため、同じ繊維でも先端の鈍い探針で撮れば $W$ が大きくなり、
 規則のどの長さも繊維のより長い区間にわたる。そのため、別の探針で撮った走査どうしの
 キンクの結果は、サンプリング間隔（nm/px）が同じでも同じ物差しで判定されてはいない。ただし、それぞれの長さを $W$ の何倍に
-するかは理論から一つに決まるものではない。同梱スキャンで作った目視基準で
-確かめた、経験的な値である（[個別データでの評価](validation.ja.md) §4.4）。
+するかは理論から一つに決まるものではない。**目視基準**（同梱のスキャンの高さ画像に、
+AI コーディングエージェントがはっきりしたキンクの印を付けた参照データ）で確かめた、
+経験的な値である（[個別データでの評価](validation.ja.md) §4.4）。
 
 $W$ ではなく画素の数で決まっているのは、次のものである。
 
@@ -3805,8 +4088,7 @@ $W$ ではなく画素の数で決まっているのは、次のものである�
 超過回転がしきい値に届いた折れでも、中心線の端から $1.5\,W$ 以内に中心があるものは、
 **判定しない**（キンクとして数えない）。理由は 2<!--n:count--> つある。
 
-- 端に近い折れでは、端の側の腕が短くなる。目視基準（同梱のスキャンの高さ画像に、
-  AI コーディングエージェントがはっきりしたキンクの印を付けた参照データ。[個別データでの評価](validation.ja.md) §4.4）で、
+- 端に近い折れでは、端の側の腕が短くなる。目視基準（§4.3。[個別データでの評価](validation.ja.md) §4.4）で、
   折れをはっきりしたキンクと呼ぶのに要した長さに、腕が届かない。
 - トラックの端には、繊維の本当の端のほかに、§4.1 の `imp_tools.remove_bp` が交差の
   ところで切った切り口もある。切り口では、中心線が分岐のところの裾につられて
