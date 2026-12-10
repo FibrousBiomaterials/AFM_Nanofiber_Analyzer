@@ -14,20 +14,10 @@ Four figures (``kink_point_angles``, ``kink_real_fiber``,
 settings into the kink reference's cache; they check the statements the text
 makes about it and fail to build when they no longer hold.
 
-The PNG files are written to ``docs/images/`` and are shared by
-``docs/algorithms.md`` and ``docs/algorithms.ja.md``; their labels are fixed
-English, as for every plot in this project. The exceptions are the figures
-explaining the kink rules, the background methods, the skeleton cleanup
-passes, the stages in one view, the gradient marks, binarization and the
-centerline, which carry several sentences of reading instructions and are
-drawn once in each language (``kink_point_angles``, ``kink_heading``,
-``kink_real_fiber``, ``polyline_steps``, ``polyline_angles``,
-``trendfill_fill``, ``spline1d_fill``, ``tophat_profile``,
-``tophat_top_view``, ``tophat_tilt``, the ``skeleton_*`` figures,
-``pipeline_overview``, ``bg_gradient_marks``, ``binarize_thresholds``,
-``binarize_linearity``, ``binarize_closing``, ``centerline_placement`` and
-``track_preparation``, with ``.ja.png`` for
-Japanese); the Japanese ones need a Japanese font.
+The PNG files are written to ``docs/images/``. Every figure is drawn once in
+each language, ``<name>.png`` for ``docs/algorithms.md`` and ``<name>.ja.png``
+for ``docs/algorithms.ja.md``, because the figures carry reading instructions
+and legends that the text refers to; the Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
 
@@ -36,16 +26,9 @@ Japanese); the Japanese ones need a Japanese font.
 既定の設定で解析した同梱スキャンを描く。解析結果はキンク基準のキャッシュに置く。
 これらの図は、本文がそれについて述べることを確かめ、成り立たなくなれば作れない。
 
-PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が共有する。図中の
-文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則、
-背景補正の方式、細線化の掃除の処理、全段階の一覧、勾配の印、二値化、中心線を
-説明する図で、読み方の文をいくつも含むため言語ごとに描く（``kink_point_angles``・
-``kink_heading``・``kink_real_fiber``・``polyline_steps``・``polyline_angles``・
-``trendfill_fill``・``spline1d_fill``・``tophat_profile``・``tophat_top_view``・
-``tophat_tilt``・``skeleton_*`` の図・``pipeline_overview``・``bg_gradient_marks``・
-``binarize_thresholds``・``binarize_linearity``・``binarize_closing``・``centerline_placement``・
-``track_preparation``。日本語版は
-``.ja.png``）。日本語版には日本語フォントが要る。
+PNG は ``docs/images/`` に書き出す。図には本文が参照する読み方の文や凡例が
+入るので、どの図も言語ごとに描く（``docs/algorithms.md`` 用に ``<name>.png``、
+``docs/algorithms.ja.md`` 用に ``<name>.ja.png``）。日本語版には日本語フォントが要る。
 """
 
 # ===== Standard library =====
@@ -146,16 +129,33 @@ def _plain_and_padded(mask):
     return plain, padded
 
 
-def _draw(height, mask, skeletons, titles, rows, cols, path, note):
+# The labels the thinning figures share, in each language.
+# 細線化の図に共通するラベル（言語ごと）。
+_THIN_TEXT = {
+    "en": dict(height="height and mask edge", empty="no skeleton left"),
+    "ja": dict(height="高さとマスクの縁", empty="スケルトンが残らない"),
+}
+
+
+def _draw(height, mask, skeletons, titles, rows, cols, path, note, lang="en"):
     """
     Draw the height image with each skeleton overlaid, one panel per skeleton.
     スケルトンごとに 1 枚ずつ、高さ画像に重ねて描く。
+    """
+    with plt.rc_context(_font_context(lang)):
+        _draw_panels(height, mask, skeletons, titles, rows, cols, path, note, _THIN_TEXT[lang])
+
+
+def _draw_panels(height, mask, skeletons, titles, rows, cols, path, note, text):
+    """
+    Draw the panels of `_draw` under the font settings it chose.
+    `_draw` が選んだフォント設定のもとで、そのパネルを描く。
     """
     crop = (slice(*rows), slice(*cols))
     n = len(skeletons) + 1
     aspect = (rows[1] - rows[0]) / (cols[1] - cols[0])
     fig, axes = plt.subplots(1, n, figsize=(3.2 * n, 3.2 * aspect + 0.5))
-    panels = [(None, "height and mask edge")] + list(zip(skeletons, titles))
+    panels = [(None, text["height"])] + list(zip(skeletons, titles))
     for ax, (skel, title) in zip(axes, panels):
         ax.imshow(height[crop], cmap="gray", interpolation="nearest", vmin=0, vmax=RIDGE_HEIGHT_NM)
         ax.contour(mask[crop].astype(float), levels=[0.5], colors="#4fd06a", linewidths=0.8)
@@ -164,7 +164,7 @@ def _draw(height, mask, skeletons, titles, rows, cols, path, note):
             overlay[skel[crop] > 0] = (0.95, 0.2, 0.2, 1.0)
             ax.imshow(overlay, interpolation="nearest")
             if skel.sum() == 0:
-                ax.text(0.5, 0.2, "no skeleton left", color="#e05050", ha="center",
+                ax.text(0.5, 0.2, text["empty"], color="#e05050", ha="center",
                         va="center", transform=ax.transAxes, fontsize=9)
         # Mark only the sides of the panel that are image edges; a cropped
         # side is not one, and the fiber continues past it.
@@ -190,7 +190,24 @@ def _draw(height, mask, skeletons, titles, rows, cols, path, note):
     plt.close(fig)
 
 
-def _draw_padding(height, mask, rows, cols, path, note):
+_PADDING_TITLES = {
+    "en": ("1: original image", "2: padded image, thinned",
+           "3: padding cropped off (padded)", "4: after restoring (returned)"),
+    "ja": ("1：元の画像", "2：拡張した画像を細線化",
+           "3：拡張部分を切り落とした結果（padded）", "4：元に戻した後（返す結果）"),
+}
+
+
+def _draw_padding(height, mask, rows, cols, path, note, lang="en"):
+    """
+    Draw `_draw_padding_panels` under the font settings of the language.
+    言語のフォント設定のもとで `_draw_padding_panels` を描く。
+    """
+    with plt.rc_context(_font_context(lang)):
+        _draw_padding_panels(height, mask, rows, cols, path, note, lang)
+
+
+def _draw_padding_panels(height, mask, rows, cols, path, note, lang):
     """
     Draw how padding loses a fiber along the edge and how the last step restores it.
     拡張すると端に沿った繊維の線が消え、手順 4 でそれを戻す様子を描く。
@@ -213,14 +230,15 @@ def _draw_padding(height, mask, rows, cols, path, note):
     r0, r1 = rows
     c0, c1 = cols
     no_skel = np.zeros_like(final)
+    titles = _PADDING_TITLES[lang]
     panels = [
-        ("1: original image", height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
+        (titles[0], height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
          no_skel[r0:r1, c0:c1], 0),
-        ("2: padded image, thinned", wide_height[r0:pad + r1, pad + c0:pad + c1],
+        (titles[1], wide_height[r0:pad + r1, pad + c0:pad + c1],
          wide_mask[r0:pad + r1, pad + c0:pad + c1], wide_skel[r0:pad + r1, pad + c0:pad + c1], pad),
-        ("3: padding cropped off (padded)", height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
+        (titles[2], height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
          padded[r0:r1, c0:c1], 0),
-        ("4: after restoring (returned)", height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
+        (titles[3], height[r0:r1, c0:c1], mask[r0:r1, c0:c1],
          final[r0:r1, c0:c1], 0),
     ]
     width = c1 - c0
@@ -271,7 +289,17 @@ def _hook_scene():
     return height, mask, thin_ignoring_image_border(mask.astype(np.uint8))
 
 
-def _draw_hook(path):
+_HOOK_TEXT = {
+    "en": dict(titles=["thinned", "after prune_terminal_hooks"],
+               note="blue line: image edge   green: mask edge (cut low, so the skirt is "
+                    "inside)   red: skeleton"),
+    "ja": dict(titles=["細線化した結果", "prune_terminal_hooks の後"],
+               note="青線：画像の端　緑：マスクの縁（裾まで含むよう低く切った）　"
+                    "赤：スケルトン"),
+}
+
+
+def _draw_hook(path, lang="en"):
     """
     Draw how a low skirt at a fiber tip makes a hook and how it is trimmed.
     繊維の先端の低い裾がフックを作り、それが切り取られる様子を描く。
@@ -290,10 +318,9 @@ def _draw_hook(path):
     trimmed = prune_terminal_hooks(skeleton.copy(), height)
     if trimmed.sum() >= skeleton.sum():
         raise RuntimeError("the synthetic hook is no longer trimmed by prune_terminal_hooks")
-    _draw(height, mask, [skeleton, trimmed], ["thinned", "after prune_terminal_hooks"],
-          (0, 40), (0, 60), path,
-          "blue line: image edge   green: mask edge (cut low, so the skirt is inside)   "
-          "red: skeleton")
+    text = _HOOK_TEXT[lang]
+    _draw(height, mask, [skeleton, trimmed], text["titles"], (0, 40), (0, 60), path,
+          text["note"], lang)
 
 
 def _excess_curve(sm, heading, length, width):
@@ -1348,7 +1375,21 @@ def _draw_heading(path, width, lang, cases=None, text=None):
         plt.close(fig)
 
 
-def _draw_arms(path, width):
+_ARMS_TEXT = {
+    "en": dict(bends=("bend 1", "bend 2"),
+               title="corner drawn: 135 deg   stored angle of bend 1: %.0f deg   "
+                     "with the uncut right arm: %.0f deg",
+               note="grey: centerline   blue: left arm   orange: right arm, cut "
+                    "short before bend 2   dotted orange: the right arm without the cut"),
+    "ja": dict(bends=("折れ 1", "折れ 2"),
+               title="描いた角：135°　折れ 1 で保存する角度：%.0f°　"
+                     "右の腕を打ち切らなければ：%.0f°",
+               note="灰色：中心線　青：左の腕　橙：右の腕（折れ 2 の手前で打ち切る）　"
+                    "橙の点線：打ち切らない場合の右の腕"),
+}
+
+
+def _draw_arms(path, width, lang="en"):
     """
     Draw the arms of the first bend of a jog, cut short at the second bend.
     段差をつくる 2 つの折れのうち 1 つ目の腕を、2 つ目の折れの手前で打ち切って描く。
@@ -1386,27 +1427,26 @@ def _draw_arms(path, width):
         t = np.linspace(lo, hi, 50)
         return np.interp(t, s, x), np.interp(t, s, y)
 
-    fig, ax = plt.subplots(figsize=(7.5, 3.2))
-    ax.plot(x, y, color="#bbbbbb", lw=6, solid_capstyle="round")
-    ax.plot(*xy(*uncut), color="#e6550d", lw=2.0, ls=":")
-    ax.plot(*xy(*left), color="#3182bd", lw=3.0)
-    ax.plot(*xy(*right), color="#e6550d", lw=3.0)
-    for q, name in ((p1, "bend 1"), (p2, "bend 2")):
-        qx, qy = np.interp(q, s, x), np.interp(q, s, y)
-        ax.plot(qx, qy, "o", color="black", ms=5)
-        ax.text(qx + 1.5, qy - 1.5, name, ha="left", va="bottom", fontsize=8)
-    ax.set_aspect("equal")
-    ax.set_xlim(p1 - 2.5 * width, p1 + 3.0 * width)
-    ax.set_ylim(-0.6 * width, 1.3 * width)
-    ax.invert_yaxis()
-    ax.axis("off")
-    ax.set_title("corner drawn: 135 deg   stored angle of bend 1: %.0f deg   "
-                 "with the uncut right arm: %.0f deg" % (stored, angle(uncut)), fontsize=9)
-    fig.text(0.5, 0.02, "grey: centerline   blue: left arm   orange: right arm, cut "
-             "short before bend 2   dotted orange: the right arm without the cut",
-             ha="center", va="top", fontsize=8)
-    fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.05)
-    plt.close(fig)
+    text = _ARMS_TEXT[lang]
+    with plt.rc_context(_font_context(lang)):
+        fig, ax = plt.subplots(figsize=(7.5, 3.2))
+        ax.plot(x, y, color="#bbbbbb", lw=6, solid_capstyle="round")
+        ax.plot(*xy(*uncut), color="#e6550d", lw=2.0, ls=":")
+        ax.plot(*xy(*left), color="#3182bd", lw=3.0)
+        ax.plot(*xy(*right), color="#e6550d", lw=3.0)
+        for q, name in zip((p1, p2), text["bends"]):
+            qx, qy = np.interp(q, s, x), np.interp(q, s, y)
+            ax.plot(qx, qy, "o", color="black", ms=5)
+            ax.text(qx + 1.5, qy - 1.5, name, ha="left", va="bottom", fontsize=8)
+        ax.set_aspect("equal")
+        ax.set_xlim(p1 - 2.5 * width, p1 + 3.0 * width)
+        ax.set_ylim(-0.6 * width, 1.3 * width)
+        ax.invert_yaxis()
+        ax.axis("off")
+        ax.set_title(text["title"] % (stored, angle(uncut)), fontsize=9)
+        fig.text(0.5, 0.02, text["note"], ha="center", va="top", fontsize=8)
+        fig.savefig(path, dpi=150, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
 
 
 # Meiryo first: Yu Gothic sets the degree sign with a full-width gap after it.
@@ -1618,19 +1658,19 @@ def _draw_real_fiber(path, lang):
         # T は折れの区間の左、E は右に描き、何も差し引かないときもラベルが重ならないようにする。
         xb = p0 - c - f - 1.5
         ax.annotate("", xy=(xb, th_r), xytext=(xb, th_l),
-                    arrowprops=dict(arrowstyle="<->", color="#d94801", lw=2))
-        ax.plot([xb, p0 - c], [th_l, th_l], ":", color="#d94801", lw=1.2)
-        ax.plot([xb, p0 + c], [th_r, th_r], ":", color="#d94801", lw=1.2)
+                    arrowprops=dict(arrowstyle="<->", color=_T_COLOUR, lw=2))
+        ax.plot([xb, p0 - c], [th_l, th_l], ":", color=_T_COLOUR, lw=1.2)
+        ax.plot([xb, p0 + c], [th_r, th_r], ":", color=_T_COLOUR, lw=1.2)
         ax.text(xb - 1.5, (th_l + th_r) / 2, text["t_label"] % np.degrees(abs(core[i0])),
-                color="#d94801", fontsize=13, fontweight="bold", ha="right", va="center",
+                color=_T_COLOUR, fontsize=13, fontweight="bold", ha="right", va="center",
                 path_effects=outline)
         xe = p0 + c + f + 1.5
         ax.annotate("", xy=(xe, th_r), xytext=(xe, ext),
-                    arrowprops=dict(arrowstyle="<->", color="#6a3d9a", lw=2))
-        ax.plot([p0 + c, xe], [ext, ext], ":", color="#6a3d9a", lw=1.2)
-        ax.plot([p0 + c, xe], [th_r, th_r], ":", color="#6a3d9a", lw=1.2)
+                    arrowprops=dict(arrowstyle="<->", color=_E_COLOUR, lw=2))
+        ax.plot([p0 + c, xe], [ext, ext], ":", color=_E_COLOUR, lw=1.2)
+        ax.plot([p0 + c, xe], [th_r, th_r], ":", color=_E_COLOUR, lw=1.2)
         ax.text(xe + 1.5, (ext + th_r) / 2, text["e_label"] % np.degrees(excess[i0]),
-                color="#6a3d9a", fontsize=13, fontweight="bold", va="center",
+                color=_E_COLOUR, fontsize=13, fontweight="bold", va="center",
                 path_effects=outline)
         ax.set_xlim(0, length)
         ax.set_xlabel(text["xlabel"], fontsize=12)
@@ -1641,8 +1681,8 @@ def _draw_real_fiber(path, lang):
         ax = fig.add_subplot(grid[2, :])
         for k, (lo, hi) in enumerate(((0.0, margin), (length - margin, length))):
             ax.axvspan(lo, hi, color="0.88", lw=0, label=text["unjudged"] if k == 0 else None)
-        ax.plot(p, np.degrees(np.abs(core)), color="#d94801", lw=1.8, label=text["t_curve"])
-        ax.plot(p, np.degrees(excess), color="#6a3d9a", lw=2.4, label=text["e_curve"])
+        ax.plot(p, np.degrees(np.abs(core)), color=_T_COLOUR, lw=1.8, label=text["t_curve"])
+        ax.plot(p, np.degrees(excess), color=_E_COLOUR, lw=2.4, label=text["e_curve"])
         ax.axhline(threshold, color="0.3", ls=":", lw=1.8)
         ax.text(length - margin - 1, threshold + 1.5, text["threshold"] % threshold,
                 ha="right", va="bottom", fontsize=12, color="0.25")
@@ -1753,10 +1793,11 @@ def _draw_point_angles(path, lang):
                   extent=(x0 - 0.5, x1 - 0.5, y1 - 0.5, y0 - 0.5),
                   vmin=np.percentile(crop, 1), vmax=np.percentile(crop, 99.5))
         u = np.linspace(p0 - c, p0 + c, 60)
-        # Green is the window, orange its turning, blue the segments to the
-        # neighbours and their angle; no warm colour is drawn over another.
-        # 緑は折れの区間、橙はその回転、青は隣の点との線分とその角度。暖色の上に暖色を
-        # 重ねない。
+        # Green is the window, purple its turning T (the colour of T in every
+        # kink figure), blue the segments to the neighbours and their angle; no
+        # warm colour is drawn over another.
+        # 緑は折れの区間、紫はその回転 T（どのキンクの図でも T の色）、青は隣の点との
+        # 線分とその角度。暖色の上に暖色を重ねない。
         ax.plot(np.interp(u, arc, x), np.interp(u, arc, y), color="#6cbf4a", lw=16, alpha=0.8,
                 solid_capstyle="butt", label=text["window"])
         ax.plot(x, y, "-o", color="#ffd400", lw=1.2, ms=4, label=text["points"])
@@ -1774,7 +1815,7 @@ def _draw_point_angles(path, lang):
             ax.axvspan(lo, hi, color="0.88", lw=0)
         ax.axvspan(p0 - c, p0 + c, color="#b5dd8f", alpha=0.6, lw=0)
         ax.plot(neigh_s, neigh, "-o", color="#1f5fbf", lw=1.2, ms=3, label=text["neigh"])
-        ax.plot(p, np.degrees(np.abs(core)), color="#e6550d", lw=2.6, label=text["turn"])
+        ax.plot(p, np.degrees(np.abs(core)), color=_T_COLOUR, lw=2.6, label=text["turn"])
         ax.axhline(threshold, color="0.3", ls=":", lw=1.8)
         ax.text(length - margin - 1, threshold + 1.0, text["threshold"] % threshold, ha="right",
                 va="bottom", fontsize=12, color="0.25")
@@ -2305,7 +2346,7 @@ _FILL_COLOUR = "#d95f02"
 _FILL_TEXT = {
     "en": dict(
         c_title="trendfill: each step as an image (left) and along its dashed row (right)",
-        c_a="a  Original height; between the cyan\nlines: the fiber mask (holes)",
+        c_a="a  Original height; between the cyan\nlines: the background-correction mask (holes)",
         c_b="b  Trend: a smooth quadratic\nsurface fitted to the background",
         c_c="c  Original − trend, each hole filled\nwith the nearest background value",
         c_d="d  c smoothed along X (Savitzky–Golay\nfilter, %d px window)",
@@ -2341,7 +2382,7 @@ _FILL_TEXT = {
         row="scan line (row) number", level="background − trend (nm)"),
     "ja": dict(
         c_title="trendfill：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
-        c_a="a  元の高さ。\n水色の線の間が繊維のマスク（穴）",
+        c_a="a  元の高さ。\n水色の線の間が背景補正マスク（穴）",
         c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
         c_c="c  元の高さ − トレンド。穴は\nいちばん近い背景の値で埋める",
         c_d="d  c を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）",
@@ -5794,8 +5835,18 @@ def _draw_track_preparation(path, lang):
 
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
-    note = ("blue line: image edge   green: mask edge (half maximum)   "
-            "red: skeleton")
+    notes = {
+        "en": dict(
+            oblique="blue line: image edge   green: mask edge (half maximum)   red: skeleton",
+            oblique_titles=["plain (not padded)", "padded"],
+            along="solid blue: image edge   dashed blue: image edge inside the padded image   "
+                  "green: mask edge   red: skeleton"),
+        "ja": dict(
+            oblique="青線：画像の端　緑：マスクの縁（半値）　赤：スケルトン",
+            oblique_titles=["拡張せずに細線化（plain）", "拡張して細線化（padded）"],
+            along="青の実線：画像の端　青の破線：拡張した画像の中での元の画像の端　"
+                  "緑：マスクの縁　赤：スケルトン"),
+    }
 
     # A fiber crossing the whole image at an angle, leaving through the top and
     # the bottom edge: unpadded thinning bends both ends of the line toward a
@@ -5806,8 +5857,10 @@ def main() -> None:
     height = _ridge(shape, (-20, 4), (68, 40), sigma=3.4)
     mask = height > RIDGE_HEIGHT_NM / 2
     plain, padded = _plain_and_padded(mask)
-    _draw(height, mask, [plain, padded], ["plain (not padded)", "padded"],
-          (0, 48), (0, 48), os.path.join(OUT_DIR, "thin_border_oblique.png"), note)
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw(height, mask, [plain, padded], notes[lang]["oblique_titles"],
+              (0, 48), (0, 48), os.path.join(OUT_DIR, "thin_border_oblique%s.png" % suffix),
+              notes[lang]["oblique"], lang)
 
     # A narrow fiber lying along the top edge beside one crossing it: padding
     # pushes the first one's line out of the image, so step 4 returns only that
@@ -5818,12 +5871,11 @@ def main() -> None:
     height = np.maximum(_ridge(shape, (1, 4), (1, 22), sigma=1.3),
                         _ridge(shape, (-20, 26), (60, 50), sigma=3.4))
     mask = height > RIDGE_HEIGHT_NM / 2
-    _draw_padding(height, mask, (0, 14), (0, 48),
-                  os.path.join(OUT_DIR, "thin_border_along_edge.png"),
-                  "solid blue: image edge   dashed blue: image edge inside the padded image   "
-                  "green: mask edge   red: skeleton")
-
-    _draw_hook(os.path.join(OUT_DIR, "terminal_hook.png"))
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_padding(height, mask, (0, 14), (0, 48),
+                      os.path.join(OUT_DIR, "thin_border_along_edge%s.png" % suffix),
+                      notes[lang]["along"], lang)
+        _draw_hook(os.path.join(OUT_DIR, "terminal_hook%s.png" % suffix), lang)
 
     # The skeleton cleanup passes of §3.3-§3.8, each on a synthetic image run
     # through the real code.
@@ -5854,7 +5906,8 @@ def main() -> None:
                       cases=_rates_cases(8.0), text=_RATES_TEXT[lang])
         _draw_heading(os.path.join(OUT_DIR, "kink_neighbour_corners%s.png" % suffix), 8.0, lang,
                       cases=_neighbour_cases(8.0), text=_NEIGHBOUR_TEXT[lang])
-    _draw_arms(os.path.join(OUT_DIR, "kink_arms.png"), 8.0)
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_arms(os.path.join(OUT_DIR, "kink_arms%s.png" % suffix), 8.0, lang)
 
     # The rule on one fiber of a bundled scan, analyzed with the defaults.
     # 既定の設定で解析した同梱スキャンの繊維 1 本に規則を当てはめる。

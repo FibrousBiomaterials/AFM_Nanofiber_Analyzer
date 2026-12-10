@@ -51,7 +51,8 @@ and never let the two files diverge.
   retired `bg_method` aliases, removed-method messages, the handling of older
   bundle formats and CSV column sets — is described as current behaviour.
   Results on particular data (the bundled scans, the synthetic suite) belong
-  in `docs/validation*.md`, not in comments or the explanatory documents.
+  in `docs/validation*.md`, not in comments or the explanatory documents,
+  except for the brief mentions §8.15 allows in the algorithm documents.
 - `README.md` and `README.ja.md` are a synchronized pair. When editing either
   one, apply the same corresponding edit to the other. Translating the edited
   passage into the other file's language is part of this synchronization and
@@ -878,9 +879,9 @@ by the pipeline never has them.
   computation are in `afm_nanofiber_analyzer/bundle_edit.py`; the plugin file
   draws and handles events. It shows the stored arrays as layers, with the raw
   data (the `original` key, or the recorded input file in the bundle's folder
-  unless its SHA-256 digest differs from the recorded one) and the ridge mask,
+  unless its SHA-256 digest differs from the recorded one) and the background-correction mask,
   which it obtains by repeating the background stage with the recorded
-  settings. It edits the ridge mask, `binarized`, `skeletonized` and the
+  settings. It edits the background-correction mask, `binarized`, `skeletonized` and the
   kinks, runs single stages again on the edited results, and saves under
   another name: `save_edited_bundle` refuses to overwrite a bundle that has no
   `MANUAL_EDIT_KEY` record. Only a bundle of the current format is edited; an
@@ -943,7 +944,7 @@ changing what it does. Keep a note in this table to one or two sentences.
 | `bg_calibrator.py` | `BGCalibrator`, `BG_METHOD_NAMES`, `BG_METHOD_ALIASES`, `BG_METHOD_REMOVED`, `canonical_bg_method` | See §8.1 for `bg_method` options. `BG_METHOD_NAMES` is the canonical method list; `canonical_bg_method` translates a retired spelling from `BG_METHOD_ALIASES` so a `_param.json` written by an older version still loads. `BG_METHOD_REMOVED` maps a deleted method to the message shown when a stored parameter file still selects it; removed methods are reported, never aliased to a survivor. `BGCalibrator.calibrate_with_mask` repeats the calibration with a given fiber mask in place of the detected one; only `bundle_edit.py` calls it, for GUI06, and it is covered by §8.13 like the rest of the module. |
 | `bg_calibrator_shimadzu.py` | `BG_Calibrator_shimadzu` | Compatibility shim; alias of `BGCalibrator`. Do not add new code here. |
 | `blosc2_io.py` | `save_blosc2`, `load_blosc2`, `save_bundle`, `load_bundle` | |
-| `bundle_edit.py` | `EditSession`, `RawHeight`, `BackgroundRebuild`, `load_edit_session`, `find_raw_height`, `load_input_height`, `align_raw`, `rebuild_background`, `trace_fibers`, `fiber_line`, `fiber_pixels`, `arm_angle`, `KinkEditor`, `BundleEditor`, `edited_path_for`, `save_edited_bundle`, `EDITED_SUFFIX`, `RESULTS`, `DOWNSTREAM`, `STAGE_RESULT`, `PAINTABLE`, `MASK_BG_METHODS`, `ARM_GAP_WIDTHS`, `DEFAULT_ARM_WIDTHS`, `CHANGE_PAINT`, `CHANGE_ERASE`, `CHANGE_KINK_ADD`, `CHANGE_KINK_REMOVE`, `CHANGE_KINK_MOVE`, `CHANGE_KINK_ARM`, `CHANGE_SETTINGS`, `CHANGE_STAGE` | GUI-independent state of GUI06 (§8.3): the raw data and ridge mask of a bundle, hand edits of masks and kinks with undo, single stages run again on the edited results, and the edited bundle with its `MANUAL_EDIT_KEY` record. **Kinks stay on skeleton pixels of a traced fiber**, and the names a record holds (`RESULTS`, the stage keys) are frozen like `ProcParams` field names (§8.1). |
+| `bundle_edit.py` | `EditSession`, `RawHeight`, `BackgroundRebuild`, `load_edit_session`, `find_raw_height`, `load_input_height`, `align_raw`, `rebuild_background`, `trace_fibers`, `fiber_line`, `fiber_pixels`, `arm_angle`, `KinkEditor`, `BundleEditor`, `edited_path_for`, `save_edited_bundle`, `EDITED_SUFFIX`, `RESULTS`, `DOWNSTREAM`, `STAGE_RESULT`, `PAINTABLE`, `MASK_BG_METHODS`, `ARM_GAP_WIDTHS`, `DEFAULT_ARM_WIDTHS`, `CHANGE_PAINT`, `CHANGE_ERASE`, `CHANGE_KINK_ADD`, `CHANGE_KINK_REMOVE`, `CHANGE_KINK_MOVE`, `CHANGE_KINK_ARM`, `CHANGE_SETTINGS`, `CHANGE_STAGE` | GUI-independent state of GUI06 (§8.3): the raw data and background-correction mask of a bundle, hand edits of masks and kinks with undo, single stages run again on the edited results, and the edited bundle with its `MANUAL_EDIT_KEY` record. **Kinks stay on skeleton pixels of a traced fiber**, and the names a record holds (`RESULTS`, the stage keys) are frozen like `ProcParams` field names (§8.1). |
 | `bundle_schema.py` | `validate_bundle`, `BUNDLE_FORMAT_VERSION`, `SUPPORTED_BUNDLE_VERSIONS`, `REQUIRED_BUNDLE_KEYS`, `OPTIONAL_BUNDLE_KEYS`, `TRACKING_BUNDLE_KEYS`, `SPATIAL_CALIBRATION_KEY`, `SOURCE_REGION_KEY`, `PARAMS_KEY`, `SCAN_SIZE_SOURCES`, `make_spatial_calibration`, `scan_size_um_from_meta`, `pixel_size_nm`, `pixel_aspect`, `pixel_aspect_from_meta`, `kink_params_from_meta`, `HALF_MAX_CENTERLINE_VERSIONS`, `CENTERLINE_KEY_VERSIONS`, `PHYSICAL_GEOMETRY_VERSIONS`, `NEAREST_PEAK_WIDTH_VERSIONS`, `width_peak_from_meta`, `ADAPTIVE_WIDTH_RANGE_VERSIONS`, `width_range_adaptive_from_meta`, `SYMMETRIC_SECTION_VERSIONS`, `symmetric_section_from_meta`, `CENTERLINE_KEY`, `centerline_from_meta`, `APPARENT_WIDTH_KEY`, `MANUAL_EDIT_KEY`, `KINK_ARMS_KEY`, `FIBER_MASK_KEY` | Executable `.b2z` contract (§8.2): keys, shapes, units, format version, validation, and the `*_from_meta` readers that say how each older format was analyzed; readers take every analysis setting from the bundle, never from `_param.json`. Depends only on NumPy. |
 | `connect_selection.py` | `CONNECT_SUFFIX`, `CONNECT_FORMAT`, `CONNECT_VERSION`, `CONNECT_PARAM_FIELDS`, `ChainMember`, `ConnectionPlan`, `connect_path_for`, `skeleton_digest`, `params_to_dict`, `params_from_dict`, `plan_from_chains`, `resolve_plan_chains`, `plan_with_chain`, `plan_without_anchors`, `plan_without_junctions`, `plan_state_key`, `load_connect_plan`, `save_connect_plan` | Fiber-connection **result** in `<stem>_connect.json`, written with the exclusion sidecar by GUI04's 「除外・連結を保存」 and applied by `measure.curate_fibers`: the join structure the user accepted (one chain of `(anchor pixel, flip)` per fibril), never re-derived by searching. `CONNECT_PARAM_FIELDS` names are frozen (§8.1). |
 | `fiber.py` | `Fiber`, `skeleton_track` | Immutable per-fiber dataclass. `xtrack` / `ytrack` are the line the fiber is measured along; **everything that identifies a fiber (anchors, track pixels, branch-point and frame tests) reads `skeleton_track`, never the drawn line**. |
@@ -1346,12 +1347,15 @@ reason is what happened without it: the documents quoted evaluation results
 from a prototype that the shipped code never reproduced, and nothing compared
 them.
 
-The algorithm documents explain what the code computes and hold no result on
-particular data (the bundled scans, the synthetic suite): such results go in the
-evaluation documents `docs/validation.md` and `docs/validation.ja.md`, which
-state the data they were measured on. When a default was chosen from such a
+The algorithm documents explain what the code computes. Results on particular
+data (the bundled scans, the synthetic suite) are kept in the evaluation
+documents `docs/validation.md` and `docs/validation.ja.md`, which state the
+data they were measured on. The algorithm documents state such a result only
+where it is needed to explain why a step is there or what it misses: briefly,
+with the evaluation section or the figure it comes from, and with its numbers
+marked like any other (table below). When a default was chosen from such a
 result, the algorithm documents say that it is empirical and link the
-evaluation section; they do not restate the result.
+evaluation section rather than restate the comparison.
 
 | Marker | Meaning | Checked against |
 |---|---|---|

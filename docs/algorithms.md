@@ -13,9 +13,12 @@ from the preprocessing results (§5).
 The API reference (built by Sphinx from `docs/api.rst`) documents each function's contract. This page documents the
 reasoning that connects them.
 
-This page reports no result on particular data. What the stages did on the
-bundled scans and on synthetic data, and which results several defaults were
-chosen by, are collected in [Evaluation on particular data](validation.md).
+What the stages did on the bundled scans and on synthetic data, and which
+results several defaults were chosen by, are collected in
+[Evaluation on particular data](validation.md). This page states such a result
+only where it is needed to explain why a step is there or what it misses,
+briefly, and says where it comes from (the evaluation section, or the figure
+that shows it).
 
 ## How to read the code references
 
@@ -132,7 +135,9 @@ The names on the right of the diagram are the attributes of `ProcessedImage`
 that each stage writes: `original_image` is the loaded height image,
 `calibrated_image` the background-corrected height image, `binarized_image` the
 mask and `skeleton_image` the skeleton. The "input" and "output" lines of the
-sections below use these names. `ep` is the map of endpoints (where a line ends)
+sections below use these names. `detection_image`, not in the diagram, is
+written by background correction together with `calibrated_image`, and is the
+image whose heights binarization and skeletonization read (§1.2). `ep` is the map of endpoints (where a line ends)
 and `bp` the map of branch points (where a line forks); see §3.8.
 
 ![What each stage writes, on part of a bundled scan](images/pipeline_overview.png)
@@ -164,7 +169,7 @@ rather than failing somewhere inside OpenCV.
 
 **Code:** `afm_nanofiber_analyzer/bg_calibrator.py` — `BGCalibrator.__call__`, dispatching to
 `_call_trendfill`, `_call_tophat`, or `_call_spline1d`.
-**Reads:** `original_image`. **Writes:** `calibrated_image`.
+**Reads:** `original_image`. **Writes:** `calibrated_image`, `detection_image`.
 
 The background can be estimated in three ways (`trendfill`, `tophat`, `spline1d`),
 chosen with the parameter `bg_method` (default `trendfill`).
@@ -313,9 +318,9 @@ that records the retired spelling `inpaint` keeps running, because
 `bg_calibrator.BG_METHOD_ALIASES` translates it to the current name.
 
 This method first finds and marks the fiber pixels and leaves them out of the
-background candidates. This marked image is also called a "fiber mask", but it is
-not the mask built by binarization in §2: it is used only to estimate the
-background.
+background candidates. This marked image is called the **background-correction mask**
+(`fiber_mask` in the code). It is not the mask built by binarization in §2: it
+is used only to estimate the background.
 
 `_call_trendfill` makes these calls; the comments name the step that explains
 each line:
@@ -635,7 +640,7 @@ of e and f, the mask Step 2<!--n:label--> receives. (Drawn by
 `scripts/make_doc_figures.py` with the real `BGCalibrator`, which checks these
 statements.)
 
-#### Step 2 — Clean and dilate the mask
+#### Step 2 — Clean and dilate the background-correction mask
 
 In `_bg_generate`, two corrections are applied before the mask is used:
 
@@ -735,12 +740,12 @@ from the original image.
 ![How trendfill fills the fiber holes](images/trendfill_fill.png)
 
 Figure 3<!--n:label-->: Step 3<!--n:label--> on a synthetic height image that is tilted and bowed, with two
-straight fibers along Y. The fiber mask is given rather than detected, so the
+straight fibers along Y. The background-correction mask is given rather than detected, so the
 figure does not depend on what the detection picks up in the synthetic noise;
 the fill, the smoothing and the subtraction are those of the code below. Each
 row is one step: on the left its image, on the right that image read along the
 green dashed row, drawn in the same green; grey is an earlier image, drawn for
-comparison. The fiber mask (the holes) lies between the cyan lines, its left
+comparison. The background-correction mask (the holes) lies between the cyan lines, its left
 and right edges (its other edges are outside the image), and the holes are
 shaded in the same cyan in the graphs. (a) The original height. (b) The trend,
 the quadratic surface fitted to the background pixels only. (c) The original
@@ -849,7 +854,7 @@ the aggregate and not the fibers. (c) The original minus the opening keeps the
 fibers and removes the aggregate. (Drawn by `scripts/make_doc_figures.py`, as
 Figure 4<!--n:label-->.)
 
-This method builds no fiber mask, so the trend surface is fitted over every
+This method builds no background-correction mask, so the trend surface is fitted over every
 pixel, fibers included. The opening is taken of the detrended image and smoothed
 along X before the trend is restored:
 
@@ -918,14 +923,14 @@ depth. Subtracting the image median brings it back to 0<!--n:definition--> nm, w
 as under the interpolating methods, which pass through the middle of the noise.
 The median is robust while fibers cover less than about half the image.
 
-This method computes no fiber mask, so it computes none of the ridge-detection
+This method computes no background-correction mask, so it computes none of the ridge-detection
 intermediates. If the same object ran another method before, those attributes
 still hold its values; they are set to `None` so a stale read fails loudly
 instead of returning the wrong image.
 
 ### 1.5 `spline1d` — for line-noise-dominated scans
 
-`_call_spline1d` reuses `trendfill`'s fiber mask, then fills each line
+`_call_spline1d` reuses `trendfill`'s background-correction mask, then fills each line
 independently with a 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->),
 along the axis named by `spline1d_axis` (the cases filled with straight lines
 instead are given below). Where the spline is used, it is not a curve forced
@@ -976,7 +981,7 @@ background pixel in 2<!--n:definition-->-D.
 
 Figure 7<!--n:label-->: `trendfill` and `spline1d` filling the same holes, on a synthetic height
 image in which every scan line has a height offset of its own and an aggregate
-runs off the left end of every line. Both methods are given the same fiber mask,
+runs off the left end of every line. Both methods are given the same background-correction mask,
 so they share the trend and differ only in the fill. (a) The height image, with
 the tilt removed for display. (b), (c) The original minus the background of each
 method. (d) The green dashed row with the trend removed, and how each method
@@ -991,7 +996,7 @@ line by line; `trendfill` departs from it. (Drawn by
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
-# The same fiber mask as trendfill (§1.3, Step 1 and Step 2)
+# The same background-correction mask as trendfill (§1.3, Step 1 and Step 2)
 self._detect_fiber_mask(original)
 # The background built here is discarded; only which pixels are background is used
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
@@ -1051,8 +1056,8 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 
 | `bg_method` | Use when | What it computes |
 |---|---|---|
-| `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The fiber mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
-| `tophat` | When the fiber mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). | No fiber mask: only the trend fit, the opening, and the smoothing. |
+| `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The background-correction mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
+| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
 | `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per line. |
 
 A stored parameter file that selects a method no longer available
@@ -1065,7 +1070,7 @@ method would change the numbers a stored `_param.json` reproduces.
 ## 2. Binarization
 
 **Code:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`.
-**Reads:** `calibrated_image`. **Writes:** `binarized_image`.
+**Reads:** `detection_image` (or `calibrated_image` when there is none; §1.2). **Writes:** `binarized_image`.
 
 This stage decides, for every pixel of the background-corrected height image,
 whether it is fiber or not. Its result is a black-and-white image marking the
@@ -1922,7 +1927,7 @@ fiber.
 ## 3. Skeletonization
 
 **Code:** `afm_nanofiber_analyzer/skeletonizer.py` (with `afm_nanofiber_analyzer/imp_tools.py` for the morphology).
-**Reads:** `binarized_image`, `calibrated_image`.
+**Reads:** `binarized_image`, `detection_image` (or `calibrated_image` when there is none; §1.2).
 **Writes:** `skeleton_image` (the skeleton), `ep` (the map of endpoints), `bp` (the
 map of branch points; §3.8 says how endpoints and branch points are told), and the skeleton split into connected components
 (`label_image`, each pixel's component number; `nLabels`, the number of
@@ -3487,7 +3492,7 @@ the spread turning.
 At a corner of a real fiber of a bundled scan, the centerline is smooth, and
 on straight parts the angle between the segments to the neighbours is small. At
 the corner this angle stays below the threshold as well, because the turning is
-shared among several points before and after it (Figure 24<!--n:label-->, red in b).
+shared among several points before and after it (Figure 24<!--n:label-->, blue in b).
 
 ![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
 
