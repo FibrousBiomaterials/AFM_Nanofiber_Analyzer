@@ -258,7 +258,7 @@ background estimate is not disturbed by the tilt. Each method estimates the
 background differently: `trendfill` fills the fiber pixels with the values of
 the surrounding background (the fill, §1.3), `tophat` traces the image from
 below with a disk larger than the fibers (the opening, §1.4), and `spline1d`
-fills the fiber pixels of each row or column from that line's background points
+fills the fiber pixels of each row or column from that row's (column's) background points
 (§1.5).
 Why the tilt gets in the way is explained in each of those sections. The
 fitting is done by
@@ -926,20 +926,24 @@ instead of returning the wrong image.
 
 ### 1.5 `spline1d` — for line-noise-dominated scans
 
-`_call_spline1d` reuses `trendfill`'s background-correction mask, then fills each line
-independently with a 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->),
-along the axis named by `spline1d_axis` (the cases filled with straight lines
-instead are given below). Where the spline is used, it is not a curve forced
+`_call_spline1d` reuses `trendfill`'s background-correction mask, then fills the
+holes (the pixels hidden by fibers) one image row or column at a time with a
+1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->) (the cases filled with straight lines
+instead are given below). With `spline1d_axis` at its default `'x'`, each row is
+filled from the background values to its left and right in the same row; with
+`'y'`, each column is filled from the background values above and below it in
+the same column. Below, "row (column)" means a row with `'x'` and a column with
+`'y'`. Where the spline is used, it is not a curve forced
 through the points but a smooth curve passing near them (a smoothing spline):
-the code calls pandas' `interpolate(method='spline')`, which hands the line to
+the code calls pandas' `interpolate(method='spline')`, which hands the values to
 `scipy.interpolate.UnivariateSpline` without a smoothing factor `s`, so scipy's
 default (the number of points) applies and the curve can deviate from the
 points. Only the hole pixels are filled; at this step the background pixels
-keep their values. With `'x'` a line is one image
-**row**; with `'y'` it is one **column**. Each line is filled from its own
-samples only, so the filled background keeps the level specific to that line.
-In the usual geometry, where the rows are the fast-scan axis, an `'x'` line is
-a scan line itself, and the level it keeps is the scan-line offset (the
+keep their values. Rows (columns) do not affect one another: each is filled
+from its own samples only, so the filled background keeps the level specific to
+that row (column). In the usual geometry, where the rows are the fast-scan
+axis, one image row is one scan line, and the level kept with `'x'` is the
+scan-line offset (the
 horizontal stripes that drift and the like produce during the scan). The offset
 is part of the background, so subtracting the background removes the stripes
 as well. On either axis, the
@@ -960,16 +964,18 @@ the trend minus its smoothed self, which on the test inputs stayed far below the
 binarization threshold ([Evaluation on particular data](validation.md) §1.7).
 
 The default axis is `'x'` (the two axes are compared on the test inputs in
-[Evaluation on particular data](validation.md) §1.5). A line with fewer than `spline1d_degree` + 1<!--n:literal in the quoted code--> valid
+[Evaluation on particular data](validation.md) §1.5). A row (column) with fewer than `spline1d_degree` + 1<!--n:literal in the quoted code--> valid
 samples (values not hidden by fibers), or a degree below 2<!--n:literal in the quoted code-->, is filled
 linearly instead.
 
-Line ends are deliberately **not extrapolated with a shape**. Beyond a line's
-first or last valid sample there is background data on one side only.
+The ends of a row (column) are deliberately **not extrapolated with a shape**.
+Beyond its first or last valid sample there is background data on one side only.
 `_spline1d_fill` holds, across each end run, the **mean of
-that line's nearest `end_window` background samples**, with `end_window` set to
-`savgol_window` (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->); with `'y'`, the level held is that column's.
-Averaging many samples keeps pixel noise out of that level. Only a line with fewer than two
+that row's (column's) nearest `end_window` background samples**, with `end_window` set to
+`savgol_window` (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->). With `spline1d_axis` at its default `'x'`, this mean fills the parts
+beyond the left and right ends of each row; with `'y'`, the parts above the top
+and below the bottom of each column.
+Averaging many samples keeps pixel noise out of that level. Only a row (column) with fewer than two
 valid samples is left unfilled; its pixels are filled from the nearest
 background pixel in 2<!--n:definition-->-D.
 
@@ -977,17 +983,18 @@ background pixel in 2<!--n:definition-->-D.
 
 Figure 7<!--n:label-->: `trendfill` and `spline1d` filling the same holes, on a synthetic height
 image in which every scan line has a height offset of its own and an aggregate
-runs off the left end of every line. Both methods are given the same background-correction mask,
+runs off the left end of every row (one image row is one scan line, and
+`spline1d` fills row by row). Both methods are given the same background-correction mask,
 so they share the trend and differ only in the fill. (a) The height image, with
 the tilt removed for display. (b), (c) The original minus the background of each
 method. (d) The green dashed row with the trend removed, and how each method
 fills its holes. `trendfill` fills the end run with values of edge pixels of
-other lines; `spline1d` holds the mean of the
-31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of this line nearest to the end. (e) Down the cyan
-column, which lies under the aggregate on every line: the background each
-method builds there (trend removed), line by line, and the true background,
+other rows; `spline1d` holds the mean of the
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of this row nearest to the end. (e) Down the cyan
+column, which lies under the aggregate on every row: the background each
+method builds there (trend removed), scan line by scan line, and the true background,
 known because the image is synthetic. `spline1d` follows the true background
-line by line; `trendfill` departs from it. (Drawn by
+row by row; `trendfill` departs from it. (Drawn by
 `scripts/make_doc_figures.py`, as Figure 3<!--n:label-->.)
 
 ```python
@@ -1001,7 +1008,7 @@ self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_
 # Subtract the trend fitted to the background pixels only, and leave the fiber pixels empty
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
-# Fill each line with a spline, holding a constant level at its ends (the function below)
+# Fill each row (column) with a spline, holding a constant level at its ends (the function below)
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
@@ -1024,11 +1031,12 @@ self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyor
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
-`_spline1d_fill` fills each line as follows:
+`_spline1d_fill` fills each row (column) as follows; `line` in the code holds
+its values:
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
-# A line with too few valid samples is left unfilled
+# A row (column) with too few valid samples is left unfilled
 if n_valid < 2:
     continue
 s = pd.Series(line)
@@ -1054,7 +1062,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 |---|---|---|
 | `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The background-correction mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
 | `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
-| `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per line. |
+| `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per row (or column). |
 
 A stored parameter file that selects a method no longer available
 (`spline2d`) is reported by name by `bg_calibrator.BG_METHOD_REMOVED`, and the
@@ -2675,7 +2683,8 @@ above that fraction of the body is not cut.
 This 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the angle between vectors joining pixel points (how it
 is measured is explained later in this section). A kink, by contrast, is judged
 (§4.3) by whether the centerline's excess turning reaches
-180<!--n:definition-->° − `kinkangle_deg` (30<!--x:180 - 150-->° by default). The two are measured differently and
+180<!--n:definition-->° − `kinkangle_deg` (`kinkangle_deg` defaults to 150<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg-->°, so by default
+30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v-->°). The two are measured differently and
 cannot be compared directly by size. Still, a reversal with an interior angle
 below 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° turns the line by more than 60<!--x:180 - 120-->°, which is sharp enough to be
 judged a kink. This step still does not remove real kinks, because how far it
@@ -3478,7 +3487,9 @@ in five steps:
      another object; the limit is taken inside $0.75\,W$ by half the step at
      which the section is read, a step of 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px);
    - sections whose hill height $t_i - b_i$ is 0<!--n:analytic (no hill)-->, and sections whose hill height (crest minus base) is below
-     0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median over this fiber's sections (too faint).
+     0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median (too faint). The median is taken over the sections of
+     none of the second to fifth kinds whose hill height is not 0<!--n:analytic (no hill)--> (sections
+     near a branch point included).
 
    The offsets are joined along the track by Whittaker smoothing (Whittaker,
    1922<!--n:citation-->, *Proc. Edinburgh Math. Soc.* 41<!--n:citation-->, 63–75<!--n:citation-->; Eilers, 2003<!--n:citation-->, *Anal. Chem.*
@@ -3622,15 +3633,24 @@ centerline with the aspect of the recorded scan size
 pixel geometry it was judged in. From format 1.4<!--n:bundle format version--> the apparent width $W$ of
 step 1<!--n:label--> is read from each section's first crest uphill; a reader rebuilds a bundle
 of format 1.1<!--n:bundle format version--> to 1.3<!--n:bundle format version--> with $W$ read halfway to each section's highest value, as
-it was judged (`bundle_schema.width_peak_from_meta`). From format 1.7<!--n:bundle format version--> the
+it was judged (`bundle_schema.width_peak_from_meta`). From format 1.5<!--n:bundle format version--> the
+$W$ of step 1<!--n:label--> is read over a range widened to suit the fiber; a reader rebuilds an
+older bundle with $W$ read over the fixed range of
+±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px, as it was judged (`bundle_schema.width_range_adaptive_from_meta`).
+From format 1.7<!--n:bundle format version--> the
 cross-sections of steps 1<!--n:label--> and 3<!--n:label--> are read and climbed without preferring one side
 of the fiber; a reader rebuilds an older bundle with the climb that goes toward
 one fixed side of the normal when both sides rise, and with the
 cross-section of step 3<!--n:label--> read from one end of its range, as it was judged
-(`bundle_schema.symmetric_section_from_meta`).
+(`bundle_schema.symmetric_section_from_meta`). What formats 1.6<!--n:bundle format version--> and
+1.8<!--n:bundle format version--> changed is whether bends below the kink threshold are stored; the
+centerline is placed the same way. The current format is 1.8<!--n:bundle format version-->
+(`bundle_schema.BUNDLE_FORMAT_VERSION`).
 
 | Bundle format | Kinks were judged on | Rebuilt on |
 |---|---|---|
+| 1.7<!--n:bundle format version--> to 1.8<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the first crest uphill, read over a widened range; sections read without preferring either side | the same centerline, the same $W$ |
+| 1.5<!--n:bundle format version--> to 1.6<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the first crest uphill, read over a widened range | the same centerline, the same $W$ |
 | 1.4<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the first crest uphill | the same centerline, the same $W$ |
 | 1.3<!--n:bundle format version--> | the recorded kind of centerline, in physical geometry, with $W$ from the highest value of each section | the same centerline, the same $W$ |
 | 1.2<!--n:bundle format version--> | the recorded kind of centerline, in pixel geometry | the same centerline, in pixel geometry |
@@ -3933,9 +3953,9 @@ the other flank:
 
 Two of the authors of this software marked kinks on the bundled scans,
 independently of each other and without seeing the detector's output
-([evaluation on particular data](validation.md) §4.19). A kink both of them called clear more often has a
-flank turning the other way than both flanks turning the same way, and the rule
-finds most kinks of either kind ([evaluation on particular data](validation.md) §4.20).
+([evaluation on particular data](validation.md) §4.19). Of the kinks both of them called clear,
+5<!--m:kink_neighbour_flanks.both_same--> have both flanks turning the same way, and the rule finds 4<!--m:kink_neighbour_flanks.both_same_found--> of them
+([evaluation on particular data](validation.md) §4.20).
 
 ![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
 
@@ -4413,8 +4433,9 @@ coding agent on the height images of the bundled scans;
 Fixed in pixels rather than in multiples of $W$ are:
 
 - lengths inside the procedure that measures $W$: the range over which a
-  cross-section is first read (±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px from the track, widened with $W$ up to
-  96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px), the fallback used when
+  cross-section is first read (±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px from the track) and the limit to which
+  that range is widened (±96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px; how far it is widened below that limit is
+  set by $W$, §4.2 step 1<!--n:label-->), the fallback used when
   $W$ cannot be measured, `centerline.FALLBACK_WIDTH_PX` (8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px), and others;
 - the sampling steps: 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px across a cross-section, 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_STEP_PX--> px along the heading.
 

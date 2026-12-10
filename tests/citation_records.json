@@ -1207,7 +1207,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "Eilers2003",
-   "context": "fiber's sections (too faint). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i$ and change little from one point to the next, by min",
+   "context": "ear a branch point included). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i$ and change little from one point to the next, by min",
    "supports": "the penalized least-squares (Whittaker) smoother",
    "status": "verified",
    "evidence": [
@@ -1319,7 +1319,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "Whittaker1922",
-   "context": "(crest minus base) is below 0.25 of the median over this fiber's sections (too faint). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i",
+   "context": "ond to fifth kinds whose hill height is not 0 (sections near a branch point included). The offsets are joined along the track by Whittaker smoothing (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75; Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636): the smoothed offsets $z_i$ are kept close to the measured offsets $y_i",
    "supports": "Whittaker smoothing (penalized least squares)",
    "status": "verified",
    "evidence": [

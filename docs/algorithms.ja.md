@@ -246,7 +246,7 @@ image.detection_image = (
 結局は取り除かれる。いったん引くのは、背景の見積もりが傾きにじゃまされないように
 するためである。見積もり方は方式ごとに違い、`trendfill` は繊維の部分をまわりの背景の
 値で埋め（穴埋め、§1.3）、`tophat` は繊維より大きな円盤で画像を下からなぞり
-（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに、そのラインの背景の点をもとに
+（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに、その行（列）の背景の点をもとに
 繊維の部分を埋める（§1.5）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
 `BGCalibrator._fit_trend_surface` が行う。
 
@@ -868,17 +868,18 @@ OpenCV の収縮の値の高さに描く。）
 
 ### 1.5 `spline1d` — ラインノイズの目立つ測定データ向きの方式
 
-`_call_spline1d` は、`trendfill` と同じ背景補正マスクを使う。そのうえで、
-`spline1d_axis` が指す向きのライン 1<!--n:count--> 本ごとに、次数 `spline1d_degree`（既定 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->）の
-1<!--n:definition--> 次元 B スプラインで穴を埋める（直線で埋める場合は後で述べる）。スプラインで埋めるとき、
+`_call_spline1d` は、`trendfill` と同じ背景補正マスクを使う。そのうえで、穴（繊維で隠れた画素）を、
+画像の行または列 1<!--n:count--> 本ごとに、次数 `spline1d_degree`（既定 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->）の
+1<!--n:definition--> 次元 B スプラインで埋める（直線で埋める場合は後で述べる）。`spline1d_axis` が既定の `'x'` なら
+行ごとに、同じ行の左右にある背景の値から埋め、`'y'` なら列ごとに、同じ列の上下にある背景の値から
+埋める。以下、「行（列）」は、`'x'` なら行、`'y'` なら列のことである。スプラインで埋めるとき、
 その曲線は、点を必ず通るのではなく、点の近くをなめらかに通る曲線（平滑化スプライン）である。コードは pandas の `interpolate(method='spline')` を
 呼び、pandas はこれを `scipy.interpolate.UnivariateSpline` で計算する。そのとき平滑化の
 強さ `s` を指定しないので、scipy の既定値（点の数）が使われ、曲線は点からずれうる。
-埋めるのは穴の画素だけで、この段階では背景の画素の値は変えない。ラインどうしは互いに影響しない。`'x'` では
-ライン 1<!--n:count--> 本が画像の 1<!--n:count--> **行**、`'y'` では 1<!--n:count--> **列**である。各ラインの穴は、そのライン
-自身の値だけから埋めるので、埋めた背景はそのライン独自の高さの水準を保つ。
+埋めるのは穴の画素だけで、この段階では背景の画素の値は変えない。行（列）どうしは互いに影響しない。
+各行（列）の穴は、その行（列）自身の値だけから埋めるので、埋めた背景はその行（列）独自の高さの水準を保つ。
 高速走査軸（探針が走査ラインに沿って往復する方向）が X、つまり行の方向である普通の撮り方では、
-`'x'` のラインは走査ラインそのものである。このとき保たれる水準は走査ラインごとの高さのずれ
+画像の行 1<!--n:count--> 本が走査ライン 1<!--n:count--> 本にあたる。このとき `'x'` で保たれる水準は、走査ラインごとの高さのずれ
 （走査中のドリフトなどが作る横縞）である。このずれは背景に含まれるので、背景を
 引くと横縞も一緒に消える。どちらの向きを選んでも、後の Savitzky–Golay による
 平滑化は X 方向（行に沿った方向）にしかかからない。そのため `'y'` を選ぶと、列ごとに
@@ -895,30 +896,30 @@ Savitzky–Golay フィルタをかける。この順番の違いに、結果を
 だけで、テスト入力では二値化のしきい値よりずっと小さかった（[個別データでの評価](validation.ja.md) §1.7）。
 
 既定の向きは `'x'` である（2<!--n:count--> つの向きをテスト入力で比べた結果は、
-[個別データでの評価](validation.ja.md) §1.5 にある）。ラインの中の、繊維で隠れていない値（有効サンプル）が
+[個別データでの評価](validation.ja.md) §1.5 にある）。行（列）の中の、繊維で隠れていない値（有効サンプル）が
 `spline1d_degree` + 1<!--n:literal in the quoted code--> 個より少ないとき、または次数が 2<!--n:literal in the quoted code--> より小さいときは、
 スプラインの代わりに直線で埋める。
 
-ラインの両端では、わざと**形を外へ延ばさない（外挿しない）**。各ラインの最初と
+行（列）の両端では、わざと**形を外へ延ばさない（外挿しない）**。各行（列）の最初と
 最後の有効サンプルより外側には、片側にしか背景のデータが無い。
-`_spline1d_fill` は、両端の区間を**そのライン自身の、端にいちばん近い背景の
+`_spline1d_fill` は、両端の区間を**その行（列）自身の、端にいちばん近い背景の
 値の平均**で一定に埋める。平均する値の数（`end_window`）には `savgol_window`
-（既定 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->）を使う。`'y'` のときは、画像の列ごとに、その列の平均の高さで
-埋めることになる。たくさんの値を
+（既定 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->）を使う。`spline1d_axis` が既定の `'x'` なら各行の左端と右端の外側を、
+`'y'` なら各列の上端と下端の外側を、この平均で埋める。たくさんの値を
 平均するのは、その高さに画素ごとのノイズを持ち込まないためである。有効サンプルが
-2<!--n:literal in the quoted code--> 点より少ないラインだけは埋めずに残し、その画素は 2<!--n:definition--> 次元でいちばん近い
+2<!--n:literal in the quoted code--> 点より少ない行（列）だけは埋めずに残し、その画素は 2<!--n:definition--> 次元でいちばん近い
 背景の画素の値で埋める。
 
 ![spline1d と trendfill が同じ穴を埋める様子](images/spline1d_fill.ja.png)
 
 図 7<!--n:label-->: `trendfill` と `spline1d` で同じ穴を埋めたもの。合成の高さ画像には、走査ラインごとの
-高さのずれと、どのラインでも左端まで続く凝集体がある。両方式に同じ背景補正マスクを与えたので、
+高さのずれと、どの行でも左端まで続く凝集体がある（画像の行 1<!--n:count--> 本が走査ライン 1<!--n:count--> 本で、`spline1d` は行ごとに埋める）。両方式に同じ背景補正マスクを与えたので、
 トレンドは共通で、違いは穴埋めだけである。(a) 高さ画像（表示のため傾きを除いた）。
 (b)・(c) 各方式の、元の高さ − 背景。(d) 緑の破線の行でトレンドを引いたものと、各方式の穴の
-埋め方。`trendfill` は端の区間を別のラインの縁の画素の値で埋め、`spline1d` はこのラインの
-端にいちばん近い背景の値 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 個の平均で埋める。(e) 水色の線の列（どのラインでも凝集体の下）で、
+埋め方。`trendfill` は端の区間を別の行の縁の画素の値で埋め、`spline1d` はこの行の
+端にいちばん近い背景の値 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 個の平均で埋める。(e) 水色の線の列（どの行でも凝集体の下）で、
 各方式がそこに作った背景（トレンドを引いた値）を走査ラインごとに並べ、正しい背景と比べたもの。
-正しい背景は、作った画像なので分かる。`spline1d` は正しい背景にラインごとに沿い、`trendfill` は
+正しい背景は、作った画像なので分かる。`spline1d` は正しい背景に行ごとに沿い、`trendfill` は
 外れる。（作図: `scripts/make_doc_figures.py`。図 3<!--n:label--> と同じ。）
 
 ```python
@@ -932,7 +933,7 @@ self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_
 # 背景の画素だけに当てはめたトレンドを引き、繊維の画素は値なしにする
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
-# ラインごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
+# 行（列）ごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
@@ -955,11 +956,11 @@ self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyor
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
-`_spline1d_fill` は、ライン 1<!--n:count--> 本ごとに次のように埋める。
+`_spline1d_fill` は、行（列）1<!--n:count--> 本ごとに次のように埋める。コードの `line` が、その 1<!--n:count--> 本の値である。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
-# 有効サンプルが少なすぎるラインは埋めずに残す
+# 有効サンプルが少なすぎる行（列）は埋めずに残す
 if n_valid < 2:
     continue
 s = pd.Series(line)
@@ -985,7 +986,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 |---|---|---|
 | `trendfill`（既定） | ふつうはこれを使う。繊維を背景の候補から外すので、繊維そのものを削ってしまわない。 | 高さの差の分布への当てはめ（`lmfit`）で背景補正マスクを作り、トレンドの当てはめ、穴埋め、平滑化を行う。 |
 | `tophat` | `trendfill` の背景補正マスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。走査ラインどうしの高さの段差は `trendfill` ほど取り除かないので、生の走査の横縞が残る（[個別データでの評価](validation.ja.md) §1.11）。 | 背景補正マスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
-| `spline1d` | ラインノイズ（走査中のドリフトやフィードバックの不調で生じる、走査ラインごとの高さのずれ）が目立つスキャン。 | `trendfill` のマスク作りと `_bg_generate` をすべて実行したうえで、ラインごとの 1<!--n:definition--> 次元スプラインによる穴埋めを加える。 |
+| `spline1d` | ラインノイズ（走査中のドリフトやフィードバックの不調で生じる、走査ラインごとの高さのずれ）が目立つスキャン。 | `trendfill` のマスク作りと `_bg_generate` をすべて実行したうえで、行（または列）ごとの 1<!--n:definition--> 次元スプラインによる穴埋めを加える。 |
 
 もう使えない方式（`spline2d`）を選んだパラメータファイルを読み込むと、
 `bg_calibrator.BG_METHOD_REMOVED` がその方式の名前を挙げて知らせ、実行を止める。
@@ -2482,7 +2483,8 @@ while True:
 
 この 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度は、画素の点どうしを結んだベクトルのなす角である（測り方はこの節の
 後半で説明する）。一方、キンクの判定（§4.3）は、中心線の向きの変わり方（超過回転）が
-180<!--n:definition--> 度 − `kinkangle_deg`（既定で 30<!--x:180 - 150--> 度）以上かどうかで決まる。測り方が違うので、2<!--n:count--> つの
+180<!--n:definition--> 度 − `kinkangle_deg` 以上かどうかで決まる（`kinkangle_deg` の既定値は 150<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg--> 度なので、
+既定では 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度以上）。測り方が違うので、2<!--n:count--> つの
 角度を大小で直接比べることはできない。ただ、内角が 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さく折り返すなら、
 向きは 60<!--x:180 - 120--> 度より大きく変わるので、キンクと判定されうる鋭さではある。それでもこの
 処理が本物のキンクを消さないのは、どこまで切るかを角度ではなく高さで決めているから
@@ -3223,8 +3225,9 @@ for i in range(np.sum(imgcopy)):
    - 坂を上って見つけた頂点が、基準線の点から $0.75\,W$ の範囲（`_CREST_REACH_WIDTHS`）の
      中に無い断面（離れた頂点は別の物体のもの。境目は $0.75\,W$ から、断面を読む間隔
      0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px の半分だけ内側にとる）
-   - 山の高さ（頂点とふもとの差）$t_i - b_i$ が 0<!--n:analytic (no hill)--> の断面と、この繊維の断面での中央値の
-     0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> 倍に届かない断面（信号が弱すぎる）
+   - 山の高さ（頂点とふもとの差）$t_i - b_i$ が 0<!--n:analytic (no hill)--> の断面と、山の高さが中央値の
+     0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> 倍に届かない断面（信号が弱すぎる）。この中央値は、2<!--n:label-->〜5<!--n:label--> つ目の条件の
+     どれにも当たらず、山の高さが 0<!--n:analytic (no hill)--> でない断面で取る（分岐点の近くの断面も含む）
 
    各点のオフセットは、Whittaker 平滑化（Whittaker、1922<!--n:citation-->、*Proc. Edinburgh Math. Soc.*
    41<!--n:citation-->, 63–75<!--n:citation-->。Eilers、2003<!--n:citation-->、*Anal. Chem.* 75<!--n:citation-->(14<!--n:citation-->), 3631–3636<!--n:citation-->）で、トラックに沿って
@@ -3360,13 +3363,21 @@ return (pixel_size_nm(scan_size_um[1], rows)
 画素座標の幾何で組み立て直す。形式 1.4<!--n:bundle format version--> からは、手順 1<!--n:label--> の見かけの幅 $W$ を
 各断面で坂を上って最初に着く頂点から読む。読み取り側は、形式 1.1<!--n:bundle format version-->〜1.3<!--n:bundle format version--> のバンドルを、
 判定したときと同じく各断面のいちばん高い値との中間で読んだ $W$ で組み立て直す
-（`bundle_schema.width_peak_from_meta`）。形式 1.7<!--n:bundle format version--> からは、手順 1<!--n:label--> と 3<!--n:label--> の断面を、
+（`bundle_schema.width_peak_from_meta`）。形式 1.5<!--n:bundle format version--> からは、手順 1<!--n:label--> の $W$ を、繊維に合わせて
+広げる範囲で読む。読み取り側は、それより古いバンドルを、判定したときと同じく固定の
+±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px の範囲で読んだ $W$ で組み立て直す（`bundle_schema.width_range_adaptive_from_meta`）。
+形式 1.7<!--n:bundle format version--> からは、手順 1<!--n:label--> と 3<!--n:label--> の断面を、
 繊維のどちらの側も優先せずに読んで上る。読み取り側は、それより古いバンドルを、判定
 したときと同じく、両側が上り坂のときは法線の決まった一方の側へ上り、手順 3<!--n:label--> の断面を
 範囲の一端から読む規則で組み立て直す（`bundle_schema.symmetric_section_from_meta`）。
+形式 1.6<!--n:bundle format version--> と 1.8<!--n:bundle format version--> で変わったのは、キンクのしきい値に届かなかった折れを
+保存するかどうかで、中心線の作り方は変わらない。現在の形式は 1.8<!--n:bundle format version--> である
+（`bundle_schema.BUNDLE_FORMAT_VERSION`）。
 
 | バンドルの形式 | キンクを判定した線 | 組み立て直すときに使う線 |
 |---|---|---|
+| 1.7<!--n:bundle format version-->〜1.8<!--n:bundle format version--> | 記録された種類の中心線（実空間の幾何、$W$ は坂を上って最初に着く頂点から、広げる範囲で読む。断面はどちらの側も優先せずに読む） | 同じ中心線、同じ $W$ |
+| 1.5<!--n:bundle format version-->〜1.6<!--n:bundle format version--> | 記録された種類の中心線（実空間の幾何、$W$ は坂を上って最初に着く頂点から、広げる範囲で読む） | 同じ中心線、同じ $W$ |
 | 1.4<!--n:bundle format version--> | 記録された種類の中心線（実空間の幾何、$W$ は坂を上って最初に着く頂点から） | 同じ中心線、同じ $W$ |
 | 1.3<!--n:bundle format version--> | 記録された種類の中心線（実空間の幾何、$W$ は各断面のいちばん高い値から） | 同じ中心線、同じ $W$ |
 | 1.2<!--n:bundle format version--> | 記録された種類の中心線（画素座標の幾何） | 同じ中心線（画素座標の幾何） |
@@ -3614,8 +3625,8 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
   下回ることがある（図 27<!--n:label-->）。
 
 本ソフトウェアの著者 2<!--n:count--> 人が、検出器の出力を見ずに互いに独立に付けたキンクの印
-（[個別データでの評価](validation.ja.md) §4.19）で、2<!--n:count--> 人とも明瞭なキンクとした角では、前後の区間の両方が同じ側へ曲がるものより、
-片方が逆側へ曲がるもののほうが多く、規則はどちらの場合も大半を見つける
+（[個別データでの評価](validation.ja.md) §4.19）で、2<!--n:count--> 人とも明瞭なキンクとした角のうち、前後の区間の両方が
+同じ側へ曲がるものは 5<!--m:kink_neighbour_flanks.both_same--> か所で、規則はそのうち 4<!--m:kink_neighbour_flanks.both_same_found--> か所を見つける
 （[個別データでの評価](validation.ja.md) §4.20）。
 
 ![前後の区間の中に隣の角がある角](images/kink_neighbour_corners.ja.png)
@@ -4066,7 +4077,8 @@ AI コーディングエージェントがはっきりしたキンクの印を�
 $W$ ではなく画素の数で決まっているのは、次のものである。
 
 - $W$ を測る手順の中の長さ: 幅を測るときに最初に断面を読む範囲（トラックから
-  ±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px。$W$ に合わせて最大 96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px まで広げる）、$W$ を測れなかったときの代わりの値 `centerline.FALLBACK_WIDTH_PX`
+  ±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px）と、その範囲を広げるときの上限（±96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px。上限までの間でどこまで広げるかは
+  $W$ で決まる。§4.2 の手順 1<!--n:label-->）、$W$ を測れなかったときの代わりの値 `centerline.FALLBACK_WIDTH_PX`
   （8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px）など
 - 点を取る間隔: 断面は 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px、向きは 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_STEP_PX--> px
 
