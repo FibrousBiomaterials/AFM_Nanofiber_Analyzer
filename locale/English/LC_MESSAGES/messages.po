@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 13:08+0900\n"
+"POT-Creation-Date: 2026-12-10 13:36+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
@@ -30,7 +30,7 @@ msgstr "There is no log to save."
 #: guis/GUI01_Image_Preprocessor.py:1620
 #: guis/GUI03_Fiber_Morphology_Statistics.py:2387
 #: guis/GUI04_Tracking_fiber.py:1912 guis/GUI05_Thumbnail_Viewer.py:1629
-#: guis/GUI06_Bundle_Editor.py:1357
+#: guis/GUI06_Bundle_Editor.py:1363
 msgid "ログを保存"
 msgstr "Save Log"
 
@@ -80,8 +80,8 @@ msgstr "Save as CSV"
 
 #: afm_nanofiber_analyzer/ui_tools.py:984
 #: afm_nanofiber_analyzer/ui_tools.py:2518 guis/GUI05_Thumbnail_Viewer.py:2066
-#: guis/GUI05_Thumbnail_Viewer.py:2923 guis/GUI06_Bundle_Editor.py:3475
-#: guis/GUI06_Bundle_Editor.py:3503
+#: guis/GUI05_Thumbnail_Viewer.py:2923 guis/GUI06_Bundle_Editor.py:3490
+#: guis/GUI06_Bundle_Editor.py:3518
 msgid "保存エラー"
 msgstr "Save Error"
 
@@ -130,8 +130,8 @@ msgstr "Press Enter to confirm"
 #: guis/GUI04_Tracking_fiber.py:7424 guis/GUI04_Tracking_fiber.py:7427
 #: guis/GUI04_Tracking_fiber.py:7431 guis/GUI04_Tracking_fiber.py:7466
 #: guis/GUI04_Tracking_fiber.py:7469 guis/GUI05_Thumbnail_Viewer.py:2731
-#: guis/GUI05_Thumbnail_Viewer.py:2746 guis/GUI06_Bundle_Editor.py:4335
-#: guis/GUI06_Bundle_Editor.py:4365 guis/GUI06_Bundle_Editor.py:4372
+#: guis/GUI05_Thumbnail_Viewer.py:2746 guis/GUI06_Bundle_Editor.py:4350
+#: guis/GUI06_Bundle_Editor.py:4380 guis/GUI06_Bundle_Editor.py:4387
 #: tests/test_gui02_profile_state.py:486
 msgid "エラー"
 msgstr "Error"
@@ -171,7 +171,7 @@ msgstr ""
 "{e}"
 
 #: afm_nanofiber_analyzer/ui_tools.py:2522 guis/GUI05_Thumbnail_Viewer.py:2054
-#: guis/GUI06_Bundle_Editor.py:3507 guis/GUI06_Bundle_Editor.py:3508
+#: guis/GUI06_Bundle_Editor.py:3522 guis/GUI06_Bundle_Editor.py:3523
 #, python-brace-format
 msgid "保存: {path}"
 msgstr "Saved: {path}"
@@ -250,7 +250,7 @@ msgid "詳細"
 msgstr "Details"
 
 #: guis/GUI00_Format_Converter.py:195 guis/GUI05_Thumbnail_Viewer.py:1625
-#: guis/GUI06_Bundle_Editor.py:1353
+#: guis/GUI06_Bundle_Editor.py:1359
 msgid "ログ"
 msgstr "Log"
 
@@ -361,7 +361,7 @@ msgstr "BG Correction"
 msgid "二値化/成分処理"
 msgstr "Binarization/Component Processing"
 
-#: guis/GUI01_Image_Preprocessor.py:344 guis/GUI06_Bundle_Editor.py:1036
+#: guis/GUI01_Image_Preprocessor.py:344 guis/GUI06_Bundle_Editor.py:1041
 msgid "細線化"
 msgstr "Skeletonization"
 
@@ -590,7 +590,7 @@ msgid "削除"
 msgstr "Delete"
 
 #: guis/GUI01_Image_Preprocessor.py:1408 guis/GUI04_Tracking_fiber.py:1444
-#: guis/GUI06_Bundle_Editor.py:1337
+#: guis/GUI06_Bundle_Editor.py:1343
 msgid "元に戻す"
 msgstr "Undo"
 
@@ -825,16 +825,16 @@ msgstr ""
 #: guis/GUI01_Image_Preprocessor.py:2300
 msgid ""
 "Bundle Editor "
-"(GUI06)：元データ・背景補正画像・リッジマスク・二値化画像・細線化画像・中心線・キンクをレイヤーとして重ねて表示します。リッジマスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正でき、キンクは追加・消去・移動できます。修正したレイヤーを入力にして各段階を再実行でき、結果は別名のバンドルとして保存します。解析で書き出したバンドルは上書きしません。"
+"(GUI06)：元データ・背景補正画像・背景補正マスク・二値化画像・細線化画像・中心線・キンクをレイヤーとして重ねて表示します。背景補正マスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正でき、キンクは追加・消去・移動できます。修正したレイヤーを入力にして各段階を再実行でき、結果は別名のバンドルとして保存します。解析で書き出したバンドルは上書きしません。"
 msgstr ""
 "Bundle Editor (GUI06): shows the original data, background-corrected "
-"image, ridge mask, binarized image, skeletonized image, centerline and "
-"kinks as overlaid layers. The ridge mask and the binarized image can be "
-"corrected with the pencil and eraser and the skeletonized image with the "
-"eraser, and kinks can be added, deleted and moved. Each stage can be re-"
-"run with the corrected layers as input, and the result is saved as a "
-"bundle under another name. A bundle written by the analysis is never "
-"overwritten."
+"image, background-correction mask, binarized image, skeletonized image, "
+"centerline and kinks as overlaid layers. The background-correction mask "
+"and the binarized image can be corrected with the pencil and eraser and "
+"the skeletonized image with the eraser, and kinks can be added, deleted "
+"and moved. Each stage can be re-run with the corrected layers as input, "
+"and the result is saved as a bundle under another name. A bundle written "
+"by the analysis is never overwritten."
 
 #: guis/GUI01_Image_Preprocessor.py:2329 guis/GUI05_Thumbnail_Viewer.py:2988
 msgid "フォントサイズ"
@@ -979,9 +979,9 @@ msgstr "No split entries to collapse."
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3538
 #: guis/GUI04_Tracking_fiber.py:4224 guis/GUI04_Tracking_fiber.py:5994
 #: guis/GUI04_Tracking_fiber.py:8393 guis/GUI04_Tracking_fiber.py:8529
-#: guis/GUI05_Thumbnail_Viewer.py:2823 guis/GUI06_Bundle_Editor.py:1683
-#: guis/GUI06_Bundle_Editor.py:3280 guis/GUI06_Bundle_Editor.py:3421
-#: guis/GUI06_Bundle_Editor.py:3488 tests/test_gui06_window.py:452
+#: guis/GUI05_Thumbnail_Viewer.py:2823 guis/GUI06_Bundle_Editor.py:1689
+#: guis/GUI06_Bundle_Editor.py:3295 guis/GUI06_Bundle_Editor.py:3436
+#: guis/GUI06_Bundle_Editor.py:3503 tests/test_gui06_window.py:452
 msgid "確認"
 msgstr "Confirm"
 
@@ -1281,17 +1281,17 @@ msgstr ""
 "'x' (default), when the image rows are the scan lines, the up/down offset"
 " of each scan line (horizontal stripes) is removed as well."
 
-#: guis/GUI01_Image_Preprocessor.py:4822 guis/GUI06_Bundle_Editor.py:1103
+#: guis/GUI01_Image_Preprocessor.py:4822 guis/GUI06_Bundle_Editor.py:1108
 msgid "[tophat時のみ] 構造要素直径"
 msgstr "[tophat only] Structuring element diameter"
 
-#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:1104
+#: guis/GUI01_Image_Preprocessor.py:4823 guis/GUI06_Bundle_Editor.py:1109
 msgid "最大ファイバー幅の2〜3倍。奇数(偶数は+1)"
 msgstr ""
 "Set to 2-3 times the maximum fiber width. Use an odd number (even values "
 "are incremented by 1)."
 
-#: guis/GUI01_Image_Preprocessor.py:4826 guis/GUI06_Bundle_Editor.py:1106
+#: guis/GUI01_Image_Preprocessor.py:4826 guis/GUI06_Bundle_Editor.py:1111
 msgid ""
 "[spline1d時のみ] "
 "補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"
@@ -1302,32 +1302,32 @@ msgstr ""
 "interpolates each column vertically and does not remove horizontal "
 "stripes."
 
-#: guis/GUI01_Image_Preprocessor.py:4829 guis/GUI06_Bundle_Editor.py:1109
+#: guis/GUI01_Image_Preprocessor.py:4829 guis/GUI06_Bundle_Editor.py:1114
 msgid "[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"
 msgstr ""
 "[spline1d only] Row/column spline order. Practical range is 1-3 (2 = "
 "legacy pandas-compatible). Rows with too few points automatically fall "
 "back to linear fitting."
 
-#: guis/GUI01_Image_Preprocessor.py:4832 guis/GUI06_Bundle_Editor.py:1088
+#: guis/GUI01_Image_Preprocessor.py:4832 guis/GUI06_Bundle_Editor.py:1093
 msgid "[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"
 msgstr ""
 "[trendfill, spline1d] Factor that determines the background range (center"
 " ± sigma * factor)."
 
-#: guis/GUI01_Image_Preprocessor.py:4834 guis/GUI06_Bundle_Editor.py:1090
+#: guis/GUI01_Image_Preprocessor.py:4834 guis/GUI06_Bundle_Editor.py:1095
 msgid "[trendfill, spline1d時] [1,0,-1]の急変を繊維として除外する距離しきい値"
 msgstr ""
 "[trendfill, spline1d] Distance threshold for excluding sudden changes "
 "such as [1,0,-1] as fibers"
 
-#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:1092
+#: guis/GUI01_Image_Preprocessor.py:4836 guis/GUI06_Bundle_Editor.py:1097
 msgid "[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値"
 msgstr ""
 "[trendfill, spline1d] Threshold for treating [1,-1] sudden changes as "
 "structures when they are separated by at least this distance"
 
-#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:1111
+#: guis/GUI01_Image_Preprocessor.py:4839 guis/GUI06_Bundle_Editor.py:1116
 msgid ""
 "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d "
 "ではライン端に保持する水準の平均本数も兼ねる"
@@ -1336,27 +1336,27 @@ msgstr ""
 "(smoothing range). With spline1d it also sets how many samples are "
 "averaged for the level held at the line ends."
 
-#: guis/GUI01_Image_Preprocessor.py:4841 guis/GUI06_Bundle_Editor.py:1113
+#: guis/GUI01_Image_Preprocessor.py:4841 guis/GUI06_Bundle_Editor.py:1118
 msgid "[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"
 msgstr "[trendfill, tophat, spline1d] Savitzky-Golay filter polynomial order"
 
-#: guis/GUI01_Image_Preprocessor.py:4844 guis/GUI06_Bundle_Editor.py:1114
+#: guis/GUI01_Image_Preprocessor.py:4844 guis/GUI06_Bundle_Editor.py:1119
 msgid "中央値フィルタを最後にかける（点ノイズに強い）"
 msgstr "Apply median filter at the end (robust against point noise)"
 
-#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:1094
+#: guis/GUI01_Image_Preprocessor.py:4847 guis/GUI06_Bundle_Editor.py:1099
 msgid "[trendfill, spline1d時] 繊維マスクを膨張させる画素数（0でdilationなし）"
 msgstr ""
 "[trendfill, spline1d] Number of pixels to dilate the fiber mask (0 = no "
 "dilation)"
 
-#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:1096
+#: guis/GUI01_Image_Preprocessor.py:4849 guis/GUI06_Bundle_Editor.py:1101
 msgid "[trendfill, spline1d時] dilation前にマスクから除外する連結成分の最小面積"
 msgstr ""
 "[trendfill, spline1d] Minimum connected-component area to exclude from "
 "the mask before dilation"
 
-#: guis/GUI01_Image_Preprocessor.py:4850 guis/GUI06_Bundle_Editor.py:1097
+#: guis/GUI01_Image_Preprocessor.py:4850 guis/GUI06_Bundle_Editor.py:1102
 msgid "1でフィルタ無効"
 msgstr "1 disables the filter"
 
@@ -1364,59 +1364,59 @@ msgstr "1 disables the filter"
 msgid "Segmenter"
 msgstr "Segmenter"
 
-#: guis/GUI01_Image_Preprocessor.py:4861 guis/GUI06_Bundle_Editor.py:1117
+#: guis/GUI01_Image_Preprocessor.py:4861 guis/GUI06_Bundle_Editor.py:1122
 msgid "局所しきい値の計算に使う窓サイズ"
 msgstr "Window size used for local threshold calculation"
 
-#: guis/GUI01_Image_Preprocessor.py:4862 guis/GUI06_Bundle_Editor.py:1118
+#: guis/GUI01_Image_Preprocessor.py:4862 guis/GUI06_Bundle_Editor.py:1123
 msgid "全体一律の2値化しきい値"
 msgstr "Global binarization threshold"
 
-#: guis/GUI01_Image_Preprocessor.py:4863 guis/GUI06_Bundle_Editor.py:1119
+#: guis/GUI01_Image_Preprocessor.py:4863 guis/GUI06_Bundle_Editor.py:1124
 msgid "小さい連結成分を消す面積しきい値"
 msgstr "Area threshold to remove small connected components"
 
-#: guis/GUI01_Image_Preprocessor.py:4864 guis/GUI06_Bundle_Editor.py:1120
+#: guis/GUI01_Image_Preprocessor.py:4864 guis/GUI06_Bundle_Editor.py:1125
 msgid "つながり成分を除くときの面積しきい値"
 msgstr "Area threshold for removing connected components"
 
-#: guis/GUI01_Image_Preprocessor.py:4865 guis/GUI06_Bundle_Editor.py:1121
+#: guis/GUI01_Image_Preprocessor.py:4865 guis/GUI06_Bundle_Editor.py:1126
 msgid "つながり除去を実行するかどうか"
 msgstr "Whether to perform connected component removal"
 
-#: guis/GUI01_Image_Preprocessor.py:4873 guis/GUI06_Bundle_Editor.py:1122
+#: guis/GUI01_Image_Preprocessor.py:4873 guis/GUI06_Bundle_Editor.py:1127
 msgid "線分検出で線分とみなす最小長さ"
 msgstr "Minimum length to consider as a line segment in line detection"
 
-#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1123
+#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1128
 msgid "線っぽさ"
 msgstr "Line-likeness"
 
-#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1123
+#: guis/GUI01_Image_Preprocessor.py:4874 guis/GUI06_Bundle_Editor.py:1128
 msgid "のしきい値"
 msgstr "threshold"
 
-#: guis/GUI01_Image_Preprocessor.py:4875 guis/GUI06_Bundle_Editor.py:1124
+#: guis/GUI01_Image_Preprocessor.py:4875 guis/GUI06_Bundle_Editor.py:1129
 msgid "高さが低い成分を消すしきい値"
 msgstr "Height threshold to remove low-height components"
 
-#: guis/GUI01_Image_Preprocessor.py:4877 guis/GUI06_Bundle_Editor.py:1126
+#: guis/GUI01_Image_Preprocessor.py:4877 guis/GUI06_Bundle_Editor.py:1131
 msgid "しきい値で拾えなかった繊維をリッジフィルタで検出して追加する。1画像あたり数秒〜30秒遅くなる"
 msgstr ""
 "Detect fibers the threshold missed with a ridge filter and add them. Adds"
 " a few seconds to 30 seconds per image"
 
-#: guis/GUI01_Image_Preprocessor.py:4880 guis/GUI06_Bundle_Editor.py:1129
+#: guis/GUI01_Image_Preprocessor.py:4880 guis/GUI06_Bundle_Editor.py:1134
 msgid "[ridge_recovery時] 追加するセグメントの最小長"
 msgstr "[ridge_recovery] Minimum length of an added segment"
 
-#: guis/GUI01_Image_Preprocessor.py:4882 guis/GUI06_Bundle_Editor.py:1131
+#: guis/GUI01_Image_Preprocessor.py:4882 guis/GUI06_Bundle_Editor.py:1136
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の下限"
 msgstr ""
 "[ridge_recovery] Lower bound of the fiber half-width searched by the "
 "ridge filter"
 
-#: guis/GUI01_Image_Preprocessor.py:4884 guis/GUI06_Bundle_Editor.py:1133
+#: guis/GUI01_Image_Preprocessor.py:4884 guis/GUI06_Bundle_Editor.py:1138
 msgid "[ridge_recovery時] リッジフィルタが探索する繊維半幅の上限"
 msgstr ""
 "[ridge_recovery] Upper bound of the fiber half-width searched by the "
@@ -1516,15 +1516,15 @@ msgstr ""
 msgid "OK"
 msgstr "OK"
 
-#: guis/GUI01_Image_Preprocessor.py:4994 guis/GUI06_Bundle_Editor.py:4241
+#: guis/GUI01_Image_Preprocessor.py:4994 guis/GUI06_Bundle_Editor.py:4256
 msgid "設定の保存"
 msgstr "Save Settings"
 
-#: guis/GUI01_Image_Preprocessor.py:4995 guis/GUI06_Bundle_Editor.py:4242
+#: guis/GUI01_Image_Preprocessor.py:4995 guis/GUI06_Bundle_Editor.py:4257
 msgid "設定の読み込み"
 msgstr "Load Settings"
 
-#: guis/GUI01_Image_Preprocessor.py:4996 guis/GUI06_Bundle_Editor.py:4249
+#: guis/GUI01_Image_Preprocessor.py:4996 guis/GUI06_Bundle_Editor.py:4264
 msgid "キャンセル"
 msgstr "Cancel"
 
@@ -1595,21 +1595,21 @@ msgstr ""
 msgid "ダイアログを初期値に戻しました（未保存）"
 msgstr "Dialog restored to initial values (not saved)"
 
-#: guis/GUI01_Image_Preprocessor.py:5250 guis/GUI06_Bundle_Editor.py:4326
+#: guis/GUI01_Image_Preprocessor.py:5250 guis/GUI06_Bundle_Editor.py:4341
 msgid "設定の保存（JSON）"
 msgstr "Save Settings (JSON)"
 
 #: guis/GUI01_Image_Preprocessor.py:5254 guis/GUI01_Image_Preprocessor.py:5273
-#: guis/GUI06_Bundle_Editor.py:4328 guis/GUI06_Bundle_Editor.py:4356
+#: guis/GUI06_Bundle_Editor.py:4343 guis/GUI06_Bundle_Editor.py:4371
 msgid "JSON"
 msgstr "JSON"
 
-#: guis/GUI01_Image_Preprocessor.py:5262 guis/GUI06_Bundle_Editor.py:4338
+#: guis/GUI01_Image_Preprocessor.py:5262 guis/GUI06_Bundle_Editor.py:4353
 #, python-format
 msgid "設定を保存しました: %s"
 msgstr "Settings saved: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5264 guis/GUI06_Bundle_Editor.py:4335
+#: guis/GUI01_Image_Preprocessor.py:5264 guis/GUI06_Bundle_Editor.py:4350
 #, python-format
 msgid ""
 "保存に失敗しました。\n"
@@ -1618,16 +1618,16 @@ msgstr ""
 "Failed to save.\n"
 "%s"
 
-#: guis/GUI01_Image_Preprocessor.py:5272 guis/GUI06_Bundle_Editor.py:4355
+#: guis/GUI01_Image_Preprocessor.py:5272 guis/GUI06_Bundle_Editor.py:4370
 msgid "設定の読み込み（JSON）"
 msgstr "Load Settings (JSON)"
 
-#: guis/GUI01_Image_Preprocessor.py:5282 guis/GUI06_Bundle_Editor.py:4377
+#: guis/GUI01_Image_Preprocessor.py:5282 guis/GUI06_Bundle_Editor.py:4392
 #, python-format
 msgid "設定を読み込みました: %s"
 msgstr "Settings loaded: %s"
 
-#: guis/GUI01_Image_Preprocessor.py:5284 guis/GUI06_Bundle_Editor.py:4365
+#: guis/GUI01_Image_Preprocessor.py:5284 guis/GUI06_Bundle_Editor.py:4380
 #, python-format
 msgid ""
 "読み込みに失敗しました。\n"
@@ -2596,7 +2596,7 @@ msgid "ファイルを追加する先のグループを Treeview で選択して
 msgstr "Select the group to add the files to in the Treeview."
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:3561
-#: guis/GUI05_Thumbnail_Viewer.py:1824 guis/GUI06_Bundle_Editor.py:1694
+#: guis/GUI05_Thumbnail_Viewer.py:1824 guis/GUI06_Bundle_Editor.py:1700
 msgid ".b2z バンドルを選択"
 msgstr "Select .b2z bundles"
 
@@ -2679,7 +2679,7 @@ msgid "ファイル名をコピーしました: {name}"
 msgstr "Copied file name: {name}"
 
 #: guis/GUI03_Fiber_Morphology_Statistics.py:4059
-#: guis/GUI06_Bundle_Editor.py:1714
+#: guis/GUI06_Bundle_Editor.py:1720
 #, python-brace-format
 msgid "読み込み中: {name}"
 msgstr "Loading: {name}"
@@ -3737,8 +3737,8 @@ msgid ""
 "記録を使わずに開きますか？記録のファイルは、キュレーションを保存するまでそのまま残ります。"
 msgstr ""
 "The exclusions and connections recorded for {name} were saved for the "
-"skeletonized image this bundle had before it was analyzed again, and they "
-"do not match the current one. Applying them would exclude and connect "
+"skeletonized image this bundle had before it was analyzed again, and they"
+" do not match the current one. Applying them would exclude and connect "
 "fibers in other places.\n"
 "\n"
 "Open the bundle without them? The files stay as they are until you save "
@@ -4362,11 +4362,11 @@ msgid "表示："
 msgstr "Display:"
 
 #: guis/GUI04_Tracking_fiber.py:7205 guis/GUI04_Tracking_fiber.py:7368
-#: guis/GUI06_Bundle_Editor.py:436
+#: guis/GUI06_Bundle_Editor.py:441
 msgid "キンク"
 msgstr "Kinks"
 
-#: guis/GUI04_Tracking_fiber.py:7210 guis/GUI06_Bundle_Editor.py:435
+#: guis/GUI04_Tracking_fiber.py:7210 guis/GUI06_Bundle_Editor.py:440
 msgid "中心線"
 msgstr "Centerline"
 
@@ -4523,8 +4523,8 @@ msgstr "must be an integer of 1 or more."
 msgid "0 以上の整数を入力してください。"
 msgstr "must be an integer of 0 or more."
 
-#: guis/GUI04_Tracking_fiber.py:8051 guis/GUI06_Bundle_Editor.py:4319
-#: guis/GUI06_Bundle_Editor.py:4391 guis/GUI06_Bundle_Editor.py:4395
+#: guis/GUI04_Tracking_fiber.py:8051 guis/GUI06_Bundle_Editor.py:4334
+#: guis/GUI06_Bundle_Editor.py:4406 guis/GUI06_Bundle_Editor.py:4410
 msgid "入力エラー"
 msgstr "Input Error"
 
@@ -4846,7 +4846,7 @@ msgstr "Sorted by date modified, oldest first."
 msgid "名前順に並べ替えました。"
 msgstr "Sorted by name."
 
-#: guis/GUI05_Thumbnail_Viewer.py:2041 guis/GUI06_Bundle_Editor.py:1843
+#: guis/GUI05_Thumbnail_Viewer.py:2041 guis/GUI06_Bundle_Editor.py:1849
 #, python-brace-format
 msgid "{name}: 読み込めませんでした ({reason})"
 msgstr "{name}: could not be read ({reason})"
@@ -4972,99 +4972,99 @@ msgstr ""
 msgid "既定に戻す"
 msgstr "Reset to Defaults"
 
-#: guis/GUI06_Bundle_Editor.py:430
+#: guis/GUI06_Bundle_Editor.py:435
 msgid "元データ"
 msgstr "Original data"
 
-#: guis/GUI06_Bundle_Editor.py:431
+#: guis/GUI06_Bundle_Editor.py:436
 msgid "背景補正画像"
 msgstr "Background-corrected image"
 
-#: guis/GUI06_Bundle_Editor.py:432
-msgid "リッジマスク"
-msgstr "Ridge mask"
+#: guis/GUI06_Bundle_Editor.py:437
+msgid "背景補正マスク"
+msgstr "Background-correction mask"
 
-#: guis/GUI06_Bundle_Editor.py:433
+#: guis/GUI06_Bundle_Editor.py:438
 msgid "二値化画像"
 msgstr "Binarized image"
 
-#: guis/GUI06_Bundle_Editor.py:434
+#: guis/GUI06_Bundle_Editor.py:439
 msgid "細線化画像"
 msgstr "Skeletonized image"
 
-#: guis/GUI06_Bundle_Editor.py:815
-msgid "名前をクリックすると、編集するレイヤーを選べます（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。ドラッグすると重ね順が変わります。「古い」と付いたレイヤーは、元になるレイヤーが変わったあと計算し直していません。"
+#: guis/GUI06_Bundle_Editor.py:820
+msgid "名前をクリックすると、編集するレイヤーを選べます（編集できるのは、キンク・細線化画像・二値化画像・背景補正マスクです）。ドラッグすると重ね順が変わります。「古い」と付いたレイヤーは、元になるレイヤーが変わったあと計算し直していません。"
 msgstr ""
 "Click a name to choose the layer to edit (the editable layers are Kinks, "
-"Skeletonized image, Binarized image and Ridge mask). Drag a row to change"
-" the stacking order. A layer marked \"Stale\" has not been recomputed "
-"since the layer it is computed from changed."
+"Skeletonized image, Binarized image and Background-correction mask). Drag"
+" a row to change the stacking order. A layer marked \"Stale\" has not "
+"been recomputed since the layer it is computed from changed."
 
-#: guis/GUI06_Bundle_Editor.py:843
+#: guis/GUI06_Bundle_Editor.py:848
 #, python-brace-format
 msgid "{layer} に画素を加えたこと"
 msgstr "adding pixels to {layer}"
 
-#: guis/GUI06_Bundle_Editor.py:845
+#: guis/GUI06_Bundle_Editor.py:850
 #, python-brace-format
 msgid "{layer} から画素を除いたこと"
 msgstr "removing pixels from {layer}"
 
-#: guis/GUI06_Bundle_Editor.py:847
+#: guis/GUI06_Bundle_Editor.py:852
 #, python-brace-format
 msgid "{stage} の設定の変更"
 msgstr "the change of the {stage} settings"
 
-#: guis/GUI06_Bundle_Editor.py:849
+#: guis/GUI06_Bundle_Editor.py:854
 #, python-brace-format
 msgid "{stage} の再実行"
 msgstr "the re-run of {stage}"
 
-#: guis/GUI06_Bundle_Editor.py:851
+#: guis/GUI06_Bundle_Editor.py:856
 msgid "キンクの追加"
 msgstr "adding a kink"
 
-#: guis/GUI06_Bundle_Editor.py:852
+#: guis/GUI06_Bundle_Editor.py:857
 msgid "キンクの消去"
 msgstr "erasing a kink"
 
-#: guis/GUI06_Bundle_Editor.py:853
+#: guis/GUI06_Bundle_Editor.py:858
 msgid "キンクの移動"
 msgstr "moving a kink"
 
-#: guis/GUI06_Bundle_Editor.py:854
+#: guis/GUI06_Bundle_Editor.py:859
 msgid "キンクの角度の設定"
 msgstr "setting a kink angle"
 
-#: guis/GUI06_Bundle_Editor.py:882
+#: guis/GUI06_Bundle_Editor.py:887
 #, python-brace-format
 msgid "{stage} を実行すると、{layer} を計算し直して置き換えます。"
 msgstr "Running {stage} computes {layer} again and replaces it."
 
-#: guis/GUI06_Bundle_Editor.py:885 tests/test_gui06_layers.py:280
+#: guis/GUI06_Bundle_Editor.py:890 tests/test_gui06_layers.py:280
 #, python-brace-format
 msgid "手で変更した {layer} の内容は失われます。"
 msgstr "The changes made by hand to {layer} are lost."
 
-#: guis/GUI06_Bundle_Editor.py:888 tests/test_gui06_layers.py:282
+#: guis/GUI06_Bundle_Editor.py:893 tests/test_gui06_layers.py:282
 #, python-brace-format
 msgid "{layer} に、手で変更した箇所はありません。"
 msgstr "{layer} has no changes made by hand."
 
-#: guis/GUI06_Bundle_Editor.py:891 tests/test_gui06_layers.py:283
+#: guis/GUI06_Bundle_Editor.py:896 tests/test_gui06_layers.py:283
 #, python-brace-format
 msgid "{layer} は「古い」になります。"
 msgstr "{layer} will be marked stale."
 
-#: guis/GUI06_Bundle_Editor.py:892
+#: guis/GUI06_Bundle_Editor.py:897
 msgid "「元に戻す」で、実行する前の状態に戻せます。"
 msgstr "Undo brings back the state before the run."
 
-#: guis/GUI06_Bundle_Editor.py:893 tests/test_gui06_layers.py:289
+#: guis/GUI06_Bundle_Editor.py:898 tests/test_gui06_layers.py:289
 msgid "実行しますか？"
 msgstr "Run it?"
 
-#: guis/GUI06_Bundle_Editor.py:946
+#: guis/GUI06_Bundle_Editor.py:951
 #, python-brace-format
 msgid ""
 "このバンドルは形式 {version} のため、表示だけできます。編集して保存するには、Image Preprocessor で解析し直した形式 "
@@ -5074,89 +5074,90 @@ msgstr ""
 "save, open a bundle of format {current}, analyzed again with Image "
 "Preprocessor."
 
-#: guis/GUI06_Bundle_Editor.py:953
+#: guis/GUI06_Bundle_Editor.py:958
 #, python-brace-format
 msgid "このバンドルは手で編集されたものです（保存 {n} 回）。"
 msgstr "This bundle has been edited by hand (saved {n} time(s))."
 
-#: guis/GUI06_Bundle_Editor.py:959
+#: guis/GUI06_Bundle_Editor.py:964
 #, python-brace-format
 msgid "元データ: バンドル内の {key}"
 msgstr "Original data: {key} in the bundle"
 
-#: guis/GUI06_Bundle_Editor.py:961
+#: guis/GUI06_Bundle_Editor.py:966
 #, python-brace-format
 msgid "元データ: {name}（バンドルと同じフォルダ）"
 msgstr "Original data: {name} (in the bundle's folder)"
 
-#: guis/GUI06_Bundle_Editor.py:966
+#: guis/GUI06_Bundle_Editor.py:971
 msgid "バンドルに元データのファイル名が記録されていません。"
 msgstr "The bundle does not record the file name of the original data."
 
-#: guis/GUI06_Bundle_Editor.py:968
+#: guis/GUI06_Bundle_Editor.py:973
 #, python-brace-format
 msgid "元データ {name} が、バンドルと同じフォルダにありません。"
 msgstr "The original data {name} is not in the bundle's folder."
 
-#: guis/GUI06_Bundle_Editor.py:970
+#: guis/GUI06_Bundle_Editor.py:975
 #, python-brace-format
 msgid "バンドルと同じフォルダの {name} は、解析時の元データと内容が異なります。"
 msgstr ""
 "{name} in the bundle's folder differs in content from the original data "
 "that was analyzed."
 
-#: guis/GUI06_Bundle_Editor.py:971
+#: guis/GUI06_Bundle_Editor.py:976
 #, python-brace-format
 msgid "元データを読み込めませんでした: {name}"
 msgstr "Could not read the original data: {name}"
 
-#: guis/GUI06_Bundle_Editor.py:973
+#: guis/GUI06_Bundle_Editor.py:978
 #, python-brace-format
 msgid "元データ {name} の大きさが、バンドルの画像と合いません。"
 msgstr "The size of the original data {name} does not match the bundle's image."
 
-#: guis/GUI06_Bundle_Editor.py:981
-msgid "元データとリッジマスクは表示できません。"
-msgstr "The original data and the ridge mask cannot be shown."
+#: guis/GUI06_Bundle_Editor.py:986
+msgid "元データと背景補正マスクは表示できません。"
+msgstr "The original data and the background-correction mask cannot be shown."
 
-#: guis/GUI06_Bundle_Editor.py:983
+#: guis/GUI06_Bundle_Editor.py:988
 msgid "元データは表示できず、背景補正の再実行もできません。"
 msgstr ""
 "The original data cannot be shown, and the background correction cannot "
 "be re-run."
 
-#: guis/GUI06_Bundle_Editor.py:989
+#: guis/GUI06_Bundle_Editor.py:994
 #, python-brace-format
-msgid "バンドルの解析条件を使えないため、リッジマスクは表示できません: {reason}"
+msgid "バンドルの解析条件を使えないため、背景補正マスクは表示できません: {reason}"
 msgstr ""
-"The ridge mask cannot be shown because the bundle's analysis settings "
-"cannot be used: {reason}"
+"The background-correction mask cannot be shown because the bundle's "
+"analysis settings cannot be used: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:1003
-msgid "背景補正画像は、保存時に「古い」と記録されています。保存されているリッジマスクと設定から計算し直したものではありません。"
+#: guis/GUI06_Bundle_Editor.py:1008
+msgid "背景補正画像は、保存時に「古い」と記録されています。保存されている背景補正マスクと設定から計算し直したものではありません。"
 msgstr ""
 "The background-corrected image was recorded as \"Stale\" when the bundle "
-"was saved. It was not recomputed from the stored ridge mask and settings."
+"was saved. It was not recomputed from the stored background-correction "
+"mask and settings."
 
-#: guis/GUI06_Bundle_Editor.py:1007
+#: guis/GUI06_Bundle_Editor.py:1012
 msgid "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と大きさが一致しません。"
 msgstr ""
 "The background correction was repeated with the recorded analysis "
 "settings, but its size does not match the stored background-corrected "
 "image."
 
-#: guis/GUI06_Bundle_Editor.py:1011
+#: guis/GUI06_Bundle_Editor.py:1016
 #, python-brace-format
 msgid ""
 "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と一致しません（最大の差 {difference} "
-"{unit}）。表示するリッジマスクは、解析時のものと異なる可能性があります。"
+"{unit}）。表示する背景補正マスクは、解析時のものと異なる可能性があります。"
 msgstr ""
 "The background correction was repeated with the recorded analysis "
 "settings, but the result does not match the stored background-corrected "
-"image (largest difference {difference} {unit}). The ridge mask shown may "
-"differ from the one used in the analysis."
+"image (largest difference {difference} {unit}). The background-correction"
+" mask shown may differ from the one used in the analysis."
 
-#: guis/GUI06_Bundle_Editor.py:1017
+#: guis/GUI06_Bundle_Editor.py:1022
 #, python-brace-format
 msgid "記録された解析条件で背景補正をやり直しましたが、保存されている背景補正画像と一致しません（最大の差 {difference} {unit}）。"
 msgstr ""
@@ -5164,44 +5165,46 @@ msgstr ""
 "settings, but the result does not match the stored background-corrected "
 "image (largest difference {difference} {unit})."
 
-#: guis/GUI06_Bundle_Editor.py:1022
+#: guis/GUI06_Bundle_Editor.py:1027
 #, python-brace-format
-msgid "背景補正の方式が {method} のため、リッジマスクはありません。"
-msgstr "The background correction method is {method}, so there is no ridge mask."
+msgid "背景補正の方式が {method} のため、背景補正マスクはありません。"
+msgstr ""
+"The background correction method is {method}, so there is no background-"
+"correction mask."
 
-#: guis/GUI06_Bundle_Editor.py:1033
-msgid "リッジマスクの検出"
-msgstr "Ridge mask detection"
+#: guis/GUI06_Bundle_Editor.py:1038
+msgid "背景補正マスクの検出"
+msgstr "Background-correction mask detection"
 
-#: guis/GUI06_Bundle_Editor.py:1034
+#: guis/GUI06_Bundle_Editor.py:1039
 msgid "背景補正"
 msgstr "Background correction"
 
-#: guis/GUI06_Bundle_Editor.py:1035
+#: guis/GUI06_Bundle_Editor.py:1040
 msgid "二値化"
 msgstr "Binarization"
 
-#: guis/GUI06_Bundle_Editor.py:1037
+#: guis/GUI06_Bundle_Editor.py:1042
 msgid "キンク検出"
 msgstr "Kink detection"
 
-#: guis/GUI06_Bundle_Editor.py:1101
+#: guis/GUI06_Bundle_Editor.py:1106
 msgid "背景補正の方式"
 msgstr "Background correction method"
 
-#: guis/GUI06_Bundle_Editor.py:1295
+#: guis/GUI06_Bundle_Editor.py:1301
 msgid "バンドルを開いてください。"
 msgstr "Open a bundle."
 
-#: guis/GUI06_Bundle_Editor.py:1307
+#: guis/GUI06_Bundle_Editor.py:1313
 msgid "バンドルを開く…"
 msgstr "Open Bundle…"
 
-#: guis/GUI06_Bundle_Editor.py:1312
+#: guis/GUI06_Bundle_Editor.py:1318
 msgid "名前を付けて保存…"
 msgstr "Save As…"
 
-#: guis/GUI06_Bundle_Editor.py:1315
+#: guis/GUI06_Bundle_Editor.py:1321
 msgid ""
 "編集した結果を、名前を付けてバンドルとして保存します（Ctrl+Shift+S）。\n"
 "保存したバンドルには、手で編集したことが記録されます。\n"
@@ -5212,11 +5215,11 @@ msgstr ""
 "The saved bundle records that it was edited by hand.\n"
 "A bundle written by the analysis is never overwritten."
 
-#: guis/GUI06_Bundle_Editor.py:1320
+#: guis/GUI06_Bundle_Editor.py:1326
 msgid "上書き保存"
 msgstr "Save"
 
-#: guis/GUI06_Bundle_Editor.py:1323
+#: guis/GUI06_Bundle_Editor.py:1329
 msgid ""
 "開いている編集済みのバンドルに、編集を上書きして保存します（Ctrl+S）。\n"
 "解析で書き出したバンドルを開いているとき、または保存していない編集が無いときは押せません。解析で書き出したバンドルを編集しているときのCtrl+S"
@@ -5227,11 +5230,11 @@ msgstr ""
 "unsaved edits. While a bundle the analysis wrote is being edited, Ctrl+S "
 "opens \"Save As…\"."
 
-#: guis/GUI06_Bundle_Editor.py:1335
+#: guis/GUI06_Bundle_Editor.py:1341
 msgid "やり直す"
 msgstr "Redo"
 
-#: guis/GUI06_Bundle_Editor.py:1348
+#: guis/GUI06_Bundle_Editor.py:1354
 msgid ""
 "保存するバンドルに、編集した人の名前として記録します。\n"
 "空欄なら記録しません。"
@@ -5239,48 +5242,50 @@ msgstr ""
 "Recorded in the saved bundle as the name of the person who edited it.\n"
 "Leave it blank to record no name."
 
-#: guis/GUI06_Bundle_Editor.py:1351
+#: guis/GUI06_Bundle_Editor.py:1357
 msgid "編集者（任意）"
 msgstr "Editor (optional)"
 
-#: guis/GUI06_Bundle_Editor.py:1368
+#: guis/GUI06_Bundle_Editor.py:1374
 msgid "レイヤー"
 msgstr "Layers"
 
-#: guis/GUI06_Bundle_Editor.py:1393
+#: guis/GUI06_Bundle_Editor.py:1399
 msgid "再実行"
 msgstr "Re-run"
 
-#: guis/GUI06_Bundle_Editor.py:1397
+#: guis/GUI06_Bundle_Editor.py:1403
 msgid ""
-"リッジマスクの検出の設定画面を開きます。「実行」を押すと、その設定で元データからリッジマスクを検出し直します。\n"
-"手で直したリッジマスクは、検出結果で置き換わります。"
+"背景補正マスクの検出の設定画面を開きます。「実行」を押すと、その設定で元データから背景補正マスクを検出し直します。\n"
+"手で直した背景補正マスクは、検出結果で置き換わります。"
 msgstr ""
-"Opens the settings of the ridge mask detection. \"Run\" detects the ridge"
-" mask again from the original data with those settings.\n"
-"A ridge mask corrected by hand is replaced by the detection result."
+"Opens the settings of the background-correction mask detection. \"Run\" "
+"detects the background-correction mask again from the original data with "
+"those settings.\n"
+"A background-correction mask corrected by hand is replaced by the "
+"detection result."
 
-#: guis/GUI06_Bundle_Editor.py:1401
+#: guis/GUI06_Bundle_Editor.py:1407
 msgid ""
-"背景補正の設定画面を開きます。「実行」を押すと、その設定と現在のリッジマスクで、元データから背景補正をやり直します。\n"
+"背景補正の設定画面を開きます。「実行」を押すと、その設定と現在の背景補正マスクで、元データから背景補正をやり直します。\n"
 "方式が tophat のときは、マスクを使わずに実行します。"
 msgstr ""
 "Opens the settings of the background correction. \"Run\" repeats the "
 "background correction on the original data with those settings and the "
-"current ridge mask.\n"
+"current background-correction mask.\n"
 "With the tophat method it runs without the mask."
 
-#: guis/GUI06_Bundle_Editor.py:1406
+#: guis/GUI06_Bundle_Editor.py:1412
 msgid "二値化の設定画面を開きます。「実行」を押すと、その設定で、現在の背景補正画像から二値化をやり直します。"
 msgstr ""
 "Opens the settings of the binarization. \"Run\" repeats the binarization "
 "of the current background-corrected image with those settings."
 
-#: guis/GUI06_Bundle_Editor.py:1408
+#: guis/GUI06_Bundle_Editor.py:1414
 msgid "現在の二値化画像から、細線化をやり直します。"
 msgstr "Repeats the skeletonization from the current binarized image."
 
-#: guis/GUI06_Bundle_Editor.py:1410
+#: guis/GUI06_Bundle_Editor.py:1416
 msgid ""
 "現在の細線化画像と背景補正画像から、キンクを検出し直します。\n"
 "手で置いたキンクは、検出結果で置き換わります。"
@@ -5289,11 +5294,11 @@ msgstr ""
 "background-corrected image.\n"
 "Kinks placed by hand are replaced by the detection result."
 
-#: guis/GUI06_Bundle_Editor.py:1430
+#: guis/GUI06_Bundle_Editor.py:1436
 msgid "表示移動"
 msgstr "Pan"
 
-#: guis/GUI06_Bundle_Editor.py:1431
+#: guis/GUI06_Bundle_Editor.py:1437
 msgid ""
 "ドラッグすると、表示を動かします。画像は変更しません。\n"
 "どのツールでも、右ボタンまたは中ボタンのドラッグ、または Space キーを押しながらの左ボタンのドラッグで、表示を動かせます。"
@@ -5302,11 +5307,11 @@ msgstr ""
 "With any tool, dragging with the right or middle button, or with the left"
 " button while holding the Space key, moves the view."
 
-#: guis/GUI06_Bundle_Editor.py:1434
+#: guis/GUI06_Bundle_Editor.py:1440
 msgid "ズーム"
 msgstr "Zoom"
 
-#: guis/GUI06_Bundle_Editor.py:1435
+#: guis/GUI06_Bundle_Editor.py:1441
 msgid ""
 "クリックすると拡大し、右クリックすると縮小します。\n"
 "左ボタンでドラッグすると、囲んだ範囲を拡大します。画像は変更しません。\n"
@@ -5317,37 +5322,37 @@ msgstr ""
 "not changed.\n"
 "With any tool, the mouse wheel zooms in and out."
 
-#: guis/GUI06_Bundle_Editor.py:1438
+#: guis/GUI06_Bundle_Editor.py:1444
 msgid "鉛筆"
 msgstr "Pencil"
 
-#: guis/GUI06_Bundle_Editor.py:1439
+#: guis/GUI06_Bundle_Editor.py:1445
 msgid ""
 "ドラッグした画素を、選んだマスクに加えます。\n"
-"リッジマスクと二値化画像で使えます。細線化画像には使えません（線の太さを 1 画素に保つためです）。"
+"背景補正マスクと二値化画像で使えます。細線化画像には使えません（線の太さを 1 画素に保つためです）。"
 msgstr ""
 "Adds the pixels you drag over to the selected mask.\n"
-"Available for the ridge mask and the binarized image, but not for the "
-"skeletonized image (so that its lines stay 1 pixel wide)."
+"Available for the background-correction mask and the binarized image, but"
+" not for the skeletonized image (so that its lines stay 1 pixel wide)."
 
-#: guis/GUI06_Bundle_Editor.py:1442
+#: guis/GUI06_Bundle_Editor.py:1448
 msgid "消しゴム"
 msgstr "Eraser"
 
-#: guis/GUI06_Bundle_Editor.py:1443
+#: guis/GUI06_Bundle_Editor.py:1449
 msgid ""
 "ドラッグした画素を、選んだマスクから除きます。\n"
-"リッジマスク・二値化画像・細線化画像で使えます。"
+"背景補正マスク・二値化画像・細線化画像で使えます。"
 msgstr ""
 "Removes the pixels you drag over from the selected mask.\n"
-"Available for the ridge mask, the binarized image and the skeletonized "
-"image."
+"Available for the background-correction mask, the binarized image and the"
+" skeletonized image."
 
-#: guis/GUI06_Bundle_Editor.py:1445
+#: guis/GUI06_Bundle_Editor.py:1451
 msgid "追加"
 msgstr "Add"
 
-#: guis/GUI06_Bundle_Editor.py:1446
+#: guis/GUI06_Bundle_Editor.py:1452
 msgid ""
 "繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
 "角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
@@ -5358,19 +5363,19 @@ msgstr ""
 "side of the kink.\n"
 "The end points can be moved with \"Kink: Edit\"."
 
-#: guis/GUI06_Bundle_Editor.py:1449
+#: guis/GUI06_Bundle_Editor.py:1455
 msgid "消去"
 msgstr "Erase"
 
-#: guis/GUI06_Bundle_Editor.py:1450
+#: guis/GUI06_Bundle_Editor.py:1456
 msgid "キンク、または判定しなかった折れ（中抜きの印）をクリックすると消します。"
 msgstr "Click a kink, or an unjudged bend (hollow marker), to erase it."
 
-#: guis/GUI06_Bundle_Editor.py:1451
+#: guis/GUI06_Bundle_Editor.py:1457
 msgid "移動"
 msgstr "Move"
 
-#: guis/GUI06_Bundle_Editor.py:1452
+#: guis/GUI06_Bundle_Editor.py:1458
 msgid ""
 "キンクをドラッグすると、繊維の細線化画素の上を動かせます。\n"
 "動かしたキンクの端点は、自動で置き直されます。"
@@ -5378,11 +5383,11 @@ msgstr ""
 "Drag a kink to move it along the skeleton pixels of its fiber.\n"
 "The end points of a moved kink are placed again automatically."
 
-#: guis/GUI06_Bundle_Editor.py:1454
+#: guis/GUI06_Bundle_Editor.py:1460
 msgid "編集"
 msgstr "Edit"
 
-#: guis/GUI06_Bundle_Editor.py:1455
+#: guis/GUI06_Bundle_Editor.py:1461
 msgid ""
 "キンクをクリックすると、その角度を決める 2 つの端点がキンクと同じ色で表示されます。\n"
 "端点をドラッグすると、繊維の細線化画素の上を動かせます。\n"
@@ -5398,15 +5403,15 @@ msgstr ""
 "A kink found by the analysis keeps the angle from the analysis until an "
 "end point is moved (its end points are drawn dashed until then)."
 
-#: guis/GUI06_Bundle_Editor.py:1483
+#: guis/GUI06_Bundle_Editor.py:1489
 msgid "キンク："
 msgstr "Kink:"
 
-#: guis/GUI06_Bundle_Editor.py:1494
+#: guis/GUI06_Bundle_Editor.py:1500
 msgid "ブラシの太さ"
 msgstr "Brush size"
 
-#: guis/GUI06_Bundle_Editor.py:1502
+#: guis/GUI06_Bundle_Editor.py:1508
 msgid ""
 "鉛筆と消しゴムの直径（画素）。\n"
 "画像の上で [ キーを押すと 1 画素細く、] キーを押すと 1 画素太くなります。"
@@ -5415,11 +5420,11 @@ msgstr ""
 "Over the image, the [ key makes it 1 pixel thinner and the ] key 1 pixel "
 "thicker."
 
-#: guis/GUI06_Bundle_Editor.py:1506
+#: guis/GUI06_Bundle_Editor.py:1512
 msgid "全体を表示"
 msgstr "Show Whole Image"
 
-#: guis/GUI06_Bundle_Editor.py:1509
+#: guis/GUI06_Bundle_Editor.py:1515
 msgid ""
 "画像全体が見える表示に戻します。\n"
 "拡大・縮小はマウスホイール、またはツールの「ズーム」で行えます。\n"
@@ -5429,7 +5434,7 @@ msgstr ""
 "Zoom with the mouse wheel or with the Zoom tool.\n"
 "Drag with the right or middle button to move the view."
 
-#: guis/GUI06_Bundle_Editor.py:1616
+#: guis/GUI06_Bundle_Editor.py:1622
 msgid ""
 "直前の変更を 1 つ取り消します（Ctrl+Z）。\n"
 "ブラシで塗ったこと、キンクの編集、設定の変更、再実行のどれも取り消せます。"
@@ -5437,67 +5442,67 @@ msgstr ""
 "Undoes the last change (Ctrl+Z).\n"
 "Brush strokes, kink edits, settings changes and re-runs can all be undone."
 
-#: guis/GUI06_Bundle_Editor.py:1618
+#: guis/GUI06_Bundle_Editor.py:1624
 msgid "取り消した変更を 1 つやり直します（Ctrl+Y）。"
 msgstr "Redoes the last undone change (Ctrl+Y)."
 
-#: guis/GUI06_Bundle_Editor.py:1621
+#: guis/GUI06_Bundle_Editor.py:1627
 #, python-brace-format
 msgid "次に取り消すもの：{change}"
 msgstr "Next to undo: {change}"
 
-#: guis/GUI06_Bundle_Editor.py:1624
+#: guis/GUI06_Bundle_Editor.py:1630
 #, python-brace-format
 msgid "次にやり直すもの：{change}"
 msgstr "Next to redo: {change}"
 
-#: guis/GUI06_Bundle_Editor.py:1683
+#: guis/GUI06_Bundle_Editor.py:1689
 msgid "保存していない編集があります。破棄しますか？"
 msgstr "There are unsaved edits. Discard them?"
 
-#: guis/GUI06_Bundle_Editor.py:1766
+#: guis/GUI06_Bundle_Editor.py:1772
 msgid "バンドルを読み込んでいます…"
 msgstr "Loading the bundle…"
 
-#: guis/GUI06_Bundle_Editor.py:1767
+#: guis/GUI06_Bundle_Editor.py:1773
 msgid "元データを探しています…"
 msgstr "Looking for the original data…"
 
-#: guis/GUI06_Bundle_Editor.py:1768
+#: guis/GUI06_Bundle_Editor.py:1774
 msgid "背景補正をやり直しています…"
 msgstr "Repeating the background correction…"
 
-#: guis/GUI06_Bundle_Editor.py:1769
+#: guis/GUI06_Bundle_Editor.py:1775
 msgid "中心線を求めています…"
 msgstr "Placing the centerlines…"
 
-#: guis/GUI06_Bundle_Editor.py:1790
+#: guis/GUI06_Bundle_Editor.py:1796
 #, python-brace-format
 msgid "{stage} を再実行しました。"
 msgstr "{stage} was run again."
 
-#: guis/GUI06_Bundle_Editor.py:1809 guis/GUI06_Bundle_Editor.py:1922
+#: guis/GUI06_Bundle_Editor.py:1815 guis/GUI06_Bundle_Editor.py:1928
 #, python-brace-format
 msgid "{n} 個のキンクは、追跡した繊維の画素の上にありません。これらは消去だけできます。"
 msgstr ""
 "{n} kink(s) do not lie on a pixel of a traced fiber. They can only be "
 "erased."
 
-#: guis/GUI06_Bundle_Editor.py:1820
+#: guis/GUI06_Bundle_Editor.py:1826
 #, python-brace-format
 msgid "繊維を追跡できませんでした: {reason}"
 msgstr "The fibers could not be traced: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:1828
+#: guis/GUI06_Bundle_Editor.py:1834
 #, python-brace-format
 msgid "{stage} を実行できませんでした: {reason}"
 msgstr "{stage} could not be run: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:1831
+#: guis/GUI06_Bundle_Editor.py:1837
 msgid "実行エラー"
 msgstr "Run Error"
 
-#: guis/GUI06_Bundle_Editor.py:1832
+#: guis/GUI06_Bundle_Editor.py:1838
 #, python-brace-format
 msgid ""
 "{stage} を実行できませんでした:\n"
@@ -5506,11 +5511,11 @@ msgstr ""
 "{stage} could not be run:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:1846
+#: guis/GUI06_Bundle_Editor.py:1852
 msgid "読み込みエラー"
 msgstr "Load Error"
 
-#: guis/GUI06_Bundle_Editor.py:1847
+#: guis/GUI06_Bundle_Editor.py:1853
 #, python-brace-format
 msgid ""
 "バンドルを読み込めませんでした:\n"
@@ -5519,39 +5524,39 @@ msgstr ""
 "Could not read the bundle:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:1913
+#: guis/GUI06_Bundle_Editor.py:1919
 #, python-brace-format
 msgid "読み込み完了: {name}（{columns} × {rows} 画素、繊維 {n_fibers} 本、キンク {n_kinks} 個）"
 msgstr ""
 "Loaded: {name} ({columns} × {rows} pixels, {n_fibers} fibers, {n_kinks} "
 "kinks)"
 
-#: guis/GUI06_Bundle_Editor.py:1930
+#: guis/GUI06_Bundle_Editor.py:1936
 msgid "警告"
 msgstr "Warning"
 
-#: guis/GUI06_Bundle_Editor.py:2066
+#: guis/GUI06_Bundle_Editor.py:2072
 msgid "繊維を追跡し直しています…"
 msgstr "Tracing the fibers again…"
 
-#: guis/GUI06_Bundle_Editor.py:2460
+#: guis/GUI06_Bundle_Editor.py:2466
 #, python-brace-format
 msgid "内角 {angle} {unit}"
 msgstr "interior angle {angle} {unit}"
 
-#: guis/GUI06_Bundle_Editor.py:2464
+#: guis/GUI06_Bundle_Editor.py:2470
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（端点で決めた角度）"
 msgstr "x={x}, y={y}, interior angle {angle} {unit} (angle set by the end points)"
 
-#: guis/GUI06_Bundle_Editor.py:2469
+#: guis/GUI06_Bundle_Editor.py:2475
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（解析の角度。このキンクには端点を置けません）"
 msgstr ""
 "x={x}, y={y}, interior angle {angle} {unit} (angle from the analysis; end"
 " points cannot be placed for this kink)"
 
-#: guis/GUI06_Bundle_Editor.py:2475
+#: guis/GUI06_Bundle_Editor.py:2481
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}（解析の角度。破線の端点を動かすと、端点で決めた角度に置き換わります）"
 msgstr ""
@@ -5559,124 +5564,124 @@ msgstr ""
 "moving a dashed end point replaces it with the angle set by the end "
 "points)"
 
-#: guis/GUI06_Bundle_Editor.py:2863
+#: guis/GUI06_Bundle_Editor.py:2878
 msgid "キンクのレイヤーが非表示です。表示してから編集してください。"
 msgstr "The Kinks layer is hidden. Show it before editing."
 
-#: guis/GUI06_Bundle_Editor.py:2871
+#: guis/GUI06_Bundle_Editor.py:2886
 msgid "細線化画像が変わったので、繊維を追跡し直しています。少し待ってください。"
 msgstr ""
 "The skeletonized image changed, so the fibers are being traced again. "
 "Please wait a moment."
 
-#: guis/GUI06_Bundle_Editor.py:2903
+#: guis/GUI06_Bundle_Editor.py:2918
 #, python-brace-format
 msgid "{layer} が非表示です。表示してから編集してください。"
 msgstr "{layer} is hidden. Show it before editing."
 
-#: guis/GUI06_Bundle_Editor.py:2963
+#: guis/GUI06_Bundle_Editor.py:2978
 msgid "動かすキンクの上で押してください。"
 msgstr "Press on the kink you want to move."
 
-#: guis/GUI06_Bundle_Editor.py:2977
+#: guis/GUI06_Bundle_Editor.py:2992
 msgid "角度を決めるキンクをクリックしてください。"
 msgstr "Click the kink whose angle you want to set."
 
-#: guis/GUI06_Bundle_Editor.py:3083
+#: guis/GUI06_Bundle_Editor.py:3098
 #, python-brace-format
 msgid "{layer} に画素を加えました。"
 msgstr "Added pixels to {layer}."
 
-#: guis/GUI06_Bundle_Editor.py:3084
+#: guis/GUI06_Bundle_Editor.py:3099
 #, python-brace-format
 msgid "{layer} から画素を除きました。"
 msgstr "Removed pixels from {layer}."
 
-#: guis/GUI06_Bundle_Editor.py:3100
+#: guis/GUI06_Bundle_Editor.py:3115
 #, python-brace-format
 msgid "キンクの角度を設定: {detail}"
 msgstr "Kink angle set: {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:3110
+#: guis/GUI06_Bundle_Editor.py:3125
 #, python-brace-format
 msgid "キンクを移動: x={x}, y={y} → {detail}"
 msgstr "Kink moved: x={x}, y={y} → {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:3114
+#: guis/GUI06_Bundle_Editor.py:3129
 msgid "そこへはキンクを動かせません。"
 msgstr "The kink cannot be moved there."
 
-#: guis/GUI06_Bundle_Editor.py:3125
+#: guis/GUI06_Bundle_Editor.py:3140
 #, python-brace-format
 msgid "x={x}, y={y}、内角 {angle} {unit}"
 msgstr "x={x}, y={y}, interior angle {angle} {unit}"
 
-#: guis/GUI06_Bundle_Editor.py:3129
+#: guis/GUI06_Bundle_Editor.py:3144
 #, python-brace-format
 msgid "、端点 ({x1}, {y1}) と ({x2}, {y2})"
 msgstr ", end points ({x1}, {y1}) and ({x2}, {y2})"
 
-#: guis/GUI06_Bundle_Editor.py:3187
+#: guis/GUI06_Bundle_Editor.py:3202
 msgid "繊維（細線化画像の線）の上をクリックしてください。"
 msgstr "Click on a fiber (a line of the skeletonized image)."
 
-#: guis/GUI06_Bundle_Editor.py:3190
+#: guis/GUI06_Bundle_Editor.py:3205
 msgid "そこにはキンクを置けません。"
 msgstr "A kink cannot be placed there."
 
-#: guis/GUI06_Bundle_Editor.py:3193
+#: guis/GUI06_Bundle_Editor.py:3208
 #, python-brace-format
 msgid "キンクを追加: {detail}"
 msgstr "Kink added: {detail}"
 
-#: guis/GUI06_Bundle_Editor.py:3218
+#: guis/GUI06_Bundle_Editor.py:3233
 msgid "消す印の上をクリックしてください。"
 msgstr "Click on the marker you want to erase."
 
-#: guis/GUI06_Bundle_Editor.py:3224
+#: guis/GUI06_Bundle_Editor.py:3239
 #, python-brace-format
 msgid "キンクを消去: x={x}, y={y}"
 msgstr "Kink erased: x={x}, y={y}"
 
-#: guis/GUI06_Bundle_Editor.py:3225
+#: guis/GUI06_Bundle_Editor.py:3240
 #, python-brace-format
 msgid "判定しなかった折れを消去: x={x}, y={y}"
 msgstr "Unjudged bend erased: x={x}, y={y}"
 
-#: guis/GUI06_Bundle_Editor.py:3236
+#: guis/GUI06_Bundle_Editor.py:3251
 msgid "元に戻しました。"
 msgstr "Undone."
 
-#: guis/GUI06_Bundle_Editor.py:3245
+#: guis/GUI06_Bundle_Editor.py:3260
 msgid "やり直しました。"
 msgstr "Redone."
 
-#: guis/GUI06_Bundle_Editor.py:3299
+#: guis/GUI06_Bundle_Editor.py:3314
 #, python-brace-format
 msgid "{stage} を実行しています…"
 msgstr "Running {stage}…"
 
-#: guis/GUI06_Bundle_Editor.py:3331
+#: guis/GUI06_Bundle_Editor.py:3346
 #, python-brace-format
 msgid "{stage} の設定を変更しました。"
 msgstr "Changed the settings of {stage}."
 
-#: guis/GUI06_Bundle_Editor.py:3422 tests/test_gui06_window.py:453
+#: guis/GUI06_Bundle_Editor.py:3437 tests/test_gui06_window.py:453
 #, python-brace-format
 msgid "{name} に上書き保存しますか？"
 msgstr "Save over {name}?"
 
-#: guis/GUI06_Bundle_Editor.py:3436
+#: guis/GUI06_Bundle_Editor.py:3451
 msgid "編集したバンドルの保存先"
 msgstr "Save the edited bundle as"
 
-#: guis/GUI06_Bundle_Editor.py:3476
+#: guis/GUI06_Bundle_Editor.py:3491
 msgid "解析で書き出したバンドルには上書きできません。別の名前で保存してください。"
 msgstr ""
 "A bundle written by the analysis cannot be overwritten. Save under "
 "another name."
 
-#: guis/GUI06_Bundle_Editor.py:3489
+#: guis/GUI06_Bundle_Editor.py:3504
 #, python-brace-format
 msgid ""
 "次のレイヤーは、元になるレイヤーや設定が変わったあと、計算し直していません:\n"
@@ -5690,16 +5695,16 @@ msgstr ""
 "\n"
 "Save anyway? (The saved bundle records that they are stale.)"
 
-#: guis/GUI06_Bundle_Editor.py:3494
+#: guis/GUI06_Bundle_Editor.py:3509
 msgid "保存しています…"
 msgstr "Saving…"
 
-#: guis/GUI06_Bundle_Editor.py:3501
+#: guis/GUI06_Bundle_Editor.py:3516
 #, python-brace-format
 msgid "保存できませんでした: {reason}"
 msgstr "Could not save: {reason}"
 
-#: guis/GUI06_Bundle_Editor.py:3504
+#: guis/GUI06_Bundle_Editor.py:3519
 #, python-brace-format
 msgid ""
 "バンドルを保存できませんでした:\n"
@@ -5708,23 +5713,23 @@ msgstr ""
 "Could not save the bundle:\n"
 "{e}"
 
-#: guis/GUI06_Bundle_Editor.py:3579
+#: guis/GUI06_Bundle_Editor.py:3594
 msgid "このレイヤーは編集できません。"
 msgstr "This layer cannot be edited."
 
-#: guis/GUI06_Bundle_Editor.py:3582
+#: guis/GUI06_Bundle_Editor.py:3597
 msgid "このバンドルは表示だけできます。"
 msgstr "This bundle can only be viewed."
 
-#: guis/GUI06_Bundle_Editor.py:3825
+#: guis/GUI06_Bundle_Editor.py:3840
 msgid "ドラッグすると、レイヤーの重ね順を変えられます。"
 msgstr "Drag to change the stacking order of the layers."
 
-#: guis/GUI06_Bundle_Editor.py:3850
+#: guis/GUI06_Bundle_Editor.py:3865
 msgid "古い"
 msgstr "Stale"
 
-#: guis/GUI06_Bundle_Editor.py:3954
+#: guis/GUI06_Bundle_Editor.py:3969
 msgid ""
 "画像全体の縮小図です。枠は、いま表示している部分を示します。\n"
 "枠をドラッグすると、表示する場所が動きます。枠の外をクリックすると、そこを中心に表示します。"
@@ -5733,29 +5738,29 @@ msgstr ""
 "Drag the frame to move the view. Click outside the frame to center the "
 "view there."
 
-#: guis/GUI06_Bundle_Editor.py:4185
+#: guis/GUI06_Bundle_Editor.py:4200
 #, python-brace-format
 msgid "{stage} の設定"
 msgstr "{stage} settings"
 
-#: guis/GUI06_Bundle_Editor.py:4196
+#: guis/GUI06_Bundle_Editor.py:4211
 #, python-brace-format
-msgid "マスクを使う方式（{methods}）では、現在のリッジマスクを使います。リッジマスクが無いときは、「リッジマスクの検出」の設定で検出します。"
+msgid "マスクを使う方式（{methods}）では、現在の背景補正マスクを使います。背景補正マスクが無いときは、「背景補正マスクの検出」の設定で検出します。"
 msgstr ""
-"The methods that use a mask ({methods}) use the current ridge mask. When "
-"there is no ridge mask, it is detected with the settings of \"Ridge mask "
-"detection\"."
+"The methods that use a mask ({methods}) use the current background-"
+"correction mask. When there is no background-correction mask, it is "
+"detected with the settings of \"Background-correction mask detection\"."
 
-#: guis/GUI06_Bundle_Editor.py:4201
+#: guis/GUI06_Bundle_Editor.py:4216
 #, python-brace-format
 msgid "手で変更した {layer} は、実行すると置き換わります。「元に戻す」で取り戻せます。"
 msgstr "{layer}, changed by hand, is replaced when this runs. Undo brings it back."
 
-#: guis/GUI06_Bundle_Editor.py:4244
+#: guis/GUI06_Bundle_Editor.py:4259
 msgid "解析時の値に戻す"
 msgstr "Restore Analysis Values"
 
-#: guis/GUI06_Bundle_Editor.py:4247
+#: guis/GUI06_Bundle_Editor.py:4262
 msgid ""
 "この画面の設定を、バンドルを解析したときの値に戻します。\n"
 "「実行」を押すまで、何も変わりません。"
@@ -5764,20 +5769,20 @@ msgstr ""
 "analyzed with.\n"
 "Nothing changes until \"Run\" is pressed."
 
-#: guis/GUI06_Bundle_Editor.py:4250
+#: guis/GUI06_Bundle_Editor.py:4265
 msgid "実行"
 msgstr "Run"
 
-#: guis/GUI06_Bundle_Editor.py:4282
+#: guis/GUI06_Bundle_Editor.py:4297
 #, python-brace-format
 msgid "{field} の値を読み取れません: {value}"
 msgstr "Cannot read the value of {field}: {value}"
 
-#: guis/GUI06_Bundle_Editor.py:4363
+#: guis/GUI06_Bundle_Editor.py:4378
 msgid "設定の JSON ファイルではありません。"
 msgstr "This is not a settings JSON file."
 
-#: guis/GUI06_Bundle_Editor.py:4380
+#: guis/GUI06_Bundle_Editor.py:4395
 #, python-brace-format
 msgid "ファイルに無い項目は、表示中の値のままにしました: {fields}"
 msgstr "Fields not in the file keep the values shown: {fields}"
@@ -5939,35 +5944,37 @@ msgstr ""
 #: guis/GUI06_Bundle_Editor.py:115
 msgid ""
 "Image Preprocessor で解析した .b2z バンドルを 1 つ読み込み、解析の各段階の結果をレイヤーとして重ねて表示します。\n"
-"レイヤーは、元データ、背景補正に使ったリッジマスク、背景補正画像、二値化画像、細線化画像、中心線、キンクです。レイヤーごとに表示・非表示と不透明度を切り替えられ、ドラッグで重ね順を変えられます。"
+"レイヤーは、元データ、背景補正マスク、背景補正画像、二値化画像、細線化画像、中心線、キンクです。レイヤーごとに表示・非表示と不透明度を切り替えられ、ドラッグで重ね順を変えられます。"
 "\n"
-"リッジマスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正できます。キンクは、繊維の細線化画素の上で、手で追加・消去・移動できます。キンクの角度は、キンクの両側に置く"
+"背景補正マスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正できます。キンクは、繊維の細線化画素の上で、手で追加・消去・移動できます。キンクの角度は、キンクの両側に置く"
 " 2 つの端点をドラッグして決められます。\n"
-"リッジマスクの検出・背景補正・二値化・細線化・キンク検出は、現在のレイヤーを入力にして再実行できます。背景補正と二値化は設定を変更できます。元になるレイヤーが変わったあと計算し直していないレイヤーには「古い」の印が付きます。"
+"背景補正マスクの検出・背景補正・二値化・細線化・キンク検出は、現在のレイヤーを入力にして再実行できます。背景補正と二値化は設定を変更できます。元になるレイヤーが変わったあと計算し直していないレイヤーには「古い」の印が付きます。"
 "\n"
 "編集した結果は別名のバンドルとして保存し、手で編集したことを記録します。編集済みのバンドルを開いているときは、上書き保存もできます。解析で書き出したバンドルには上書きしません。"
 "\n"
-"元データは、バンドルに含まれていなければ、バンドルと同じフォルダにある元ファイルから読み込みます。リッジマスクは、元データと記録された解析条件から計算し直して表示します。"
+"元データは、バンドルに含まれていなければ、バンドルと同じフォルダにある元ファイルから読み込みます。背景補正マスクは、元データと記録された解析条件から計算し直して表示します。"
 msgstr ""
 "Loads one .b2z bundle analyzed with Image Preprocessor and shows the "
 "result of each analysis stage as stacked layers.\n"
-"The layers are the original data, the ridge mask used for the background "
-"correction, the background-corrected image, the binarized image, the "
-"skeletonized image, the centerlines and the kinks. Each layer can be "
-"shown or hidden and given its own opacity, and dragging changes the "
-"stacking order.\n"
-"The ridge mask and the binarized image are corrected with a pencil and an"
-" eraser, and the skeletonized image with an eraser. Kinks can be added, "
-"erased and moved by hand on the skeleton pixels of a fiber. The angle of "
-"a kink is set by dragging the 2 end points placed on either side of it.\n"
-"Ridge mask detection, background correction, binarization, "
-"skeletonization and kink detection can be run again with the current "
-"layers as input. The settings of background correction and binarization "
-"can be changed. A layer that has not been recomputed since the layer it "
-"is computed from changed is marked \"Stale\".\n"
+"The layers are the original data, the background-correction mask, the "
+"background-corrected image, the binarized image, the skeletonized image, "
+"the centerlines and the kinks. Each layer can be shown or hidden and "
+"given its own opacity, and dragging changes the stacking order.\n"
+"The background-correction mask and the binarized image are corrected with"
+" a pencil and an eraser, and the skeletonized image with an eraser. Kinks"
+" can be added, erased and moved by hand on the skeleton pixels of a "
+"fiber. The angle of a kink is set by dragging the 2 end points placed on "
+"either side of it.\n"
+"Background-correction mask detection, background correction, "
+"binarization, skeletonization and kink detection can be run again with "
+"the current layers as input. The settings of background correction and "
+"binarization can be changed. A layer that has not been recomputed since "
+"the layer it is computed from changed is marked \"Stale\".\n"
 "The edited result is saved as a bundle under another name, which records "
 "that it was edited by hand. While an edited bundle is open, it can also "
 "be saved over. A bundle written by the analysis is never overwritten.\n"
 "When the bundle does not contain the original data, it is read from the "
-"input file in the bundle's folder. The ridge mask is shown after being "
-"recomputed from the original data and the recorded analysis settings."
+"input file in the bundle's folder. The background-correction mask is "
+"shown after being recomputed from the original data and the recorded "
+"analysis settings."
+

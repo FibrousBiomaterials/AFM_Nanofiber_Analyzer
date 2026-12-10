@@ -221,7 +221,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - GUI06, Bundle Editor (`guis/GUI06_Bundle_Editor.py`), corrects the results
   of an analysis by hand. It opens one `.b2z` bundle written by GUI01 and
   draws the result of every stage as layers over one another: the kinks, the
-  centerlines, the skeletonized image, the binarized image, the ridge mask
+  centerlines, the skeletonized image, the binarized image, the background-correction mask
   (the fiber mask the background calibration excludes from its fill), the
   background-corrected image and the original data, the height images in the
   `afmhot` colors. Each layer has a checkbox, an opacity slider and a place in
@@ -229,7 +229,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   image frames the part in view and moves the view when the frame is dragged.
   「表示移動」 and 「ズーム」 move and zoom the view, and with the Space key held a
   left drag moves the view whatever tool is chosen. 「鉛筆」 and 「消しゴム」
-  edit the ridge mask and the binarized image, and the skeletonized image takes
+  edit the background-correction mask and the binarized image, and the skeletonized image takes
   「消しゴム」 alone. Their brush is placed on the pixel grid, as GIMP's pencil
   is, its outline shows the pixels a click paints, and the `[` and `]` keys
   change its size. After 「キンク：」, 「追加」, 「消去」 and 「移動」 place
@@ -238,7 +238,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   between two arms, each running from the centerline point half an apparent
   width from the kink to its end point. A kink the analysis found keeps the
   stored angle until an end point is moved. The buttons after 「再実行」 run one
-  stage again on the results as they stand (ridge mask detection, background
+  stage again on the results as they stand (background-correction mask detection, background
   correction, binarization, skeletonization, kink detection). Those of the
   first three open the parameters of their stage first, with 「設定の保存」,
   「設定の読み込み」 and 「解析時の値に戻す」, and the last two ask every time. A
@@ -252,7 +252,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   saved; while a bundle written by the analysis is edited, Ctrl+S opens
   「名前を付けて保存…」 instead. The original data comes from the bundle's `original`
   key or from the input file in the bundle's folder, which is checked against
-  the recorded SHA-256 digest; without it the ridge mask cannot be detected
+  the recorded SHA-256 digest; without it the background-correction mask cannot be detected
   again and the background correction cannot be run again. Only a bundle of
   the current format can be edited. Analysis results do not change.
 - A bundle saved by GUI06 records the edit without a new format version, in
@@ -262,14 +262,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the edit started from, the time, the release and, when entered, the name of
   the editor), the metadata entry `kink_arms` (the kinks whose angle was set
   by end points; for these `ka` is the angle between the arms and `ke` is π
-  minus it) and the array key `fiber_mask` (the ridge mask). GUI02 to GUI05
+  minus it) and the array key `fiber_mask` (the background-correction mask). GUI02 to GUI05
   and `cli.py` read such a bundle as they read any other and do not mark it
   as edited. GUI03 and GUI04 judge the kinks again by the kink rule on a
   fibril reconnected from fragments and on a sub-fiber cut out by the height
   filter, so a kink placed by hand on such a fiber is not carried over.
 - `BGCalibrator.calibrate_with_mask` repeats the background calibration with a
   given fiber mask in place of the detected one, for the `trendfill` and
-  `spline1d` methods. GUI06 uses it to apply a ridge mask corrected by hand,
+  `spline1d` methods. GUI06 uses it to apply a background-correction mask corrected by hand,
   and `afm_nanofiber_analyzer/bundle_edit.py` holds the part of the editor
   that does not depend on the GUI. Analysis results do not change.
 - The data of GUI04's height profile plot can be saved as CSV, one row per

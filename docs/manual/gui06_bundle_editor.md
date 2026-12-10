@@ -23,18 +23,18 @@ Some layers need the raw height data, which the bundle holds only when GUI01's
 **Save original data during analysis** was on. Otherwise it is read from the
 input file the bundle records, when a file of that name is in the bundle's
 folder and has not changed since the analysis. Without it there is no
-**Original data** layer, and **Ridge mask detection** and
+**Original data** layer, and **Background-correction mask detection** and
 **Background correction** cannot be run again.
 
 ## Layers
 
 The layer list on the right holds, from the top: **Kinks** (bends the kink
 rule measured but did not judge are drawn hollow), **Centerline**,
-**Skeletonized image**, **Binarized image**, **Ridge mask**,
+**Skeletonized image**, **Binarized image**, **Background-correction mask**,
 **Background-corrected image** and **Original data**.
 
 - The checkbox of a row shows or hides the layer, and the slider sets its
-  opacity. **Binarized image**, **Ridge mask** and **Original data** start
+  opacity. **Binarized image**, **Background-correction mask** and **Original data** start
   hidden.
 - Dragging a row changes the stacking order.
 - A layer marked **Stale** is computed from a layer that has changed since,
@@ -63,12 +63,12 @@ refused (a hidden layer, for instance) is shown in orange.
 ## Editing
 
 Click the name of a layer to edit it. **Kinks**, **Skeletonized image**,
-**Binarized image** and **Ridge mask** can be edited; the other layers are
+**Binarized image** and **Background-correction mask** can be edited; the other layers are
 shown only. The tools available depend on the layer:
 
 | Layer | Tools |
 |---|---|
-| **Ridge mask**, **Binarized image** | **Pencil** adds the pixels dragged over; **Eraser** removes them. |
+| **Background-correction mask**, **Binarized image** | **Pencil** adds the pixels dragged over; **Eraser** removes them. |
 | **Skeletonized image** | **Eraser** only, so that its lines stay one pixel wide. |
 | **Kinks** | **Add**, **Erase**, **Move** and **Edit** after **Kink:**. |
 
@@ -99,21 +99,21 @@ The buttons after **Re-run** run one stage again on the results as they stand:
 
 | Button | Computes from |
 |---|---|
-| **Ridge mask detection…** | The original data. |
-| **Background correction…** | The original data, with the current ridge mask (the `tophat` method uses none). |
+| **Background-correction mask detection…** | The original data. |
+| **Background correction…** | The original data, with the current background-correction mask (the `tophat` method uses none). |
 | **Binarization…** | The background-corrected image. |
 | **Skeletonization** | The binarized image. |
 | **Kink detection** | The skeletonized and the background-corrected image. |
 
-**Ridge mask detection…**, **Background correction…** and **Binarization…**
+**Background-correction mask detection…**, **Background correction…** and **Binarization…**
 open the settings of their stage. **Run** runs the stage again with them, and
 **Cancel** changes nothing. When the stage would replace a result changed by
 hand, the dialog says so at the top.
 
-- Background correction uses the current ridge mask, so the settings that
-  detect the ridge mask are in the **Ridge mask detection…** dialog, not in
+- Background correction uses the current background-correction mask, so the settings that
+  detect the background-correction mask are in the **Background-correction mask detection…** dialog, not in
   **Background correction…**. When a method that uses a mask has no ridge
-  mask, the mask is detected with the settings of **Ridge mask detection…**.
+  mask, the mask is detected with the settings of **Background-correction mask detection…**.
 - **Save Settings** saves every setting to a JSON file in the format GUI01
   saves, which GUI01's **Load Settings** reads as it is.
 - **Load Settings** reads, from a settings or `_param.json` JSON file, the
@@ -146,8 +146,8 @@ The saved bundle is read by the other tools and `cli.py` like any bundle.
 
 The layers are, from the top, the kinks (with the bends the kink rule measured
 and did not judge, drawn hollow), the centerlines, the skeletonized image, the
-binarized image, the ridge mask, the background-corrected image and the
-original data; the binarized image, the ridge mask and the original data start
+binarized image, the background-correction mask, the background-corrected image and the
+original data; the binarized image, the background-correction mask and the original data start
 hidden. Each row of the layer list has a checkbox that shows or hides the
 layer and an opacity slider, and dragging a row changes the stacking order.
 Height images are drawn in the `afmhot` colors, and a mask is drawn in one
@@ -157,23 +157,23 @@ Image" returns to the full image. The overview shows the background-corrected
 image whichever layers are shown, and the center of the view is kept within
 the image.
 
-The ridge mask is the fiber mask the background calibration excludes from its
+The background-correction mask is the fiber mask the background calibration excludes from its
 fill (`trendfill` and `spline1d`; `tophat` uses none). A bundle written by
 GUI01 does not store it, and stores the original data only when "Save original
 data during analysis" was on. The original data is taken from the bundle's
 `original` key or, without one, from the input file the bundle records, when a
 file of that name is in the bundle's folder; a file whose SHA-256 digest
-differs from the recorded one is refused. The ridge mask is then obtained by
+differs from the recorded one is refused. The background-correction mask is then obtained by
 repeating the background calibration with the recorded settings, and the log
 says when the repeated calibration does not reproduce the stored `calibrated`
 image, because the mask shown is then not the one the analysis used. Without
-the original data its layer is left out, the ridge mask cannot be detected
+the original data its layer is left out, the background-correction mask cannot be detected
 again, and the background calibration cannot be run again.
 
 Clicking the name of a layer makes it the one the tools act on. The kinks, the
-skeletonized image, the binarized image and the ridge mask can be edited; the
+skeletonized image, the binarized image and the background-correction mask can be edited; the
 original data, the background-corrected image and the centerlines are shown
-only. "Pencil" adds the pixels dragged over to the ridge mask or the binarized
+only. "Pencil" adds the pixels dragged over to the background-correction mask or the binarized
 image and "Eraser" removes them, with a brush a whole number of pixels from 1
 to 99 across. The brush is centered on the pixel under the pointer for an odd
 size and on the nearest pixel corner for an even one, and paints the pixels
@@ -200,18 +200,18 @@ is π minus it. The two angles are defined differently, so the saved bundle
 lists the kinks of the second kind (`kink_arms`, see Data Format).
 
 The buttons after "Re-run" run one stage again on the results as they stand:
-"Ridge mask detection" (from the original data), "Background correction" (from
-the original data, with the current ridge mask for the methods that use one),
+"Background-correction mask detection" (from the original data), "Background correction" (from
+the original data, with the current background-correction mask for the methods that use one),
 "Binarization" (from the background-corrected image), "Skeletonization" (from
 the binarized image) and "Kink detection" (from the skeletonized and the
-background-corrected image). The buttons of ridge mask detection, background
+background-corrected image). The buttons of background-correction mask detection, background
 correction and binarization open the parameters of their stage, and "Run"
 changes them and runs the stage again. The parameters are the ones GUI01
 offers for the stage, except that those of background correction that detect
-the ridge mask (`threshold_factor`, `fiber_detect_factor`,
+the background-correction mask (`threshold_factor`, `fiber_detect_factor`,
 `noise_detect_factor`, `mask_dilation`, `min_mask_component_area`) are in the
-dialog of ridge mask detection: background correction run again uses the
-current ridge mask in place of the one they would detect. Skeletonization and
+dialog of background-correction mask detection: background correction run again uses the
+current background-correction mask in place of the one they would detect. Skeletonization and
 kink detection ask every time before they run. A result is marked "Stale" in
 the layer list when something it is computed from has changed and its stage
 has not been run since.

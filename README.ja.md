@@ -409,7 +409,7 @@ JSON を保存します。各ファイルは固有の物理走査範囲を持ち
 
 解析のアルゴリズムが誤った箇所を、人が目で見て手で直すためのツールです。GUI01 が
 書き出した `.b2z` バンドルを 1 つ開き、解析の各段階の結果をレイヤーとして重ねて
-表示します。リッジマスク、二値化画像、細線化画像、キンクを編集でき、編集した結果を
+表示します。背景補正マスク、二値化画像、細線化画像、キンクを編集でき、編集した結果を
 入力にして解析の段階を再実行でき、その結果を、人が変更したことを記録した別の
 バンドルとして保存します。解析が書き出したバンドルには上書きしません。
 
@@ -780,7 +780,7 @@ Bundle Editor（GUI06）が保存したバンドルは、上記の配列キー�
 |---|---|---|
 | メタデータ | `manual_edit` | 保存 1 回につき 1 件の記録を、古い順に並べたリスト。記録には、手で変更した内容を持つ結果（`edited_layers`）、計算の元になるものが変わったあと計算し直していなかった結果（`stale_layers`）、そのセッションで再実行した段階（`rerun_stages`）が入ります。結果の名前は `fiber_mask`、`calibrated`、`binarized`、`skeletonized`、`kinks`、段階の名前は `mask`、`bg`、`binarize`、`skeletonize`、`kink` です。あわせて、編集の元になったバンドル（`source_bundle`、`source_sha256`）、時刻（`edited_utc`）、リリース（`software_version`）、名前が入力された場合は `editor` を記録します。 |
 | メタデータ | `kink_arms` | 人が角度を決めたキンクの一覧。各項目は `[kink_x, kink_y, first_x, first_y, second_x, second_y]` で、キンクの画素と、腕の端として選んだ 2 つのスケルトン画素です。これらのキンクでは、`ka` は 2 本の腕のなす角、`ke` は π からそれを引いた値です。それ以外のキンクは、キンク規則が保存した値を保ちます。 |
-| 配列 | `fiber_mask` | `(H, W)`、非ゼロ = マスクした画素。背景補正のリッジマスクで、そのバンドルのものだと分かっているときに保存します。セッション中に編集・検出・使用した場合、開いたバンドルがそれを保存していた場合、やり直した背景補正がそのマスクで保存済みの高さを再現した場合です。読み込むのは GUI06 だけです。 |
+| 配列 | `fiber_mask` | `(H, W)`、非ゼロ = マスクした画素。背景補正マスクで、そのバンドルのものだと分かっているときに保存します。セッション中に編集・検出・使用した場合、開いたバンドルがそれを保存していた場合、やり直した背景補正がそのマスクで保存済みの高さを再現した場合です。読み込むのは GUI06 だけです。 |
 
 `manual_edit` があることは、そのバンドルがもはや入力ファイルと `params` だけからは
 再現できないことを示します。これらのキーでは形式バージョンを上げません。GUI01 の
@@ -896,7 +896,7 @@ Windows の `.bat` 補助スクリプトは、意図的に ASCII のみにして
 | `afm_nanofiber_analyzer/bg_calibrator.py` | `trendfill`、`tophat`、`spline1d` 背景補正方式を持つ `BGCalibrator`。（`inpaint` は `trendfill` の旧名で、保存済みパラメータファイルでは引き続き受け付けられる。`spline2d` は 1.0.0 より後に削除された。）`BGCalibrator.calibrate_with_mask` は、検出したマスクの代わりに与えられた繊維マスクで補正をやり直す（GUI06 用）。 |
 | `afm_nanofiber_analyzer/bg_calibrator_shimadzu.py` | 従来名 `BG_Calibrator_shimadzu` を import 可能に保つ互換シム。 |
 | `afm_nanofiber_analyzer/blosc2_io.py` | Blosc2 配列保存と `.b2z` TreeStore バンドルの入出力ヘルパー。 |
-| `afm_nanofiber_analyzer/bundle_edit.py` | Bundle Editor（GUI06）の、GUI に依存しない状態。バンドルの元データを探してリッジマスクを計算し直す（`load_edit_session`）、マスクとキンクの手での編集（元に戻す機能付き）と、編集した結果を入力にした解析段階の再実行（`BundleEditor`、`KinkEditor`）、`manual_edit` の記録を付けた編集済みバンドルの保存（`save_edited_bundle`）。 |
+| `afm_nanofiber_analyzer/bundle_edit.py` | Bundle Editor（GUI06）の、GUI に依存しない状態。バンドルの元データを探して背景補正マスクを計算し直す（`load_edit_session`）、マスクとキンクの手での編集（元に戻す機能付き）と、編集した結果を入力にした解析段階の再実行（`BundleEditor`、`KinkEditor`）、`manual_edit` の記録を付けた編集済みバンドルの保存（`save_edited_bundle`）。 |
 | `afm_nanofiber_analyzer/bundle_schema.py` | `.b2z` 契約の実行可能スキーマ。必須キー、配列形状、値域、単位、座標規約、形式バージョンを定義し、`validate_bundle` が書き込み時と読み込み時に強制する。 |
 | `afm_nanofiber_analyzer/connect_selection.py` | バンドル横の `<stem>_connect.json` に保存するファイバー連結結果。GUI04 が書き出し、`afm_nanofiber_analyzer/measure.py` が適用する。保存するのは、どの断片がどの順序と向きで繋がっているか。断片はアンカー画素で指し、見つけた骨格の指紋を添えるため、再解析されたバンドルは、既に持っていない骨格を記述したプランで計測されるのではなく拒否される。連結が自動か手動かは意図的に記録しない。 |
 | `afm_nanofiber_analyzer/fiber.py` | ファイバー形状、高さプロファイル、キンクインデックス、端点インデックスを保持する不変 `Fiber` dataclass。 |

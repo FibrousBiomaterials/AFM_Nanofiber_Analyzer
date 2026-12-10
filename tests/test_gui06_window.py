@@ -204,8 +204,8 @@ def test_opened_bundle_offers_the_tools_of_the_chosen_layer(window, workspace):
 
 def test_bundle_without_its_raw_image_warns_and_drops_two_layers(window, workspace):
     """
-    Without the input file the raw image and the ridge mask are not listed.
-    入力ファイルが無ければ、生の画像とリッジマスクは並べない。
+    Without the input file the raw image and the background-correction mask are not listed.
+    入力ファイルが無ければ、生の画像と背景補正マスクは並べない。
     """
     app, dialogs = window
     os.remove(os.path.splitext(workspace)[0] + ".txt")

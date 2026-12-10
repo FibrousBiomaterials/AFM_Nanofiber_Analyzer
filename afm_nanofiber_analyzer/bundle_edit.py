@@ -14,13 +14,13 @@ GUI06（バンドル編集ツール）は、1 回の解析が保存したもの�
 記録する設定で背景補正をやり直し、すべてを 1 つの `EditSession` として返す。
 
 The background stage is repeated for two results it does not store: the fiber
-mask its fill excluded (the "ridge mask" of the editor), and whether the
+mask its fill excluded (the "background-correction mask" of the editor), and whether the
 analysis can still be reproduced. The mask is not a bundle key, so running the
 stage again is the only way to see it, and it is the mask the analysis used
 only if the heights it yields equal the stored ``calibrated``. That comparison
 is therefore made here, and a session reports it (`BackgroundRebuild.reproduces`).
 背景補正をやり直すのは、保存されない 2 つの結果のためである。穴埋めから除外した
-繊維マスク（編集ツールでいう「リッジマスク」）と、解析を今も再現できるかどうか。
+繊維マスク（編集ツールでいう「背景補正マスク」）と、解析を今も再現できるかどうか。
 マスクはバンドルのキーではないため、見るには補正をやり直すしかない。そしてそれが
 解析時のマスクだと言えるのは、得られた高さが保存済みの ``calibrated`` と等しい
 ときだけである。そのためこの比較をここで行い、セッションが結果を伝える

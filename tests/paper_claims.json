@@ -926,7 +926,7 @@
      "quote": "raise ValueError(\"an edit is not saved over the bundle the analysis wrote\")"
     }
    ],
-   "note": "Masks are the ridge mask and the binarized image (PAINTABLE); the skeleton is erased by hand; kinks are added, removed and moved by KinkEditor. Drafted 2026-12-01; wording and translation to be read by the authors.",
+   "note": "Masks are the background-correction mask and the binarized image (PAINTABLE); the skeleton is erased by hand; kinks are added, removed and moved by KinkEditor. Drafted 2026-12-01; wording and translation to be read by the authors.",
    "ja": "ランチャーは、解析を終えたバンドルを開く 2 つのツールも並べる。それらのバンドルの補正済み画像を PNG または PDF のシートに並べる *Thumbnail Viewer*（GUI05）と、1 つのバンドルのマスク・細線化画像・キンクを手で修正し、編集を記録した新しいバンドルとして保存して、解析が書いたバンドルは変えずに残す *Bundle Editor*（GUI06）である。"
   },
   {

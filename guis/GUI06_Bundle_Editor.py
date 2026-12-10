@@ -17,7 +17,7 @@ bundle's stem followed by ``_edited``.
 The edited bundle has the keys of a GUI01 bundle and records in its metadata
 that a person changed it (`bundle_schema.MANUAL_EDIT_KEY`), together with the
 points that set the angle of each kink given one by hand
-(`bundle_schema.KINK_ARMS_KEY`). It also stores the ridge mask
+(`bundle_schema.KINK_ARMS_KEY`). It also stores the background-correction mask
 (`bundle_schema.FIBER_MASK_KEY`) when that mask is known to belong to the
 bundle (`bundle_edit.BundleEditor.save`). The bundle GUI01 wrote is never
 overwritten. An edited bundle that is open, including one just saved, can be
@@ -29,7 +29,7 @@ save dialog instead.
 既定の名前は、開いたバンドルの stem に ``_edited`` を付けたもの。編集したバンドルは
 GUI01 のバンドルと同じキーを持ち、人が変更したことをメタデータに記録する
 （`bundle_schema.MANUAL_EDIT_KEY`）。手で角度を決めたキンクについては、その角度を
-決める点も記録する（`bundle_schema.KINK_ARMS_KEY`）。リッジマスクも、そのバンドルの
+決める点も記録する（`bundle_schema.KINK_ARMS_KEY`）。背景補正マスクも、そのバンドルの
 ものだと分かっているときに保存する（`bundle_schema.FIBER_MASK_KEY`、
 `bundle_edit.BundleEditor.save`）。GUI01 が書いたバンドルには上書きしない。
 開いている編集済みのバンドル（保存した直後のものを含む）には、何かを変更したあと、
@@ -38,17 +38,17 @@ GUI01 のバンドルと同じキーを持ち、人が変更したことをメ�
 
 The image pane draws the results of every analysis stage over one another: the
 raw height image, the fiber mask the background stage excluded from its fill
-(the "ridge mask"), the background-corrected image, the binarized image, the
+(the "background-correction mask"), the background-corrected image, the binarized image, the
 skeleton, the line each fiber is measured along, and the kinks with the bends
-that were not judged. A bundle GUI01 wrote does not store the ridge mask; it is
+that were not judged. A bundle GUI01 wrote does not store the background-correction mask; it is
 obtained by repeating the background stage on the raw image with the recorded
 settings (with the stored mask, when an edited bundle has one), and the log
 says when the repeated stage no longer gives the stored heights, because the
 mask shown is then not the one the analysis used.
 画像ペインは、解析の各段の結果を重ねて描く。生の高さ画像、背景補正が穴埋めから
-除外した繊維マスク（「リッジマスク」）、背景補正画像、二値化画像、細線化画像、
+除外した繊維マスク（「背景補正マスク」）、背景補正画像、二値化画像、細線化画像、
 各繊維を計測する線、キンクと判定しなかった折れである。GUI01 が書いたバンドルは
-リッジマスクを保存しないため、記録された設定で生の画像に背景補正をやり直して得る
+背景補正マスクを保存しないため、記録された設定で生の画像に背景補正をやり直して得る
 （編集したバンドルがマスクを保存していれば、そのマスクを使ってやり直す）。やり直した
 補正が保存済みの高さを再現しない場合は、ログがそれを伝える。そのとき表示している
 マスクは、解析が使ったものではないためである。
@@ -57,28 +57,28 @@ The layer pane lists the layers from the topmost down. Each can be hidden,
 given an opacity, and dragged to another place in the stack. A layer whose
 data cannot be obtained (no raw image, a background method without a mask) is
 left out of the list. Clicking the name of the kink layer, the skeleton, the
-binarized image or the ridge mask makes it the layer the tools above the image
+binarized image or the background-correction mask makes it the layer the tools above the image
 act on (`LAYER_TOOLS`).
 レイヤーペインは、レイヤーを上から順に並べる。レイヤーごとに、非表示にする、
 不透明度を変える、ドラッグして重ね順を変える、ができる。データを得られない
 レイヤー（生の画像が無い、マスクを使わない背景補正の方式）は一覧に入れない。
-キンク・細線化画像・二値化画像・リッジマスクのいずれかのレイヤーの名前を
+キンク・細線化画像・二値化画像・背景補正マスクのいずれかのレイヤーの名前を
 クリックすると、画像の上のツールがそのレイヤーに働く（`LAYER_TOOLS`）。
 
-The ridge mask and the binarized image are corrected with a pencil and an
+The background-correction mask and the binarized image are corrected with a pencil and an
 eraser, and the skeleton with the eraser alone, so that its lines stay one
 pixel wide (`bundle_edit.PAINTABLE`). Each stage can be run again on the
-results as they stand: detecting the ridge mask, the background stage (with
-the current ridge mask, for the methods that use one), binarization,
+results as they stand: detecting the background-correction mask, the background stage (with
+the current background-correction mask, for the methods that use one), binarization,
 skeletonization and kink detection. The settings of the background stage and
 of binarization are changed in a dialog. A change to one result, or to the
 settings of its stage, marks the results computed from it as stale in the
 layer pane until their stages are run again (`bundle_edit.DOWNSTREAM`), and a
 saved bundle records which were stale. Stages run in a worker thread.
-リッジマスクと二値化画像は鉛筆と消しゴムで修正し、細線化画像は消しゴムだけで
+背景補正マスクと二値化画像は鉛筆と消しゴムで修正し、細線化画像は消しゴムだけで
 修正する。線の太さを 1 画素に保つためである（`bundle_edit.PAINTABLE`）。解析の
-各段は、現在の結果を入力にして再実行できる。リッジマスクの検出、背景補正
-（マスクを使う方式では現在のリッジマスクを使う）、二値化、細線化、キンク検出である。
+各段は、現在の結果を入力にして再実行できる。背景補正マスクの検出、背景補正
+（マスクを使う方式では現在の背景補正マスクを使う）、二値化、細線化、キンク検出である。
 背景補正と二値化の設定はダイアログで変更する。ある結果、またはその段の設定を
 変えると、そこから計算される結果には、その段を再実行するまでレイヤーペインで
 「古い」の印が付く（`bundle_edit.DOWNSTREAM`）。保存したバンドルには、どれが
@@ -114,20 +114,20 @@ PLUGIN_INFO = {
     "description": (
         "Image Preprocessor で解析した .b2z バンドルを 1 つ読み込み、解析の各段階の"
         "結果をレイヤーとして重ねて表示します。\n"
-        "レイヤーは、元データ、背景補正に使ったリッジマスク、背景補正画像、二値化画像、"
+        "レイヤーは、元データ、背景補正マスク、背景補正画像、二値化画像、"
         "細線化画像、中心線、キンクです。レイヤーごとに表示・非表示と不透明度を"
         "切り替えられ、ドラッグで重ね順を変えられます。\n"
-        "リッジマスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正できます。"
+        "背景補正マスクと二値化画像は鉛筆と消しゴムで、細線化画像は消しゴムで修正できます。"
         "キンクは、繊維の細線化画素の上で、手で追加・消去・移動できます。キンクの角度は、"
         "キンクの両側に置く 2 つの端点をドラッグして決められます。\n"
-        "リッジマスクの検出・背景補正・二値化・細線化・キンク検出は、現在のレイヤーを"
+        "背景補正マスクの検出・背景補正・二値化・細線化・キンク検出は、現在のレイヤーを"
         "入力にして再実行できます。背景補正と二値化は設定を変更できます。元になる"
         "レイヤーが変わったあと計算し直していないレイヤーには「古い」の印が付きます。\n"
         "編集した結果は別名のバンドルとして保存し、手で編集したことを記録します。"
         "編集済みのバンドルを開いているときは、上書き保存もできます。"
         "解析で書き出したバンドルには上書きしません。\n"
         "元データは、バンドルに含まれていなければ、バンドルと同じフォルダにある"
-        "元ファイルから読み込みます。リッジマスクは、元データと記録された解析条件から"
+        "元ファイルから読み込みます。背景補正マスクは、元データと記録された解析条件から"
         "計算し直して表示します。"
     )
 }
@@ -287,14 +287,14 @@ RETRACE_DELAY_MS = 600
 # is only the swatch of its layer row; a mask is drawn in its color where it
 # is set and left transparent elsewhere, so it never hides the layers below.
 # The kinks are cyan, as in GUI04, which stands out against the warm colors
-# the fibers take in the height image; the ridge mask is a blue violet, apart
+# the fibers take in the height image; the background-correction mask is a blue violet, apart
 # from the cyan of the kinks, the magenta of the skeleton and the blue of the
 # centerline, so no two layers share a color.
 # バンドルを開いたときの重なり（上から順）。キー、種類、色、表示するか、不透明度。
 # 高さ画像は `HEIGHT_COLORMAP` で描き、ここでの色はレイヤーの行の色見本にだけ使う。
 # マスクは、立っている画素をその色で描き、それ以外は透明にするので、下のレイヤーを
 # 隠さない。キンクは GUI04 と同じシアンで、高さ画像で繊維が取る暖色の上で目立つ。
-# リッジマスクは青紫で、キンクのシアン、細線化画像のマゼンタ、中心線の青のどれとも
+# 背景補正マスクは青紫で、キンクのシアン、細線化画像のマゼンタ、中心線の青のどれとも
 # 異なり、2 つのレイヤーが同じ色を持たない。
 DEFAULT_STACK = (
     (LAYER_KINKS, KIND_POINTS, "#00FFFF", True, 1.0),
@@ -434,7 +434,7 @@ def layer_label(key: str) -> str:
     labels = {
         LAYER_RAW: _("元データ"),
         LAYER_CALIBRATED: _("背景補正画像"),
-        LAYER_FIBER_MASK: _("リッジマスク"),
+        LAYER_FIBER_MASK: _("背景補正マスク"),
         LAYER_BINARIZED: _("二値化画像"),
         LAYER_SKELETON: _("細線化画像"),
         LAYER_CENTERLINE: _("中心線"),
@@ -637,11 +637,11 @@ def build_layers(session: EditSession) -> List[Layer]:
     -------
     list of Layer
         `DEFAULT_STACK` without the layers the session has no data for: the
-        raw image and the ridge mask when no raw image was found, the ridge
+        raw image and the background-correction mask when no raw image was found, the ridge
         mask alone for a background method that uses none.
         `DEFAULT_STACK` から、セッションにデータの無いレイヤーを除いたもの。生の
-        画像が見つからなければ生の画像とリッジマスクを、マスクを使わない背景補正の
-        方式ではリッジマスクだけを除く。
+        画像が見つからなければ生の画像と背景補正マスクを、マスクを使わない背景補正の
+        方式では背景補正マスクだけを除く。
     """
     arrays = session.arrays
     skeleton = np.asarray(arrays["skeletonized"]).astype(bool)
@@ -818,7 +818,7 @@ def layer_row_note() -> str:
     """
     return _(
         "名前をクリックすると、編集するレイヤーを選べます"
-        "（編集できるのは、キンク・細線化画像・二値化画像・リッジマスクです）。"
+        "（編集できるのは、キンク・細線化画像・二値化画像・背景補正マスクです）。"
         "ドラッグすると重ね順が変わります。"
         "「古い」と付いたレイヤーは、元になるレイヤーが変わったあと"
         "計算し直していません。")
@@ -940,9 +940,9 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
     tuple of list
         ``(notes, warnings)``: lines for the log, and lines the user has to
         see before reading the layers — a missing raw image, settings that
-        cannot be used, a ridge mask that is not the analysis's own.
+        cannot be used, a background-correction mask that is not the analysis's own.
         ``(notes, warnings)``。ログに書く行と、レイヤーを読む前に利用者が見る
-        べき行（生の画像が無い、設定が使えない、リッジマスクが解析時のものでない）。
+        べき行（生の画像が無い、設定が使えない、背景補正マスクが解析時のものでない）。
     """
     notes: List[str] = []
     warnings: List[str] = []
@@ -978,12 +978,12 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
                 "元データ {name} の大きさが、バンドルの画像と合いません。"),
         }
         reason = reasons.get(raw.problem or "", "").format(name=raw.detail)
-        # An edited bundle stores its ridge mask, which is then shown without
+        # An edited bundle stores its background-correction mask, which is then shown without
         # the raw image.
-        # 編集したバンドルはリッジマスクを保存しており、その場合は生の画像が
+        # 編集したバンドルは背景補正マスクを保存しており、その場合は生の画像が
         # 無くても表示できる。
         consequence = (
-            _("元データとリッジマスクは表示できません。")
+            _("元データと背景補正マスクは表示できません。")
             if session.fiber_mask is None else
             _("元データは表示できず、背景補正の再実行もできません。"))
         warnings.append(reason + "\n" + consequence)
@@ -991,7 +991,7 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
 
     if session.params is None:
         warnings.append(_(
-            "バンドルの解析条件を使えないため、リッジマスクは表示できません: {reason}"
+            "バンドルの解析条件を使えないため、背景補正マスクは表示できません: {reason}"
         ).format(reason=session.params_problem))
         return notes, warnings
 
@@ -1006,7 +1006,7 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
             # 保存するマスクと設定から導かれたものでないことは、分かっている。
             notes.append(_(
                 "背景補正画像は、保存時に「古い」と記録されています。保存されている"
-                "リッジマスクと設定から計算し直したものではありません。"))
+                "背景補正マスクと設定から計算し直したものではありません。"))
         elif background.max_difference_nm is None:
             warnings.append(_(
                 "記録された解析条件で背景補正をやり直しましたが、保存されている"
@@ -1015,7 +1015,7 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
             warnings.append(_(
                 "記録された解析条件で背景補正をやり直しましたが、保存されている"
                 "背景補正画像と一致しません（最大の差 {difference} {unit}）。"
-                "表示するリッジマスクは、解析時のものと異なる可能性があります。"
+                "表示する背景補正マスクは、解析時のものと異なる可能性があります。"
             ).format(difference=f"{background.max_difference_nm:.3g}", unit="nm"))
         else:
             warnings.append(_(
@@ -1024,7 +1024,7 @@ def session_messages(session: EditSession) -> Tuple[List[str], List[str]]:
             ).format(difference=f"{background.max_difference_nm:.3g}", unit="nm"))
     if method not in MASK_BG_METHODS:
         notes.append(_(
-            "背景補正の方式が {method} のため、リッジマスクはありません。"
+            "背景補正の方式が {method} のため、背景補正マスクはありません。"
         ).format(method=method))
     return notes, warnings
 
@@ -1035,7 +1035,7 @@ def stage_label(stage: str) -> str:
     再実行できる段の、翻訳済みの名前を返す。
     """
     labels = {
-        STAGE_MASK: _("リッジマスクの検出"),
+        STAGE_MASK: _("背景補正マスクの検出"),
         STAGE_BACKGROUND: _("背景補正"),
         STAGE_BINARIZE: _("二値化"),
         STAGE_SKELETONIZE: _("細線化"),
@@ -1068,14 +1068,14 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
     Notes
     -----
     The settings of the background stage are split between two dialogs by
-    what they act on. Those that detect the ridge mask belong to detecting
-    the mask: the background stage run again here uses the current ridge mask
+    what they act on. Those that detect the background-correction mask belong to detecting
+    the mask: the background stage run again here uses the current background-correction mask
     in place of the one they would detect
     (`bg_calibrator.BGCalibrator.calibrate_with_mask`), so they change nothing
     there. The background stage offers the rest.
-    背景補正の段の設定は、何に働くかで 2 つのダイアログに分ける。リッジマスクを検出
+    背景補正の段の設定は、何に働くかで 2 つのダイアログに分ける。背景補正マスクを検出
     する設定は、マスクの検出に属する。ここで再実行する背景補正は、それらが検出する
-    はずのマスクの代わりに現在のリッジマスクを使う
+    はずのマスクの代わりに現在の背景補正マスクを使う
     （`bg_calibrator.BGCalibrator.calibrate_with_mask`）ので、そこでは何も変えない
     ためである。背景補正の段には残りを並べる。
 
@@ -1400,12 +1400,12 @@ class App(tk.Tk, LogMixin):
         self.stage_buttons: Dict[str, ttk.Button] = {}
         stage_tips = {
             STAGE_MASK: _(
-                "リッジマスクの検出の設定画面を開きます。"
-                "「実行」を押すと、その設定で元データからリッジマスクを検出し直します。\n"
-                "手で直したリッジマスクは、検出結果で置き換わります。"),
+                "背景補正マスクの検出の設定画面を開きます。"
+                "「実行」を押すと、その設定で元データから背景補正マスクを検出し直します。\n"
+                "手で直した背景補正マスクは、検出結果で置き換わります。"),
             STAGE_BACKGROUND: _(
                 "背景補正の設定画面を開きます。"
-                "「実行」を押すと、その設定と現在のリッジマスクで、元データから"
+                "「実行」を押すと、その設定と現在の背景補正マスクで、元データから"
                 "背景補正をやり直します。\n"
                 "方式が tophat のときは、マスクを使わずに実行します。"),
             STAGE_BINARIZE: _(
@@ -1443,11 +1443,11 @@ class App(tk.Tk, LogMixin):
                 "どのツールでも、マウスホイールで拡大・縮小できます。")),
             (TOOL_PENCIL, _("鉛筆"), _(
                 "ドラッグした画素を、選んだマスクに加えます。\n"
-                "リッジマスクと二値化画像で使えます。細線化画像には使えません"
+                "背景補正マスクと二値化画像で使えます。細線化画像には使えません"
                 "（線の太さを 1 画素に保つためです）。")),
             (TOOL_ERASER, _("消しゴム"), _(
                 "ドラッグした画素を、選んだマスクから除きます。\n"
-                "リッジマスク・二値化画像・細線化画像で使えます。")),
+                "背景補正マスク・二値化画像・細線化画像で使えます。")),
             (TOOL_ADD_KINK, _("追加"), _(
                 "繊維の上をクリックすると、最も近い細線化画素にキンクを置きます。\n"
                 "角度を決める 2 つの端点は、キンクの両側に自動で置かれます。\n"
@@ -1945,9 +1945,9 @@ class App(tk.Tk, LogMixin):
         Returns
         -------
         bool
-            Whether a layer was added or removed: the ridge mask layer exists
+            Whether a layer was added or removed: the background-correction mask layer exists
             only while there is a mask.
-            レイヤーが増減したかどうか。リッジマスクのレイヤーは、マスクがある間
+            レイヤーが増減したかどうか。背景補正マスクのレイヤーは、マスクがある間
             だけ存在する。
 
         Notes
@@ -4208,8 +4208,8 @@ class ParamsDialog(tk.Toplevel):
         notes = []
         if stage == STAGE_BACKGROUND:
             notes.append((_(
-                "マスクを使う方式（{methods}）では、現在のリッジマスクを使います。"
-                "リッジマスクが無いときは、「リッジマスクの検出」の設定で検出します。"
+                "マスクを使う方式（{methods}）では、現在の背景補正マスクを使います。"
+                "背景補正マスクが無いときは、「背景補正マスクの検出」の設定で検出します。"
             ).format(methods=", ".join(MASK_BG_METHODS)), "#555"))
         if edited:
             notes.append((_(

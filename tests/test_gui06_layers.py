@@ -218,8 +218,8 @@ def test_raw_image_and_ridge_mask_are_left_out_without_the_input_file(bundle, tm
 
 def test_method_without_a_mask_lists_the_raw_image_only(tmp_path):
     """
-    A ``tophat`` bundle shows the raw image, has no ridge mask, and warns of nothing.
-    ``tophat`` のバンドルは生の画像を表示し、リッジマスクを持たず、警告も出さない。
+    A ``tophat`` bundle shows the raw image, has no background-correction mask, and warns of nothing.
+    ``tophat`` のバンドルは生の画像を表示し、背景補正マスクを持たず、警告も出さない。
     """
     txt = write_synthetic_fiber_txt(tmp_path)
     session = load_edit_session(

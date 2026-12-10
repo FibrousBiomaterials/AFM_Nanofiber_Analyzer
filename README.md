@@ -425,7 +425,7 @@ The full description is in the Details section of [docs/manual/gui05_thumbnail_v
 
 Correct an analysis by hand where the algorithms get it wrong. The window
 opens one `.b2z` bundle written by GUI01, draws the result of every analysis
-stage as layers over one another, lets the ridge mask, the binarized image,
+stage as layers over one another, lets the background-correction mask, the binarized image,
 the skeleton and the kinks be edited, runs the stages again on the edited
 results, and saves the outcome as a new bundle that records that a person
 changed it. The bundle the analysis wrote is never overwritten.
@@ -816,7 +816,7 @@ does not have:
 |---|---|---|
 | metadata | `manual_edit` | A list with one record per save, oldest first. A record names the results that hold changes made by hand (`edited_layers`), the results that had not been computed again after something they are computed from changed (`stale_layers`), and the stages run again in that session (`rerun_stages`). Results are named `fiber_mask`, `calibrated`, `binarized`, `skeletonized` and `kinks`; stages are named `mask`, `bg`, `binarize`, `skeletonize` and `kink`. It also records the bundle the edit started from (`source_bundle`, `source_sha256`), the time (`edited_utc`), the release (`software_version`) and, when a name was entered, the `editor`. |
 | metadata | `kink_arms` | The kinks whose angle a person set, each as `[kink_x, kink_y, first_x, first_y, second_x, second_y]`: the pixel of the kink and the two skeleton pixels chosen as the ends of its arms. For these kinks `ka` is the angle between the two arms and `ke` is π minus it; every other kink keeps what the kink rule stored. |
-| array | `fiber_mask` | `(H, W)`, nonzero = masked. The ridge mask of the background calibration, stored when it is known to belong to the bundle: it was edited, detected or used in the session, the opened bundle stored it, or the repeated calibration reproduced the stored heights with it. Only GUI06 reads it. |
+| array | `fiber_mask` | `(H, W)`, nonzero = masked. The background-correction mask, stored when it is known to belong to the bundle: it was edited, detected or used in the session, the opened bundle stored it, or the repeated calibration reproduced the stored heights with it. Only GUI06 reads it. |
 
 The presence of `manual_edit` states that the bundle can no longer be
 reproduced from its input file and `params` alone. These keys do not raise the
@@ -934,7 +934,7 @@ Markdown documentation such as this README's Japanese counterpart, `README.ja.md
 | `afm_nanofiber_analyzer/bg_calibrator.py` | `BGCalibrator`, with `trendfill`, `tophat`, and `spline1d` background methods (`inpaint` is the retired name for `trendfill` and is still accepted in saved parameter files; `spline2d` was removed after 1.0.0). `BGCalibrator.calibrate_with_mask` repeats the calibration with a given fiber mask in place of the detected one, for GUI06. |
 | `afm_nanofiber_analyzer/bg_calibrator_shimadzu.py` | Compatibility shim keeping the historical `BG_Calibrator_shimadzu` name importable. |
 | `afm_nanofiber_analyzer/blosc2_io.py` | Blosc2 array storage and `.b2z` TreeStore bundle helpers. |
-| `afm_nanofiber_analyzer/bundle_edit.py` | GUI-independent state of the Bundle Editor (GUI06): finding the original data of a bundle and recomputing its ridge mask (`load_edit_session`), hand edits of the masks and kinks with undo and re-running single analysis stages on the edited results (`BundleEditor`, `KinkEditor`), and saving an edited bundle with its `manual_edit` record (`save_edited_bundle`). |
+| `afm_nanofiber_analyzer/bundle_edit.py` | GUI-independent state of the Bundle Editor (GUI06): finding the original data of a bundle and recomputing its background-correction mask (`load_edit_session`), hand edits of the masks and kinks with undo and re-running single analysis stages on the edited results (`BundleEditor`, `KinkEditor`), and saving an edited bundle with its `manual_edit` record (`save_edited_bundle`). |
 | `afm_nanofiber_analyzer/bundle_schema.py` | Executable `.b2z` contract: required keys, array shapes, value ranges, units, coordinate convention, and format version, with `validate_bundle` enforcing them at write and load time. |
 | `afm_nanofiber_analyzer/connect_selection.py` | Fiber-connection results stored in `<stem>_connect.json` beside the bundle: written by GUI04, applied by `afm_nanofiber_analyzer/measure.py`. What is stored is which fragments are joined, in what order and orientation — named by anchor pixels, with a fingerprint of the skeleton they were found on, so a re-analyzed bundle is refused rather than measured against a plan describing a skeleton it no longer has. Whether a join was automatic or manual is deliberately not recorded. |
 | `afm_nanofiber_analyzer/fiber.py` | Immutable `Fiber` dataclass for fiber geometry, height profile, kink indices, and endpoint indices. |

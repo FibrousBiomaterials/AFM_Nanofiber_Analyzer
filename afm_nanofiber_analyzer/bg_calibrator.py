@@ -572,8 +572,8 @@ class BGCalibrator:
 
     def _call_trendfill(self, image: ProcessedImage) -> None:
         """
-        Run the ridge-mask, trend-subtraction and nearest-fill pipeline.
-        リッジマスク・トレンド減算・最近傍充填によるパイプラインを実行する。
+        Run the background-correction-mask, trend-subtraction and nearest-fill pipeline.
+        背景補正マスク・トレンド減算・最近傍充填によるパイプラインを実行する。
 
         Parameters
         ----------
