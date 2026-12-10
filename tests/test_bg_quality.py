@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Tests for `lib.bg_quality`.
+Tests for `afm_nanofiber_analyzer.bg_quality`.
 
 The halo tests inject a background defect of known sign and magnitude into a
 synthetic fiber image and assert that the metric recovers it. That is the only
@@ -25,7 +25,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # ===== Project libraries =====
-from lib.bg_quality import (  # noqa: E402
+from afm_nanofiber_analyzer.bg_quality import (  # noqa: E402
     MIN_ELONGATION,
     PCA_RADIUS_PX,
     WARN_FEW_PROFILES,
@@ -393,10 +393,10 @@ def make_dilation_scene(with_bump, dilation):
     pool, so the model cannot reproduce it and the subtraction leaves it
     behind, lifting the fiber with it.
     """
-    from lib.bg_calibrator import BGCalibrator
-    from lib.processed_image import ProcessedImage
-    from lib.segmenter import Segmenter
-    from lib.skeletonizer import Skeletonizer
+    from afm_nanofiber_analyzer.bg_calibrator import BGCalibrator
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    from afm_nanofiber_analyzer.segmenter import Segmenter
+    from afm_nanofiber_analyzer.skeletonizer import Skeletonizer
 
     yy, xx = np.mgrid[0:IMAGE_SIZE, 0:IMAGE_SIZE]
     rng = np.random.default_rng(11)

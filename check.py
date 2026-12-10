@@ -55,10 +55,10 @@ ROOT = Path(__file__).resolve().parent
 TARGET_FILES = [ROOT / "Main.py"]
 
 # Runtime package directories to scan for `requirements.txt`.
-TARGET_DIRS = [ROOT / "guis", ROOT / "lib"]
+TARGET_DIRS = [ROOT / "guis", ROOT / "afm_nanofiber_analyzer"]
 
 # Ignore local project packages from external dependency list.
-IGNORE_TOPLEVEL = {"guis", "lib"}
+IGNORE_TOPLEVEL = {"guis", "afm_nanofiber_analyzer"}
 
 # ML modules whose imports are optional, training/inference-only dependencies
 # declared in [project.optional-dependencies] (the `ml` extra), not in the base
@@ -83,7 +83,7 @@ OPTIONAL_DEP_MODULE_NAMES = {"ml_train.py", "ml_model.py"}
 # `[project.optional-dependencies]` に宣言するため、`requirements.txt` と
 # pyproject 整合性検査の対象から外す。import する側が ImportError を処理する。
 OPTIONAL_TOPLEVEL = {
-    "gwyddionpy_converter",  # extra "convert"; lib/gwy_convert.py
+    "gwyddionpy_converter",  # extra "convert"; afm_nanofiber_analyzer/gwy_convert.py
 }
 
 # Map common import-name/package-name mismatches with a minimal explicit list.

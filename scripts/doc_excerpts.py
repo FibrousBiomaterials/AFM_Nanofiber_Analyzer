@@ -11,7 +11,7 @@ is checked against it:
 なるため、各コード片は出典を名乗り、その出典と照合される。
 
 ```text
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
 ```
 
 The header names a file and a function, method (``Class.method``) or module
@@ -19,10 +19,16 @@ constant; several constants of one file may be listed, separated by commas. A
 line holding only ``...`` marks omitted code. The source side is compared with
 its docstrings and comments removed, and blank lines and indentation are ignored
 on both sides, so a method body is quoted dedented and without its comments.
+A line of its own starting with ``#`` in an excerpt is the document's own
+explanation of the code below it: it is not compared with the code, it is left
+out when the two languages of a pair are compared, and it may hold no number
+other than a step or section label.
 ヘッダはファイルと、関数・メソッド（``Class.method``）・モジュール定数を指す。
 1 ファイルの複数の定数をカンマ区切りで並べてもよい。``...`` だけの行は省略を表す。
 ソース側は docstring とコメントを除いてから照合し、空行と字下げは両側で無視するため、
-メソッド本体は字下げを外し、コメントを省いて引用する。
+メソッド本体は字下げを外し、コメントを省いて引用する。コード片の中で ``#`` から
+始まる行は、その下のコードについての文書側の説明である。コードとは照合せず、
+対の 2 言語を比べるときも除き、手順と節の番号以外の数を書いてはならない。
 
 `scripts/check_gui04_docs.py`, `scripts/check_algorithm_docs.py` and
 `tests/test_algorithm_docs.py` all use this module, so the two document pairs
@@ -532,11 +538,13 @@ def computation_changes(
     Returns
     -------
     list of str
-        One line per definition that was changed or removed, and per new
-        definition that code already present refers to by name; empty when
-        the change cannot alter what the reviewed code computes.
-        変更・削除された定義ごと、および既存のコードが名前で参照する新しい定義
-        ごとに 1 行。確認済みのコードの計算を変えられない変更なら空。
+        One line per definition that was changed, per removed definition that
+        the remaining code refers to by name, and per new definition that code
+        already present refers to by name; empty when the change cannot alter
+        what the reviewed code computes.
+        変更された定義ごと、残ったコードが名前で参照する削除された定義ごと、
+        および既存のコードが名前で参照する新しい定義ごとに 1 行。確認済みの
+        コードの計算を変えられない変更なら空。
 
     Notes
     -----
@@ -556,6 +564,24 @@ def computation_changes(
     そのコードが無変更でも報告する。その名前が以前指していたもの（組み込み関数や
     import した名前）を覆い隠すためである。
 
+    Removal is the mirror of addition. A removed definition that no remaining
+    definition of the module names, and that is private or (with `external`)
+    named by no other project code, cannot change what the remaining code
+    computes, so removing a deprecated alias with what it resolved to is not
+    reported. Without `external`, every removed public definition is reported,
+    because other code may still call it. A removed import and removed module
+    statements are always reported. A module-level ``__getattr__`` is called by
+    Python without being named, so removing one that served real names would
+    pass this test; the attribute accesses it served then fail at run time.
+    削除は追加の裏返しである。モジュールに残るどの定義も名指さず、非公開であるか
+    （`external` を与えた場合）他のプロジェクトコードも名指さない削除された定義は、
+    残ったコードの計算を変えられないため、非推奨の別名をその解決先とともに消しても
+    報告しない。`external` を与えなければ、他のコードがまだ呼んでいるかもしれない
+    ため、削除された公開定義はすべて報告する。import の削除とモジュール文の削除は
+    常に報告する。モジュール直下の ``__getattr__`` は名指されずに Python から
+    呼ばれるため、本物の名前を提供していたものを消してもこの判定を通る。その場合、
+    それが提供していた属性へのアクセスは実行時に失敗する。
+
     Function annotations and ``if TYPE_CHECKING:`` blocks are not part of the
     fingerprint (`code_symbol_digests`), and a name mentioned only in them does
     not count as used, so adding or correcting a type hint, with the import it
@@ -570,17 +596,21 @@ def computation_changes(
     current = code_symbol_digests(source)
     out = [f"changed {key}" for key in recorded
            if key in current and current[key] != recorded[key]]
-    out += [f"removed {key}" for key in recorded if key not in current]
+    removed = [key for key in recorded if key not in current]
+    if removed:
+        remaining = _referenced_names(source, list(current))
+        for key in removed:
+            simple = _simple_name(key)
+            if key.startswith("import:") or key == MODULE_STATEMENTS or simple in remaining:
+                out.append(f"removed {key}")
+            elif not simple.startswith("_") and (external is None or simple in external):
+                out.append(f"removed {key}")
     added = [key for key in current if key not in recorded]
     if added:
         existing = [key for key in current if key in recorded]
         used = _referenced_names(source, existing)
         for key in added:
-            name = key.split(":", 1)[-1].split("#")[0]
-            # A new class is keyed by its body; existing code names the class.
-            # 新しいクラスは本体のキーで記録され、既存のコードはクラス名で参照する。
-            simple = (name[:-len(".<body>")] if name.endswith(".<body>")
-                      else name.split(".")[-1])
+            simple = _simple_name(key)
             if simple in used:
                 out.append(f"added {key}, which existing code refers to")
             elif external is not None and not simple.startswith("_") and simple in external:
@@ -588,11 +618,23 @@ def computation_changes(
     return out
 
 
+def _simple_name(key: str) -> str:
+    """The name code uses to refer to the definition a digest key stands for.
+    ダイジェストのキーが表す定義を、コードが参照するときの名前。
+
+    A class is keyed by its body, and code names the class.
+    クラスは本体のキーで記録され、コードはクラス名で参照する。
+    """
+    name = key.split(":", 1)[-1].split("#")[0]
+    return (name[:-len(".<body>")] if name.endswith(".<body>")
+            else name.split(".")[-1])
+
+
 # Project code outside a module that can put a new definition of it to use.
 # Tests and scripts are left out: they exercise the analysis, they are not it.
 # あるモジュールの新しい定義を使いうる、そのモジュール以外のプロジェクトコード。
 # テストとスクリプトは除く。解析を試すものであって、解析そのものではない。
-PROJECT_CODE_PREFIXES = ("lib/", "guis/")
+PROJECT_CODE_PREFIXES = ("afm_nanofiber_analyzer/", "guis/")
 PROJECT_CODE_FILES = ("cli.py", "Main.py")
 
 
@@ -674,9 +716,9 @@ def excerpts(text: str) -> List[Tuple[List[str], List[str]]]:
     Return ``(symbol keys, excerpt lines)`` for each block with a source header.
     出典ヘッダを持つ各ブロックについて ``(シンボルキー, 引用行)`` を返す。
 
-    The header ``# source: lib/x.py::a, b`` may name several symbols of one
+    The header ``# source: afm_nanofiber_analyzer/x.py::a, b`` may name several symbols of one
     file; the excerpt is then matched against their sources in that order.
-    ヘッダ ``# source: lib/x.py::a, b`` は 1 ファイルの複数シンボルを指定でき、
+    ヘッダ ``# source: afm_nanofiber_analyzer/x.py::a, b`` は 1 ファイルの複数シンボルを指定でき、
     その場合は引用をそれらのソースを順に連結したものと照合する。
     """
     out = []
@@ -699,6 +741,44 @@ def headings(text: str) -> List[str]:
         if not in_fence and line.startswith("#"):
             levels.append(line.split(" ", 1)[0])
     return levels
+
+
+def _block_without_comments(block: Sequence[str]) -> List[str]:
+    """
+    Return a source block with its comment lines removed, header kept.
+    出典ヘッダを残し、コメントだけの行を除いたブロックを返す。
+
+    The two languages of a document pair quote identical code but explain it
+    in comments of their own language, so they are compared without those.
+    文書の対の 2 言語は同じコードを引用するが、コメントはそれぞれの言語で書く
+    ため、コメントを除いて比べる。
+    """
+    return list(block[:1]) + [line for line in block[1:]
+                              if not line.strip().startswith("#")]
+
+
+# A number a comment in an excerpt may hold: a step or a section label. Any
+# other number belongs in the prose, where `check_doc_numbers.py` checks it;
+# numbers inside code blocks are not checked there.
+# コード片のコメントに書いてよい数：手順と節の番号。それ以外の数は本文に書く。
+# 本文の数は `check_doc_numbers.py` が検査するが、コードブロックの中の数は検査しない。
+_COMMENT_LABEL = re.compile(r"§\d+(?:\.\d+)*|手順\s*\d+|\b[Ss]teps?\s+\d+")
+
+
+def excerpt_comment_problems(lines: Sequence[str]) -> List[str]:
+    """
+    Report the comments of an excerpt that hold a number other than a label.
+    コード片のコメントのうち、番号以外の数を含むものを報告する。
+    """
+    problems = []
+    for line in lines:
+        text = line.strip()
+        if text.startswith("#") and re.search(r"\d", _COMMENT_LABEL.sub("", text)):
+            problems.append(
+                f"comment holds a number that is not a step or section label "
+                f"(write it in the prose): {text!r}"
+            )
+    return problems
 
 
 def _normalise(lines: Sequence[str]) -> List[str]:
@@ -785,7 +865,8 @@ def check_pair_excerpts(
     """
     problems: List[str] = []
     rels = list(docs)
-    blocks = [source_blocks(docs[rel]) for rel in rels]
+    blocks = [[_block_without_comments(b) for b in source_blocks(docs[rel])]
+              for rel in rels]
     if len(blocks) == 2 and blocks[0] != blocks[1]:
         problems.append(
             f"{rels[0]} and {rels[1]} quote different code; the excerpts must "
@@ -798,6 +879,8 @@ def check_pair_excerpts(
         quoted[rel] = set()
         for keys, lines in excerpts(docs[rel]):
             quoted[rel].update(keys)
+            for issue in excerpt_comment_problems(lines):
+                problems.append(f"{rel}: excerpt of {', '.join(keys)}: {issue}")
             joined: List[str] = []
             for key in keys:
                 path, name = split_symbol(key)

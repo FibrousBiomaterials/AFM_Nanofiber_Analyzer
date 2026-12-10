@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-Pin `lib.bg_mask_filter` to the cleanup `BGCalibrator` actually performs.
-`lib.bg_mask_filter` を `BGCalibrator` が実際に行う整形処理へ固定する。
+Pin `afm_nanofiber_analyzer.bg_mask_filter` to the cleanup `BGCalibrator` actually performs.
+`afm_nanofiber_analyzer.bg_mask_filter` を `BGCalibrator` が実際に行う整形処理へ固定する。
 
-The cleanup in `lib.bg_mask_filter` is a deliberate duplicate of the block
+The cleanup in `afm_nanofiber_analyzer.bg_mask_filter` is a deliberate duplicate of the block
 inside ``BGCalibrator._bg_generate`` (see that module's docstring for why it is
 not shared code). These tests are what stops the duplicate from drifting: the
 calibrator blanks exactly the masked pixels when it builds ``bg_only``, so the
 NaN pattern of ``bg_only`` *is* the cleaned mask, and comparing against it
 checks the real behavior rather than a restatement of the same code.
-`lib.bg_mask_filter` の整形処理は ``BGCalibrator._bg_generate`` 内のブロックの
+`afm_nanofiber_analyzer.bg_mask_filter` の整形処理は ``BGCalibrator._bg_generate`` 内のブロックの
 意図的な複製である（共有コードにしない理由は当該モジュールの docstring 参照）。
 本テストはその複製が乖離するのを防ぐためにある。補正器は ``bg_only`` を作る際に
 マスクされた画素をちょうど空にするため、``bg_only`` の NaN 分布が整形後マスク
@@ -20,10 +20,10 @@ checks the real behavior rather than a restatement of the same code.
 import numpy as np
 import pytest
 
-from lib.afm_io import load_afm_text
-from lib.bg_mask_filter import filter_bg_fiber_mask
-from lib.pipeline import ProcParams, build_stages
-from lib.processed_image import ProcessedImage
+from afm_nanofiber_analyzer.afm_io import load_afm_text
+from afm_nanofiber_analyzer.bg_mask_filter import filter_bg_fiber_mask
+from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+from afm_nanofiber_analyzer.processed_image import ProcessedImage
 from tests.conftest import write_synthetic_fiber_txt
 
 
@@ -61,9 +61,9 @@ def test_matches_calibrator_cleanup(afm_image, mask_dilation, min_mask_component
     calibrator(image)
 
     # The raw gradient-ridge mask, combined exactly as the calibrator does
-    # before cleanup; `lib.ml_dataset` recovers a `bg_mask` label the same way.
+    # before cleanup; `afm_nanofiber_analyzer.ml_dataset` recovers a `bg_mask` label the same way.
     # 整形前に補正器が行うのと厳密に同じ合成による、生の勾配リッジマスク。
-    # `lib.ml_dataset` も同じ方法で `bg_mask` のラベルを復元する。
+    # `afm_nanofiber_analyzer.ml_dataset` も同じ方法で `bg_mask` のラベルを復元する。
     raw_mask = (np.abs(calibrator.tri_difx_fill[1:, :])
                 + np.abs(calibrator.tri_dify_fill[:, 1:])) > 0
 

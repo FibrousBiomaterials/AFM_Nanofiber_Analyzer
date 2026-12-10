@@ -1,6 +1,6 @@
 # Machine-learning dependencies (optional, NOT required to run the app). The
-# whole ML feature is opt-in: lib/ml_train.py (training) and lib/ml_model.py
-# (ONNX export + inference) need these, but GUI01, GUI04, GUI06, the CLI, and
+# whole ML feature is opt-in: afm_nanofiber_analyzer/ml_train.py (training) and afm_nanofiber_analyzer/ml_model.py
+# (ONNX export + inference) need these, but GUI01, GUI04, GUI08, the CLI, and
 # the classical pipeline import them only lazily -- and only when a user
 # actually trains or selects an ML model -- so the base app and end-user
 # PyInstaller builds run without them.
@@ -8,8 +8,8 @@
 #     pip install -r requirements.txt -r requirements-ml.txt
 #
 # 機械学習の依存（任意。アプリ実行には不要）。ML 機能全体がオプトイン：
-# lib/ml_train.py（学習）と lib/ml_model.py（ONNX エクスポート＋推論）が必要と
-# するが、GUI01・GUI04・GUI06・CLI・従来パイプラインはこれらを遅延 import する
+# afm_nanofiber_analyzer/ml_train.py（学習）と afm_nanofiber_analyzer/ml_model.py（ONNX エクスポート＋推論）が必要と
+# するが、GUI01・GUI04・GUI08・CLI・従来パイプラインはこれらを遅延 import する
 # のみで、しかも利用者が実際に学習または ML モデル選択をしたときだけ読み込む。
 # よって基本アプリとエンドユーザーの PyInstaller ビルドはこれら無しで動く。
 # ML 機能を使う場合のみ、基本要件と併せてインストールする:

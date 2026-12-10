@@ -13,21 +13,23 @@ GUI01 が生成した ``.b2z`` バンドルファイルを読み込み、``Fiber
 The curation is saved beside the bundle by the save button, which writes
 ``<stem>_excluded.json`` (manual exclusions) and ``<stem>_connect.json``
 (fiber connections) together. Through file dialogs the user also saves the
-per-fiber table as CSV, which GUI03 can read, the overview, detail, and
-profile figures, and the log.
+per-fiber table as CSV, which GUI03 can read, the height profiles as CSV (one
+row per point along a fiber), the overview, detail, and profile figures, and
+the log.
 キュレーションは保存ボタンでバンドルの隣に保存し、``<stem>_excluded.json``
 （手動除外）と ``<stem>_connect.json``（ファイバー連結）を同時に書き出す。
-ファイルダイアログからは、GUI03 が読めるファイバー単位の表 (CSV)、全体像・
-個別表示・プロファイルの図、ログも保存できる。
+ファイルダイアログからは、GUI03 が読めるファイバー単位の表 (CSV)、高さ
+プロファイルの CSV（ファイバーに沿った点ごとに 1 行）、全体像・個別表示・
+プロファイルの図、ログも保存できる。
 
 Notes
 -----
 Each analyzed dataset is represented by one ``*.b2z`` file in the GUI01 output
 folder. The bundle must contain the keys in
-`lib.bundle_schema.TRACKING_BUNDLE_KEYS`; the optional ``up`` and ``ke``
+`afm_nanofiber_analyzer.bundle_schema.TRACKING_BUNDLE_KEYS`; the optional ``up`` and ``ke``
 are read when present.
 GUI01 の出力フォルダ内では、1 解析対象につき 1 つの ``*.b2z`` ファイルを
-使用する。バンドルには `lib.bundle_schema.TRACKING_BUNDLE_KEYS` のキーが必要で、
+使用する。バンドルには `afm_nanofiber_analyzer.bundle_schema.TRACKING_BUNDLE_KEYS` のキーが必要で、
 任意キー ``up``・``ke`` があれば読む。
 """
 
@@ -46,16 +48,19 @@ PLUGIN_INFO = {
         "・ファイバーごとの高さプロファイル（キンク位置・端点・中央値/最大値線）\n"
         "・統計値（高さ中央値・最大値・長さ・端点数・キンク数・キンク角度）\n"
         "・ファイバー連結（交差・分岐で分断された断片を1本のフィブリルへ再結合、自動探索と手動選択）\n"
-        "・高さ範囲フィルター（specific_height_fibers 相当）\n"
+        "・高さ範囲フィルター（各ファイバーから、高さが範囲内の区間を切り出す）\n"
         "・高さプロファイル、ファイバー拡大像、およびAFM全体像の PNG 出力\n"
         "・全ファイバーの統計値 CSV エクスポート\n"
+        "・高さプロファイルのデータ（長さと高さ）の CSV エクスポート\n"
         "\n"
-        "入力フォルダは GUI01 の出力フォルダをそのまま指定してください。\n"
+        "GUI01 が出力した .b2z ファイルを開いてください。"
+        "GUI01 の「GUI04で開く」からも開けます。\n"
     )
 }
 
 # ===== Standard library =====
 import os
+import sys
 import math
 import traceback
 import queue
@@ -69,7 +74,7 @@ import numpy as np
 
 # ===== GUI libraries =====
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 from tkinter import font as tkfont
 
 # ===== Plotting libraries =====
@@ -77,12 +82,14 @@ import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.patches import Patch
+from matplotlib.spines import Spine
 from matplotlib.widgets import RectangleSelector
 
 # ===== Project libraries =====
-# Import the lib modules that provide the AFM image-processing core.
-# lib/ フォルダ内の各モジュールをインポートする。これらが AFM 画像処理の本体。
-from lib.centerline import (
+# Import the afm_nanofiber_analyzer modules that provide the AFM image-processing core.
+# afm_nanofiber_analyzer/ フォルダ内の各モジュールをインポートする。これらが AFM 画像処理の本体。
+from afm_nanofiber_analyzer.centerline import (
     DEFAULT_CENTERLINE_METHOD, FALLBACK_WIDTH_PX, SKELETON_PIXEL_LINE,
     SKELETON_TRACK,
 )
@@ -90,39 +97,41 @@ from lib.centerline import (
 # so the numbers they state are the ones the computation uses.
 # 列の説明（`fiber_column_help`）はこれらの非公開定数を引用し、述べる数値が計算で
 # 使われる値と一致するようにする。
-from lib.centerline import (
+from afm_nanofiber_analyzer.centerline import (
     _JUNCTION_WIDTHS as _CENTERLINE_JUNCTION_WIDTHS,
     _MIN_CREST_AMPLITUDE_FRAC as _CENTERLINE_MIN_AMPLITUDE_FRAC,
 )
-from lib.imp_tools import _CHAIN_STEP_DIAGONAL, _CHAIN_STEP_ORTHOGONAL
-from lib.fiber_tracking_image import FiberTrackingImage
-from lib.fiber import Fiber, skeleton_track
-from lib.fiber_connector import (
+from afm_nanofiber_analyzer.imp_tools import _CHAIN_STEP_DIAGONAL, _CHAIN_STEP_ORTHOGONAL
+from afm_nanofiber_analyzer.fiber_tracking_image import FiberTrackingImage
+from afm_nanofiber_analyzer.fiber import Fiber, skeleton_track
+from afm_nanofiber_analyzer.fiber_connector import (
     ConnectParams, chain_for_manual_join, connection_candidates_by_index,
     filter_fibers_by_height, plan_from_auto_connect,
 )
-from lib.blosc2_io import bundle_has_keys, load_bundle, BUNDLE_EXT
-from lib.connect_selection import (
+from afm_nanofiber_analyzer.blosc2_io import bundle_has_keys, load_bundle, load_bundle_meta, BUNDLE_EXT
+from afm_nanofiber_analyzer.bundle_schema import BUNDLE_FORMAT_VERSION
+from afm_nanofiber_analyzer.connect_selection import (
     CONNECT_SUFFIX, ChainMember, ConnectionPlan, connect_path_for,
     load_connect_plan, plan_from_chains, plan_state_key, plan_with_chain,
     plan_without_junctions, resolve_plan_chains, save_connect_plan,
     skeleton_digest,
 )
-from lib.fiber_selection import (
+from afm_nanofiber_analyzer.fiber_selection import (
     EXCLUSION_SUFFIX, constituent_anchors, exclusion_path_for, excluded_flags,
-    fiber_anchor, load_exclusions, save_exclusions,
+    fiber_anchor, fiber_track_pixels, load_exclusions, save_exclusions,
 )
-from lib.kink_detector import END_MARGIN_WIDTHS, UNJUDGED_AT_BRIDGE
-from lib.measure import (
+from afm_nanofiber_analyzer.kink_detector import END_MARGIN_WIDTHS, UNJUDGED_AT_BRIDGE
+from afm_nanofiber_analyzer.measure import (
     CUT_END_EXCLUSION_WIDTHS,
     DEFAULT_CURVATURE_WINDOW_NM, TRACKING_BUNDLE_KEYS, compute_fiber_stats,
     FiberStats, MeasureResult,
     curate_fibers, fiber_kink_density, fiber_mean_curvature,
     height_sample_mask, isolated_fiber_flags, measure_bundle,
-    read_scan_size_from_bundle, write_fiber_csv,
+    read_scan_size_from_bundle, write_fiber_csv, write_profiles_csv,
 )
-from lib.translator import _, current_language
-from lib.ui_tools import (
+from afm_nanofiber_analyzer.plugin_launch import call_when_shown
+from afm_nanofiber_analyzer.translator import _, current_language
+from afm_nanofiber_analyzer.ui_tools import (
     apply_window_size, setup_matplotlib_style, save_figure_with_dialog, ToolTip,
     HeadingToolTip,
     setup_ttk_theme, rewrite_entries, mark_entry_state, replace_log_tail,
@@ -141,9 +150,9 @@ from lib.ui_tools import (
 # GUI01 が出力するバンドル内に含まれるべきキー（存在チェックに使用）。
 # A .b2z bundle is treated as analyzed data only when all keys are present.
 # .b2z バンドル内にこれら全てが揃っていれば解析済みデータとして扱う。
-# The key list is owned by lib.bundle_schema and re-exported by lib.measure so
+# The key list is owned by afm_nanofiber_analyzer.bundle_schema and re-exported by afm_nanofiber_analyzer.measure so
 # the CLI and this GUI stay in sync.
-# キー一覧は lib.bundle_schema が管理し、lib.measure から再公開することで
+# キー一覧は afm_nanofiber_analyzer.bundle_schema が管理し、afm_nanofiber_analyzer.measure から再公開することで
 # CLI と本 GUI の整合を保つ。
 REQUIRED_BUNDLE_KEYS = TRACKING_BUNDLE_KEYS
 
@@ -181,47 +190,59 @@ MAX_FIBER_PAD_PX:              int   = 200
 OVERVIEW_MODE_HEIGHT = "height"
 OVERVIEW_MODE_FIBERS = "fibers"
 
+# Margin, in device pixels, added around each selection highlight's extent
+# when only that region of the overview is redrawn
+# (`App._paint_overview_highlights`), and around a fiber number's or spine's
+# extent when testing whether it reaches that region. It covers half the
+# widest highlight line and the anti-aliasing beyond the geometric extent.
+# 全体像のその領域だけを描き直すとき（`App._paint_overview_highlights`）に、
+# 各選択ハイライトの範囲の周りに足す余白（デバイス画素）。ファイバー番号や
+# 枠線の範囲がその領域にかかるかを調べるときにも、それらの範囲の周りに足す。
+# 最も太いハイライト線の半分と、幾何的な範囲の外に出るアンチエイリアスを覆う。
+OVERLAY_REGION_PAD_PX = 8
+
 
 # ===== Utility functions =====
 
-def find_analyzed_stems(folder: str) -> List[str]:
+def read_sidecar_snapshot(stem: str) -> Tuple[Optional[bytes], Optional[bytes]]:
     """
-    Find GUI01 analyzed dataset stems in a folder.
-    フォルダ内から GUI01 の解析済みデータセットのステムを検出する。
+    Read the bytes of a dataset's two curation sidecars as they are on disk.
+    データセットの 2 つのキュレーション用サイドカーを、ディスク上のままバイト列で読む。
 
     Parameters
     ----------
-    folder
-        Folder that contains GUI01 output bundles.
-        GUI01 の出力バンドルを含むフォルダ。
+    stem
+        Dataset path without the bundle extension.
+        バンドル拡張子を除いたデータセットのパス。
 
     Returns
     -------
-    list of str
-        Full paths without the bundle extension, sorted by dataset name.
-        バンドル拡張子を除いたフルパスを、データセット名順に並べたリスト。
+    tuple
+        ``(exclusion, connection)`` file contents, ``None`` for a file that
+        does not exist or cannot be read.
+        ``(除外, 連結)`` ファイルの内容。存在しない、または読めないファイルは
+        ``None``。
 
     Notes
     -----
-    Only bundles that contain all required keys are accepted. For
-    ``sample.b2z``, this function returns the stem used later as
-    ``stem + BUNDLE_EXT``.
-    必須キーが全て揃っているバンドルだけを対象とする。``sample.b2z`` に
-    対しては、後段で ``stem + BUNDLE_EXT`` として使うステムを返す。
+    GUI01 opens a new GUI04 window each time its button is pressed, so two
+    windows can hold the same bundle, and a save in one would silently
+    replace the other's curation. The window compares this snapshot, taken
+    when the sidecars were read, with the files just before it writes them.
+    GUI01 はボタンを押すたびに新しい GUI04 ウインドウを開くため、2 つのウインドウ
+    が同じバンドルを開くことがあり、一方の保存が他方のキュレーションを黙って置き
+    換えてしまう。ウインドウはサイドカーを読んだ時点のこのスナップショットを、
+    書き出す直前のファイルと比べる。
     """
-    stems = []
-    try:
-        for fn in sorted(os.listdir(folder)):
-            if not fn.endswith(BUNDLE_EXT):
-                continue
-            base = fn[: -len(BUNDLE_EXT)]
-            stem = os.path.join(folder, base)
-            ok, _missing = bundle_has_keys(stem + BUNDLE_EXT, REQUIRED_BUNDLE_KEYS)
-            if ok:
-                stems.append(stem)
-    except OSError:
-        pass
-    return stems
+    bundle_path = stem + BUNDLE_EXT
+    contents = []
+    for path in (exclusion_path_for(bundle_path), connect_path_for(bundle_path)):
+        try:
+            with open(path, "rb") as fh:
+                contents.append(fh.read())
+        except OSError:
+            contents.append(None)
+    return contents[0], contents[1]
 
 
 def crop_with_margin(image: np.ndarray, bbox: tuple, pad: int) -> tuple:
@@ -309,7 +330,7 @@ def table_row_values(result: MeasureResult) -> List[tuple]:
     ----------
     result
         Measurement whose `fibers`, `stats`, and `image` pixel sizes are read.
-        `fibers`・`stats` と `image` のピクセルサイズを読み取る計測結果。
+        `fibers`・`stats` と `image` のサンプリング間隔（nm/px）を読み取る計測結果。
 
     Returns
     -------
@@ -331,7 +352,7 @@ def table_row_values(result: MeasureResult) -> List[tuple]:
     Everything but the curvature comes from `result.stats`, which the
     measurement already computed with the pixel size.
     Tk メインスレッド外から呼び、テーブル再構築時に計測が走らないようにする。
-    曲率以外は、計測時にピクセルサイズ付きで算出済みの `result.stats` から取る。
+    曲率以外は、計測時にサンプリング間隔（nm/px）付きで算出済みの `result.stats` から取る。
     """
     return _table_values(result.stats, result.fibers,
                          result.image.size_per_pixel,
@@ -346,8 +367,8 @@ def length_is_lower_bound(stat: FiberStats) -> bool:
     Parameters
     ----------
     stat
-        Per-fiber statistics row from `lib.measure.compute_fiber_stats`.
-        `lib.measure.compute_fiber_stats` が返すファイバー単位の統計行。
+        Per-fiber statistics row from `afm_nanofiber_analyzer.measure.compute_fiber_stats`.
+        `afm_nanofiber_analyzer.measure.compute_fiber_stats` が返すファイバー単位の統計行。
 
     Returns
     -------
@@ -544,10 +565,9 @@ def fiber_column_help() -> Dict[str, ColumnHelp]:
     um = UNIT_MICROMETER
     window = f"{DEFAULT_CURVATURE_WINDOW_NM:g}"
     half_window = f"{DEFAULT_CURVATURE_WINDOW_NM / 2:g}"
-    quarter_window = f"{DEFAULT_CURVATURE_WINDOW_NM / 4:g}"
     margin = f"{END_MARGIN_WIDTHS:g}"
     # Symbols shared by the formulas: L contour length, p_x / p_y pixel sizes.
-    # 式で共通の記号: L は輪郭長、p_x / p_y は画素サイズ。
+    # 式で共通の記号: L は輪郭長、p_x / p_y はサンプリング間隔（nm/px）。
     return {
         "#": ColumnHelp(
             _("いま表示している一覧での行番号です。連結を切り替えたり高さフィルターを"
@@ -558,7 +578,7 @@ def fiber_column_help() -> Dict[str, ColumnHelp]:
               "すき間をつなぐ直線部分も長さに含めます。値の前に「≥」が付いている"
               "ファイバーは、画像の枠に達しているか、交差や高さフィルターで切れた端を"
               "持っていて、測った範囲の先へ続いています。その値は本当の長さの下限です。"),
-            _("中心線の隣り合う点どうしの距離を、X・Y それぞれの画素サイズで nm に直して"
+            _("中心線の隣り合う点どうしの距離を、X・Y それぞれのサンプリング間隔（nm/px）で nm に直して"
               "足し合わせます（下の式）。ただし、中心線が画素を 1 つずつたどった列の場合"
               "（形式 1.0 のバンドルのスケルトントラックと {pixels} 方式）は、式の値を"
               "そのまま使わず、縦・横の 1 歩を {orthogonal:g} 画素、斜めの 1 歩を "
@@ -577,18 +597,21 @@ def fiber_column_help() -> Dict[str, ColumnHelp]:
               "いちばん高い所（頂点）の値を使います。連結でつないだ部分（測った値ではなく"
               "補間した値）と、交差で切れた端から {w:g} W 以内（交差した相手のファイバー"
               "のすそが重なる範囲）は除きます。").format(w=CUT_END_EXCLUSION_WIDTHS),
-            "", "", "", "3.3, 3.4"),
+            "", "", _("ファイバー全体が除く範囲に入り、高さの値が 1 つも残らないとき。"),
+            "3.3, 3.4"),
         "max (nm)": ColumnHelp(
             _("ファイバーの高さの最大値 (nm) です。{median} と同じ高さの値から求めます。"
               "ノイズや付着したごみが 1 点あるだけでも、大きく変わることがあります。").format(
                   median="median"),
-            "", "", "", "3.3, 3.4"),
+            "", "", _("ファイバー全体が除く範囲に入り、高さの値が 1 つも残らないとき。"),
+            "3.3, 3.4"),
         "p90 (nm)": ColumnHelp(
             _("ファイバーの高い部分の目安になる高さ (nm) です。{median} と同じ高さの値を"
               "低い順に並べたとき、下から 90 % の位置にある値で、いちばん高い 1 割を除いた"
               "残りの最大値にあたります。{max} と違って、ノイズが 1 点あっても大きくは"
               "変わりません。").format(median="median", max="max"),
-            "", "", _("高さの値が 1 つも無いとき。"), "3.3, 3.4"),
+            "", "", _("ファイバー全体が除く範囲に入り、高さの値が 1 つも残らないとき。"),
+            "3.3, 3.4"),
         "straightness": ColumnHelp(
             _("ファイバーのまっすぐさです。1.0 なら直線で、曲がっているほど 0 に近づきます。"
               "交差で切れたファイバーでは、追跡できた部分についての値です。"),
@@ -607,11 +630,14 @@ def fiber_column_help() -> Dict[str, ColumnHelp]:
               "この角度を、2 本の線分にまたがる長さの半分で割ったものが点 i の曲率です。"
               "半分で割るのは、線分の向きはその線分の中点での向きに等しく、2 本の線分の"
               "中点どうしは全体の半分しか離れていないためです。これを全部の点で平均します。"
-              "始点から {half} nm 以内の点は、手前側に {quarter} nm 以上あれば、短い線分で"
-              "測ります。").format(half=half_window, quarter=quarter_window),
+              "両端から {half} nm 以内の点は、前後の片側に {half} nm を取れないので"
+              "測りません。連結したフィブリルでは、j から k までに継ぎ目がかかる点も"
+              "測りません。").format(half=half_window),
             "κ_i = |φ(i→k) − φ(j→i)| / ((s_k − s_j) / 2) × 1000   [rad/µm]",
-            _("ファイバーが {window} nm より短いとき。曲率 0（まっすぐ）と誤解されない"
-              "よう、0 ではなく空欄にします。").format(window=window),
+            _("前後それぞれ {half} nm を取れる点が 1 つも無いとき（長さがおよそ "
+              "{window} nm 以下のファイバー）、または連結したフィブリルで、どの点でも "
+              "j から k までに継ぎ目がかかるとき。曲率 0（まっすぐ）と誤解されない"
+              "よう、0 ではなく空欄にします。").format(half=half_window, window=window),
             "3.6"),
         "EP count": ColumnHelp(
             _("ファイバーの端のうち、交差で切れたのではなくファイバー自体がそこで終わって"
@@ -653,9 +679,9 @@ def fiber_column_help() -> Dict[str, ColumnHelp]:
               "ちょうど中間の高さでの幅（半値全幅）を測り、ファイバー全体での中央値を"
               "取ったものです。キンクの判定などで、長さの物差しとして使います。探針の太さに"
               "よる広がりを含むので、ファイバーの実際の太さではありません。幅は X の画素"
-              "単位で測り、X の画素サイズで nm に直します。形式 1.3 以降のバンドルでは Y を"
+              "単位で測り、X のサンプリング間隔（nm/px）で nm に直します。形式 1.3 以降のバンドルでは Y を"
               "画素の縦横比で拡大して測るので、どの向きのファイバーでも正確です。形式 1.2 "
-              "以前のバンドルで X と Y の画素サイズが違う画像では、Y 方向に伸びるファイバー"
+              "以前のバンドルで X と Y のサンプリング間隔（nm/px）が違う画像では、Y 方向に伸びるファイバー"
               "でだけ正確です。"),
             "", "",
             _("幅を測れずに代わりの値を使ったとき、または形式 1.0 のバンドルのとき。"),
@@ -795,8 +821,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
     Attributes
     ----------
     folder_path
-        Folder containing GUI01 output bundles.
-        GUI01 の出力バンドルを含むフォルダ。
+        Folder of the bundle last opened, where the open and save dialogs
+        start; empty before a bundle is opened.
+        最後に開いたバンドルのフォルダ。開く・保存ダイアログはここから始まる。
+        バンドルを開く前は空。
     current_image
         Currently loaded AFM tracking image, or ``None`` before selection.
         現在読み込まれている AFM 追跡画像。未選択時は ``None``。
@@ -806,12 +834,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     Notes
     -----
-    The layout has a top bar, a file list, a fiber table, an AFM overview, and
-    a log area. Fiber detail images and height profiles are displayed in one
-    non-modal ``FiberDetailWindow`` that follows the selected fiber.
-    レイアウトはトップバー、ファイル一覧、ファイバー一覧、AFM 全体像、ログ領域で
-    構成される。ファイバー拡大像と高さプロファイルは、選択ファイバーに追従する
-    非モーダルの ``FiberDetailWindow`` で表示する。
+    The layout has a top bar, a fiber table, an AFM overview, and a log area;
+    one bundle is open at a time, named in the window title. Fiber detail
+    images and height profiles are displayed in one non-modal
+    ``FiberDetailWindow`` that follows the selected fiber.
+    レイアウトはトップバー、ファイバー一覧、AFM 全体像、ログ領域で構成される。
+    一度に開くバンドルは 1 つで、その名前をウインドウタイトルに示す。ファイバー
+    拡大像と高さプロファイルは、選択ファイバーに追従する非モーダルの
+    ``FiberDetailWindow`` で表示する。
     """
 
     def __init__(self) -> None:
@@ -845,7 +875,27 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # Fingerprint of the loaded dataset's skeleton; empty until a load.
         # 読み込み済みデータセットの骨格の指紋。読み込みまでは空。
         self._skeleton_digest: str = ""
+        # Scan sizes and their source the loaded dataset was measured at
+        # (`MeasureResult.scale_source`); unknown until a load.
+        # 読み込み済みデータセットを計測した走査範囲とその出どころ
+        # （`MeasureResult.scale_source`）。読み込みまでは不明。
+        self._measured_scale: tuple = (None, None, "")
+        # The (dataset, X, Y) an aspect-changing scale override was last warned
+        # about, so the dialog is not repeated on every re-analysis.
+        # 縦横比を変えるスケールの上書きを最後に警告した (データセット, X, Y)。
+        # 再解析のたびにダイアログを繰り返さないために保持する。
+        self._scale_override_warned: Optional[tuple] = None
         self.current_stem:   str = ""
+        # The loaded dataset's sidecars as they were read, ``(stem, snapshot)``
+        # from `read_sidecar_snapshot`, so a save can tell whether another
+        # window wrote them since. The pending copy is taken when a load starts
+        # and adopted only when that load succeeds.
+        # 読み込んだ時点のサイドカーの内容。`read_sidecar_snapshot` による
+        # ``(stem, スナップショット)`` で、保存時に別のウインドウがその後書き換え
+        # たかを判別するために使う。読み込み開始時に保留側へ取り、その読み込みが
+        # 成功したときだけ採用する。
+        self._sidecar_snapshot: Optional[tuple] = None
+        self._pending_sidecar_snapshot: Optional[tuple] = None
 
         # Index of the focused fiber in the current table. The table allows a
         # multi-row selection, and this is the single row the detail window,
@@ -868,8 +918,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # -- AFM overview pan/zoom view state --
         # Full-view limits captured after each background draw, used by the
-        # reset button and to clamp panning at the image edge.
-        # 背景描画ごとに取得する全体表示の軸範囲。リセットボタンと、画像端で
+        # whole-view button and to clamp panning at the image edge.
+        # 背景描画ごとに取得する全体表示の軸範囲。全体表示ボタンと、画像端で
         # パンを止めるクランプに使う。
         self._afm_home_limits: Optional[tuple] = None
         # Signature of the data extent. A background rebuild keeps the current
@@ -999,13 +1049,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # deliberate act rather than a side effect of clicking, because the
         # sidecar is an analysis input: GUI03 aggregates over what it says, so
         # a mis-click must not reach the file on its own. The cost of that
-        # choice is unsaved state, which the guards on dataset switch, folder
-        # change, and window close exist to keep from being lost silently.
+        # choice is unsaved state, which the guards on opening a bundle and on
+        # window close exist to keep from being lost silently.
         # 除外集合がディスク上の内容と異なるかどうか。保存はクリックの副作用では
         # なく意図的な操作とする。サイドカーは解析入力であり、GUI03 はその内容に
         # 従って集計するため、誤クリックが独りでにファイルへ到達してはならない。
-        # その代償が未保存状態であり、データセット切替・フォルダ変更・ウインドウ
-        # 終了時のガードは、それを黙って失わせないために存在する。
+        # その代償が未保存状態であり、バンドルを開くとき・ウインドウ終了時の
+        # ガードは、それを黙って失わせないために存在する。
         self._exclusions_dirty = False
 
         # The exclusion set as it stands on disk, kept as a comparison key so
@@ -1018,6 +1068,21 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 出すものは何も無く、失うものが無い場面で出る確認は、本当に必要な確認を
         # 反射的に閉じる癖をユーザーに付けてしまう。
         self._exclusions_saved_key: tuple = ()
+
+        # Whether the loaded dataset was opened without its saved curation,
+        # because that curation was recorded against a skeleton the bundle no
+        # longer holds (`_saved_curation_is_stale`). The files are left on
+        # disk, so they differ from the screen even when nothing was edited;
+        # this keeps the save button usable, so the user can replace them
+        # without curating anything. The pending value arrives with the load.
+        # 読み込み済みのデータセットを、保存済みのキュレーションを使わずに開いたか
+        # どうか。そのキュレーションが、バンドルがもう持たない細線化画像に対して
+        # 記録されていたためである（`_saved_curation_is_stale`）。ファイルは
+        # ディスクに残すので、何も編集しなくても画面とは異なる。保存ボタンを使える
+        # ままにし、何もキュレーションせずにそれを置き換えられるようにする。
+        # 保留中の値は読み込みとともに有効になる。
+        self._stale_curation = False
+        self._pending_stale_curation = False
 
         # The rectangle selector while "範囲で選択" waits for a drag, else None.
         # It lives only until one rectangle is drawn, so a left drag on the
@@ -1173,13 +1238,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     def _build_topbar(self) -> None:
         """
-        Build the top toolbar with folder, scale, filter, and unit controls.
-        フォルダ、スケール、フィルター、単位コントロールを持つ上部バーを構築する。
+        Build the top toolbar with open, scale, filter, and unit controls.
+        ファイルを開く、スケール、フィルター、単位コントロールを持つ上部バーを構築する。
         """
         bar = ttk.Frame(self)
         bar.pack(side="top", fill="x", padx=8, pady=5)
 
-        ttk.Button(bar, text=_("📂 フォルダ選択"), command=self._on_select_folder).pack(side="left", padx=4)
+        ttk.Button(bar, text=_("📂 ファイルを開く"), command=self._on_open_file).pack(side="left", padx=4)
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6, pady=2)
 
         # -- Scale (micrometers): same Enter-to-commit behavior as GUI01 --
@@ -1553,38 +1618,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
     def _build_main(self) -> None:
         """
-        Build the main horizontal pane that contains file and analysis views.
-        ファイル表示と解析表示を含むメイン横ペインを構築する。
+        Build the main area that holds the analysis views.
+        解析表示を収めるメイン領域を構築する。
         """
-        paned = ttk.PanedWindow(self, orient="horizontal")
-        paned.pack(fill="both", expand=True, padx=8, pady=4)
-
-        left   = ttk.Frame(paned)
-        center = ttk.Frame(paned)
-        paned.add(left,   weight=1)
-        paned.add(center, weight=8)
-
-        self._build_left_pane(left)
+        center = ttk.Frame(self)
+        center.pack(fill="both", expand=True, padx=8, pady=4)
         self._build_center_pane(center)
-
-    def _build_left_pane(self, parent: ttk.Frame) -> None:
-        """
-        Build the dataset list pane.
-        データセット一覧ペインを構築する。
-        """
-        lf = ttk.LabelFrame(parent, text=_("ファイル一覧"))
-        lf.pack(fill="both", expand=True, padx=4, pady=4)
-
-        self.file_tree, _file_vsb = create_scrolled_treeview(
-            lf,
-            columns=("name",),
-            show="headings",
-            selectmode="browse",
-            height=30,
-            headings={"name": _("データセット名")},
-            column_options={"name": {"width": 140, "anchor": "w"}},
-        )
-        self.file_tree.bind("<<TreeviewSelect>>", self._on_file_select)
 
     def _build_center_pane(self, parent: ttk.Frame) -> None:
         """
@@ -1605,6 +1644,18 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         tbl_header.pack(side="top", fill="x", padx=2, pady=(2, 0))
         ttk.Label(tbl_header, text=_("ファイバー一覧"), font=("", 9, "bold")).pack(side="left", padx=4)
         ttk.Button(tbl_header, text=_("CSVで保存"), command=self._export_csv).pack(side="left", padx=4)
+        btn_profiles = ttk.Menubutton(tbl_header, text=_("プロファイルCSV"))
+        profiles_menu = tk.Menu(btn_profiles, tearoff=False)
+        profiles_menu.add_command(label=_("選択中のファイバー"),
+                                  command=self._export_selected_profiles)
+        profiles_menu.add_command(label=_("一覧の全ファイバー"),
+                                  command=self._export_all_profiles)
+        btn_profiles["menu"] = profiles_menu
+        btn_profiles.pack(side="left", padx=4)
+        ToolTip(btn_profiles, _(
+            "高さプロファイル図の元データ（ファイバーに沿った長さと高さ）を、"
+            "点ごとに 1 行の CSV に保存します。fiber_index 列は一覧の番号です。"
+        ))
         btn_column_help = ttk.Button(tbl_header, text=_("計測値の説明"),
                                      command=self._show_column_help)
         btn_column_help.pack(side="left", padx=4)
@@ -1682,7 +1733,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # toolbar's growable coordinate readout can never squeeze them.
         # ツールバーの座標表示はホバー時に横へ伸びるため、独自コントロールを
         # 先に右側へ確保して押し潰されないようにする。
-        ttk.Button(row, text=_("リセット"),
+        ttk.Button(row, text=_("全体表示"),
                    command=self._reset_overview_view).pack(side="right", padx=(8, 0))
         btn_zoom_sel = ttk.Button(row, text=_("選択へズーム"),
                                   command=self._zoom_to_selected)
@@ -1945,6 +1996,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._afm_ax.axis("off")
         self._afm_canvas = FigureCanvasTkAgg(self._afm_fig, master=self._afm_frame)
         self._afm_canvas.get_tk_widget().pack(fill="both", expand=True)
+        # What the last full draw saved for redrawing only the selection
+        # highlights (`_on_overview_drawn`); `None` until the first draw.
+        # 選択ハイライトだけを描き直すために直近の全面描画が保存したもの
+        # （`_on_overview_drawn`）。最初の描画までは `None`。
+        self._afm_blit_background = None
+        self._afm_canvas.mpl_connect("draw_event", self._on_overview_drawn)
 
         # Store the overview colorbar so redraws can remove and recreate it.
         # AFM 全体像のカラーバー参照（再描画のたびに remove して作り直す）。
@@ -2072,10 +2129,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Y（高さ）スケール欄の "= X" ゴーストの表示/非表示を切り替える。
 
         The ghost tells the user that a blank Y follows X (square scan, see
-        `lib.ui_tools.scale_xy_um`); when it is shown is decided by
-        `lib.ui_tools.refresh_entry_placeholder`.
-        ゴーストは、空の Y が X に従う（正方スキャン、`lib.ui_tools.scale_xy_um`
-        参照）ことを示す。表示する条件は `lib.ui_tools.refresh_entry_placeholder`
+        `afm_nanofiber_analyzer.ui_tools.scale_xy_um`); when it is shown is decided by
+        `afm_nanofiber_analyzer.ui_tools.refresh_entry_placeholder`.
+        ゴーストは、空の Y が X に従う（正方スキャン、`afm_nanofiber_analyzer.ui_tools.scale_xy_um`
+        参照）ことを示す。表示する条件は `afm_nanofiber_analyzer.ui_tools.refresh_entry_placeholder`
         が決める。
         """
         refresh_entry_placeholder(self.ent_scale_y_um, self._scale_y_ph)
@@ -2246,12 +2303,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Notes
         -----
         This is not a dataset switch, so it does not go through
-        `_on_file_select`: that path asks whether to save unsaved exclusions
+        `_on_open_file`: that path asks whether to save unsaved exclusions
         before replacing them, which is right when leaving a dataset and wrong
         here. The dataset stays loaded and its exclusions stay with it, so
         turning fiber connection on, changing the scale, or editing the
         connection parameters carries the curation through untouched.
-        これはデータセットの切替ではないため `_on_file_select` を経由しない。同
+        これはデータセットの切替ではないため `_on_open_file` を経由しない。同
         メソッドは未保存の除外を置き換える前に保存の可否を尋ねるが、それはデータ
         セットから離れるときに正しい処理であり、ここでは誤りである。データセットは
         読み込まれたままで除外もそれに付随するので、自動連結の実行、スケール
@@ -2291,129 +2348,245 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         return int(math.ceil(mx + 1.0))
 
     # =========================================================================
-    # Folder selection
+    # Opening a bundle
     # =========================================================================
 
     def _default_save_dir(self) -> str:
         """
-        Return the selected GUI01 output folder for save dialogs.
-        保存ダイアログ用に、選択済みの GUI01 出力フォルダを返す。
+        Return the folder of the bundle last opened, for save dialogs.
+        保存ダイアログ用に、最後に開いたバンドルのフォルダを返す。
         """
         return self.folder_path or os.getcwd()
 
-    def _on_select_folder(self) -> None:
+    def _on_open_file(self) -> None:
         """
-        Handle folder selection and reset dataset-dependent UI state.
-        フォルダ選択時に、データセット依存の UI 状態を初期化する。
+        Ask for a GUI01 bundle and open it.
+        GUI01 のバンドルを選ばせて開く。
         """
-        # Changing folders drops the current dataset, so its unsaved exclusions
-        # are offered first, before the dialog replaces everything.
-        # フォルダ変更は現在のデータセットを破棄するため、ダイアログで全てが
-        # 置き換わる前に未保存の除外の扱いを確認する。
-        if not self._confirm_unsaved_curation():
-            return
-
-        folder = filedialog.askdirectory(title=_("GUI01 の出力フォルダを選択"))
-        if not folder:
-            return
-        self._end_region_select()
-        self.folder_path = folder
-        self._log(_("フォルダ: {folder}").format(folder=folder))
-
-        stems = find_analyzed_stems(folder)
-        for iid in self.file_tree.get_children():
-            self.file_tree.delete(iid)
-
-        # -- Reset state when switching folders --
-        # Clear the height-filter checkbox but keep the Entry values.
-        # 高さフィルター はチェック OFF、Entry 値は保持する。
-        self.filter_enabled_var.set(False)
-        self._filter_active   = False
-        self._filtered_fibers = []
-        # Clear retained dataset objects.
-        self.current_image     = None
-        self.current_fibers    = []
-        self.current_fragments = []
-        self.current_stem      = ""
-        self._fiber_stats      = []
-        self._sel_idx          = None
-        self._sel_indices      = []
-        self._overview_bg_drawn = False
-        self._highlight_patches = []
-        # Drop the pan/zoom view state with the dataset: the next dataset gets
-        # its own full view, and stale limits must not be restored onto it.
-        # パン/ズームの状態もデータセットと一緒に破棄する。次のデータセットは
-        # 自身の全体表示から始まり、古い軸範囲を復元してはならない。
-        self._afm_home_limits = None
-        self._afm_extent_key  = None
-        self._overview_labels = []
-        self._overview_boxes  = []
-        # Clear the fiber table.
-        for iid in self.fiber_tree.get_children():
-            self.fiber_tree.delete(iid)
-        # Clear the AFM overview.
-        self._afm_ax.clear()
-        self._afm_ax.axis("off")
-        if self._afm_cbar is not None:
-            try:
-                self._afm_cbar.remove()
-            except Exception:
-                pass
-            self._afm_cbar = None
-        self._afm_canvas.draw_idle()
-        # Clear detail-window plots if a detail window is open.
-        if self._detail_window_alive():
-            try:
-                self._detail_window.clear_for_no_selection()
-            except Exception:
-                pass
-
-        if not stems:
-            self._log(_("解析済みデータセットが見つかりませんでした。"))
-            return
-
-        for stem in stems:
-            self.file_tree.insert("", "end", iid=stem, values=(os.path.basename(stem),))
-        self._log(_("{count} 件のデータセットを検出しました。").format(count=len(stems)))
-        # Do not auto-select; after folder selection, the dataset intentionally stays unselected.
-        # 自動選択は行わない（仕様変更：フォルダ選択直後は未選択）。
-
-    # =========================================================================
-    # File selection
-    # =========================================================================
-
-    def _on_file_select(self, _event=None) -> None:
-        """
-        Start loading and analyzing the selected GUI01 bundle in a worker thread.
-        選択された GUI01 バンドルの読み込みと解析をワーカースレッドで開始する。
-        """
-        sel = self.file_tree.selection()
-        if not sel:
-            return
-        stem = sel[0]
         if self.is_running:
             self._log(_("読み込み中です。しばらくお待ちください。"))
             return
-
-        # Exclusions belong to the dataset being left, so ask before the load
-        # replaces them. Cancelling restores the tree selection, otherwise the
-        # highlight would sit on a dataset that was never loaded.
-        # 除外はこれから離れるデータセットに属するため、読み込みが上書きする前に
-        # 確認する。中止した場合はツリーの選択を戻す。そうしないと、読み込まれて
-        # いないデータセットの上に選択表示だけが残る。
+        # Opening another bundle leaves the current dataset, so its unsaved
+        # curation is offered first, before the dialog is shown.
+        # 別のバンドルを開くと現在のデータセットを離れるため、ダイアログを出す前に
+        # 未保存のキュレーションの扱いを確認する。
         if not self._confirm_unsaved_curation():
-            if self.current_stem and self.file_tree.exists(self.current_stem):
-                self.file_tree.selection_set(self.current_stem)
-                self.file_tree.focus(self.current_stem)
             return
+        # Start in the folder of the bundle open now: a window GUI01 started
+        # is a new process, in which the dialog remembers no earlier folder.
+        # 現在開いているバンドルのフォルダから始める。GUI01 が起動したウインドウは
+        # 新しいプロセスであり、ダイアログは以前のフォルダを覚えていない。
+        dialog_kwargs = {}
+        if self.folder_path:
+            dialog_kwargs["initialdir"] = self.folder_path
+        path = filedialog.askopenfilename(
+            title=_("GUI01 のバンドルを開く"),
+            filetypes=[(_("バンドル"), "*" + BUNDLE_EXT)],
+            **dialog_kwargs,
+        )
+        if not path:
+            return
+        self.open_bundle(path)
+
+    def open_bundle(self, path: str) -> None:
+        """
+        Open one GUI01 bundle, chosen in the dialog or handed over by GUI01.
+        ダイアログで選んだ、または GUI01 から渡された GUI01 バンドルを 1 つ開く。
+
+        Parameters
+        ----------
+        path
+            ``.b2z`` bundle written by GUI01.
+            GUI01 が書き出した ``.b2z`` バンドル。
+
+        Notes
+        -----
+        The bundle is checked for the keys GUI04 reads before anything of the
+        current dataset is replaced, so a file that cannot be opened leaves
+        the dataset on screen as it was. Unsaved curation is asked about by
+        the caller: `_on_open_file` before its dialog, while a window started
+        with a bundle has nothing loaded yet.
+        現在のデータセットを何も置き換えないうちに、GUI04 が読むキーがバンドルに
+        揃っているかを確かめる。開けないファイルでは、画面上のデータセットは元の
+        まま残る。未保存のキュレーションの確認は呼び出し側が行う。`_on_open_file`
+        はダイアログの前に確認し、バンドルを渡されて起動したウインドウにはまだ何も
+        読み込まれていない。
+        """
+        path = os.path.abspath(path)
+        name = os.path.basename(path)
+        if not path.lower().endswith(BUNDLE_EXT) or not os.path.isfile(path):
+            messagebox.showerror(
+                _("エラー"),
+                _("GUI01 のバンドル ({ext}) ではないか、ファイルが見つかりません: {path}").format(
+                    ext=BUNDLE_EXT, path=path,
+                ),
+                parent=self,
+            )
+            return
+        # A file that cannot be read reports every key as missing.
+        # 読めないファイルでは全キーが欠けていると報告される。
+        ok, missing = bundle_has_keys(path, REQUIRED_BUNDLE_KEYS)
+        if not ok:
+            message = _(
+                "このバンドルは開けません。ファイルを読めないか、GUI04 が読むデータが"
+                "不足しています: {missing}"
+            ).format(missing=", ".join(missing))
+            self._log("{0}: {1}".format(name, message))
+            messagebox.showerror(_("エラー"), message, parent=self)
+            return
+
+        # Opening the bundle that is already loaded reads it again from disk,
+        # which is how curation saved from another window is brought in; the
+        # unsaved curation of this window was asked about before the dialog.
+        # 読み込み済みのバンドルを開くと、ディスクから読み直す。別のウインドウで
+        # 保存したキュレーションを取り込む方法がこれである。このウインドウの未保存
+        # のキュレーションは、ダイアログの前に確認済みである。
+        stem = path[: -len(BUNDLE_EXT)]
+
+        # Curation saved before the bundle was re-analyzed names pixels of a
+        # skeleton the bundle no longer holds, and `measure_bundle` refuses
+        # it. Asking here, before anything of the current dataset is
+        # replaced, lets the user open the bundle without it and curate again,
+        # while "no" leaves the window as it was.
+        # バンドルを再解析する前に保存したキュレーションは、バンドルがもう持たない
+        # 細線化画像の画素を指しており、`measure_bundle` はそれを拒否する。現在の
+        # データセットを何も置き換えないうちにここで尋ね、ユーザーがそれを使わずに
+        # 開いてキュレーションし直せるようにする。「いいえ」ではウインドウは元の
+        # ままである。
+        ignore_saved_curation = False
+        if self._saved_curation_is_stale(stem):
+            if not messagebox.askyesno(
+                _("保存済みのキュレーション"),
+                _("{name} の除外・連結の記録は、このバンドルを解析し直す前の細線化"
+                  "画像に対して保存されたもので、今の細線化画像とは合いません。"
+                  "そのまま適用すると、別の場所の繊維を除外・連結してしまいます。\n\n"
+                  "記録を使わずに開きますか？記録のファイルは、キュレーションを保存"
+                  "するまでそのまま残ります。").format(
+                    name=name),
+                parent=self,
+            ):
+                self._log(_("読み込みを中止しました: {name}").format(name=name))
+                return
+            ignore_saved_curation = True
+            self._log(_(
+                "保存済みの除外・連結の記録が今の細線化画像と合わないため、"
+                "使わずに開きます: {name}"
+            ).format(name=name))
 
         # A region drawn for the dataset being left would select in the next.
         # 離れるデータセットのために始めた範囲指定が次のデータセットで選択しない
         # ようにする。
         self._end_region_select()
-        self._start_analysis(stem, reuse_exclusions=False)
+        self.folder_path = os.path.dirname(path)
+        self._start_analysis(
+            stem, reuse_exclusions=False,
+            ignore_saved_curation=ignore_saved_curation,
+        )
 
-    def _start_analysis(self, stem: str, reuse_exclusions: bool = False) -> None:
+    def _saved_curation_is_stale(self, stem: str) -> bool:
+        """
+        Report whether a dataset's saved curation belongs to another skeleton.
+        データセットの保存済みキュレーションが別の細線化画像のものかを返す。
+
+        Parameters
+        ----------
+        stem
+            Dataset stem about to be opened.
+            これから開くデータセットの stem。
+
+        Returns
+        -------
+        bool
+            True when the connection sidecar records a skeleton digest that
+            differs from the bundle's skeleton now.
+            連結サイドカーが記録する細線化画像のダイジェストが、バンドルの今の
+            細線化画像と異なるとき True。
+
+        Notes
+        -----
+        The connection sidecar is the one that records the skeleton
+        (`ConnectionPlan.skeleton_digest`), and GUI04 always writes it with
+        the exclusion sidecar, so it stands for both. A sidecar that cannot be
+        read, or one without a digest, is left to the load path, which
+        reports it as before.
+        細線化画像を記録しているのは連結サイドカー（`ConnectionPlan.skeleton_digest`）
+        であり、GUI04 は常に除外サイドカーと一緒に書くため、両方を代表する。
+        読めないサイドカーやダイジェストの無いサイドカーは、従来どおり報告する
+        読み込みの経路に任せる。
+        """
+        try:
+            plan = load_connect_plan(connect_path_for(stem + BUNDLE_EXT))
+        except Exception:
+            return False
+        if plan is None or not plan.skeleton_digest:
+            return False
+        try:
+            skeleton = load_bundle(
+                stem + BUNDLE_EXT, keys=["skeletonized"],
+            )["skeletonized"]
+        except Exception:
+            return False
+        return skeleton_digest(skeleton) != plan.skeleton_digest
+
+    def _report_scale_override(
+        self, stem: str, recorded: Tuple[float, float],
+    ) -> None:
+        """
+        Say when a re-analysis measures at a scale other than the recorded one.
+        再解析が記録と異なるスケールで計測するとき、そのことを伝える。
+
+        Parameters
+        ----------
+        stem
+            Dataset being re-analyzed.
+            再解析するデータセット。
+        recorded
+            ``(x_um, y_um)`` scan size the bundle records.
+            バンドルに記録された走査範囲 ``(x_um, y_um)``。
+
+        Notes
+        -----
+        The entered scale sets every length, but the centerline is placed and
+        the kinks are judged in the geometry `afm_nanofiber_analyzer.measure` reads from the
+        bundle (`bundle_schema.pixel_aspect_from_meta`), because the stored
+        kinks were judged there. A scale with the recorded aspect only rescales
+        the lengths; one with another aspect measures the lengths in a geometry
+        the centerline and the kinks were not placed in, so that case is warned
+        about in a dialog as well as the log, once per dataset and scale.
+        入力したスケールはすべての長さを決めるが、中心線の配置とキンクの判定は、
+        `afm_nanofiber_analyzer.measure` がバンドルから読む幾何（`bundle_schema.pixel_aspect_from_meta`）
+        で行う。保存されたキンクがその幾何で判定されたためである。記録と同じ縦横比の
+        スケールは長さを拡大縮小するだけだが、縦横比の異なるスケールでは、中心線と
+        キンクを置いた幾何とは別の幾何で長さを測ることになる。そこでその場合は、
+        データセットとスケールの組ごとに 1 回、ログに加えてダイアログでも警告する。
+        """
+        rec_x, rec_y = recorded
+        x = self.scale_um
+        y = self.scale_y_um if self.scale_y_um is not None else x
+        if (math.isclose(x, rec_x, rel_tol=1e-9)
+                and math.isclose(y, rec_y, rel_tol=1e-9)):
+            return
+        self._log(_(
+            "バンドルに記録された走査範囲 {rx}×{ry} µm ではなく、入力されたスケール "
+            "{x}×{y} µm で計測します。"
+        ).format(rx=self._fmt_num(rec_x), ry=self._fmt_num(rec_y),
+                 x=self._fmt_num(x), y=self._fmt_num(y)))
+        if math.isclose(y / x, rec_y / rec_x, rel_tol=1e-6):
+            return
+        message = _(
+            "入力したスケールの縦横比（Y/X = {new}）が、バンドルに記録された走査範囲の"
+            "縦横比（Y/X = {rec}）と異なります。長さは入力したスケールで測りますが、"
+            "中心線の位置とキンクの判定は解析時の幾何のまま変わりません。そのため長さと"
+            "キンクが別の縦横比に基づくことになります。"
+        ).format(new=f"{y / x:.4g}", rec=f"{rec_y / rec_x:.4g}")
+        self._log(message)
+        key = (stem, x, y)
+        if self._scale_override_warned != key:
+            self._scale_override_warned = key
+            messagebox.showwarning(_("スケールの縦横比"), message, parent=self)
+
+    def _start_analysis(self, stem: str, reuse_exclusions: bool = False,
+                        ignore_saved_curation: bool = False) -> None:
         """
         Run the analysis for one dataset in a worker thread.
         1 つのデータセットの解析をワーカースレッドで実行する。
@@ -2429,6 +2602,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             already loaded.
             サイドカーを読み直す代わりに、メモリ上の除外集合を引き継ぐかどうか。
             既に読み込まれているデータセットを再解析する場合は True。
+        ignore_saved_curation
+            Whether to open a dataset without reading its sidecars, because
+            the user chose to after `_saved_curation_is_stale` found them
+            recorded against another skeleton. Only for a dataset switch.
+            サイドカーを読まずにデータセットを開くかどうか。
+            `_saved_curation_is_stale` が別の細線化画像に対する記録だと判定し、
+            ユーザーがそれを選んだ場合に True。データセット切替のときだけ使う。
 
         Notes
         -----
@@ -2447,17 +2627,22 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         """
         self.is_running = True
 
-        # Default the scale to the bundle's recorded scan size so fiber lengths
-        # are reproduced from the bundle alone. Both axes are adopted: a
-        # distinct Y size keeps a rectangular scan, an equal one leaves the Y
-        # entry empty (square scan). The user can still override via the
-        # entries; bundles without a recorded scan size keep the current value.
-        # スケールをバンドル記録の走査範囲で既定化し、ファイバー長をバンドル単体で
-        # 再現する。両軸を採用し、Y が異なれば矩形スキャン、等しければ Y 欄は空
-        # （正方スキャン）とする。入力欄で上書きは可能で、走査範囲未記録の
-        # バンドルは現在値を保持する。
+        # Opening a dataset defaults the scale to the bundle's recorded scan
+        # size so fiber lengths are reproduced from the bundle alone. Both axes
+        # are adopted: a distinct Y size keeps a rectangular scan, an equal one
+        # leaves the Y entry empty (square scan). A re-analysis keeps the scale
+        # the user committed in the entries, which overrides the recorded size
+        # (below); for a bundle without a recorded scan size the user is asked
+        # for it (further below).
+        # データセットを開くときは、スケールをバンドル記録の走査範囲で既定化し、
+        # ファイバー長をバンドル単体で再現する。両軸を採用し、Y が異なれば矩形
+        # スキャン、等しければ Y 欄は空（正方スキャン）とする。再解析では、
+        # ユーザーが入力欄で確定したスケールを保ち、記録された走査範囲より優先する
+        # （下記）。走査範囲未記録のバンドルではユーザーに入力させる（さらに下記）。
         recorded = read_scan_size_from_bundle(stem + BUNDLE_EXT)
-        if recorded is not None:
+        if recorded is not None and reuse_exclusions:
+            self._report_scale_override(stem, recorded)
+        elif recorded is not None:
             rec_x, rec_y = recorded
             new_scale_y = rec_y if abs(rec_y - rec_x) > 1e-9 else None
             x_changed = abs(rec_x - self.scale_um) > 1e-9
@@ -2488,6 +2673,37 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                             y=self._fmt_num(new_scale_y),
                         )
                     )
+        elif not reuse_exclusions:
+            # A bundle that records no scan size would otherwise be measured at
+            # whatever the scale fields hold from the dataset opened before, so
+            # its lengths would depend on the order the files were opened in.
+            # The user states the scale for this dataset instead. A re-analysis
+            # keeps the value the user has just committed.
+            # 走査範囲を記録していないバンドルは、そのままでは直前に開いた
+            # データセットのスケール欄の値で計測され、長さがファイルを開いた順序で
+            # 変わってしまう。そこで、このデータセットのスケールをユーザーに入力
+            # させる。再解析では、ユーザーが確定したばかりの値をそのまま使う。
+            value = simpledialog.askfloat(
+                _("スケールの入力"),
+                _("このバンドルには走査範囲が記録されていません。"
+                  "画像の X（幅）方向の実寸を µm で入力してください。"
+                  "Y は X と同じ（正方スキャン）として扱います。"
+                  "矩形スキャンの場合は、読み込み後に Y 欄へ入力してください。"),
+                initialvalue=self.scale_um, minvalue=1e-9, parent=self,
+            )
+            if value is None:
+                self.is_running = False
+                self._log(_("スケールが入力されなかったため、読み込みを中止しました。"))
+                return
+            self.scale_um = float(value)
+            self.scale_um_var.set(self._fmt_num(self.scale_um))
+            self.scale_y_um = None
+            self.scale_y_um_var.set("")
+            self._refresh_scale_y_placeholder()
+            self._log(_(
+                "このバンドルには走査範囲が記録されていないため、入力されたスケール "
+                "{scale} µm（正方スキャン）で計測します。"
+            ).format(scale=self._fmt_num(self.scale_um)))
 
         # Use committed internal scale, not unconfirmed Entry text. While an
         # Entry is unconfirmed, the old committed value remains active.
@@ -2512,7 +2728,21 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 再解析では行わない。再解析はまさにその切替やパラメータ編集によって開始
         # されるため、ここで読み直すとそれを取り消してしまう。
         if not reuse_exclusions:
-            self._restore_connect_plan(stem)
+            # Taken before the sidecars are read, so a write that lands in
+            # between makes the save ask rather than overwrite unasked.
+            # サイドカーを読む前に取る。その間に書き込みがあっても、保存時に黙って
+            # 上書きせず確認が出るようにするためである。
+            self._pending_sidecar_snapshot = (stem, read_sidecar_snapshot(stem))
+            self._pending_stale_curation = ignore_saved_curation
+            if ignore_saved_curation:
+                # Unconnected, as for a bundle without a sidecar; the file on
+                # disk is left as it is (see `_stale_curation`).
+                # サイドカーの無いバンドルと同じく未連結で始める。ディスク上の
+                # ファイルはそのまま残す（`_stale_curation` を参照）。
+                self.connect_plan = ConnectionPlan(params=self.connect_params)
+                self._connect_saved_key = plan_state_key(None)
+            else:
+                self._restore_connect_plan(stem)
 
         # Capture the connection result now so the worker is not affected by
         # later edits; `ConnectionPlan` is immutable, so sharing it is safe.
@@ -2538,9 +2768,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         else:
             loaded_records = []
             try:
-                loaded_records = load_exclusions(
-                    exclusion_path_for(stem + BUNDLE_EXT)
-                )
+                if not ignore_saved_curation:
+                    loaded_records = load_exclusions(
+                        exclusion_path_for(stem + BUNDLE_EXT)
+                    )
             except Exception as e:
                 self._log(_("除外ファイルを読めませんでした: {err}").format(err=e))
         worker_anchors = [(r["x"], r["y"]) for r in loaded_records]
@@ -2556,29 +2787,32 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ).format(n=len(worker_plan.chains)))
         self._set_ui_enabled(False)
         self._show_progress(_("ファイル読み込み中..."), 0)
+        # The worker also computes the connection candidates, with the settings
+        # in force now; `_on_file_loaded` uses them only if these are still the
+        # settings when it runs.
+        # ワーカーは連結候補もここでの設定で計算する。`_on_file_loaded` は、
+        # 実行時にもこれが設定のままである場合に限りそれを使う。
+        worker_connect_params = self.connect_params
 
         def _worker(stem=stem, scale_um=worker_scale_um,
                     scale_y_um=worker_scale_y_um,
                     plan=worker_plan,
                     exclude_anchors=worker_anchors,
                     records=loaded_records,
-                    reuse_exclusions=reuse_exclusions):
+                    reuse_exclusions=reuse_exclusions,
+                    connect_params=worker_connect_params):
             """
             Load one bundle and run fiber analysis off the Tk main thread.
             Tk メインスレッド外で 1 つのバンドル読み込みとファイバー解析を実行する。
 
             Loading, tracing, and statistics are delegated to
-            `lib.measure.measure_bundle`, the same code path as `cli.py
+            `afm_nanofiber_analyzer.measure.measure_bundle`, the same code path as `cli.py
             measure`, so GUI and CLI results are identical.
             読み込み・追跡・統計は `cli.py measure` と同一経路の
-            `lib.measure.measure_bundle` へ委譲し、GUI と CLI の結果を一致させる。
+            `afm_nanofiber_analyzer.measure.measure_bundle` へ委譲し、GUI と CLI の結果を一致させる。
             """
             try:
-                # Fiber analysis always runs in a ThreadPoolExecutor inside
-                # measure_bundle; the overhead is negligible for small sets.
-                # ファイバー解析は measure_bundle 内で常に ThreadPoolExecutor に
-                # より並列実行される。少数本でもオーバーヘッドはほぼ無い。
-                self.ui_queue.put(("log", _("ファイバー解析を開始 (並列処理)...")))
+                self.ui_queue.put(("log", _("ファイバー解析を開始...")))
 
                 _last_pct_ref = [-1]
                 def _progress(done: int, total: int) -> None:
@@ -2591,9 +2825,18 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         _last_pct_ref[0] = pct
                         self.ui_queue.put(("progress", (done, total)))
 
+                # One worker thread builds the fibers. With the GIL, further
+                # threads do not run the build concurrently; they only compete
+                # with the Tk thread for the interpreter. The fibers are the
+                # same either way (`FiberTrackingImage._generate_fiber_instances`).
+                # ファイバーの構築はワーカースレッド 1 本で行う。GIL の下では
+                # スレッドを増やしても構築は同時に進まず、Tk スレッドとインタプリタを
+                # 奪い合うだけである。得られるファイバーはどちらでも同じ
+                # （`FiberTrackingImage._generate_fiber_instances`）。
                 result = measure_bundle(
                     stem + BUNDLE_EXT,
                     scale_um=scale_um,
+                    max_workers=1,
                     progress_cb=_progress,
                     scale_y_um=scale_y_um,
                     plan=plan,
@@ -2629,6 +2872,24 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         "ファイバーはこの線に沿って描画・計測され、キンクもこの線上で"
                         "判定されています。"
                     ).format(line=result.image.centerline)))
+                # A bundle of a format between 1.1 and the current one is also
+                # measured by its own format's rules (`bundle_schema`
+                # `*_from_meta`), which place the centerline and read the width
+                # differently; say so, as for format 1.0, since nothing else on
+                # screen does.
+                # 形式 1.1 から現在の形式の手前までのバンドルも、その形式の規則
+                # （`bundle_schema` の `*_from_meta`）で計測され、中心線の置き方や
+                # 幅の読み方が異なる。形式 1.0 と同様に、そのことを伝える。画面の他の
+                # どこにも示されないためである。
+                version = load_bundle_meta(stem + BUNDLE_EXT).get("version")
+                if (result.image.centerline != SKELETON_TRACK
+                        and version != BUNDLE_FORMAT_VERSION):
+                    self.ui_queue.put(("log", _(
+                        "このバンドルは旧版（形式 {version}）で解析されています。"
+                        "中心線の置き方と保存されたキンクは、その形式の規則のままです"
+                        "（現在の形式は {current}）。現在の規則で計測するには GUI01 で"
+                        "再解析してください。"
+                    ).format(version=version, current=BUNDLE_FORMAT_VERSION)))
                 stats = table_row_values(result)
                 # The skeleton is fingerprinted here, on the worker, so a plan
                 # this window saves later records the skeleton it was actually
@@ -2641,11 +2902,29 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         stem + BUNDLE_EXT, keys=["skeletonized"],
                     )["skeletonized"]
                 )
+                # The connection candidates are computed here rather than on
+                # the Tk thread, which would freeze while they are. If this
+                # fails, the main thread computes them as `_rebuild_candidate_cache`
+                # always does, so an error surfaces where it did before.
+                # 連結候補は Tk スレッドではなくここで計算する。Tk スレッドで計算
+                # すると、その間画面が固まるためである。ここで失敗した場合は
+                # メインスレッドが `_rebuild_candidate_cache` の通常の手順で計算する
+                # ため、エラーは従来と同じ場所で表に出る。
+                candidates = None
+                if len(result.fibers) >= 2:
+                    try:
+                        candidates = (connect_params, connection_candidates_by_index(
+                            result.image, result.fibers, connect_params,
+                        ))
+                    except Exception:
+                        candidates = None
                 self.ui_queue.put((
                     "file_loaded",
                     (stem, result.image, result.fibers, stats,
                      result.fragments, records, result.curated_count,
-                     reuse_exclusions, digest),
+                     reuse_exclusions, digest,
+                     (result.scale_um, result.scale_y_um, result.scale_source),
+                     candidates),
                 ))
             except Exception:
                 self.ui_queue.put(("file_error", (stem, traceback.format_exc())))
@@ -2656,7 +2935,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         stats: List[tuple], fragments: List[Fiber],
                         records: List[dict], curated_count: int,
                         reuse_exclusions: bool = False,
-                        digest: str = "") -> None:
+                        digest: str = "",
+                        scale: tuple = (None, None, ""),
+                        candidates: Optional[tuple] = None) -> None:
         """
         Apply worker-thread load results to the UI on the main thread.
         ワーカースレッドから受け取った読み込み結果をメインスレッドで UI に反映する。
@@ -2701,8 +2982,22 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ワーカーが計算したバンドル骨格の `skeleton_digest`。後で作る連結
             プランが、骨格を再びハッシュせずに自身が記述する骨格を記録できるよう
             保持する。
+        scale
+            ``(scale_um, scale_y_um, scale_source)`` the worker measured with
+            (`MeasureResult`), kept for the CSV export.
+            ワーカーが計測に使った ``(scale_um, scale_y_um, scale_source)``
+            （`MeasureResult`）。CSV 出力のために保持する。
+        candidates
+            ``(connect_params, cache)``: the connection candidates the worker
+            computed for `fibers` with those settings, or ``None`` when it
+            computed none. They are used only while those settings are still
+            in force; otherwise they are computed again here.
+            ``(connect_params, cache)``。ワーカーがその設定で `fibers` に対して
+            計算した連結候補。計算しなかった場合は ``None``。その設定がまだ
+            有効な場合に限り使い、そうでなければここで計算し直す。
         """
         self.current_image     = image
+        self._measured_scale   = scale
         self.current_stem      = stem
         self.current_fibers    = fibers
         self.current_fragments = fragments
@@ -2722,6 +3017,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 対して解決されてしまう。
         if not reuse_exclusions:
             self._connect_history = []
+            self._sidecar_snapshot = self._pending_sidecar_snapshot
+            self._stale_curation = self._pending_stale_curation
+            self.title("{0} – {1}".format(
+                PLUGIN_INFO["name"], os.path.basename(stem) + BUNDLE_EXT,
+            ))
         # Filter activation follows the checkbox and is applied later if enabled.
         # フィルターはチェックボックスの状態を参照する（チェックONなら後で適用）。
         self._filter_active  = False
@@ -2762,10 +3062,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # Freshly loaded from disk, so nothing is pending and this set is
             # the baseline every later edit is compared against. Any unsaved
             # change from the previous dataset was already resolved by the
-            # guard in _on_file_select before this load was started.
+            # guard in _on_open_file before this load was started.
             # ディスクから読み直した直後なので保留中の変更は無く、この集合が以後
             # の編集を比較する基準となる。前のデータセットの未保存の変更は、この
-            # 読み込みが始まる前に _on_file_select のガードで処理済みである。
+            # 読み込みが始まる前に _on_open_file のガードで処理済みである。
             #
             # A sidecar that failed to load arrives here empty, so the baseline
             # is "no exclusions" and the broken file is left untouched until
@@ -2808,7 +3108,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         unmeasurable = sum(1 for s in stats if not np.isfinite(s[3]))
         if unmeasurable:
             self._log(_(
-                "曲率窓 {w} nm より短いファイバー {n} 本は曲率欄が空欄になります。"
+                "曲率窓 {w} nm を張れる点が無いファイバー {n} 本は曲率欄が空欄になります"
+                "（前後それぞれ窓の半分を取れる点が無いか、連結したフィブリルで"
+                "どの点の窓にも継ぎ目がかかるため）。"
             ).format(
                 w=self._fmt_num(DEFAULT_CURVATURE_WINDOW_NM), n=unmeasurable,
             ))
@@ -2817,7 +3119,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # clicks a row, so the candidates are ready before the table is filled.
         # 手動連結ボタンは、ユーザーが行をクリックした瞬間に正しくなければならな
         # いため、テーブルを埋める前に候補を用意しておく。
-        self._rebuild_candidate_cache()
+        self._rebuild_candidate_cache(
+            candidates[1]
+            if candidates is not None and candidates[0] == self.connect_params
+            else None
+        )
         # Read back through the accessor, which is the single source of the
         # displayed population; the height filter below then re-applies itself.
         # 表示対象母集団の唯一の供給元であるアクセサ経由で読み直す。下の高さ
@@ -2827,8 +3133,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 表示モードで分岐し、ファイル切替後も色分け表示を維持する。
         self._rebuild_overview_bg()
 
-        # Auto-select the first fiber after file selection, unlike folder selection.
-        # 先頭ファイバーを自動選択（ファイル選択時は内部選択を行う、フォルダ選択時とは別）。
+        # Auto-select the first fiber once a bundle is loaded.
+        # バンドルを読み込んだら先頭ファイバーを自動選択する。
         children = self.fiber_tree.get_children()
         if children:
             self.fiber_tree.selection_set(children[0])
@@ -2836,6 +3142,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # Programmatic re-selection, so keep the current pan/zoom view.
             # プログラムによる選び直しのため、現在のパン/ズームを維持する。
             self._on_fiber_select(follow_view=False)
+        else:
+            self._clear_fiber_selection()
 
         # If a new file is selected while the height filter is on, apply it automatically.
         # 高さフィルター ON のまま新ファイルに切り替わった場合、自動で適用する。
@@ -2866,7 +3174,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         read as "not measured" rather than as a fault.
         キンク規則の長さはすべて W の倍数であり、W は繊維の幅であると同時に
         探針による広がりでもある。そのため探針の異なる 2 つのデータセットは、
-        ピクセルサイズが同じでも異なる物理尺度で判定されている。それが見える
+        サンプリング間隔（nm/px）が同じでも異なる物理尺度で判定されている。それが見える
         場所がこのログである。断面から幅が得られなかったファイバーは画素数である
         代替値で線を置いており、その本数を報告することで、表の空欄の W が不具合
         ではなく「未計測」と読めるようにする。
@@ -2907,7 +3215,6 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Enable or disable selection widgets during loading.
         読み込み中の誤操作を防ぐため、選択ウィジェットを有効化または無効化する。
         """
-        self.file_tree.configure(selectmode="browse" if enabled else "none")
         self.fiber_tree.configure(selectmode="extended" if enabled else "none")
 
     # =========================================================================
@@ -2933,10 +3240,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             and len(self._fiber_stats) == len(fibers)
         )
         if not use_cache:
-            # Recompute through lib.measure so filtered rows use the same
+            # Recompute through afm_nanofiber_analyzer.measure so filtered rows use the same
             # statistic definitions as the worker and the CSV export.
             # フィルター後の行もワーカー・CSV 出力と同じ統計定義になるよう、
-            # lib.measure 経由で再計算する。
+            # afm_nanofiber_analyzer.measure 経由で再計算する。
             x_spp = self.current_image.size_per_pixel
             y_spp = self.current_image.y_size_per_pixel
             fresh = _table_values(
@@ -2960,8 +3267,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 # 「≥」は枠または切断端で切り詰められた長さを示す。ファイバーは
                 # 計測した範囲の先へ続いている。
                 ("≥ " if lower_bound else "") + f"{f.length:.0f}",
-                f"{med:.2f}",
-                f"{mx:.2f}",
+                blank_if_nan(med, "{0:.2f}"),
+                blank_if_nan(mx, "{0:.2f}"),
                 blank_if_nan(p90, "{0:.2f}"),
                 blank_if_nan(straight, "{0:.3f}"),
                 blank_if_nan(curv, "{0:.2f}"),
@@ -3054,11 +3361,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # A user selection is the one event that may move the view: while
         # zoomed in, a highlight outside the visible limits would leave the
-        # screen unchanged and read as a dead control. Both calls schedule the
-        # same idle draw.
+        # screen unchanged and read as a dead control. A full draw is needed
+        # only when the view moved (or `_draw_overview` could not blit), which
+        # is when the figure is stale; both requests share one idle draw.
         # 視野を動かしてよいのはユーザーによる選択だけである。ズーム中に表示
         # 範囲外へハイライトを置いても画面は変わらず、操作が効いていないように
-        # 見える。2 つの呼び出しは同じアイドル描画にまとめられる。
+        # 見える。全面描画が要るのは視野が動いた（または `_draw_overview` が
+        # blit できなかった）とき、すなわち図が stale のときだけである。両方の
+        # 要求は 1 回のアイドル描画にまとめられる。
         # A region selection is also a user selection, but its fibers were
         # picked from what is on screen, so moving the view would only pull
         # the region the user just drew out of sight.
@@ -3066,7 +3376,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # いるため、視野を動かすと描いたばかりの範囲が見えなくなるだけである。
         if follow_view and not self._keep_view_on_select:
             self._ensure_fiber_visible(fiber)
-            self._afm_canvas.draw_idle()
+            if self._afm_fig.stale:
+                self._afm_canvas.draw_idle()
 
         # Keep the non-modal detail window synchronized if it is open.
         # 個別表示が開いていれば追従させる（非モーダル）。
@@ -3095,11 +3406,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Manual exclusions are not applied here — neither the ones picked in the
         table nor the ones "非孤立を除外" records. They act on the fragments,
         before reconnection, so `current_fibers` already excludes them; see
-        `lib.measure.curate_fibers` for why that order is required.
+        `afm_nanofiber_analyzer.measure.curate_fibers` for why that order is required.
         手動除外はここでは適用しない。一覧で選んだものも「非孤立を除外」が記録
         したものも同様である。除外は再結合より前に断片へ作用するため、
         `current_fibers` の時点で既に除かれている。その順序が必要な理由は
-        `lib.measure.curate_fibers` を参照。
+        `afm_nanofiber_analyzer.measure.curate_fibers` を参照。
         """
         return self._filtered_fibers if self._filter_active else self.current_fibers
 
@@ -3146,7 +3457,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             self._connect_saved_key is not None
             and self._current_connect_key() != self._connect_saved_key
         )
-        return self._exclusions_dirty or connect_dirty
+        return self._exclusions_dirty or connect_dirty or self._stale_curation
 
     def _refresh_curation_button(self) -> None:
         """
@@ -3207,10 +3518,20 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             state=tk.NORMAL if connected else tk.DISABLED
         )
 
-    def _rebuild_candidate_cache(self) -> None:
+    def _rebuild_candidate_cache(self, precomputed: Optional[dict] = None) -> None:
         """
         Recompute the connection candidates for the measured population.
         計測対象母集団に対する連結候補を計算し直す。
+
+        Parameters
+        ----------
+        precomputed
+            Candidates already computed for `current_fibers` with the current
+            `connect_params`, as the load worker does; installed instead of
+            computing them again. ``None`` computes them here.
+            現在の `connect_params` で `current_fibers` に対して計算済みの候補
+            （読み込みワーカーが計算するもの）。再計算せずにそれを設定する。
+            ``None`` ならここで計算する。
 
         Notes
         -----
@@ -3235,13 +3556,48 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         決して計算しない。フィルターの切断面はファイバーの端ではなく、そこで
         見つかる候補はフィルターの中にしか存在しない対象どうしの連結を提示して
         しまう。
+
+        An open candidate window is closed: its rows and the fiber it was
+        opened for are positions in the population it was built from, so after
+        a change its connect button would join two other fibers.
+        開いている候補ウインドウは閉じる。その行と、開いた対象のファイバーは、
+        作られたときの母集団での位置であり、母集団が変わった後は連結ボタンが別の
+        2 本を繋いでしまうためである。
         """
+        window = self._candidate_window
+        if window is not None and window.winfo_exists():
+            window.destroy()
+        self._candidate_window = None
         if self.current_image is None or len(self.current_fibers) < 2:
             self._candidate_cache = {}
+            return
+        if precomputed is not None:
+            self._candidate_cache = precomputed
             return
         self._candidate_cache = connection_candidates_by_index(
             self.current_image, self.current_fibers, self.connect_params,
         )
+
+    def _clear_fiber_selection(self) -> None:
+        """
+        Forget the selected fiber and blank the detail window.
+        選択中のファイバーを解除し、個別表示ウインドウを空にする。
+
+        Notes
+        -----
+        Called when the fiber list is rebuilt without a row being selected
+        again. Row ids are positions in the displayed list, so a kept index
+        would name another fiber of the new list, and the detail window would
+        go on showing a fiber the list no longer has.
+        一覧を作り直して行を選び直さないときに呼ぶ。行 ID は表示リスト内の位置
+        なので、番号を残すと新しい一覧の別のファイバーを指し、個別表示は一覧に
+        もう無いファイバーを表示し続ける。
+        """
+        self._sel_idx = None
+        self._sel_indices = []
+        self._refresh_connect_buttons()
+        if self._detail_window_alive():
+            self._detail_window.clear_for_no_selection()
 
     def _refresh_population_views(self) -> None:
         """
@@ -3276,6 +3632,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # Programmatic re-selection, so keep the current pan/zoom view.
             # プログラムによる選び直しのため、現在のパン/ズームを維持する。
             self._on_fiber_select(follow_view=False)
+        else:
+            self._clear_fiber_selection()
 
     def _recurate_population(self) -> None:
         """
@@ -3315,11 +3673,32 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             exclude_anchors=anchors,
             plan=self.connect_plan,
         )
-        if result.plan_splits:
+        # `plan_splits` also counts a fibril every fragment of which was
+        # excluded; that one was removed, not split, so it is reported apart.
+        # `plan_splits` は、すべての断片が除外されたフィブリルも数える。それは分割
+        # ではなく取り除かれたものなので、分けて報告する。
+        kept_pixels = set()
+        for fragment in self._surviving_fragments():
+            kept_pixels |= fiber_track_pixels(fragment)
+        removed = [
+            chain for chain in self.connect_plan.chains
+            if not any(
+                (int(m.anchor[0]), int(m.anchor[1])) in kept_pixels
+                for m in chain
+            )
+        ]
+        split = result.plan_splits - len(removed)
+        if split:
             self._log(_(
                 "除外により、連結したフィブリル {n} 本が分割されました"
                 "（断片 {m} 本が除外対象）。"
-            ).format(n=result.plan_splits, m=result.plan_missing))
+            ).format(n=split,
+                     m=result.plan_missing - sum(len(c) for c in removed)))
+        if removed:
+            self._log(_(
+                "連結したフィブリル {n} 本は、すべての断片を除外したため"
+                "取り除かれました。"
+            ).format(n=len(removed)))
         self._apply_curated(result)
 
     def _apply_curated(self, result) -> None:
@@ -3353,8 +3732,16 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         fibrils of the population just installed.
         連結一覧ウインドウが開いていれば最後に作り直す。その行は、いま反映した
         母集団のフィブリルを指すためである。
+
+        The connection candidates are rebuilt on the filtered path too: they
+        index `current_fibers`, which has just changed, and turning the filter
+        off later only refills the table.
+        連結候補はフィルター有効時の経路でも作り直す。候補は今変わった
+        `current_fibers` を指しており、後でフィルターを外しても一覧が埋め直される
+        だけだからである。
         """
         if self._filter_active:
+            self._rebuild_candidate_cache()
             self._apply_filter()
         else:
             self._refresh_population_views()
@@ -3413,14 +3800,14 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Notes
         -----
         Both sidecars are written together and there is no way to write only
-        one, because they are read together: `lib.measure.curate_fibers`
+        one, because they are read together: `afm_nanofiber_analyzer.measure.curate_fibers`
         applies the exclusions to the fragments and then connects the
         survivors, so a pair recorded at different moments describes a
         population that was never on screen. Saving them separately produced
         exactly that -- 29 aggregated fibrils against 56 displayed fragments,
         with nothing to say so.
         2 つのサイドカーは常にまとめて書き出し、片方だけを書く手段は設けない。
-        読む側がまとめて読むためである。`lib.measure.curate_fibers` は除外を断片へ
+        読む側がまとめて読むためである。`afm_nanofiber_analyzer.measure.curate_fibers` は除外を断片へ
         適用してから残りを連結するので、別々の時点で記録された組は画面に一度も
         存在しなかった母集団を記述する。実際、別々に保存できた時点では、表示中の
         断片 56 本に対して集計側が 29 本のフィブリルを数え、それを知らせるものが
@@ -3429,11 +3816,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         An exclusion set that became empty removes its file rather than
         writing an empty list, so "no sidecar" always means "nothing
         excluded". The connection file is kept either way; see
-        `lib.connect_selection.save_connect_plan` for why the two differ.
+        `afm_nanofiber_analyzer.connect_selection.save_connect_plan` for why the two differ.
         空になった除外集合は空リストを書かずファイルを削除する。これにより
         「サイドカーが無い」は常に「除外なし」を意味する。連結ファイルはどちらの
         場合も残す。両者が異なる理由は
-        `lib.connect_selection.save_connect_plan` を参照。
+        `afm_nanofiber_analyzer.connect_selection.save_connect_plan` を参照。
 
         The exclusion file is written first. If the connection write then
         fails, the baselines are left untouched, so the button stays enabled
@@ -3445,6 +3832,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         """
         if self.current_image is None:
             messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return False
+        if not self._confirm_sidecars_unchanged():
             return False
 
         bundle_name = os.path.basename(self.current_stem) + BUNDLE_EXT
@@ -3458,6 +3847,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 _("除外ファイルを保存できませんでした:\n{err}").format(err=e),
             )
             return False
+        # Recorded after each write, so a failed connection write below does
+        # not make this window's own exclusion file read as someone else's.
+        # 書き込みごとに記録し直す。下の連結の書き出しが失敗しても、このウインドウ
+        # 自身が書いた除外ファイルを他者の変更と取り違えないようにする。
+        self._record_sidecar_snapshot()
 
         # The plan is written with the thresholds now in the settings window
         # and the fingerprint of the skeleton it was built on, so a later read
@@ -3479,6 +3873,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 _("連結ファイルを保存できませんでした:\n{err}").format(err=e),
             )
             return False
+        self._record_sidecar_snapshot()
         self.connect_plan = plan
 
         if self._excluded_records:
@@ -3504,11 +3899,63 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         # What was just written becomes the baseline for later comparisons.
         # 今書き出した内容が、以後の比較の基準になる。
+        self._stale_curation = False
         self._exclusions_dirty = False
         self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
         self._connect_saved_key = self._current_connect_key()
         self._refresh_curation_button()
         return True
+
+    def _record_sidecar_snapshot(self) -> None:
+        """
+        Remember the loaded dataset's sidecars as they are on disk now.
+        読み込み済みデータセットのサイドカーの現在のディスク上の内容を記録する。
+        """
+        self._sidecar_snapshot = (
+            self.current_stem, read_sidecar_snapshot(self.current_stem),
+        )
+
+    def _confirm_sidecars_unchanged(self) -> bool:
+        """
+        Ask before overwriting sidecars written elsewhere since they were read.
+        読み込み後に他所で書き換えられたサイドカーを上書きする前に確認する。
+
+        Returns
+        -------
+        bool
+            True when the files are as this window read them or the user
+            chose to overwrite them, False when the save is to be abandoned.
+            ファイルがこのウインドウの読んだときのままか、ユーザーが上書きを
+            選んだ場合は True、保存を中止する場合は False。
+
+        Notes
+        -----
+        GUI01 opens a new window each time "GUI04で開く" is pressed, so the
+        same bundle can be open twice. Each window keeps its curation in
+        memory until it saves, so without this check the later save would
+        replace the earlier one's work with nothing to say so.
+        GUI01 は「GUI04で開く」を押すたびに新しいウインドウを開くため、同じバンドル
+        が 2 つ開いていることがある。各ウインドウは保存するまでキュレーションを
+        メモリ上に持つので、この確認が無ければ、後から保存した側が先に保存した側
+        の作業を、何も知らせずに置き換えてしまう。
+        """
+        snapshot = self._sidecar_snapshot
+        if snapshot is None or snapshot[0] != self.current_stem:
+            return True
+        if read_sidecar_snapshot(self.current_stem) == snapshot[1]:
+            return True
+        return messagebox.askyesno(
+            _("除外・連結ファイルの上書き"),
+            _("このバンドルの {excluded} または {connect} は、このウインドウが読み込んだ"
+              "後に、別のウインドウなどで書き換えられています。上書きすると、その変更は"
+              "失われます。上書きしますか？\n"
+              "「いいえ」で保存を中止します。書き換えられた内容を読み込むには、この"
+              "バンドルを開き直してください。").format(
+                excluded=EXCLUSION_SUFFIX, connect=CONNECT_SUFFIX,
+            ),
+            icon="warning",
+            parent=self,
+        )
 
     def _confirm_unsaved_curation(self) -> bool:
         """
@@ -3524,11 +3971,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Notes
         -----
         Manual saving is only safe if leaving cannot silently drop the work,
-        so every path out of a dataset — selecting another one, changing the
-        folder, closing the window — goes through here.
+        so every path out of a dataset — opening a bundle, closing the
+        window — goes through here.
         手動保存が成立するのは、離脱によって作業が黙って失われない場合に限る。
-        そのため、データセットから出る全ての経路（別データセットの選択、フォルダ
-        変更、ウインドウ終了）はここを通す。
+        そのため、データセットから出る全ての経路（バンドルを開く、ウインドウ
+        終了）はここを通す。
 
         The connection state is covered as well as the exclusion set, so a
         dataset switch cannot drop an unsaved connection change without a word.
@@ -3563,6 +4010,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 破棄された状態は次の読み込みで置き換わるまでメモリ上に残るため、これも
         # 基準として扱う。そうしなければ、次の編集を「ユーザーが今まさに書かない
         # と決めたファイル」と比較することになる。
+        self._stale_curation = False
         self._exclusions_dirty = False
         self._exclusions_saved_key = exclusion_state_key(self._excluded_records)
         self._connect_saved_key = self._current_connect_key()
@@ -3624,12 +4072,29 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Notes
         -----
-        One anchor is recorded per constituent fragment of each fiber, so that
-        excluding a connected fibril removes all of it; `lib.fiber_selection`
-        explains why the fibril's own midpoint is not enough.
-        各ファイバーの構成断片ごとに 1 つのアンカーを記録し、連結済みフィブリルを
-        除外したときにその全体が取り除かれるようにする。フィブリル自身の中点では
-        不十分な理由は `lib.fiber_selection` に記載している。
+        One anchor is recorded per fragment of each fiber's chain
+        (`_display_chains`), so that excluding a connected fibril removes all
+        of it; `afm_nanofiber_analyzer.fiber_selection` explains why the fibril's own midpoint is
+        not enough. The fragments are read from the chain rather than found by
+        overlap (`fiber_selection.constituent_anchors`), because a short
+        fragment trimmed at both of its junctions keeps less than half of its
+        pixels on the fibril and would not be found.
+        各ファイバーの連鎖（`_display_chains`）の断片ごとに 1 つのアンカーを記録し、
+        連結済みフィブリルを除外したときにその全体が取り除かれるようにする。
+        フィブリル自身の中点では不十分な理由は `afm_nanofiber_analyzer.fiber_selection` に記載して
+        いる。断片は重なり（`fiber_selection.constituent_anchors`）で探すのではなく
+        連鎖から読む。両方の接合部で切り詰められた短い断片は、画素の半分以上が
+        フィブリル上に残らず、重なりでは見つからないためである。
+
+        Refused while the height filter is active: the rows are then pieces
+        cut out of a fiber, while an exclusion names a whole fragment, so
+        excluding a row would remove more than the row, or, for a piece whose
+        middle lies on a connector bridge, nothing at all. Connection is
+        refused for the same reason (`_selected_display_indices`).
+        高さフィルターが有効な間は受け付けない。そのとき行はファイバーから
+        切り出した部分区間であり、除外は断片全体を指すため、行を除外すると行より
+        多くを取り除くか、中央が連結器の橋渡し部にある区間では何も取り除かない。
+        連結も同じ理由で受け付けない（`_selected_display_indices`）。
 
         The whole selection becomes one undo step. Debris and scan-line
         artifacts are judged in groups while looking at the overview, so
@@ -3640,14 +4105,26 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         その操作がたまたま最後に書いたアンカー 1 件ではなく、ユーザーが行った
         操作そのものを戻さなければならない。
         """
+        if self._filter_active:
+            messagebox.showinfo(_("情報"), _(
+                "高さフィルターが有効な間は除外できません。一覧の行はファイバーから"
+                "切り出した部分区間ですが、除外はファイバー全体に対して行うためです。"
+                "高さフィルターを外してから除外してください。"
+            ))
+            return
         fibers = self._selected_fibers()
         if not fibers:
             messagebox.showinfo(_("情報"), _("除外するファイバーを選択してください。"))
             return
 
+        fragments = self._surviving_fragments()
+        chains = self._display_chains()
         anchors = []
-        for fiber in fibers:
-            anchors.extend(constituent_anchors(fiber, self.current_fragments))
+        for index in self._sel_indices:
+            if 0 <= index < len(chains):
+                anchors.extend(
+                    fiber_anchor(fragments[i]) for i, _flip in chains[index]
+                )
         for x, y in anchors:
             self._excluded_records.append({"x": x, "y": y, "note": ""})
         self._exclusion_groups.append(len(anchors))
@@ -3669,7 +4146,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Notes
         -----
-        The same act as "選択を除外", decided by `lib.measure.isolated_fiber_flags`
+        The same act as "選択を除外", decided by `afm_nanofiber_analyzer.measure.isolated_fiber_flags`
         instead of by pointing at rows: a fiber cut where it crosses another
         one, a fiber running off the scan, or one the connector can see a
         continuation past has a truncated length rather than a short one.
@@ -3677,7 +4154,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         「除外設定」, undoable in one press, and persistent in the sidecar,
         exactly like a hand-picked one.
         「選択を除外」と同じ操作であり、対象を行で指す代わりに
-        `lib.measure.isolated_fiber_flags` が判定する。他のファイバーとの交差部で
+        `afm_nanofiber_analyzer.measure.isolated_fiber_flags` が判定する。他のファイバーとの交差部で
         切断されたファイバー、走査範囲の外へ出ていくファイバー、連結器から見て
         続きのあるファイバーは、長さが「短い」のではなく「切り詰められている」。
         これを除外として記録することで、手で選んだ除外と同じように「除外設定」
@@ -3999,11 +4476,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         The test is on the centerline the overview draws, with the same
         pixel-center offset, because the user aims at what is on screen. It
         only chooses rows: what gets recorded on exclusion is still the
-        skeleton-pixel anchors `constituent_anchors` derives.
+        skeleton-pixel anchors of each row's fragments (`_on_exclude_selected`).
         判定には全体像が描く中心線を、同じ画素中心の補正付きで使う。ユーザーは
         画面上に見えているものを狙うためである。ここで決まるのは行の選択だけで
-        あり、除外時に記録されるのは従来どおり `constituent_anchors` が導く
-        スケルトン画素のアンカーである。
+        あり、除外時に記録されるのは各行の断片のスケルトン画素のアンカーである
+        （`_on_exclude_selected`）。
         """
         x_scale, y_scale, _unit = self._get_extent_scale_xy_and_unit()
         h_px, w_px = self.current_image.calibrated_image.shape[:2]
@@ -4162,7 +4639,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         h_px, w_px = img.shape[:2]
         # Per-axis pixel size keeps the correct physical aspect for rectangular
         # scans and non-square pixel grids (X from width, Y from height).
-        # 軸別ピクセルサイズで矩形スキャン・非正方格子の物理アスペクトを保つ
+        # 軸別のサンプリング間隔（軸表示の単位/px）で矩形スキャン・非正方格子の物理アスペクトを保つ
         # （X は幅、Y は高さ由来）。
         x_spp = x_scale / w_px
         y_spp = y_scale / h_px
@@ -4179,6 +4656,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 pass
             self._afm_cbar = None
         ax.axis("on")
+        self._mark_overview_spines()
         im = ax.imshow(img, cmap="afmhot", vmin=vmin, vmax=vmax, extent=extent, aspect="equal")
 
         # Decide which fibers to draw.
@@ -4210,11 +4688,15 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             ax.add_patch(box)
             # clip_on keeps a zoomed-in view from painting the numbers of
             # off-screen fibers over the figure margins; patches clip already.
+            # The numbers are drawn above the selection highlight, so they
+            # belong to the overlay (`_overview_overlay_artists`).
             # clip_on はズーム時に画面外ファイバーの番号が図の余白へはみ出して
-            # 描かれるのを防ぐ。パッチ側は既定でクリップされる。
+            # 描かれるのを防ぐ。パッチ側は既定でクリップされる。番号は選択
+            # ハイライトより上に描かれるため、重ね描き要素
+            # （`_overview_overlay_artists`）に属する。
             label = ax.text(x_p + h_p / 2, y_p + w_p / 2, str(disp_i),
                             color="white", fontsize=7, ha="center", va="center",
-                            fontweight="bold", clip_on=True)
+                            fontweight="bold", clip_on=True, animated=True)
             self._overview_boxes.append(box)
             self._overview_labels.append(label)
 
@@ -4325,9 +4807,9 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._rebuild_overview_artists()
 
         ax = self._afm_ax
-        # Capture the full view before restoring, so the reset button and the
-        # pan clamp always refer to the whole image.
-        # 復元前に全体表示を控える。リセットとパンのクランプが常に画像全体を
+        # Capture the full view before restoring, so the whole-view button and
+        # the pan clamp always refer to the whole image.
+        # 復元前に全体表示を控える。全体表示ボタンとパンのクランプが常に画像全体を
         # 基準にするため。
         self._afm_home_limits = (ax.get_xlim(), ax.get_ylim())
         new_key = self._overview_extent_key()
@@ -4579,17 +5061,17 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Without a filter, every fiber is shown with a dashed white box and its
         original index. With the height filter on, each surviving fiber keeps
         the same dashed white box and number (renumbered over the filtered
-        list, matching the fiber table) and additionally has its extracted
-        skeleton pixels scattered in magenta over the AFM image, matching the
-        pixel-level ``specific_height_fibers`` extraction: a fiber contributes
-        only the sub-segments whose calibrated height lies in the selected
-        range.
+        list, matching the fiber table) and additionally has the centerline
+        points of its extracted sub-segments scattered in magenta over the AFM
+        image: a fiber contributes only the sub-segments whose height
+        (`Fiber.height`) lies in the selected range
+        (`fiber_connector.filter_fibers_by_height`).
         フィルターなしでは全ファイバーを破線白枠と元番号で表示する。高さ
         フィルター ON でも各残存ファイバーを同じ破線白枠と番号（フィルター後
         リストで振り直した、一覧テーブルと一致する番号）で表示し、さらに抽出
-        されたスケルトン画素をマゼンタで AFM 像上に散布表示して、画素単位の
-        ``specific_height_fibers`` 抽出（補正高さが範囲内の区間のみ残る）に
-        一致させる。
+        された部分区間の中心線の点をマゼンタで AFM 像上に散布表示する。各
+        ファイバーからは、高さ（`Fiber.height`）が範囲内の部分区間だけが残る
+        （`fiber_connector.filter_fibers_by_height`）。
 
         In color-coded fiber mode the height background is replaced entirely by
         `_draw_overview_fibers_bg`, which honors the same filter state.
@@ -4625,7 +5107,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 母集団が絞られている場合の経路（高さフィルター・手動除外・その併用）。
         filtered = self._display_fibers()
         # Compute per-axis pixel size in the selected tick-display unit.
-        # 軸表示単位に合わせて軸別ピクセルサイズを計算（µm / nm）。
+        # 軸表示の単位に合わせて軸別のサンプリング間隔を計算する（µm/px または nm/px）。
         x_scale, y_scale, _unit_label = self._get_extent_scale_xy_and_unit()
         img = self.current_image.calibrated_image
         h_px, w_px = img.shape[:2]
@@ -4642,7 +5124,12 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         if self._filter_active:
             parts.append("filter: {count} segments".format(count=len(filtered)))
         if excluded:
-            parts.append("{n} excluded".format(n=len(self._excluded_records)))
+            # One exclusion record names one fragment, so excluding a connected
+            # fibril adds one per fragment; the count says so.
+            # 除外の記録は断片 1 つにつき 1 件なので、連結したフィブリルを除外すると
+            # 断片の数だけ増える。表示もそのとおりに書く。
+            parts.append("excluded fragments: {n}".format(
+                n=len(self._excluded_records)))
         self._draw_overview_background(
             labeled_fibers=list(enumerate(filtered)),
             title_suffix="  [{parts}]".format(parts=", ".join(parts)),
@@ -4745,6 +5232,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 pass
             self._afm_cbar = None
         ax.axis("on")
+        self._mark_overview_spines()
 
         # Prefer the binarized silhouette as a clean, high-contrast backdrop;
         # fall back to the grayscale height image if it cannot be read.
@@ -4837,9 +5325,28 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         exclusion can be checked against the image before it is applied.
         フォーカス中のものだけでなく選択中の全ファイバーを枠で示す。一括除外を
         実行する前に、その対象を画像上で確認できるようにするためである。
+
+        When nothing else in the figure has changed since the last full draw,
+        only the region around the highlights is drawn again, over the frame
+        saved from that draw (`_blit_overview_overlay`), instead of a full draw
+        that renders every fiber number, box and kink again. Anything else
+        that changed — a rebuilt background, a pan or zoom, a culling pass —
+        leaves the figure stale and is drawn in full as before.
+        前回の全面描画以降に図の他の部分が何も変わっていなければ、その描画から
+        保存した画面の上にハイライト周りの領域だけを描き直す
+        （`_blit_overview_overlay`）。すべてのファイバー番号・枠・キンクを
+        描き直す全面描画は行わない。それ以外の変更
+        （背景の再構築・パンやズーム・表示範囲による絞り込み）があれば図は
+        stale のままであり、従来どおり全面描画する。
         """
         if self.current_image is None:
             return
+
+        # Decided before anything below touches the figure: removing and adding
+        # the highlights marks it stale on their own.
+        # 以下で図に手を加える前に判定する。ハイライトの削除と追加だけでも図は
+        # stale になるためである。
+        can_blit = self._overview_bg_drawn and not self._afm_fig.stale
 
         # Rebuild invalid backgrounds after vmin/vmax changes or explicit redraws.
         # 背景が無効なら再構築（vmin/vmax変更後の再描画ボタン経由など）。
@@ -4874,7 +5381,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             patch = plt.Rectangle(
                 (x * x_spp, y * y_spp), h * x_spp, w * y_spp,
                 linewidth=width, linestyle=style, edgecolor="yellow",
-                facecolor="none",
+                facecolor="none", animated=True,
             )
             self._afm_ax.add_patch(patch)
             self._highlight_patches.append(patch)
@@ -4888,6 +5395,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 (jx + 0.5) * x_spp, (jy + 0.5) * y_spp,
                 marker="o", markersize=14, markerfacecolor="none",
                 markeredgecolor="cyan", markeredgewidth=2.0, linestyle="none",
+                animated=True,
             )
             self._highlight_patches.append(mark)
 
@@ -4897,7 +5405,199 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         # 選択位置へのパンは _on_fiber_select の仕事であり、ここではない。本
         # メソッドは vmin/vmax・フィルター・モード変更でも走るため、ここで視野を
         # 動かすと、拡大して見比べている領域から引き剥がしてしまう。
-        self._afm_canvas.draw_idle()   # Do not call tight_layout().
+        if can_blit and self._blit_overview_overlay():
+            # Only overlay artists changed, and they are now on screen, so the
+            # figure matches its last draw again.
+            # 変わったのは重ね描き要素だけで、それはもう画面に描かれたため、図は
+            # 再び直近の描画と一致している。
+            self._afm_ax.stale = False
+            self._afm_fig.stale = False
+        else:
+            self._afm_canvas.draw_idle()   # Do not call tight_layout().
+
+    def _mark_overview_spines(self) -> None:
+        """
+        Put the overview frame (spines) in the overlay.
+        全体像の枠線（spines）を重ね描き要素に入れる。
+
+        Notes
+        -----
+        The spines are drawn after the selection highlights (higher zorder) and
+        a highlight at the image border touches them, so they are redrawn with
+        the overlay to keep that order. Called after ``ax.clear()``, which
+        resets the spines' properties.
+        枠線は選択ハイライトより後に描かれ（zorder が高い）、画像の縁にある
+        ハイライトは枠線に接するため、その順序を保つよう重ね描き要素と一緒に
+        描き直す。spines の設定を初期化する ``ax.clear()`` の後に呼ぶ。
+        """
+        for spine in self._afm_ax.spines.values():
+            spine.set_animated(True)
+
+    def _overview_overlay_artists(self) -> list:
+        """
+        Return the overview artists drawn over the saved background, in draw order.
+        保存した背景の上に描く全体像の要素を、描画順に返す。
+
+        Returns
+        -------
+        list
+            The artists marked animated — the selection highlights and junction
+            marks, the fiber numbers and the spines — sorted by zorder in the
+            order of `Axes.get_children`, as `Axes.draw` orders them.
+            animated に指定した要素（選択ハイライトと連結部の印、ファイバー番号、
+            枠線）。`Axes.draw` と同じく、`Axes.get_children` の順のまま zorder
+            で並べたもの。
+
+        Notes
+        -----
+        A full draw leaves animated artists out, and saving a figure draws them
+        in their normal place, so an exported overview is unaffected. These
+        artists are the ones a selection changes and the ones drawn above
+        them.
+        全面描画は animated の要素を描かず、図の保存ではそれらを本来の位置に
+        描くため、出力される全体像は影響を受けない。これらの要素は、選択で
+        変わる要素と、その上に描かれる要素である。
+        """
+        return sorted(
+            (a for a in self._afm_ax.get_children() if a.get_animated()),
+            key=lambda a: a.get_zorder(),
+        )
+
+    def _on_overview_drawn(self, event) -> None:
+        """
+        Save the backgrounds of a full overview draw and draw the overlay on it.
+        全体像の全面描画の背景を保存し、その上に重ね描き要素を描く。
+
+        Parameters
+        ----------
+        event
+            Matplotlib ``draw_event``. Draws made while saving a figure are
+            ignored: they render into another buffer and include the overlay
+            themselves.
+            Matplotlib の ``draw_event``。図の保存中の描画は無視する。別の
+            バッファへ描かれ、重ね描き要素もそれ自身が描くためである。
+
+        Notes
+        -----
+        Two copies of the rendered buffer are kept: one without the overlay,
+        and one with every overlay artist except the selection highlights
+        (the fiber numbers and the spines). With the extents of those artists
+        they are what `_paint_overview_highlights` needs to redraw only the
+        region around the highlights. The handler runs before the Tk canvas
+        copies the rendered buffer to the screen, so the overlay drawn here
+        appears with the full draw.
+        描画済みバッファの写しを 2 つ保持する。重ね描き要素を含まないものと、
+        選択ハイライト以外の重ね描き要素（ファイバー番号と枠線）を描いたもので
+        ある。それらの要素の範囲とともに、`_paint_overview_highlights` が
+        ハイライト周りの領域だけを描き直すのに必要なものである。この処理は
+        Tk キャンバスが描画済みバッファを画面へ転送する前に走るため、ここで
+        描いた重ね描き要素は全面描画と同時に表示される。
+        """
+        canvas = self._afm_canvas
+        if event.canvas is not canvas or canvas.is_saving():
+            return
+        renderer = canvas.get_renderer()
+        buffer = np.asarray(renderer.buffer_rgba())
+        without_overlay = buffer.copy()
+        highlights = {id(a) for a in self._highlight_patches}
+        others = [a for a in self._overview_overlay_artists()
+                  if id(a) not in highlights]
+        for artist in others:
+            self._afm_ax.draw_artist(artist)
+        # A spine's own extent is that of its line: `Spine.get_window_extent`
+        # adds the ticks, and updating them marks the figure stale, which
+        # would make every later selection draw in full.
+        # 枠線の範囲は線そのものの範囲とする。`Spine.get_window_extent` は
+        # 目盛りを加え、その更新が図を stale にするため、以後の選択がすべて
+        # 全面描画になってしまう。
+        extents = [
+            (a, (Patch.get_window_extent(a, renderer) if isinstance(a, Spine)
+                 else a.get_window_extent(renderer)))
+            for a in others if a.get_visible()
+        ]
+        self._afm_blit_background = (
+            renderer, without_overlay, buffer.copy(), extents,
+        )
+        self._paint_overview_highlights()
+
+    def _paint_overview_highlights(self) -> None:
+        """
+        Draw the selection highlights into the overview buffer.
+        選択ハイライトを全体像のバッファへ描く。
+
+        Notes
+        -----
+        The buffer is reset to the saved frame without highlights. Inside a
+        rectangle R around all highlights (`OVERLAY_REGION_PAD_PX` beyond
+        their extents) it is reset to the frame without any overlay, and the
+        highlights and every fiber number or spine reaching R are drawn there
+        in the order a full draw uses (`_overview_overlay_artists`). Outside R
+        the saved frame is copied back over whatever those artists drew, so
+        each pixel holds what a full draw puts there while only the artists
+        near the selection are drawn.
+        バッファを、保存したハイライト無しの画面に戻す。全ハイライトを囲む
+        矩形 R（範囲から `OVERLAY_REGION_PAD_PX` 外側）の中は重ね描き要素を
+        一切含まない画面に戻し、ハイライトと、R にかかるファイバー番号・
+        枠線を、全面描画と同じ順序（`_overview_overlay_artists`）でそこに描く。
+        R の外はそれらの要素が描いた分の上から保存した画面を写し戻すため、
+        選択の近くの要素だけを描きながら、各画素は全面描画と同じ値になる。
+        """
+        renderer, without_overlay, frame, extents = self._afm_blit_background
+        buffer = np.asarray(renderer.buffer_rgba())
+        buffer[...] = frame
+        highlights = [a for a in self._highlight_patches if a.get_visible()]
+        if not highlights:
+            return
+        rows, cols = buffer.shape[:2]
+        pad = OVERLAY_REGION_PAD_PX
+        boxes = [a.get_window_extent(renderer) for a in highlights]
+        # Display coordinates have their origin at the bottom left, buffer
+        # rows at the top.
+        # 表示座標の原点は左下、バッファの行は上から数える。
+        c0 = max(0, int(np.floor(min(b.x0 for b in boxes) - pad)))
+        c1 = min(cols, int(np.ceil(max(b.x1 for b in boxes) + pad)))
+        r0 = max(0, int(np.floor(rows - max(b.y1 for b in boxes) - pad)))
+        r1 = min(rows, int(np.ceil(rows - min(b.y0 for b in boxes) + pad)))
+        if c0 >= c1 or r0 >= r1:
+            return
+        buffer[r0:r1, c0:c1] = without_overlay[r0:r1, c0:c1]
+        reaching = {id(a) for a, box in extents
+                    if box.x1 + pad > c0 and box.x0 - pad < c1
+                    and rows - box.y0 + pad > r0 and rows - box.y1 - pad < r1}
+        reaching.update(id(a) for a in highlights)
+        for artist in self._overview_overlay_artists():
+            if id(artist) in reaching:
+                self._afm_ax.draw_artist(artist)
+        buffer[:r0] = frame[:r0]
+        buffer[r1:] = frame[r1:]
+        buffer[r0:r1, :c0] = frame[r0:r1, :c0]
+        buffer[r0:r1, c1:] = frame[r0:r1, c1:]
+
+    def _blit_overview_overlay(self) -> bool:
+        """
+        Redraw only the selection highlights over the saved frame.
+        保存した画面の上に選択ハイライトだけを描き直す。
+
+        Returns
+        -------
+        bool
+            Whether the highlights were drawn. ``False`` asks the caller for a
+            full draw: there is no saved frame, the renderer it was saved from
+            has been replaced (a resize or a saved figure), or the region
+            selector, which blits its own rectangle, is active.
+            ハイライトを描いたかどうか。``False`` は呼び出し側に全面描画を求める。
+            保存した画面が無い、保存元のレンダラーが置き換わった（サイズ変更や
+            図の保存）、または自身の矩形を blit する領域選択が有効である場合。
+        """
+        saved = self._afm_blit_background
+        if saved is None or self._region_selector is not None:
+            return False
+        canvas = self._afm_canvas
+        if canvas.get_renderer() is not saved[0]:
+            return False
+        self._paint_overview_highlights()
+        canvas.blit(self._afm_fig.bbox)
+        return True
 
     # =========================================================================
     # Drawing: fiber enlarged image
@@ -4920,7 +5620,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Eighth-block characters give the bar 8x the resolution of a whole-cell
         bar, so each ~1% worker update visibly advances it instead of standing
         still for several updates and then jumping a full cell.
-        1/8 ブロック文字でセル単位バーの 8 倍の解像度を持たせる。これにより
+        1/8 ブロック文字で、セル単位のバーの 8 倍の細かさで進み具合を表す。これにより
         ワーカーからの約 1% ごとの更新でバーが必ず少し進み、数回分まったく
         動かずに突然 1 セル飛ぶ「飛び飛び」表示を防ぐ。
         """
@@ -5006,15 +5706,17 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         )
 
         image = self.current_image
-        # Compose with fiber connection: when connection is active, filter the
-        # connected fibrils (current_fibers) rather than the raw skeleton, so the
-        # "connect, then filter" order is preserved and the connector cannot
-        # bridge across regions the filter removes.
-        # ファイバー連結との合成：連結が有効なときは生スケルトンではなく連結済み
-        # フィブリル（current_fibers）をフィルターする。これにより「連結してから
-        # フィルター」の順序が保たれ、連結器がフィルターで除去した領域を橋渡しで
-        # 埋め戻すことはない。
-        connect_fibers = bool(self.connect_plan.chains)
+        # Filter the measured population (current_fibers), which already has
+        # the exclusions and any connection applied, rather than the raw
+        # skeleton: an excluded fiber stays out, the "connect, then filter"
+        # order is preserved so the connector cannot bridge across regions the
+        # filter removes, and one definition of a height-band piece holds
+        # whether or not anything in the image is connected.
+        # 生スケルトンではなく計測対象の母集団（current_fibers。除外と連結を
+        # 適用済み）をフィルターする。除外したファイバーは外れたままとなり、
+        # 「連結してからフィルター」の順序が保たれて連結器がフィルターで除去した
+        # 領域を橋渡しで埋め戻すことはなく、画像内に連結があってもなくても高さ帯の
+        # 区間は 1 つの定義で作られる。
         connected_fibers = self.current_fibers
         # A piece of a fibril is judged at its bridges as the fibril was.
         # フィブリルの一部は、橋渡し部でフィブリルと同じく判定する。
@@ -5037,32 +5739,20 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                         _last_pct_ref[0] = pct
                         self.ui_queue.put(("progress", (done, total)))
 
-                if connect_fibers:
-                    # Connect-then-filter: test each connected fibril against its
-                    # own height profile (including interpolated bridge heights)
-                    # and slice out the in-band runs, so an in-band bridge keeps
-                    # the fibril joined instead of re-splitting it.
-                    # 連結してからフィルター：連結済みフィブリルを自身の高さ
-                    # プロファイル（橋渡し補間値を含む）で判定し帯域内区間を
-                    # 切り出す。帯域内の橋渡しはフィブリルを連結したまま保つ。
-                    result = filter_fibers_by_height(
-                        image, connected_fibers, lo, hi, progress_cb=_progress,
-                        judge_bridge_kinks=judge_bridge_kinks,
-                    )
-                else:
-                    # Pixel-level extraction on the raw skeleton: keep only
-                    # skeleton pixels whose calibrated height is within [lo, hi]
-                    # and rebuild fibers from them. Delegates to
-                    # FiberTrackingImage.specific_height_fibers so the GUI matches
-                    # the reference height-filter behavior, which isolates the
-                    # portions at a target height (e.g. dents) rather than
-                    # selecting whole fibers by a summary statistic.
-                    # 生スケルトン上の画素単位抽出。補正高さが [lo, hi] の
-                    # スケルトン画素のみを残して再構築する。specific_height_fibers
-                    # に委譲し、要約統計でファイバーを丸ごと選ぶのではなく特定
-                    # 高さの箇所（凹みなど）を切り出す、本来の高さフィルター仕様に
-                    # 一致させる。
-                    result = image.specific_height_fibers(lo, hi, progress_cb=_progress)
+                # Test each fiber against its own height profile (including the
+                # interpolated bridge heights of a connected fibril) and slice
+                # out the in-band runs, so the filter isolates the portions at a
+                # target height (e.g. dents) rather than selecting whole fibers
+                # by a summary statistic, and an in-band bridge keeps a fibril
+                # joined instead of re-splitting it.
+                # 各ファイバーを自身の高さプロファイル（連結フィブリルでは橋渡しの
+                # 補間値を含む）で判定し帯域内区間を切り出す。要約統計でファイバーを
+                # 丸ごと選ぶのではなく特定高さの箇所（凹みなど）を切り出し、帯域内の
+                # 橋渡しはフィブリルを連結したまま保つ。
+                result = filter_fibers_by_height(
+                    image, connected_fibers, lo, hi, progress_cb=_progress,
+                    judge_bridge_kinks=judge_bridge_kinks,
+                )
                 self.ui_queue.put(("filter_done", (result, lo, hi)))
             except Exception:
                 self.ui_queue.put(("filter_error", traceback.format_exc()))
@@ -5077,6 +5767,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._filter_active   = True
         self._filtered_fibers = filtered
         self._populate_fiber_table(self._display_fibers())
+        self._clear_fiber_selection()
 
         # Rebuild the overview so the extracted skeleton pixels are scattered
         # over the AFM image. The drawing itself lives in _rebuild_overview_bg
@@ -5101,6 +5792,7 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         self._filtered_fibers = []
         if self.current_image is not None:
             self._populate_fiber_table(self._display_fibers())
+            self._clear_fiber_selection()
             self._overview_bg_drawn = False
             self._rebuild_overview_bg()
             self._afm_canvas.draw_idle()
@@ -5159,11 +5851,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         Notes
         -----
-        The same list `lib.measure.curate_fibers` builds the population from,
+        The same list `afm_nanofiber_analyzer.measure.curate_fibers` builds the population from,
         so a chain index here means the same fragment it does there. Deriving
         it rather than caching it is what keeps the two from drifting when an
         exclusion changes.
-        `lib.measure.curate_fibers` が母集団を組み立てる際に使うものと同じリスト
+        `afm_nanofiber_analyzer.measure.curate_fibers` が母集団を組み立てる際に使うものと同じリスト
         であり、ここでの連鎖インデックスは向こうと同じ断片を指す。保持せず毎回
         導出することで、除外が変わったときに両者がずれない。
         """
@@ -5194,11 +5886,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
         Notes
         -----
         Built to the same ordering rule
-        `lib.fiber_connector.build_connected_fibers` uses — a chain sits at its
+        `afm_nanofiber_analyzer.fiber_connector.build_connected_fibers` uses — a chain sits at its
         lowest member index — so entry ``i`` here is the chain behind displayed
         fiber ``i``. Any other rule would connect the wrong pair of fibers
         while showing the right ones.
-        `lib.fiber_connector.build_connected_fibers` と同じ並び順の規則（連鎖は
+        `afm_nanofiber_analyzer.fiber_connector.build_connected_fibers` と同じ並び順の規則（連鎖は
         その最小メンバーインデックスの位置に入る）で構築するため、ここでの要素
         ``i`` は表示中のファイバー ``i`` の背後にある連鎖である。他の規則にすると、
         正しいファイバーを表示しながら誤った組を連結することになる。
@@ -5417,8 +6109,8 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             Position in the displayed population of the fiber being extended.
             延長する側のファイバーの、表示中の母集団での位置。
         candidate
-            One entry from `lib.fiber_connector.connection_candidates`.
-            `lib.fiber_connector.connection_candidates` の要素 1 つ。
+            One entry from `afm_nanofiber_analyzer.fiber_connector.connection_candidates`.
+            `afm_nanofiber_analyzer.fiber_connector.connection_candidates` の要素 1 つ。
         """
         fragments = self._surviving_fragments()
         chains = self._display_chains()
@@ -5953,13 +6645,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         name = self.current_image.name
         def _write_csv(path):
-            # Columns and formatting are owned by lib.measure. A complete,
+            # Columns and formatting are owned by afm_nanofiber_analyzer.measure. A complete,
             # unfiltered export is byte-identical to `cli.py measure`; an
             # active height filter intentionally writes only retained portions,
             # and any exclusion has already removed its fibers from the
             # population. Either way the rows are renumbered from the exported
             # list, so the `index` column matches the fiber table.
-            # 列と書式は lib.measure が管理する。全件・フィルターなしなら
+            # 列と書式は afm_nanofiber_analyzer.measure が管理する。全件・フィルターなしなら
             # `cli.py measure` とバイト単位で一致し、高さフィルター有効時は
             # 意図どおり残った部分だけを書き出す。除外されたファイバーはこの時点
             # で既に母集団から外れている。いずれの場合も出力リストで採番し直す
@@ -5967,19 +6659,26 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # Pass the per-axis pixel size so the exported straightness is
             # filled in; without it that column would be blank and GUI03 could
             # not histogram straightness from a curated export.
-            # 軸別ピクセルサイズを渡し、出力される straightness を埋める。渡さ
+            # 軸別のサンプリング間隔（nm/px）を渡し、出力される straightness を埋める。渡さ
             # ないとその列は空になり、キュレーション済み出力から GUI03 が直線度
             # のヒストグラムを作れなくなる。
             # The image shape fills the frame columns in the same way, which
             # GUI03 needs to exclude or weight lengths cut by the frame.
             # 画像形状も同様に枠の列を埋める。GUI03 が枠で切れた長さを除外・
             # 重み付けするのに必要である。
+            # The scale the dataset was measured at closes every row, so the
+            # file says what its lengths rest on, including a scale entered
+            # for a bundle that records none.
+            # 計測に使ったスケールを全行の末尾に書き、長さが何に基づくかを
+            # ファイル自体が示すようにする。走査範囲を記録していないバンドルに
+            # 入力したスケールも含む。
+            scale_x, scale_y, source = self._measured_scale
             write_fiber_csv(path, compute_fiber_stats(
                 fibers,
                 self.current_image.size_per_pixel,
                 self.current_image.y_size_per_pixel,
                 frame_shape=np.shape(self.current_image.calibrated_image),
-            ))
+            ), scale_um=scale_x, scale_y_um=scale_y, scale_source=source)
 
         save_csv_with_dialog(
             self,
@@ -5991,6 +6690,69 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                 _("{msg} ({count} 件)").format(msg=msg, count=len(fibers))
             ),
         )
+
+    def _export_profiles(self, indices: Sequence[int], initial_name: str) -> None:
+        """
+        Export the height profiles of the given table rows to CSV.
+        指定した一覧の行のファイバーの高さプロファイルを CSV に出力する。
+
+        Parameters
+        ----------
+        indices
+            Row numbers of the fiber table, which are positions in
+            `_display_fibers`; they are written as the `fiber_index` column.
+            ファイバー一覧の行番号（`_display_fibers` 内の位置）。`fiber_index`
+            列として書く。
+        initial_name
+            Default file name offered by the save dialog.
+            保存ダイアログに示す既定のファイル名。
+        """
+        if self.current_image is None:
+            messagebox.showinfo(_("情報"), _("データセットを選択してください。"))
+            return
+        fibers = self._display_fibers()
+        rows = [(i, fibers[i]) for i in indices if 0 <= i < len(fibers)]
+        if not rows:
+            messagebox.showinfo(_("情報"), _("エクスポートするファイバーがありません。"))
+            return
+
+        # The rows are the fibers as the table shows them, so with a height
+        # filter active they are the retained portions, numbered as in the
+        # table, like the statistics export.
+        # 行は一覧に表示されているファイバーそのものなので、高さフィルター有効時は
+        # 残った部分区間を一覧と同じ番号で書く。統計値の出力と同じ扱い。
+        bundle_name = self.current_image.name + BUNDLE_EXT
+        scale = self._measured_scale
+
+        def _write_csv(path):
+            write_profiles_csv(path, [(bundle_name, rows, scale)])
+
+        save_csv_with_dialog(
+            self,
+            _write_csv,
+            initial_dir=self._default_save_dir(),
+            initial_name=initial_name,
+            title=_("CSVで保存"),
+            log_cb=lambda msg: self._log(
+                _("{msg} ({count} 件)").format(msg=msg, count=len(rows))
+            ),
+        )
+
+    def _export_selected_profiles(self) -> None:
+        """
+        Export the height profiles of the selected table rows to CSV.
+        一覧で選択中のファイバーの高さプロファイルを CSV に出力する。
+        """
+        name = self.current_image.name if self.current_image else "fiber"
+        self._export_profiles(list(self._sel_indices), f"{name}_profiles_selected.csv")
+
+    def _export_all_profiles(self) -> None:
+        """
+        Export the height profiles of every fiber in the table to CSV.
+        一覧の全ファイバーの高さプロファイルを CSV に出力する。
+        """
+        name = self.current_image.name if self.current_image else "fiber"
+        self._export_profiles(range(len(self._display_fibers())), f"{name}_profiles.csv")
 
     # =========================================================================
     # Queue polling for worker messages and future async extensions
@@ -6016,12 +6778,13 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
 
         def _on_file_loaded(payload):
             (stem, image, fibers, stats, fragments, records, curated,
-             reuse, digest) = payload
+             reuse, digest, scale, candidates) = payload
             self.is_running = False
             self._hide_progress()
             self._set_ui_enabled(True)
             self._on_file_loaded(stem, image, fibers, stats, fragments,
-                                 records, curated, reuse, digest)
+                                 records, curated, reuse, digest, scale,
+                                 candidates)
 
         def _on_file_error(payload):
             stem, tb = payload
@@ -6613,6 +7376,8 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         ).pack(side="left", padx=(0, 4))
         ttk.Button(p_row3, text=_("画像を保存"),
                    command=self._save_profile_image).pack(side="left", padx=(0, 4))
+        ttk.Button(p_row3, text=_("CSVで保存"),
+                   command=self._save_profile_csv).pack(side="left", padx=(0, 4))
         # Combobox selections redraw immediately.
         cb_tick_dir.bind("<<ComboboxSelected>>", lambda _e: self._redraw_profile())
         cb_grid.bind("<<ComboboxSelected>>", lambda _e: self._redraw_profile())
@@ -6763,7 +7528,7 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
 
         # Derive per-axis physical scale per pixel from the main image size
         # (X from width, Y from height).
-        # 物理スケール/px をメイン画像サイズから軸別に算出する（X は幅、Y は高さ）。
+        # 軸別のサンプリング間隔（軸ラベルの単位/px）を、メイン画像の画素数（横 × 縦）から算出する（X は横、Y は縦の画素数から）。
         if app.current_image is not None:
             full_h, full_w = app.current_image.calibrated_image.shape[:2]
             x_spp = x_scale / full_w
@@ -6774,7 +7539,7 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
             # axis-label unit), so this path stays consistent with the
             # scale-entry fallback instead of assuming a separate fixed size.
             # データ未ロード時のフォールバック：1024 px 画像を仮定し、確定済み
-            # スケールから画素サイズを導出する（軸ラベル単位に換算済み）。
+            # スケールからサンプリング間隔（軸ラベルの単位/px）を導出する（スケールは軸ラベルの単位に換算済み）。
             # スケール入力欄のフォールバックと別の固定サイズを仮定せず整合を保つ。
             x_spp = x_scale / 1024.0
             y_spp = y_scale / 1024.0
@@ -6789,7 +7554,7 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         dpi = 100
         self._fiber_fig.set_size_inches(w_px / dpi, h_px / dpi)
         # Match the Tk widget size to the Figure pixel size.
-        # Tk ウィジェット側も Figure と同じピクセルサイズに揃える。
+        # Tk ウィジェット側も、画面上の大きさ（ピクセル単位）を Figure と揃える。
         # Otherwise stale pixels can remain when the Figure becomes smaller.
         # これをやらないと、Figure を小さくした時に親フレームに残る
         # as clipped remnants from stale canvas pixels.
@@ -6814,11 +7579,11 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         # not flush with the frame and the surroundings (a real end point vs. a
         # crossing with a neighbor) stay visible. This is display only: the
         # cached Fiber.fiber_image and the bounding-box-relative xtrack/ytrack
-        # that lib/ measures from are left untouched, so overlays are shifted by
+        # that afm_nanofiber_analyzer/ measures from are left untouched, so overlays are shifted by
         # the crop origin instead.
         # 同じ補正画像を余白付きで切り直し、ファイバー端が枠に密着せず周囲の
         # 状況（本当の端点か、隣接ファイバーとの交差か）を確認できるようにする。
-        # これは表示専用で、キャッシュ済みの Fiber.fiber_image と lib/ が計測に
+        # これは表示専用で、キャッシュ済みの Fiber.fiber_image と afm_nanofiber_analyzer/ が計測に
         # 使う外接矩形基準の xtrack/ytrack は変更しない。そのぶん重ね描き側を
         # 切り出し原点だけずらす。
         bbox_x, bbox_y, bbox_w, bbox_h = (int(v) for v in fiber.data[:4])
@@ -6963,7 +7728,7 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         dpi = 100
         self._prof_fig.set_size_inches(w_px / dpi, h_px / dpi)
         # Match the Tk widget size to the Figure pixel size.
-        # Tk ウィジェット側も Figure と同じピクセルサイズに揃える。
+        # Tk ウィジェット側も、画面上の大きさ（ピクセル単位）を Figure と揃える。
         self._prof_canvas.get_tk_widget().configure(width=w_px, height=h_px)
         try:
             self._prof_holder.configure(scrollregion=(0, 0, w_px, h_px))
@@ -6999,7 +7764,10 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         # read the same samples as the fiber table, so the two agree.
         # 中央値・最大値の水平線（メイン側のチェック状態を参照）。一覧テーブルと
         # 同じ標本を読むため、両者は一致する。
-        if app.show_medmax_var.get():
+        # A fiber with no sample left has blank cells in the table and no
+        # guide lines here.
+        # 標本が 1 つも残らないファイバーは、表のセルが空欄で、ここでも補助線を引かない。
+        if app.show_medmax_var.get() and used.any():
             med = float(np.median(height[used]))
             mx  = float(np.max(height[used]))
             ax.axhline(y=med, color="blue",      linestyle="--", lw=1.5, alpha=0.85,
@@ -7102,6 +7870,16 @@ class FiberDetailWindow(tk.Toplevel, UnconfirmedEntryMixin):
         self._save_fig_with_dialog(self._prof_fig, "profile",
                                    _("画像を保存"), self._prof_w_var)
 
+    def _save_profile_csv(self) -> None:
+        """
+        Save the data of the height profile plot as CSV.
+        高さプロファイル図のデータを CSV に保存する。
+        """
+        idx = self._app._sel_idx
+        if self._fiber is None or idx is None:
+            return
+        self._app._export_profiles([idx], self._default_save_name("profile") + ".csv")
+
     # -- Close -----------------------------------------------------------------
 
     def _on_close(self) -> None:
@@ -7141,13 +7919,13 @@ class ConnectSettingsWindow(tk.Toplevel):
 
     Notes
     -----
-    Fields map one-to-one onto `lib.fiber_connector.ConnectParams`: six entries
+    Fields map one-to-one onto `afm_nanofiber_analyzer.fiber_connector.ConnectParams`: six entries
     (the four that gate the automatic search and the two that shape a bridge,
     its trim and its height averaging) and one checkbox for
     `ConnectParams.judge_bridge_kinks`. Applying validates every value and
     stores a new immutable `ConnectParams` on the main window
     (`App._apply_connect_params`).
-    各入力欄は `lib.fiber_connector.ConnectParams` と 1 対 1 に対応する。6 つの
+    各入力欄は `afm_nanofiber_analyzer.fiber_connector.ConnectParams` と 1 対 1 に対応する。6 つの
     入力欄（自動探索の 4 つのゲートと、橋渡しの形を決める 2 つ、すなわち切り落としと
     高さの平均）と、`ConnectParams.judge_bridge_kinks` の 1 つのチェックボックスがある。適用時にすべての値を検証し、新しい不変
     `ConnectParams` をメインウインドウへ保存する（`App._apply_connect_params`）。
@@ -7860,10 +8638,21 @@ class ColumnHelpWindow(tk.Toplevel):
 
 def main() -> None:
     """
-    Launch the GUI04 fiber tracking application.
-    GUI04 ファイバー追跡アプリケーションを起動する。
+    Launch the GUI04 fiber tracking application, opening any bundle named on the command line.
+    GUI04 ファイバー追跡アプリケーションを起動し、コマンドラインで指定されたバンドルを開く。
+
+    GUI01's "GUI04で開く" passes the bundle it is showing as the first
+    argument (`afm_nanofiber_analyzer.plugin_launch`); without one the window opens empty.
+    GUI01 の「GUI04で開く」は表示中のバンドルを第 1 引数として渡す
+    （`afm_nanofiber_analyzer.plugin_launch`）。引数が無ければ空のウインドウで開く。
     """
     app = App()
+    if len(sys.argv) > 1:
+        # Open once the window is on screen, so the scale prompt and any error
+        # dialog appear over it.
+        # スケール入力やエラーダイアログがウインドウの上に出るよう、ウインドウの
+        # 表示後に開く。
+        call_when_shown(app, app.open_bundle, sys.argv[1])
     app.mainloop()
 
 # Run main only when this file is executed directly, not when imported.

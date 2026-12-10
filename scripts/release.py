@@ -6,7 +6,7 @@ Two subcommands carry out the file edits of RELEASING.md:
 
 ``prepare X.Y.Z``
     Checklist steps 1-6: set ``X.Y.Z`` in ``pyproject.toml`` and
-    ``lib/__init__.py``; set ``version`` and ``date-released`` in
+    ``afm_nanofiber_analyzer/__init__.py``; set ``version`` and ``date-released`` in
     ``CITATION.cff``; set ``version`` (and ``year``) in the BibTeX block of
     both READMEs; turn ``## [Unreleased]`` of ``CHANGELOG.md`` and
     ``CHANGELOG.ja.md`` into ``## [X.Y.Z] - DATE`` under a new empty
@@ -15,7 +15,7 @@ Two subcommands carry out the file edits of RELEASING.md:
     ``check.py --verify``. With ``--commit`` it also commits
     ("Release vX.Y.Z") and creates the tag ``vX.Y.Z`` (steps 7-8).
 ``start-dev X.Y.Z``
-    Step 13: set ``X.Y.Z.dev0`` in ``pyproject.toml`` and ``lib/__init__.py``,
+    Step 13: set ``X.Y.Z.dev0`` in ``pyproject.toml`` and ``afm_nanofiber_analyzer/__init__.py``,
     leaving ``CITATION.cff`` and the READMEs at the released number. With
     ``--commit`` it commits ("Start X.Y.Z development").
 
@@ -80,8 +80,8 @@ def set_pyproject_version(text: str, version: str) -> str:
 
 
 def set_init_version(text: str, version: str) -> str:
-    """Set ``__version__`` in lib/__init__.py.
-    lib/__init__.py の ``__version__`` を設定する。
+    """Set ``__version__`` in afm_nanofiber_analyzer/__init__.py.
+    afm_nanofiber_analyzer/__init__.py の ``__version__`` を設定する。
     """
     return _sub_once(r'^(__version__\s*=\s*")[^"]*(")', rf"\g<1>{version}\g<2>",
                      text, f"__version__ line in {INIT}")
@@ -222,17 +222,39 @@ def due_removals(files: Dict[str, str], version: str) -> List[str]:
 
     A deprecated alias is kept with such a marker; the release that reaches
     the marked version must delete it rather than carry it silently on.
+    Only comments count: a test that writes a marker inside a string literal,
+    as `tests/test_release.py` does, is not a marker.
     非推奨の別名はこの印付きで残す。印の版に達するリリースは、黙って持ち越さず
-    に削除しなければならない。
+    に削除しなければならない。数えるのはコメントだけで、`tests/test_release.py`
+    のように文字列リテラルの中に印を書いたテストは印ではない。
     """
     target = cv.parse_version(version)
     out = []
     for path in sorted(files):
-        for lineno, line in enumerate(files[path].splitlines(), 1):
-            m = _REMOVE_IN_RE.search(line)
+        lines = files[path].splitlines()
+        for lineno in _marker_lines(files[path]):
+            m = _REMOVE_IN_RE.search(lines[lineno - 1])
             if m and cv.parse_version(m.group(1)) <= target:
-                out.append(f"{path}:{lineno}: {line.strip()}")
+                out.append(f"{path}:{lineno}: {lines[lineno - 1].strip()}")
     return out
+
+
+def _marker_lines(source: str) -> List[int]:
+    """Line numbers whose comment carries a ``remove-in`` marker.
+    コメントに ``remove-in`` 印を持つ行の番号。
+
+    Source that does not tokenize is searched line by line, so a broken file
+    is reported rather than skipped.
+    """
+    import io
+    import tokenize
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return [n for n, line in enumerate(source.splitlines(), 1)
+                if _REMOVE_IN_RE.search(line)]
+    return [tok.start[0] for tok in tokens
+            if tok.type == tokenize.COMMENT and _REMOVE_IN_RE.search(tok.string)]
 
 
 def public_names(source: str) -> set:
@@ -307,6 +329,7 @@ def suggest_level(
     after: Dict[str, Optional[str]],
     added_paths: Sequence[str],
     goldens_changed: bool,
+    package_renamed: bool = False,
 ) -> Tuple[str, List[Tuple[str, str]]]:
     """Classify the changes since the last release by the RELEASING.md table.
     前回リリースからの変更を RELEASING.md の表で分類する。
@@ -323,6 +346,11 @@ def suggest_level(
     goldens_changed
         Whether ``tests/strict_regression_golden.json`` changed.
         ``tests/strict_regression_golden.json`` が変わったかどうか。
+    package_renamed
+        Whether the last release kept the package in
+        ``check_versions.LEGACY_PACKAGE_DIR`` and the current code does not.
+        前回リリースではパッケージが ``check_versions.LEGACY_PACKAGE_DIR`` にあり、
+        現在のコードではそうでないかどうか。
 
     Returns
     -------
@@ -361,9 +389,13 @@ def suggest_level(
     if dropped:
         reasons.append((MAJOR, "bundle format(s) no longer readable: " + ", ".join(dropped)))
 
-    # Public lib/ API.
+    # Public afm_nanofiber_analyzer/ API.
+    if package_renamed:
+        reasons.append((MAJOR, f"package {cv.LEGACY_PACKAGE_DIR.rstrip('/')} renamed to "
+                        f"{cv.PACKAGE_DIR.rstrip('/')} (code importing the old name "
+                        "stops working)"))
     for path in sorted(set(before) | set(after)):
-        if not (path.startswith("lib/") and path.endswith(".py")):
+        if not (path.startswith("afm_nanofiber_analyzer/") and path.endswith(".py")):
             continue
         if before.get(path) is None:
             continue
@@ -373,7 +405,7 @@ def suggest_level(
         lost = sorted(public_names(before[path]) - public_names(after[path]))
         if lost:
             reasons.append((MAJOR, f"public name(s) removed from {path}: " + ", ".join(lost)
-                            + " (MAJOR if listed in AGENTS.md §8.7 or used outside lib/;"
+                            + " (MAJOR if listed in AGENTS.md §8.7 or used outside afm_nanofiber_analyzer/;"
                             " an alias keeps them working)"))
 
     # CLI.
@@ -489,9 +521,15 @@ def _preconditions(target: str, paths: Sequence[str]) -> Optional[str]:
 def _run_checks() -> List[str]:
     """Run RELEASING.md step 6; return the commands that failed."""
     failed = []
+    # A stale document measurement is only a warning at a commit, because
+    # measuring again takes tens of minutes; a release must not carry one.
+    # 文書の測定値の古い記録は、測り直しに数十分かかるためコミットでは警告に
+    # とどめる。リリースはそれを持ち込んではならない。
     for cmd in ([sys.executable, "-m", "pytest", "-q"],
                 [sys.executable, "-m", "ruff", "check", "."],
-                [sys.executable, "check.py", "--verify"]):
+                [sys.executable, "check.py", "--verify"],
+                [sys.executable, os.path.join("scripts", "check_doc_numbers.py"),
+                 "--release"]):
         print("$ " + " ".join(os.path.basename(c) if i == 0 else c
                               for i, c in enumerate(cmd)), flush=True)
         if subprocess.run(cmd, cwd=_root()).returncode != 0:
@@ -544,7 +582,13 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             return 1
 
     if args.commit:
-        _commit(RELEASE_FILES, f"Release v{version}\n")
+        # The commit-msg hook requires a Verification line (AGENTS.md §8.23).
+        # commit-msg フックが Verification 行を求める（AGENTS.md §8.23）。
+        verification = (
+            "none (release checks skipped with --skip-checks)" if args.skip_checks
+            else "release checks passed: pytest -q, ruff check ., check.py --verify, "
+                 "scripts/check_doc_numbers.py --release")
+        _commit(RELEASE_FILES, f"Release v{version}\n\nVerification: {verification}\n")
         _git("tag", f"v{version}")
         print(f"\nCommitted and tagged v{version}.")
         steps = [f"git push origin main v{version}"]
@@ -576,7 +620,8 @@ def cmd_start_dev(args: argparse.Namespace) -> int:
     print(f"Set {dev} in: " + ", ".join(DEV_FILES)
           + f" ({CITATION} and the READMEs keep the released number).")
     if args.commit:
-        _commit(DEV_FILES, f"Start {args.version} development\n")
+        _commit(DEV_FILES, f"Start {args.version} development\n\n"
+                           "Verification: none (version number change only)\n")
         print("Committed. Push it with: git push origin main")
     return 0
 
@@ -586,10 +631,21 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     if not last:
         raise ReleaseError("no vX.Y.Z tag is reachable from HEAD; nothing to compare with")
     tag = f"v{last}"
+    # Package files are compared under their current path; `cv._read` reads one
+    # at the legacy path in a revision that has the package only there.
+    # パッケージのファイルは現在のパスで比べる。パッケージを旧パスにしか持たない
+    # リビジョンでは、`cv._read` が旧パスで読む。
     lib_files = set()
+    legacy_only = {}
     for rev in (tag, "HEAD"):
-        listing = _git("ls-tree", "-r", "--name-only", rev, "--", "lib") or ""
-        lib_files.update(p for p in listing.split() if p.endswith(".py"))
+        listing = (_git("ls-tree", "-r", "--name-only", rev, "--",
+                        cv.PACKAGE_DIR.rstrip("/")) or "").split()
+        legacy_only[rev] = not listing
+        if not listing:
+            listing = [cv.PACKAGE_DIR + p[len(cv.LEGACY_PACKAGE_DIR):] for p in
+                       (_git("ls-tree", "-r", "--name-only", rev, "--",
+                             cv.LEGACY_PACKAGE_DIR.rstrip("/")) or "").split()]
+        lib_files.update(p for p in listing if p.endswith(".py"))
     paths = sorted(lib_files | {cv.PIPELINE, cv.SCHEMA, CLI, PYPROJECT, CHANGELOG})
     before = {p: cv._read(tag, p) for p in paths}
     after = {p: cv._read("HEAD", p) for p in paths}
@@ -597,7 +653,8 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     changed = (_git("diff", "--name-only", f"{tag}..HEAD") or "").split()
     goldens = "tests/strict_regression_golden.json" in changed
 
-    level, reasons = suggest_level(before, after, added, goldens)
+    level, reasons = suggest_level(before, after, added, goldens,
+                                   package_renamed=legacy_only[tag] and not legacy_only["HEAD"])
     proposal = next_version(last, level)
     print(f"Changes in {tag}..HEAD (committed state only):")
     for lvl, why in reasons or [(PATCH, "no MAJOR or MINOR signal: fixes and documentation")]:

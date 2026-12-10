@@ -5,10 +5,20 @@ AFM 高さプロファイルを抽出する GUI プラグイン。
 The plugin loads two-dimensional AFM arrays from bundles, NumPy files,
 text/CSV exports, or native Gwyddion files; it lets the user mark two or more
 points on the heatmap and computes concatenated profiles along the selected
-segments using `skimage.measure.profile_line`.
+segments using `skimage.measure.profile_line`. Each sample takes the value of
+the pixel that contains it (nearest neighbour, ``order=0``), so no height is
+interpolated between pixels. The line width is an odd number of pixels, so one
+sample lies on the line and the others whole pixels to either side; with a line
+width above one, the samples across the line are combined by the selected
+aggregation (max, min, or mean), leaving out the samples that lie beyond the
+image edge.
 バンドル、NumPy ファイル、テキスト/CSV エクスポート、または Gwyddion
 ネイティブファイルから 2 次元 AFM 配列を読み込み、ヒートマップ上で 2 点以上を
 指定して `skimage.measure.profile_line` により各線分のプロファイルを連結計算する。
+各標本はそれを含む画素の値をとる（最近傍、``order=0``）ため、画素の間を補間した
+高さは含まれない。線幅は奇数の画素数で、標本は線の上に 1 つ、その両側に整数画素ずつ
+並ぶ。線幅が 1 を超えるときは、線を横切る方向の標本を選択した集計
+（最大・最小・平均）でまとめ、画像の端より外にある標本は除く。
 
 Accepted inputs are ``.b2z`` (its ``calibrated`` array), ``.npy``, ``.csv``,
 ``.txt``, and ``.gwy``. Nothing is written automatically: the heatmap and
@@ -38,6 +48,7 @@ PLUGIN_INFO = {
 
 # ===== Standard library =====
 import os
+import sys
 from typing import Iterator
 
 # ===== Numerical / scientific libraries =====
@@ -46,6 +57,7 @@ from skimage.measure import profile_line
 
 # ===== GUI libraries =====
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 # ===== Plotting libraries =====
@@ -55,20 +67,21 @@ import matplotlib.pyplot as plt
 from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 # FigureCanvasTkAgg embeds matplotlib figures in tkinter windows.
-# The pan/zoom toolbar itself comes from lib.ui_tools.build_pan_zoom_toolbar.
+# The pan/zoom toolbar itself comes from afm_nanofiber_analyzer.ui_tools.build_pan_zoom_toolbar.
 from matplotlib.patches import Polygon
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 # ===== Project libraries =====
 # These modules provide project-level data loading, plotting defaults, and UI helpers.
 # これらのモジュールは本プロジェクト共通の読み込み、描画既定値、UI 補助機能を提供する。
-from lib.blosc2_io import load_blosc2, load_bundle, BUNDLE_EXT
-from lib.afm_io import load_afm_text, read_scan_size
-from lib.bundle_schema import pixel_size_nm
-from lib.gwy_io import GWY_EXT, list_gwy_channels, load_gwy_image, select_default_channel
-from lib.measure import read_scan_size_from_bundle
-from lib.translator import _
-from lib.ui_tools import (
+from afm_nanofiber_analyzer.blosc2_io import load_blosc2, load_bundle, BUNDLE_EXT
+from afm_nanofiber_analyzer.afm_io import load_afm_text, read_scan_size
+from afm_nanofiber_analyzer.bundle_schema import pixel_size_nm
+from afm_nanofiber_analyzer.gwy_io import GWY_EXT, list_gwy_channels, load_gwy_image, select_default_channel
+from afm_nanofiber_analyzer.measure import read_scan_size_from_bundle
+from afm_nanofiber_analyzer.plugin_launch import call_when_shown
+from afm_nanofiber_analyzer.translator import _
+from afm_nanofiber_analyzer.ui_tools import (
     apply_window_size, ToolTip, setup_matplotlib_style,
     save_figure_with_dialog, PLOT_FS_DEFAULTS, setup_ttk_theme,
     UNIT_MICROMETER, extent_scale_and_unit, extent_scales_xy_and_unit,
@@ -592,8 +605,17 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # Path of the last file whose array loaded successfully.
         # 配列の読み込みに最後に成功したファイルのパス。
         self._loaded_path = None
+        # Scan size of the .gwy channel last loaded (None for other inputs);
+        # a channel switch compares it with the new channel's.
+        # 最後に読み込んだ .gwy チャンネルの走査範囲（他の入力では None）。
+        # チャンネル切替時に新しいチャンネルの範囲と比べる。
+        self._gwy_scan_size = None
         self.linewidth = 3
-        self.reduce_func = np.max
+        # NaN-aware, because samples beyond the image edge are NaN (see
+        # profile_between_points) and are left out of the aggregation.
+        # 画像の外の標本は NaN になる（profile_between_points 参照）ので、NaN を
+        # 除いて集計する関数を使う。
+        self.reduce_func = np.nanmax
         # Band patches visualizing the profile_line sampling width on the heatmap.
         # Kept in data coordinates so pan/zoom rescales them automatically.
         # ヒートマップ上に profile_line のサンプリング幅を可視化する帯パッチ。
@@ -827,7 +849,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             "下の「計算方法」で集計した値が高さとして使われます。\n"
             "ナノファイバーの場合、3〜5 程度に設定するとノイズの影響を抑えられます。\n"
             "設定した幅は左のヒートマップ上に青い帯として表示され、"
-            "ズームすると画素サイズに応じて拡縮します。"
+            "表示を拡大・縮小すると、帯の幅も合わせて変わります。"
         ))
         c += 1
         self.entrylw = ttk.Entry(param_row, width=4)
@@ -979,32 +1001,39 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # Let the heatmap canvas expand with the panel.
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
 
-        # Toolbar plus reset and image-save buttons, kept on a single row.
+        # Toolbar plus whole-view and image-save buttons, kept on a single row.
         heatmap_tb_row = ttk.Frame(self.heatmap_panel)
         heatmap_tb_row.grid(row=1, column=0, sticky="ew", pady=(4, 0))
 
-        # Pack the custom reset/save buttons (side="right") BEFORE the toolbar so the
-        # toolbar's growable coordinate readout can never squeeze them on hover.
+        # Pack the custom save button (side="right") BEFORE the toolbar so the
+        # toolbar's growable coordinate readout can never squeeze it on hover.
         # ツールバーの座標表示はホバー時に横へ伸びるため、独自ボタンを先に右側へ確保し、
         # 押し潰されないようにする。
-        # Custom reset button redraws the heatmap with the current view settings.
-        buttonhome = ttk.Button(
-            heatmap_tb_row, text=_("リセット"), command=self.home)
-        buttonhome.pack(side="right", padx=(8, 0))
-
         # Custom image-save button exports the current heatmap figure.
         button_save_img = ttk.Button(
             heatmap_tb_row, text=_("画像を保存"), command=self.save_heatmap_image)
         button_save_img.pack(side="right", padx=(8, 0))
 
-        # Keep only Pan/Zoom from the matplotlib toolbar; custom buttons handle reset/save.
-        # matplotlib ツールバーは Pan/Zoom だけ残し、リセット/保存は独自ボタンで扱う。
+        # Keep only Pan/Zoom from the matplotlib toolbar; custom buttons handle
+        # the whole view and saving.
+        # matplotlib ツールバーは Pan/Zoom だけ残し、全体表示/保存は独自ボタンで扱う。
         # The shared helper also folds in the pack-propagation, clam-background,
-        # and do-not-destroy-Back/Forward workarounds (see lib/ui_tools.py).
+        # and do-not-destroy-Back/Forward workarounds (see afm_nanofiber_analyzer/ui_tools.py).
         # 共通ヘルパーが pack 伝播・clam 背景・Back/Forward を破棄しない回避策も
-        # まとめて適用する（lib/ui_tools.py 参照）。
-        toolbar_frame, _toolbar = build_pan_zoom_toolbar(
+        # まとめて適用する（afm_nanofiber_analyzer/ui_tools.py 参照）。
+        toolbar_frame, toolbar = build_pan_zoom_toolbar(
             heatmap_tb_row, self.canvas, clam_bg=self._clam_bg)
+
+        # The whole-view button goes inside the toolbar, right of Zoom. The
+        # toolbar packs its coordinate readout with side="right", so a button
+        # packed with side="left" now lands between Zoom and the readout, and
+        # the readout grows to the right without moving any button.
+        # 全体表示ボタンはツールバー内のズームの右に置く。ツールバーは座標表示を
+        # side="right" で配置済みなので、side="left" で追加したボタンはズームと
+        # 座標表示の間に入り、座標表示が伸びてもボタンは動かない。
+        button_whole_view = ttk.Button(
+            toolbar, text=_("全体表示"), command=self.home)
+        button_whole_view.pack(side="left", padx=(4, 8))
 
         # Place the toolbar last (side="left", no fill/expand) so it occupies only its own
         # width and leaves the rest of the row for the custom buttons packed above.
@@ -1033,16 +1062,32 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         self.profile_canvas_container.rowconfigure(0, weight=1)
         self.profile_canvas_container.columnconfigure(0, weight=1)
 
-        # Placeholder shown while no profile is drawn.
-        self.profile_placeholder = ttk.Label(
-            self.profile_canvas_container,
-            text=_("左クリックでパン、右クリックで打点。\n"
-                   "最低2点で高さプロファイルが表示されます。"),
+        # Placeholder shown while no profile is drawn. Right-clicking is the one
+        # action a first-time user has to discover, so it is set large and bold.
+        # 初めての利用者が見つけるべき操作は右クリックの打点なので、大きく太字で示す。
+        self.profile_placeholder = ttk.Frame(self.profile_canvas_container)
+        self.profile_placeholder.grid(row=0, column=0, sticky="nsew")
+        self.profile_placeholder.rowconfigure(0, weight=1)
+        self.profile_placeholder.rowconfigure(3, weight=1)
+        self.profile_placeholder.columnconfigure(0, weight=1)
+        base_font = tkfont.nametofont("TkDefaultFont")
+        self._placeholder_font = base_font.copy()
+        self._placeholder_font.configure(
+            size=round(base_font.cget("size") * 1.5), weight="bold")
+        ttk.Label(
+            self.profile_placeholder,
+            text=_("ヒートマップ上を右クリックして打点"),
+            font=self._placeholder_font,
+            anchor="center",
+            justify="center",
+        ).grid(row=1, column=0, pady=(0, 6))
+        ttk.Label(
+            self.profile_placeholder,
+            text=_("2点以上打つと、その間の高さプロファイルを表示します。"),
             anchor="center",
             justify="center",
             foreground="gray",
-        )
-        self.profile_placeholder.grid(row=0, column=0, sticky="nsew")
+        ).grid(row=2, column=0)
 
         # Button row for profile export/layout actions, initially empty.
         self.profile_button_row = ttk.Frame(self.profile_panel)
@@ -1187,10 +1232,10 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         Y（高さ）スケール欄の "= X" ゴーストの表示/非表示を切り替える。
 
         The ghost tells the user that a blank Y follows X (square scan, see
-        `lib.ui_tools.scale_xy_um`); when it is shown is decided by
-        `lib.ui_tools.refresh_entry_placeholder`.
-        ゴーストは、空の Y が X に従う（正方スキャン、`lib.ui_tools.scale_xy_um`
-        参照）ことを示す。表示する条件は `lib.ui_tools.refresh_entry_placeholder`
+        `afm_nanofiber_analyzer.ui_tools.scale_xy_um`); when it is shown is decided by
+        `afm_nanofiber_analyzer.ui_tools.refresh_entry_placeholder`.
+        ゴーストは、空の Y が X に従う（正方スキャン、`afm_nanofiber_analyzer.ui_tools.scale_xy_um`
+        参照）ことを示す。表示する条件は `afm_nanofiber_analyzer.ui_tools.refresh_entry_placeholder`
         が決める。
         """
         refresh_entry_placeholder(self.entry_scale_y, self._scale_y_ph)
@@ -1210,14 +1255,14 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         For a GUI01 bundle the scale entries hold the recorded scan size, which
         spans one pixel more per axis than the stored ``calibrated`` array,
         because the background calibrator trims the first row and column.
-        `lib.bundle_schema.pixel_size_nm` converts it, as `lib.measure` does, so
+        `afm_nanofiber_analyzer.bundle_schema.pixel_size_nm` converts it, as `afm_nanofiber_analyzer.measure` does, so
         a profile measures distances with the same pixel size as GUI03 and
         GUI04. Other inputs are not trimmed, and their scan size is the extent
         of the array itself.
         GUI01 バンドルでは、スケール欄は記録された走査範囲を保持する。背景補正器が
         先頭の 1 行 1 列を削るため、走査範囲は保存された ``calibrated`` 配列より
-        各軸 1 画素分広い。`lib.measure` と同じく `lib.bundle_schema.pixel_size_nm`
-        で換算し、プロファイルの距離を GUI03・GUI04 と同じ画素サイズで測る。
+        各軸 1 画素分広い。`afm_nanofiber_analyzer.measure` と同じく `afm_nanofiber_analyzer.bundle_schema.pixel_size_nm`
+        で換算し、プロファイルの距離を GUI03・GUI04 と同じサンプリング間隔（nm/px）で測る。
         その他の入力は削られていないため、走査範囲がそのまま配列の範囲になる。
         """
         x_um, y_um = self._scale_xy_um()
@@ -1395,8 +1440,21 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             if self.flag2:
                 self.make_profile()
 
+        # profile_line places the samples across the line at offsets
+        # -(w - 1)/2 ... (w - 1)/2 pixels, one pixel apart. An odd width w
+        # puts one sample on the line and whole pixels to either side; an even
+        # width puts the samples half a pixel off the line on either side and
+        # none on the line itself. A width below one would be committed and
+        # then fail inside the redraw.
+        # profile_line は線を横切る標本を、中心から -(w - 1)/2 〜 (w - 1)/2 画素の
+        # 位置に 1 画素間隔で置く。奇数の w では線の上に 1 つ、両側に整数画素ずつ
+        # 並ぶが、偶数では線から半画素ずれた両側に並び、線の上には標本が無い。
+        # 1 未満の幅は確定された後、再描画の中で失敗する。
         return self._commit_float_fields(
             [(self.entrylw, "linewidth", "linewidth", int)],
+            validator=lambda v: None
+            if v["linewidth"] >= 1 and v["linewidth"] % 2 == 1
+            else _("1 以上の奇数を入力してください。"),
             on_success=_on_success,
         )
 
@@ -1413,11 +1471,11 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         """
         rf = self.rfbox.get()
         if rf == _("最大"):
-            self.reduce_func = np.max
+            self.reduce_func = np.nanmax
         elif rf == _("最小"):
-            self.reduce_func = np.min
+            self.reduce_func = np.nanmin
         elif rf == _("平均"):
-            self.reduce_func = np.mean
+            self.reduce_func = np.nanmean
         if self.flag2:
             self.make_profile()
 
@@ -1440,6 +1498,7 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         """
         data = None
         err_detail = ""
+        gwy_scan_size = None
         # Only a bundle carries a fiber mask; clear the previous one first so a
         # later load cannot reuse the mask of the file loaded before it.
         # ファイバーマスクを持つのはバンドルだけなので、先に前回分を捨てる。
@@ -1482,7 +1541,29 @@ class App(tk.Tk, UnconfirmedEntryMixin):
                 # Gwyddion ネイティブ .gwy：チャンネルドロップダウンで選んだ
                 # チャンネル（self._gwy_channel_id）を読み込む。未設定時は自動
                 # 選択された地形チャンネルを既定とする。
-                data = load_gwy_image(path, channel=self._gwy_channel_id).data
+                gwy = load_gwy_image(path, channel=self._gwy_channel_id)
+                # The automatic choice falls back to a channel without a length
+                # unit when the file holds no height; its values (volts,
+                # degrees, or values whose unit was not recorded) would then be
+                # shown and saved as Height (nm). Refuse it, as
+                # afm_nanofiber_analyzer.pipeline.process_file does; a channel picked in the
+                # dropdown is let through.
+                # 自動選択は、ファイルに高さが無いとき長さの単位を持たないチャンネル
+                # へ落ちる。その値（ボルト、度、単位が記録されていない値）が
+                # Height (nm) として表示・保存されてしまうため、
+                # afm_nanofiber_analyzer.pipeline.process_file と同じく拒否する。ドロップダウンで
+                # 選んだチャンネルは通す。
+                selected = gwy.channel
+                if (self._gwy_channel_id is None
+                        and not selected.is_length_channel):
+                    raise ValueError(
+                        f"{os.path.basename(path)} has no channel with a length "
+                        f"unit, so no height channel could be selected "
+                        f"automatically (selected: {selected.display_label} "
+                        f"({selected.z_unit or 'no unit'}))"
+                    )
+                data = gwy.data
+                gwy_scan_size = gwy.scan_size
             else:
                 # Text / CSV — delegate to the AFM text loader, which auto-detects
                 # the header layout (Shimadzu multi-column, Bruker single-column),
@@ -1520,9 +1601,10 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         self.image_h, self.image_w = data.shape[:2]
         self._bundle_trimmed = path.endswith(BUNDLE_EXT)
         self._loaded_path = path
+        self._gwy_scan_size = gwy_scan_size
         return data
 
-    def _apply_loaded_scan_size(self, path: str) -> bool:
+    def _apply_loaded_scan_size(self, path: str, scan_size=None) -> bool:
         """
         Default the scale to a file's recorded or header scan size, if any.
         ファイルの記録走査範囲またはヘッダ走査範囲があればスケールを既定化する。
@@ -1538,6 +1620,17 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         Y が異なれば矩形スキャン、等しければ Y 欄は空（正方スキャン）とする。
         走査範囲が不明な入力（`.npy` 等）は現在のスケールを保持する。
 
+        Parameters
+        ----------
+        path
+            Input file whose scan size is read.
+            走査範囲を読み取る入力ファイル。
+        scan_size
+            A scan size (`afm_nanofiber_analyzer.afm_io.ScanSize`) already read, applied instead of
+            reading `path`; a channel switch passes the new channel's.
+            読み取り済みの走査範囲（`afm_nanofiber_analyzer.afm_io.ScanSize`）。指定時は `path` を
+            読まずにこれを適用する。チャンネル切替は新しいチャンネルの値を渡す。
+
         Returns
         -------
         bool
@@ -1547,7 +1640,9 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         size_um = None
         size_y_um = None
         try:
-            if path.endswith(BUNDLE_EXT):
+            if scan_size is not None:
+                size_um, size_y_um = scan_size.x_um, scan_size.y_um
+            elif path.endswith(BUNDLE_EXT):
                 recorded = read_scan_size_from_bundle(path)
                 if recorded is not None:
                     size_um, size_y_um = recorded
@@ -1639,16 +1734,51 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         """
         Reload the image with the channel chosen in the dropdown.
         ドロップダウンで選んだチャンネルで画像を再読み込みする。
+
+        A channel is another image, so the points and the profile of the
+        previous one are cleared, and the scale takes the new channel's extent
+        when it differs from the previous channel's. A channel that cannot be
+        read leaves the previous one selected and on screen.
+        チャンネルは別の画像なので、前のチャンネルの打点とプロファイルは消去し、
+        新しいチャンネルの範囲が前のチャンネルと違えばスケールをその範囲にする。
+        読めないチャンネルでは、前のチャンネルを選択・表示したままにする。
         """
         index = self.gwy_channel_box.current()
         if index < 0 or index >= len(self._gwy_channels):
             return
+        previous_id = self._gwy_channel_id
+        previous_size = self._gwy_scan_size
         self._gwy_channel_id = self._gwy_channels[index].channel_id
-        # Reload from disk with the new channel; the scan size is shared across
-        # channels, so the current scale stays valid.
-        # 新しいチャンネルでディスクから再読み込みする。走査範囲はチャンネル間で
-        # 共通のため、現在のスケールはそのまま有効。
+        # Reload from disk with the new channel. load_array_file sets
+        # _loaded_path again only when the array was read, which tells a failed
+        # load apart.
+        # 新しいチャンネルでディスクから再読み込みする。load_array_file は配列を
+        # 読めたときだけ _loaded_path を設定し直すので、失敗を見分けられる。
+        self._loaded_path = None
         self.image_showing(reload=True)
+        if self._loaded_path != self.path:
+            self._loaded_path = self.path
+            self._gwy_channel_id = previous_id
+            for i, channel in enumerate(self._gwy_channels):
+                if channel.channel_id == previous_id:
+                    self.gwy_channel_box.current(i)
+                    break
+            return
+        if self.flag2:
+            self.hide_profile_canvas()
+        self.xlist = []
+        self.ylist = []
+        # Channels of one file can span different extents. The new extent is
+        # taken only when it differs, so a scale typed for the file survives a
+        # switch between channels of the same extent.
+        # 1 つのファイルのチャンネルが異なる範囲を持つことがある。範囲が違うときだけ
+        # 新しい範囲を採り、同じ範囲のチャンネル間の切替では手入力のスケールを残す。
+        new_size = self._gwy_scan_size
+        if (new_size is not None and previous_size is not None
+                and (new_size.x_um, new_size.y_um)
+                != (previous_size.x_um, previous_size.y_um)):
+            self._apply_loaded_scan_size(self.path, scan_size=new_size)
+            self.image_showing(reload=False)
 
     def load_image(self) -> None:
         """
@@ -1677,8 +1807,23 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         path = filedialog.askopenfilename(filetypes=filetype)
         if not path:
             return
-        # Guard against rare cases where the dialog returns a non-existent path.
-        # ダイアログが稀に存在しないパスを返すケースに備える。
+        self.open_path(path)
+
+    def open_path(self, path: str) -> None:
+        """
+        Load one AFM data file, as chosen in the dialog or handed over by GUI01.
+        ダイアログで選んだ、または GUI01 から渡された AFM データファイルを 1 つ読み込む。
+
+        Parameters
+        ----------
+        path
+            File to load, of any format `load_array_file` accepts.
+            読み込むファイル。`load_array_file` が受け付ける形式であればよい。
+        """
+        # Guard against rare cases where the dialog returns a non-existent path,
+        # and against a file removed after GUI01 handed it over.
+        # ダイアログが稀に存在しないパスを返すケースと、GUI01 から渡された後に
+        # ファイルが消されたケースに備える。
         if not os.path.isfile(path):
             messagebox.showerror(
                 _("エラー"),
@@ -1814,6 +1959,62 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             File path selected by the user.
             ユーザーが選択したファイルパス。
         """
+        loadable = bool(path) and os.path.isfile(path)
+        if loadable:
+            # Keep what describes the image on screen: a file that cannot be
+            # loaded leaves that image displayed, and it must stay measured
+            # with its own scale and named as itself.
+            # 画面上の画像を表す状態を控える。読めないファイルでは画像がそのまま
+            # 表示されるので、その画像自身のスケールと名前で測り続ける必要がある。
+            previous = (
+                self._loaded_path, self.scale_um, self.scale_y_um,
+                self.entryas.get(), self.entry_scale_y.get(),
+                self._gwy_channel_id,
+            )
+            # Load with the automatic channel choice, which is the channel the
+            # dropdown preselects; the dropdown is set up after the load.
+            # 自動選択（ドロップダウンが初期選択するチャンネル）で読み込む。
+            # ドロップダウンは読み込みの後に準備する。
+            self._gwy_channel_id = None
+
+            # Default the scale to this file's recorded/header scan size so
+            # profile distances are reproducible; the user can still override.
+            # Done before the first draw so the axis extent uses the new scale.
+            # プロファイル距離を再現可能にするため、スケールをこのファイルの記録/
+            # ヘッダ走査範囲で既定化する（ユーザーは上書き可能）。初回描画前に
+            # 行い、軸 extent に新スケールを反映する。
+            found_scan_size = self._apply_loaded_scan_size(path)
+
+            # New file selected — force a fresh load.
+            # 新しいファイルが選ばれたので必ずディスクから読み込む。
+            self._loaded_path = None
+            self.image_showing(reload=True)
+
+            if self._loaded_path != path:
+                # The load failed and image_showing returned before drawing.
+                # 読み込みに失敗し、image_showing は描画前に戻った。
+                (self._loaded_path, self.scale_um, self.scale_y_um,
+                 entry_x, entry_y, self._gwy_channel_id) = previous
+                for entry, text in ((self.entryas, entry_x),
+                                    (self.entry_scale_y, entry_y)):
+                    entry.delete(0, "end")
+                    entry.insert(0, text)
+                self._refresh_scale_y_placeholder()
+                try:
+                    self._refresh_all_entry_states()
+                except Exception:
+                    pass
+                if self._loaded_path is not None:
+                    self.path = self._loaded_path
+                    self.filename = os.path.basename(self.path)
+                return
+
+            # Prepare the .gwy channel dropdown (shown only for multi-channel
+            # .gwy) for the file now on screen.
+            # 表示中のファイル向けに .gwy のチャンネルドロップダウン（複数チャンネルの
+            # .gwy でのみ表示）を準備する。
+            self._setup_gwy_channel_selector(path)
+
         # Clear any existing profile so it cannot be mixed with a newly loaded file.
         if self.flag2:
             self.hide_profile_canvas()
@@ -1844,27 +2045,8 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             )
             self.showfilename.grid(row=0, column=1, sticky="w")
 
-        # If the file can be loaded, show it and enable profile picking.
-        if path and os.path.isfile(path):
-            # Prepare the .gwy channel dropdown (shown only for multi-channel
-            # .gwy) before loading, so the first draw uses the chosen channel.
-            # .gwy のチャンネルドロップダウン（複数チャンネルの .gwy でのみ表示）を
-            # 読み込み前に準備し、初回描画で選択チャンネルを使うようにする。
-            self._setup_gwy_channel_selector(path)
-
-            # Default the scale to this file's recorded/header scan size so
-            # profile distances are reproducible; the user can still override.
-            # Done before the first draw so the axis extent uses the new scale.
-            # プロファイル距離を再現可能にするため、スケールをこのファイルの記録/
-            # ヘッダ走査範囲で既定化する（ユーザーは上書き可能）。初回描画前に
-            # 行い、軸 extent に新スケールを反映する。
-            found_scan_size = self._apply_loaded_scan_size(path)
-
-            # New file selected — force a fresh load.
-            # 新しいファイルが選ばれたので必ずディスクから読み込む。
-            self._loaded_path = None
-            self.image_showing(reload=True)
-
+        # If the file was loaded, enable profile picking.
+        if loadable:
             # Without a recorded scan size the scale entries keep whatever the
             # previous file (or the default) set, and every profile distance is
             # computed from it, so say so. Only after a successful load, so a
@@ -1909,8 +2091,17 @@ class App(tk.Tk, UnconfirmedEntryMixin):
             Matplotlib mouse event whose `xdata` and `ydata` are display-unit coordinates.
             `xdata` と `ydata` が表示単位座標を表す Matplotlib マウスイベント。
         """
-        # Ignore clicks outside the image axes.
-        if event.xdata and event.ydata:
+        # Ignore clicks outside the image axes (the colorbar is an axes of its
+        # own) and off the image, where there is no pixel to read. The right
+        # border x == x_extent belongs to no pixel (a column holds
+        # [c, c + 1) of the extent), so it is excluded too.
+        # 画像の軸の外（カラーバーは別の軸）と画像の外のクリックは無視する。
+        # 画像の外には読む画素が無い。右の境界 x == x_extent はどの画素にも
+        # 含まれない（各列は範囲の [c, c + 1) を占める）ので、これも除く。
+        x_extent, y_extent, _unit = self._get_extent_scale_xy_and_unit()
+        if (event.inaxes is self.ax and event.xdata and event.ydata
+                and 0 <= event.xdata < x_extent
+                and 0 <= event.ydata <= y_extent):
             # Use right-click so point picking does not conflict with pan/zoom interactions.
             if event.button == 3:
                 # event.xdata / event.ydata are in the heatmap's display unit
@@ -2220,8 +2411,23 @@ class App(tk.Tk, UnconfirmedEntryMixin):
         # profile_line expects coordinates as (row, col) = (y, x).
         start = np.array([ty1, tx1])
         end = np.array([ty2, tx2])
+        # order=0 reads each sample from the pixel that contains it, so no
+        # height is interpolated between pixels. Bilinear interpolation, the
+        # default for float images, averages neighbouring pixels and reads a
+        # crest crossed between pixel centres below its highest pixel.
+        # A sample of a wide band that lies beyond the image edge is NaN
+        # (skimage passes mode='constant' to SciPy as 'grid-constant', so only
+        # samples outside every pixel are), and the NaN-aware reduce_func
+        # leaves it out instead of counting the edge pixel again.
+        # order=0 は各標本をそれを含む画素から読むため、画素の間を補間した高さは
+        # 生じない。浮動小数画像の既定である双線形補間は隣接画素を平均し、
+        # 画素中心の間で横切った山を、その最も高い画素より低く読む。
+        # 幅のある帯の標本のうち画像の外にあるものは NaN になり（skimage は
+        # mode='constant' を SciPy の 'grid-constant' として渡すので、どの画素にも
+        # 含まれない標本だけが NaN になる）、NaN を除く reduce_func が端の画素を
+        # 重ねて数えずに除外する。
         profile = profile_line(
-            self.img, start, end, mode='nearest',
+            self.img, start, end, order=0, mode='constant', cval=np.nan,
             linewidth=self.linewidth, reduce_func=self.reduce_func,
         )
         # The points are already stored in micrometers per axis, so their plain
@@ -2455,10 +2661,21 @@ class App(tk.Tk, UnconfirmedEntryMixin):
 
 def main() -> None:
     """
-    Start the plot-profiler GUI.
-    Plot Profiler GUI を起動する。
+    Start the plot-profiler GUI, opening the file named on the command line.
+    Plot Profiler GUI を起動し、コマンドラインで指定されたファイルを開く。
+
+    GUI01's "GUI02で開く" passes the bundle it is showing as the first
+    argument (`afm_nanofiber_analyzer.plugin_launch`); without one the window opens empty.
+    GUI01 の「GUI02で開く」は表示中のバンドルを第 1 引数として渡す
+    （`afm_nanofiber_analyzer.plugin_launch`）。引数が無ければ空のウインドウで開く。
     """
     app = App()
+    if len(sys.argv) > 1:
+        # Load once the window is on screen, so a warning or error dialog
+        # appears over it.
+        # 警告やエラーのダイアログがウインドウの上に出るよう、ウインドウの表示後に
+        # 読み込む。
+        call_when_shown(app, app.open_path, sys.argv[1])
     app.mainloop()
 
 

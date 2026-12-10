@@ -17,7 +17,7 @@ Bruker NDTOC のスキャンは同じ分散液を測ったもので、後者は 
 
 | データ | 内容 | コード |
 |---|---|---|
-| 同梱スキャン | チュニケート CNF（`testdata_tunicateCNF`）、高等植物 TOC（`testdata_higherplantTOC`）、Bruker NDTOC（`testdata_Bruker_txt`）の各スキャン。`testdata_artificial` の 2<!--n:count--> つの試料はチュニケートのスキャンの切り抜きなので使わない | `scripts/kink_reference_score.py` の `SCANS` |
+| 同梱スキャン | チュニケート CNF（`testdata/TunicateACTOCCNF.txt`）、高等植物 TOC（`testdata/_20250318-164122_T.ssp .txt`）、Bruker NDTOC（`testdata/NDTOC250306.000.txt`）の各スキャン。`testdata/sample_anisotropic.txt` と `testdata/sample_isotropic.txt` の 2<!--n:count--> つの試料はチュニケートのスキャンの切り抜きなので使わない | `scripts/kink_reference_score.py` の `SCANS` |
 | 目視基準 | 同梱スキャンの高さ画像に、AI コーディングエージェント（Claude Code）が付けたキンクの印。繊維ごとに高さ画像を拡大した切り出しを見て付けており、画像には検出器の出力を描いていない。ただし一部の繊維については、当時の検出器がどこにキンクを置くかを事前に知っていた。明瞭なキンク 53<!--m:kink_reference.clear_marks--> 件 | `docs/data/ai_kink_marks.csv`。`scripts/kink_reference_score.py` の `load_reference` で読む |
 | 人の印 | 同梱スキャンに 2<!--n:count--> 人が、検出器のキンクを描かない画像の上で付けたキンクの印（§4.19）。明瞭な印は 80<!--m:kink_reference_human.all.A.ref--> 件と 122<!--m:kink_reference_human.all.B.ref--> 件 | `docs/data/human_kink_marks.csv`。`scripts/kink_reference_score.py` の `load_human_reference` で読む |
 | 合成データ一式 | 中心線とコーナーの位置が既知の合成スキャン。画素 2<!--c:scripts/synthetic_suite.py::NMPX--> nm、見かけ幅 $W$ = 8<!--c:scripts/synthetic_suite.py::W--> px | `scripts/synthetic_suite.py` |
@@ -26,7 +26,10 @@ Bruker NDTOC のスキャンは同じ分散液を測ったもので、後者は 
 数値はすべて、本文に名前を書いた `scripts/measure_docs.py` の実験が出したもので
 あり、表示されない印を持つ。`scripts/check_doc_numbers.py` がその印を
 `tests/doc_measurements.json` の記録と照合する。実験が走ったコードの計算内容が
-変わると、実験をやり直すまでこの検査は通らない（AGENTS.md §8.15）。
+変わり、かつ同梱スキャンの回帰テストのゴールデン（`tests/strict_regression_golden.json`、
+`tests/measurement_regression_golden.json`）が実験の後に動いていると、実験をやり直すまで
+この検査は通らない。ゴールデンが持つのは同梱スキャンの結果だけなので、合成スキャンや
+別の設定での結果だけを動かす変更は、この検査では分からない（AGENTS.md §8.15）。
 
 ## 1. 背景補正
 
@@ -65,14 +68,14 @@ Bruker NDTOC のスキャンは同じ分散液を測ったもので、後者は 
 から 1.7<!--m:bg_fill.none.inpaint.fill_error_median_nm--> nm 外れた。1.0.0 のリリースの背景補正（タグ `v1.0.0` から実行）を、
 0.24<!--m:bg_legacy_halo.slope_nm_per_px--> nm/px の平面の上に高さ 8<!--m:bg_legacy_halo.fiber_height_nm--> nm の繊維を 1<!--n:count--> 本置いた合成走査にかけると
 （実験 bg_legacy_halo）、繊維の脇の補正後の背景は −0.76<!--m:bg_legacy_halo.v1_0_0.beside_min_nm-->〜+0.77<!--m:bg_legacy_halo.v1_0_0.beside_max_nm--> nm となり、
-二値化しきい値の既定 0.3<!--c:lib/pipeline.py::ProcParams.global_threshold--> nm を超えた。現在のコードではそこは
+二値化しきい値の既定 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm を超えた。現在のコードではそこは
 −0.21<!--m:bg_legacy_halo.current.beside_min_nm-->〜+0.18<!--m:bg_legacy_halo.current.beside_max_nm--> nm である。
 
 ### 1.4 縁での `tophat`
 
 同梱スキャンで最も急な平面の傾き（0.23<!--m:bg_stats.tunicate.plane_slope_nm_per_px--> nm/px、§1.1）より少し急な 0.24<!--m:tophat_border.slope_nm_per_px--> nm/px の斜面に、
-直径 25<!--c:lib/pipeline.py::ProcParams.tophat_se_size--> px の要素で生の高さに opening をかけると、上り側の端から 12<!--n:definition--> px
-以内に高さ**3.1<!--m:tophat_border.raw.uphill_band_max_nm--> nm** の帯が残る。二値化しきい値 0.3<!--c:lib/pipeline.py::ProcParams.global_threshold--> nm を大きく超える
+直径 25<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.tophat_se_size--> px の要素で生の高さに opening をかけると、上り側の端から 12<!--n:definition--> px
+以内に高さ**3.1<!--m:tophat_border.raw.uphill_band_max_nm--> nm** の帯が残る。二値化しきい値 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm を大きく超える
 値である。デトレンドした高さに opening をかけると 0.29<!--m:tophat_border.detrended.uphill_band_max_nm--> nm になる
 （実験 tophat_border）。
 
@@ -148,7 +151,7 @@ X 方向だけのときには無い横方向の筋が全体に出る。Bruker �
 | Bruker NDTOC | 0.000<!--m:spline1d_trend_order.NDTOC.max_difference_nm--> |
 平滑化は線形なので、2<!--n:count--> つの順番の違いは、トレンドそのものとそれをならしたものの差
 だけになり、トレンドが X 方向に大きく曲がっている所ほど大きい。どの入力でも、違いは
-二値化のしきい値 0.3<!--c:lib/pipeline.py::ProcParams.global_threshold--> nm よりずっと小さい。
+二値化のしきい値 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm よりずっと小さい。
 
 ### 1.8 繊維が多くの画素にまたがる走査
 
@@ -158,13 +161,13 @@ X 方向だけのときには無い横方向の筋が全体に出る。Bruker �
 同梱スキャンから、同じ繊維をより細かい画素で撮った走査を作った（実験
 zoomed_background）。各同梱スキャンについて、既定の補正後の画像を標準偏差 1<!--n:value tried--> px の
 ガウス関数でぼかしたものを基準の高さとし、既定の解析が引いた背景を背景とする。
-基準は元の画素サイズでの既定の解析そのものなので、下の「残った高さ」が測るのは、
+基準は元のサンプリング間隔（nm/px）での既定の解析そのものなので、下の「残った高さ」が測るのは、
 画素を細かくしたときにそれに比べて失われる高さであり、既定の解析自体の誤差では
 ない。この実験は高さの絶対的な精度を測っていない。それは §1.9 で合成繊維について測る。
 スケルトン画素を最も多く含む 256<!--c:scripts/measure_docs.py::ZOOM_TILE--> px の切り出し 2<!--n:count--> 枚を
 各拡大率で補間して拡大する。撮る範囲は同じまま、画素だけが細かくなる。そこに元の
 スキャンと同じ大きさの白色ノイズ（0.027<!--m:zoomed_background.tunicate.noise_nm-->〜0.064<!--m:zoomed_background.NDTOC.noise_nm--> nm）を加え、各方式を既定値で
-4<!--n:count--> 段すべてに通す。元の画素サイズでの繊維の見かけ幅は 7.6<!--m:zoomed_background.hplantTOC.width_px-->〜8.6<!--m:zoomed_background.NDTOC.width_px--> px なので、
+4<!--n:count--> 段すべてに通す。元のサンプリング間隔（nm/px）での繊維の見かけ幅は 7.6<!--m:zoomed_background.hplantTOC.width_px-->〜8.6<!--m:zoomed_background.NDTOC.width_px--> px なので、
 拡大率 $k$ では約 $k$ 倍の画素にまたがる。「残った高さ」は、既定のスケルトンの点で
 補正後の高さを基準の高さで割った値の中央値で、ここでは切り出しごとの範囲を示す。
 
@@ -176,7 +179,7 @@ zoomed_background）。各同梱スキャンについて、既定の補正後の
 | 3<!--n:value tried--> | 0.13〜0.96<!--m:zoomed_background.trendfill.x3.kept_range--> | 0.27〜0.99<!--m:zoomed_background.spline1d.x3.kept_range--> | 0.31〜0.49<!--m:zoomed_background.tophat.x3.kept_range--> |
 | 4<!--n:value tried--> | 0.08〜0.18<!--m:zoomed_background.trendfill.x4.kept_range--> | 0.13〜0.93<!--m:zoomed_background.spline1d.x4.kept_range--> | 0.17〜0.28<!--m:zoomed_background.tophat.x4.kept_range--> |
 
-すべての実行で `background_warnings`（`lib/pipeline.py`）を確かめ、勧める設定を伴う
+すべての実行で `background_warnings`（`afm_nanofiber_analyzer/pipeline.py`）を確かめ、勧める設定を伴う
 警告が出た実行は、その設定で解析し直した。
 
 | 拡大率 | 実行数 | 残った高さ 0.9<!--n:definition--> 未満 | うち警告なし | 警告あり | 警告ありで 0.97<!--n:definition--> 以上残った |
@@ -207,7 +210,7 @@ zoomed_background）。各同梱スキャンについて、既定の補正後の
 高さ（繊維だけの画像から補正後の画像を引いた値の中央値）、報告される高さ（追跡した
 繊維の高さ標本の中央値）である。`trendfill`、ノイズ 0.05<!--n:value tried--> nm での結果は次のとおり。
 
-| 画素サイズ | $D$ | $W$ | 画素格子が示す高さ | 取り除かれた高さ | 報告される高さ |
+| サンプリング間隔（nm/px） | $D$ | $W$ | 画素格子が示す高さ | 取り除かれた高さ | 報告される高さ |
 |---|---|---|---|---|---|
 | 1<!--n:value tried--> nm | 2<!--n:value tried--> nm | 11.1<!--m:synthetic_height.px1.d2.w_px--> px | 1.00<!--m:synthetic_height.px1.d2.n0.05.peak--> | 0.13<!--m:synthetic_height.trendfill.px1.d2.n0.05.bg_loss--> | 0.94<!--m:synthetic_height.trendfill.px1.d2.n0.05.height--> |
 | 1<!--n:value tried--> nm | 4<!--n:value tried--> nm | 16.0<!--m:synthetic_height.px1.d4.w_px--> px | 1.00<!--m:synthetic_height.px1.d4.n0.05.peak--> | 0.53<!--m:synthetic_height.trendfill.px1.d4.n0.05.bg_loss--> | – |
@@ -239,11 +242,11 @@ zoomed_background）。各同梱スキャンについて、既定の補正後の
 
 ### 1.10 予測による背景の警告と実測による背景の警告
 
-`background_warnings`（`lib/pipeline.py`）の警告には 2<!--n:count--> 種類ある。3<!--n:count--> つは見かけ幅を
+`background_warnings`（`afm_nanofiber_analyzer/pipeline.py`）の警告には 2<!--n:count--> 種類ある。3<!--n:count--> つは見かけ幅を
 §1.8 の限界と比べ、高さの損失を予測する。`element_small`、`flank_step_low`、
 `width_unchecked` である。残る 2<!--n:count--> つは補正後の画像を測る。`relief_absorbed` は、繊維
-マスクの上で、入力が示した起伏の 0.1<!--c:lib/pipeline.py::_MAX_ABSORBED_FRACTION--> 以上が、マスクの脇（マスクから見かけ幅の 2<!--c:lib/pipeline.py::_ABSORBED_RING_WIDTHS--> 倍
-以内、幅の 3<!--c:lib/pipeline.py::_ABSORBED_SMOOTH_WIDTHS--> 倍で平均）の背景より高い背景として引かれたときに出る。
+マスクの上で、入力が示した起伏の 0.1<!--c:afm_nanofiber_analyzer/pipeline.py::_MAX_ABSORBED_FRACTION--> 以上が、マスクの脇（マスクから見かけ幅の 2<!--c:afm_nanofiber_analyzer/pipeline.py::_ABSORBED_RING_WIDTHS--> 倍
+以内、幅の 3<!--c:afm_nanofiber_analyzer/pipeline.py::_ABSORBED_SMOOTH_WIDTHS--> 倍で平均）の背景より高い背景として引かれたときに出る。
 `width_unmeasured` は、大半の成分で見かけ幅を測れず、他の検査をどれも行えなかった
 ときに出る。2<!--n:count--> つの長さと限界は下の実行を見て選んだので、これらの実行は独立した
 検証ではなく開発用のデータである。
@@ -410,7 +413,7 @@ linearity_large_exemption。両方の実行時間も記録している）。
 ### 2.7 高さフィルタ
 
 高さフィルタ（`Segmenter.remove_low_component`）は、最大の高さが `low_threshold`
-（既定値 1.8<!--c:lib/pipeline.py::ProcParams.low_threshold--> nm）に届かないかたまりを消す。二値化のほかの段の後に動き、それらが
+（既定値 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm）に届かないかたまりを消す。二値化のほかの段の後に動き、それらが
 残したかたまりだけを見る（`Segmenter.__call__`）。各テスト入力を既定値で解析し
 （実験 low_threshold_removal）、フィルタが消したかたまりをすべて補正後の高さ画像
 （−0.5<!--n:display range-->〜3<!--n:display range--> nm で表示）に重ねて描き、目視で判断した。
@@ -466,10 +469,9 @@ Bruker スキャンでは、消えたかたまりは背景を覆う低い筋の�
 ### 2.8 解析が残す最短の繊維
 
 `measure.length_floor_nm` は、バンドルの下限長を
-$\max(\texttt{h\_length},\ \texttt{area\_min} / W)$ 画素に、大きいほうの画素サイズを
-掛けた長さとする。$W$ はバンドルの見かけ幅の中央値である。GUI03 と
-`cli.py measure --length-floor common` は、比べる全バンドルをこの下限の最大値で
-切りそろえる。この下限を確かめるため、長さ 12<!--n:value tried-->〜56<!--n:value tried--> px の合成の直線繊維を、
+$\max(\texttt{h\_length},\ \texttt{area\_min} / W)$ 画素に、大きいほうのサンプリング間隔（nm/px）を
+掛けた長さとする。$W$ はバンドルの見かけ幅の中央値である。GUI03 は、同じ
+グループにまとめたバンドルの下限が違うと警告する。この下限を確かめるため、長さ 12<!--n:value tried-->〜56<!--n:value tried--> px の合成の直線繊維を、
 0<!--n:value tried-->〜90<!--n:value tried--> 度の 10<!--n:value tried--> 度ごとに、画素未満のずれ 3<!--c:scripts/measure_docs.py::len(LENGTH_FLOOR_OFFSETS_PX)--> 通りで描き（走査 1<!--n:count--> 枚に 30<!--m:length_floor_completeness.fibers_per_scan--> 本）、キンクの掃引と
 同じ繊維と背景、画素ノイズ 0.05<!--n:value tried--> nm で、既定の設定で解析した（実験
 length_floor_completeness）。
@@ -505,13 +507,13 @@ length_floor_completeness）。
 同梱スキャンでは、端を複製しない場合、画像の外へ抜けるトラックの最後の
 5<!--n:definition--> 点が、法線方向に測って高さの稜線から中央値で 3.9<!--m:border_drift.plain.end_median_px--> px 離れており、繊維の
 中ほどの 0.9<!--m:border_drift.plain.middle_median_px--> px と対比される。複製すると、端の点は稜線から 1.1<!--m:border_drift.padded.end_median_px--> px になる
-（実験 border_drift）。12<!--c:lib/skeletonizer.py::DEFAULT_BORDER_PAD--> px の縁帯より内側のスケルトンは、同梱スキャン
+（実験 border_drift）。12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px の縁帯より内側のスケルトンは、同梱スキャン
 3<!--m:border_padding.identical_inside_band--> 枚すべてで本補正の有無によらず完全に一致した（実験 border_padding）。ただし
 これは保証ではない。
 
 ### 3.2 `bp_height` と繊維の高さ
 
-既定の `bp_height` 10<!--c:lib/pipeline.py::ProcParams.bp_height--> nm は、どの同梱スキャンでもスケルトン下の高さの
+既定の `bp_height` 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.bp_height--> nm は、どの同梱スキャンでもスケルトン下の高さの
 中央値（1.7<!--m:bg_stats.hplantTOC.skeleton_height_median_nm-->〜7.9<!--m:bg_stats.tunicate.skeleton_height_median_nm--> nm、§1.1）より高い。最初のスケルトンの分岐点の高さ
 （実験 branch_pruning）は、チュニケートのスキャンでは中央値 9.2<!--m:branch_pruning.tunicate.bp_height_median_nm--> nm で、分岐点の
 41<!--m:branch_pruning.tunicate.bp_at_or_above_percent--> % が `bp_height` に届く。ほかのスキャンではひとつも届かない（中央値は高等植物の
@@ -551,18 +553,18 @@ length_floor_completeness）。
 24<!--m:loop_sliver.scans--> 枚（断面は高さ 4<!--n:value tried--> nm、標準偏差 1.5<!--n:value tried-->・2<!--n:value tried-->・3<!--n:value tried--> px のガウス形、隙間の幅は 4<!--n:value tried-->〜12<!--n:value tried--> px。
 実験 loop_sliver）では、`collapse_skeleton_loops` が調べる大きさの囲みが 4<!--m:loop_sliver.candidates--> 個できた。
 内側の高さの中央値は、周りの尾根の 63<!--m:loop_sliver.ratio_percent_range[0]-->〜98<!--m:loop_sliver.ratio_percent_range[1]--> % であった。近い 2<!--n:count--> 本の繊維の斜面が
-重なるからである。そのため 4<!--m:loop_sliver.filled--> 個とも 0.3<!--c:lib/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> のチェックを通って塗りつぶされ、描いて
+重なるからである。そのため 4<!--m:loop_sliver.filled--> 個とも 0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> のチェックを通って塗りつぶされ、描いて
 みると、2<!--n:count--> 本の繊維は隙間の真ん中を通る 1<!--n:count--> 本の線にまとめられていた。隙間がもっと
 広いと、囲みが `max_loop_area` より大きくなり、2<!--n:count--> 本のまま残った。これらの画像では、
 このチェックが塗りつぶしを止めたことは 1<!--n:count--> 度も無かった。
 
 ### 3.5 2 つの刈り取りの端の幅
 
-枝刈り（解析アルゴリズムの §3.3）は、画像の端から `branch_length`（12<!--c:lib/pipeline.py::ProcParams.branch_length--> px）以内の端点を
-調べず、とげ刈り（同 §3.5）は、端から 2<!--c:lib/skeletonizer.py::prune_short_spurs(border_margin)--> px 以内の腕を刈らない。各テスト入力を、片方の
+枝刈り（解析アルゴリズムの §3.3）は、画像の端から `branch_length`（12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px）以内の端点を
+調べず、とげ刈り（同 §3.5）は、端から 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px 以内の腕を刈らない。各テスト入力を、片方の
 幅を相手の値に変えて 1<!--n:count--> つずつ細線化した（実験 border_margins）。
 
-| 入力 | 枝刈りを 2<!--c:lib/skeletonizer.py::prune_short_spurs(border_margin)--> px にしたとき変わった画素 | 端からの最大の距離 (px) | とげ刈りを 12<!--c:lib/pipeline.py::ProcParams.branch_length--> px にしたとき変わった画素 | 端からの最大の距離 (px) |
+| 入力 | 枝刈りを 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px にしたとき変わった画素 | 端からの最大の距離 (px) | とげ刈りを 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px にしたとき変わった画素 | 端からの最大の距離 (px) |
 |---|---|---|---|---|
 | チュニケート CNF | 0<!--m:border_margins.tunicate.branch_margin_2.changed_px--> | 0<!--m:border_margins.tunicate.branch_margin_2.farthest_from_border_px--> | 8<!--m:border_margins.tunicate.spur_margin_wide.changed_px--> | 12<!--m:border_margins.tunicate.spur_margin_wide.farthest_from_border_px--> |
 | 高等植物 TOC | 0<!--m:border_margins.hplantTOC.branch_margin_2.changed_px--> | 0<!--m:border_margins.hplantTOC.branch_margin_2.farthest_from_border_px--> | 0<!--m:border_margins.hplantTOC.spur_margin_wide.changed_px--> | 0<!--m:border_margins.hplantTOC.spur_margin_wide.farthest_from_border_px--> |
@@ -582,6 +584,17 @@ length_floor_completeness）。
 8<!--n:definition--> 連結の骨格近傍を 3<!--n:definition--> つ以上持ち（それより少ない画素: 0<!--m:diagonal_ybranch.all.only_diagonal_y_below_3_neighbours--> 個）、近傍が 2<!--n:definition--> つである
 骨格の素直な区間には 1<!--n:count--> つも無い。
 
+### 3.7 繊維の区間ごと取り除かれる輪
+
+`Skeletonizer.remove_small_and_ring` は端点を持たない骨格の成分をすべて取り除く
+（アルゴリズムのページの §3.7）。3<!--n:count--> つのテスト入力を既定で解析すると（実験
+ring_components）、この段階に届いたそのような成分は 2<!--m:ring_components.all.rings--> 個で、どれもこの段階に
+入る骨格とともに補正後の高さ画像に重ねて描いた。チュニケートのスキャンでは、
+77<!--m:ring_components.tunicate.ring_pixels--> px の輪が 1<!--m:ring_components.tunicate.rings--> 個あり、網目の 1<!--n:count--> つの目を囲む繊維の区間に沿って走る。その区間は
+保存される骨格に無いので、そこに沿って測られる繊維は無い。高等植物 TOC のスキャンでは、
+41<!--m:ring_components.hplantTOC.ring_pixels--> px の輪が 1<!--m:ring_components.hplantTOC.rings--> 個あり、短く明るく幅の広い物体の輪郭をなぞる。その物体が繊維かどうかは
+判断できなかった。Bruker のスキャンの輪は 0<!--m:ring_components.NDTOC.rings--> 個である。
+
 ## 4. 中心線とキンク
 
 [解析アルゴリズム](algorithms.ja.md) §4 を参照。
@@ -598,7 +611,9 @@ y_branch_kink）。
 既定の中心線 `"half_max_025w"` は、この節と次の節の比較から選んだ。
 
 **なぜ半値中点か。** すぐ思いつく代替案は各断面の頂点（最大値の位置）だが、
-断面が異方的なフィブリルは、ねじれに伴って最も高い縁を左右交互に向ける。合成
+断面が異方的なフィブリルは、ねじれに伴って最も高い縁を左右交互に向ける。ねじれた
+セルロースナノファイバーは AFM で観察されており、AFM の振幅像でそのねじれが見えるのは
+断面に明確な角がある場合だけである（Usov ら、2015<!--n:citation-->、*Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->）。合成
 データ一式のねじれリボン 5<!--m:synthetic_centerline.ribbons.anisotropic_count--> 本（直線の軸に沿った 4<!--n:value tried-->×2<!--n:value tried-->〜16<!--n:value tried-->×3<!--n:value tried--> nm の
 長方形断面、探針 10<!--c:scripts/synthetic_suite.py::RIBBON_TIP_NM--> nm で描画）では、測った 3<!--n:count--> 本の線（既定の線、1/4 高さの
 中点、頂点）のうち頂点が 4<!--m:synthetic_centerline.ribbons.crest_farthest_of_three--> 本で軸から最も離れた。頂点の横方向のずれの二乗平均平方根は
@@ -691,7 +706,7 @@ synthetic_centerline）。半値より低いレベルが一様に良かったわ
 
 以前の規則の行は、同じ画像の追跡済みスケルトントラックに、形式 1.0<!--n:bundle format version--> の
 バンドルのために残してある `KinkDetector.kinks_and_decomposed_from_track`
-（`kink_decompose_px` = 3<!--c:lib/pipeline.py::ProcParams.kink_decompose_px--> px、`kinkangle_deg` = 150<!--c:lib/pipeline.py::ProcParams.kinkangle_deg--> 度）を適用して採点した。
+（`kink_decompose_px` = 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px、`kinkangle_deg` = 150<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg--> 度）を適用して採点した。
 
 基準が曖昧な折れまたは合流点とした印から $W$ 以内の報告された折れは、検出にも
 一致なしにも数えない。超過回転規則が報告した 139<!--m:kink_reference.default.detections--> 件の折れのうち、26<!--m:kink_reference.default.exempt--> 件がこれにあたる。
@@ -709,7 +724,9 @@ synthetic_centerline）。半値より低いレベルが一様に良かったわ
 規則の長さは、$W$ が画像の分解能であることから決めた $W$ の倍数であり、この基準に
 対して最適化はしていない。ただし規則と中心線は、候補の中からこの基準での成績によって
 選んだ。したがってこの基準は独立した検証ではなく開発用のデータであり、評価用に
-取り分けたスキャンでの採点は行っていない。どれか 1<!--n:count--> つを隣の値に変えると、検出
+取り分けたスキャンでの採点は行っていない。2<!--n:count--> 人が付けた印（§4.19）に対しては、以前の
+折れ線規則が見つけた明瞭なキンクは超過回転規則より少なくない。またサンプリング間隔（nm/px）が違うと、
+折れ線規則は `kink_decompose_px` が固定であるため、キンクを落とすか一致しない折れを増やす（§4.21）。どれか 1<!--n:count--> つを隣の値に変えると、検出
 できた明瞭なキンクは 48〜51<!--m:kink_reference.sens_all.found_range--> 件、一致なしは 46〜82<!--m:kink_reference.sens_all.false_range--> 件の範囲で動いた（既定は
 それぞれ 49<!--m:kink_reference.default.found--> 件と 63<!--m:kink_reference.default.false--> 件）。明瞭なキンクの検出が減ったのは向きの平滑化を
 強めたときだけで、0.35<!--n:value tried--> W で 48<!--m:kink_reference.sens_heading_0.35.found--> 件であった。
@@ -717,11 +734,11 @@ synthetic_centerline）。半値より低いレベルが一様に良かったわ
 | 長さ | 既定値 | 試した隣の値 |
 |---|---|---|
 | 中心線の平滑化 | W/4 | ×0.6<!--n:value tried-->、×1.4<!--n:value tried--> |
-| 折れの区間の半長 $c$ | 0.75<!--c:lib/kink_detector.py::_CORE_WIDTHS--> W | 0.6<!--n:value tried--> W、0.9<!--n:value tried--> W |
-| 前後の区間の長さ $f$ | 1.0<!--c:lib/kink_detector.py::_FLANK_WIDTHS--> W | 0.75<!--n:value tried--> W、1.5<!--n:value tried--> W |
-| 向きの平滑化 $\sigma$ | 0.25<!--c:lib/kink_detector.py::_HEADING_SIGMA_WIDTHS--> W | 0.15<!--n:value tried--> W、0.35<!--n:value tried--> W |
-| 端の範囲 | 1.5<!--c:lib/kink_detector.py::END_MARGIN_WIDTHS--> W | 1.0<!--n:value tried--> W、2.0<!--n:value tried--> W |
-| 抑制半径 | 0.75<!--c:lib/kink_detector.py::_SUPPRESS_WIDTHS--> W | 0.5<!--n:value tried--> W、1.0<!--n:value tried--> W |
+| 折れの区間の半長 $c$ | 0.75<!--c:afm_nanofiber_analyzer/kink_detector.py::_CORE_WIDTHS--> W | 0.6<!--n:value tried--> W、0.9<!--n:value tried--> W |
+| 前後の区間の長さ $f$ | 1.0<!--c:afm_nanofiber_analyzer/kink_detector.py::_FLANK_WIDTHS--> W | 0.75<!--n:value tried--> W、1.5<!--n:value tried--> W |
+| 向きの平滑化 $\sigma$ | 0.25<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_SIGMA_WIDTHS--> W | 0.15<!--n:value tried--> W、0.35<!--n:value tried--> W |
+| 端の範囲 | 1.5<!--c:afm_nanofiber_analyzer/kink_detector.py::END_MARGIN_WIDTHS--> W | 1.0<!--n:value tried--> W、2.0<!--n:value tried--> W |
+| 抑制半径 | 0.75<!--c:afm_nanofiber_analyzer/kink_detector.py::_SUPPRESS_WIDTHS--> W | 0.5<!--n:value tried--> W、1.0<!--n:value tried--> W |
 
 折れの区間での回転そのものの極大から取る候補を除くと、明瞭な基準キンクの検出は
 49<!--m:turn_maxima.with.found--> 件から 47<!--m:turn_maxima.without.found--> 件に減り、一致しない折れは 63<!--m:turn_maxima.with.false--> 件から 49<!--m:turn_maxima.without.false--> 件に減った（実験
@@ -791,7 +808,7 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
   報告しなかった。
 - 40<!--n:value tried--> 度以上の孤立したコーナーはすべて見つけた（8<!--m:synthetic_kinks.corners_40_up.clear--> 件中 8<!--m:synthetic_kinks.corners_40_up.found--> 件）。
 - 最小曲率半径が 1.6〜1.8<!--m:synthetic_kinks.sines.tightest_radius_w_range--> $W$ の正弦波状の蛇行 4<!--m:synthetic_kinks.sines.scans--> 枚では、11<!--m:synthetic_kinks.sines.reported--> 件の折れを
-  報告した。半径が約 $2.9\,W$ を下回ると折れの区間だけで 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度を超えて回り、
+  報告した。半径が約 $2.9\,W$ を下回ると折れの区間だけで 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度を超えて回り、
   曲率が急に変わる場所では前後の区間の回転でそれを打ち消しきれないためである。
 - 以前の折れ線規則は、同じ円弧と蛇行で 31<!--m:synthetic_kinks.old_rule.arcs_sines_reported--> 件を報告した（実験 synthetic_kinks）。
 
@@ -808,15 +825,15 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 
 これらのスキャンの誤検出は、丸みのある曲がり、絡まり、交差の近くの折れ、淡い筋の
 上の折れ、それに超過回転がしきい値を
-わずかに上回るだけの浅い折れであって、ノイズではない。63<!--m:kink_reference.default.false--> 件のうち 23<!--m:kink_reference.default.false_excess_30_40--> 件は超過回転が 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->〜40<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|190 - v--> 度である。そのうち
-13<!--m:kink_reference.default.false_arm_turn_below_threshold--> 件は、腕から読んだ回転（180<!--n:definition--> 度 − `ka`）が 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度を下回る。腕の角度は
+わずかに上回るだけの浅い折れであって、ノイズではない。63<!--m:kink_reference.default.false--> 件のうち 23<!--m:kink_reference.default.false_excess_30_40--> 件は超過回転が 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v-->〜40<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|190 - v--> 度である。そのうち
+13<!--m:kink_reference.default.false_arm_turn_below_threshold--> 件は、腕から読んだ回転（180<!--n:definition--> 度 − `ka`）が 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v--> 度を下回る。腕の角度は
 判定に使う超過回転とは別に測るためである。また強く折れ曲がった繊維では、その
 繊維自身のキンクがノイズ床を押し上げる。失われた明瞭なキンクはそうした繊維に
 あった。合成データの掃引では、ノイズ床が直線・円弧・正弦波の繊維の偽の折れを変えたのは、
-最も細かい画素サイズと最も強いノイズの条件（幅 11.5<!--m:kink_rule_sweep.W16.measured_width_px--> px、画素ノイズ 0.30<!--n:value tried--> nm）だけで、
+最も小さいサンプリング間隔（nm/px）と最も強いノイズの条件（幅 11.5<!--m:kink_rule_sweep.W16.measured_width_px--> px、画素ノイズ 0.30<!--n:value tried--> nm）だけで、
 1<!--n:definition--> µm あたり 5.4<!--m:kink_rule_sweep.W16.n0.30.base.fp_per_um--> から 4.1<!--m:kink_rule_sweep.W16.n0.30.k3.fp_per_um--> に減らした。その条件で、報告してはならない 165<!--n:example--> 度の
 曲がりに報告した折れは、ノイズ床なしの 6<!--m:kink_rule_sweep.W16.n0.30.base.kink165_reported--> 件からありの 3<!--m:kink_rule_sweep.W16.n0.30.k3.kink165_reported--> 件になった。見つかる
-コーナーはどの条件でも変えなかった。たとえば最も粗い画素サイズと最も強いノイズの条件
+コーナーはどの条件でも変えなかった。たとえば最も大きいサンプリング間隔（nm/px）と最も強いノイズの条件
 では、ノイズ床なしで 4<!--m:kink_rule_sweep.W3.n0.30.base.kinked_found-->、ありで 4<!--m:kink_rule_sweep.W3.n0.30.k3.kinked_found--> つ見つかった（§4.8）。
 
 ### 4.8 掃引で規則が働いた範囲
@@ -837,10 +854,10 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
   `background_warnings` が警告を出していた（`flank_step_low` と `relief_absorbed`）。
   追跡はその腕を多数の断片に分け、偽の折れがその腕に集まった。同じ設定の直線・
   円弧・正弦波の繊維では、規則は 1<!--n:definition--> µm あたり 5.4<!--m:kink_rule_sweep.W16.n0.30.base.fp_per_um--> 件の偽の折れを報告した。
-- 細かい方の 3<!--n:count--> つの画素サイズでは、画素ノイズ 0.15<!--n:value tried--> nm までの直線・円弧・蛇行に
+- 小さい方の 3<!--n:count--> つのサンプリング間隔（nm/px）では、画素ノイズ 0.15<!--n:value tried--> nm までの直線・円弧・蛇行に
   偽陽性は無く、165<!--n:example--> 度の曲がりにも無かった。
-- 掃引で最も粗い画素サイズ（5.2<!--c:scripts/kink_rule_sweep.py::APPARENT_WIDTH_NM|v / 3--> nm。繊維が占める画素は 3.5<!--m:kink_rule_sweep.W5.measured_width_px--> px の設定より
-  少ない）では、幅は 2<!--c:lib/centerline.py::_MIN_WIDTH_PX--> px 未満と測られて 2<!--m:kink_rule_sweep.W3.measured_width_px--> px に引き上げられた。120<!--n:example--> 度の
+- 掃引で最も大きいサンプリング間隔（nm/px）である 5.2<!--c:scripts/kink_rule_sweep.py::APPARENT_WIDTH_NM|v / 3--> nm（繊維が占める画素は 3.5<!--m:kink_rule_sweep.W5.measured_width_px--> px の設定より
+  少ない）では、幅は 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px 未満と測られて 2<!--m:kink_rule_sweep.W3.measured_width_px--> px に引き上げられた。120<!--n:example--> 度の
   コーナーは 6<!--m:kink_rule_sweep.W3.kink120.cases--> 枚中 6<!--m:kink_rule_sweep.W3.kink120.found--> 枚、145<!--n:example--> 度は 5<!--m:kink_rule_sweep.W3.kink145.found--> 枚、140<!--n:example--> 度は 5<!--m:kink_rule_sweep.W3.kink140.found--> 枚で見つかった。描いてみると、
   140<!--n:example--> 度の 6<!--n:count--> 枚はどれもコーナーを途切れずに追跡しており、そこで規則が報告した
   ほかの折れは斜めの腕の端にある。幅が 2<!--m:kink_rule_sweep.W3.measured_width_px--> px なので、判定しないのは
@@ -894,8 +911,8 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 
 ### 4.12 断面の幅の上限
 
-`centerline._refine` は、半値全幅が 1.5<!--c:lib/centerline.py::_MAX_SECTION_WIDTHS--> W 以下の断面だけをこの繊維のものとみなす。
-上限は断面の各半分には課さない。代わりに頂点から各半分を 0.75<!--c:lib/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W 以内に制限すると
+`centerline._refine` は、半値全幅が 1.5<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS--> W 以下の断面だけをこの繊維のものとみなす。
+上限は断面の各半分には課さない。代わりに頂点から各半分を 0.75<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W 以内に制限すると
 （実験 section_width_limit）、自身の断面で位置を決めた中心線の点の割合は、どの
 テスト入力でも下がり、上がった入力は無かった。
 
@@ -908,13 +925,13 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 チュニケートのスキャンで最も多くの点を失う繊維（920<!--m:section_width_limit.tunicate.most_lost.points--> 点中 141<!--m:section_width_limit.tunicate.most_lost.lost--> 点）を、補正後の
 高さ画像に断面とともに描いた。失う点の大半は、角から右端までの直線区間にある。この
 区間は他の繊維に 1<!--n:count--> 回交差されるだけの 1<!--n:count--> 本の繊維で、断面は単峰だが頂点が中央から少し
-ずれている。そのため全幅は 1.5<!--c:lib/centerline.py::_MAX_SECTION_WIDTHS--> W 以内に収まるのに、片側の半分が 0.75<!--c:lib/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W を超える。
+ずれている。そのため全幅は 1.5<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS--> W 以内に収まるのに、片側の半分が 0.75<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W を超える。
 
 ### 4.13 まっすぐな繊維の曲率
 
 `measure.fiber_mean_curvature` は符号なしの曲率を平均するので、まっすぐな繊維でも
 0<!--n:comparison--> より大きい値になる。高さ 2<!--n:condition--> nm、半値全幅 20<!--n:condition--> nm のガウス断面で、長さ
-1200<!--n:condition--> nm、行に対して 20<!--n:condition-->° 傾いたまっすぐな合成繊維を、3<!--n:count--> 通りの画素サイズと
+1200<!--n:condition--> nm、行に対して 20<!--n:condition-->° 傾いたまっすぐな合成繊維を、3<!--n:count--> 通りのサンプリング間隔（nm/px）と
 3<!--n:count--> 通りのガウス高さノイズで描き（ノイズは各 5<!--n:condition--> 回）、軸の画素トラックに置いた
 既定の中心線で平均曲率を求めた（実験 curvature_noise_floor、rad/µm、5<!--n:condition--> 回の平均）。
 
@@ -927,9 +944,9 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 ノイズが無いときの値は画素の格子から来る。真の軸に対して描くと、画素 5<!--n:condition-->・10<!--n:condition--> nm
 では中心線にスケルトントラックの階段の周期で揺れが残っており、繊維がまたぐ画素が
 少ない 10<!--n:condition--> nm のほうが大きい。2<!--n:condition--> nm では横方向のずれはずっと小さい（W は画素
-2<!--n:condition-->・5<!--n:condition-->・10<!--n:condition--> nm でそれぞれ 9.5<!--m:curvature_noise_floor.px2.width_px-->・3.75<!--m:curvature_noise_floor.px5.width_px-->・2.00<!--m:curvature_noise_floor.px10.width_px--> px）。0.15<!--n:condition--> nm のノイズはどの画素サイズでも
-平均を上げ、0.05<!--n:condition--> nm のノイズは画素 2<!--n:condition-->・10<!--n:condition--> nm では上げ、5<!--n:condition--> nm ではわずかに下げた。どちらも画素サイズに依存するので、異なる画素サイズで撮像した群の間の
-曲率の差には、撮像条件の違いが含まれる。GUI03 は、曲率で比べるバンドルの画素サイズが
+2<!--n:condition-->・5<!--n:condition-->・10<!--n:condition--> nm でそれぞれ 9.5<!--m:curvature_noise_floor.px2.width_px-->・3.75<!--m:curvature_noise_floor.px5.width_px-->・2.00<!--m:curvature_noise_floor.px10.width_px--> px）。0.15<!--n:condition--> nm のノイズはどのサンプリング間隔（nm/px）でも
+平均を上げ、0.05<!--n:condition--> nm のノイズは画素 2<!--n:condition-->・10<!--n:condition--> nm では上げ、5<!--n:condition--> nm ではわずかに下げた。どちらもサンプリング間隔（nm/px）に依存するので、異なるサンプリング間隔（nm/px）で撮像した群の間の
+曲率の差には、撮像条件の違いが含まれる。GUI03 は、曲率で比べるバンドルのサンプリング間隔（nm/px）が
 違うときに警告する。
 
 ### 4.14 繊維の自由端での長さ
@@ -942,7 +959,7 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 中心線が真の端の手前で止まり、負なら真の端を越えて伸びている。どの走査でも繊維は
 1<!--n:count--> 本につながって追跡された（18<!--m:end_loss.runs--> 枚中 18<!--m:end_loss.single_fiber_runs--> 枚）。
 
-| 画素サイズ | 端 | 端 1<!--n:count--> つあたりの不足量 | 見かけ幅単位 | 輪郭長の誤差 |
+| サンプリング間隔（nm/px） | 端 | 端 1<!--n:count--> つあたりの不足量 | 見かけ幅単位 | 輪郭長の誤差 |
 |---|---|---|---|---|
 | 1<!--n:value tried--> nm | 角ばった端 | −0.5<!--m:end_loss.px1.taper0.end_deficit_nm_range[0]-->〜+0.5<!--m:end_loss.px1.taper0.end_deficit_nm_range[1]--> nm | −0.04<!--m:end_loss.px1.taper0.end_deficit_w_range[0]-->〜+0.04<!--m:end_loss.px1.taper0.end_deficit_w_range[1]--> | +0.07<!--m:end_loss.px1.taper0.length_error_percent_range[0]-->〜+0.33<!--m:end_loss.px1.taper0.length_error_percent_range[1]--> % |
 | 1<!--n:value tried--> nm | 細くなる端 | −5.4<!--m:end_loss.px1.taper20.end_deficit_nm_range[0]-->〜+0.9<!--m:end_loss.px1.taper20.end_deficit_nm_range[1]--> nm | −0.49<!--m:end_loss.px1.taper20.end_deficit_w_range[0]-->〜+0.08<!--m:end_loss.px1.taper20.end_deficit_w_range[1]--> | +0.03<!--m:end_loss.px1.taper20.length_error_percent_range[0]-->〜+1.62<!--m:end_loss.px1.taper20.length_error_percent_range[1]--> % |
@@ -955,13 +972,13 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 探針がその周りに広げた像の中まで伸び、ある走査ではそこで軸から曲がって離れている。
 画素 4<!--n:value tried--> nm では、細くなる端は背景に溶け込み、計測した中心線はその手前で止まる。
 角ばった端は、真の端から画素の幅以内で止まる。したがって端の誤差の向きは一定ではなく、
-画素サイズと繊維の終わり方によって決まり、実際の走査からは繊維がどう終わっているかは
+サンプリング間隔（nm/px）と繊維の終わり方によって決まり、実際の走査からは繊維がどう終わっているかは
 分からない。これらは自由端の結果であり、交差で切れた端は §4.11 の場合である。
 
 ### 4.15 画素ノイズのもとでの頂点高さ
 
 半径 15<!--n:value tried--> nm の球状の先端で膨張させた直径 2<!--n:value tried--> nm の円柱から点標本化した繊維を、行に対して
-20<!--n:value tried--> 度の直線と、半径 4<!--n:value tried--> $W$ の円弧として、下の各見かけ幅になる画素サイズで描き、画素ノイズ
+20<!--n:value tried--> 度の直線と、半径 4<!--n:value tried--> $W$ の円弧として、下の各見かけ幅になるサンプリング間隔（nm/px）で描き、画素ノイズ
 0<!--n:value tried-->、0.05<!--n:value tried-->、0.1<!--n:value tried-->、0.2<!--n:value tried--> nm、シード 3<!--n:count--> 通りを加えた（実験 crest_noise）。既定の中心線を真の軸の画素トラックの
 上に置き、繊維の中央 60<!--n:definition--> % での頂点高さの中央値を真の高さと比べた。直線の繊維での差（nm）は
 次のとおり。
@@ -994,7 +1011,7 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 | 32<!--n:value tried--> | 31.83<!--m:width_noise.W32.n0.05.width_px--> (100<!--m:width_noise.W32.n0.05.located_percent--> %) | 31.75<!--m:width_noise.W32.n0.1.width_px--> (100<!--m:width_noise.W32.n0.1.located_percent--> %) | 10.33<!--m:width_noise.W32.n0.15.width_px--> (2<!--m:width_noise.W32.n0.15.located_percent--> %) | 8.33<!--m:width_noise.W32.n0.2.width_px--> (34<!--m:width_noise.W32.n0.2.located_percent--> %) | 6.00<!--m:width_noise.W32.n0.3.width_px--> (59<!--m:width_noise.W32.n0.3.located_percent--> %) |
 
 ノイズが 0.15<!--n:value tried--> nm 以上になると、24<!--n:value tried--> 画素と 32<!--n:value tried--> 画素の幅は半分程度以下に読まれ、置けた点も
-わずかになった。最初の範囲 ±12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> 画素が幅の 1.25<!--c:lib/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> 倍より短いときは、より長い範囲で断面を読み直し、
+わずかになった。最初の範囲 ±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> 画素が幅の 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> 倍より短いときは、より長い範囲で断面を読み直し、
 その読み取りは大半の断面が頂点を 1<!--n:count--> つしか含まないときだけ使われる
 （`centerline.measure_apparent_width`）。ふもとから見た頂点の高さの十分の一を超えて立ち上がる
 ノイズの山があるとこの判定に通らず、ふもとが繊維の裾に来る狭い最初の読み取りが残る。中心線の配置とキンク規則の長さは
@@ -1003,8 +1020,8 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 ### 4.17 ノイズの警告
 
 `pipeline.noise_warnings` は、スケルトン上の補正後の高さの中央値が、補正後の背景の
-画素ノイズの 20<!--c:lib/pipeline.py::MIN_FIBER_SNR--> 倍に満たないときに警告する（`pipeline.fiber_snr`）。画素ノイズは、
-二値化マスクから 4<!--c:lib/pipeline.py::_NOISE_MASK_MARGIN_PX--> 画素より離れた、横に隣り合う画素の差の中央絶対偏差の 1.4826<!--n:definition--> 倍を
+画素ノイズの 20<!--c:afm_nanofiber_analyzer/pipeline.py::MIN_FIBER_SNR--> 倍に満たないときに警告する（`pipeline.fiber_snr`）。画素ノイズは、
+二値化マスクから 4<!--c:afm_nanofiber_analyzer/pipeline.py::_NOISE_MASK_MARGIN_PX--> 画素より離れた、横に隣り合う画素の差の中央絶対偏差の 1.4826<!--n:definition--> 倍を
 $\sqrt{2}$ で割ったものである。この限界は §4.15〜§4.16 から決めた。ノイズが高さの
 二十分の一のとき、頂点高さの高めのずれは最大 +0.061<!--m:crest_noise.arc.W24.n0.1_nm--> nm（円弧の 24<!--n:value tried--> 画素）で、どの幅も保たれ、
 それよりノイズが大きいと頂点高さはさらに高く出て、24<!--n:value tried--> 画素と 32<!--n:value tried--> 画素の幅は崩れた。
@@ -1018,22 +1035,11 @@ $\sqrt{2}$ で割ったものである。この限界は §4.15〜§4.16 から�
 出なかった。0.1<!--n:value tried--> nm 以上では警告が出て（比 18.1<!--m:noise_warning.W24.n0.1.tophat.snr--> 以下）、大半の成分で幅を測れず、
 スケルトンは 0.05<!--n:value tried--> nm の 349<!--m:noise_warning.W24.n0.05.tophat.skeleton_px--> 画素に対して 573<!--m:noise_warning.W24.n0.3.tophat.skeleton_px-->〜867<!--m:noise_warning.W24.n0.15.tophat.skeleton_px--> 画素になった。
 
-### 4.18 バンドルに別のキンクのしきい値を当てる
+### 4.18 キンクのしきい値をどこまで下げて意味があるか
 
-同梱の 3<!--n:count--> スキャンを既定の設定で解析し（バンドルにはキンク 139<!--m:weak_bend_reapply.all.stored_kinks--> 個と、しきい値に
-届かなかった折れ 326<!--m:weak_bend_reapply.all.stored_weak--> 個が保存される）、別の 3<!--n:count--> つのしきい値でも解析した。次に、各しきい値を
-`measure_bundle(kink_threshold_deg=...)` で既定のバンドルに当て、そのしきい値で解析した
-結果と 220<!--m:weak_bend_reapply.all.t160.fibers--> 本の繊維ごとに比べた（実験 weak_bend_reapply）。
-
-| しきい値 | そのしきい値での解析のキンク数 | キンクの点が同じ繊維 | 角度が違うキンク | 判定しなかった折れが同じ繊維 |
-|---|---|---|---|---|
-| 140<!--n:value tried--> 度 | 98<!--m:weak_bend_reapply.all.t140.kinks--> | 220<!--m:weak_bend_reapply.all.t140.same_points--> | 0<!--m:weak_bend_reapply.all.t140.angle_changed--> | 220<!--m:weak_bend_reapply.all.t140.same_unjudged--> |
-| 160<!--n:value tried--> 度 | 206<!--m:weak_bend_reapply.all.t160.kinks--> | 220<!--m:weak_bend_reapply.all.t160.same_points--> | 0<!--m:weak_bend_reapply.all.t160.angle_changed--> | 220<!--m:weak_bend_reapply.all.t160.same_unjudged--> |
-| 170<!--n:value tried--> 度 | 465<!--m:weak_bend_reapply.all.t170.kinks--> | 220<!--m:weak_bend_reapply.all.t170.same_points--> | 0<!--m:weak_bend_reapply.all.t170.angle_changed--> | 220<!--m:weak_bend_reapply.all.t170.same_unjudged--> |
-
-しきい値をどこまで下げて意味があるかは別の問題である。掃引のキンクの無い合成繊維
+掃引のキンクの無い合成繊維
 （直線・円弧・正弦波。設計の幅 5<!--n:value tried-->・8<!--n:value tried-->・16<!--n:value tried--> px、画素ノイズ 0.05<!--n:value tried-->・0.15<!--n:value tried--> nm、シード 2<!--n:value tried--> 通り）の
-すべての線を、探索の下限を 1<!--n:value tried--> 度まで下げて判定した（実験 weak_bend_noise）。見つかった
+すべての線を、超過回転 1<!--n:value tried--> 度のしきい値で判定し直した（実験 weak_bend_noise）。見つかった
 折れの超過回転は、95<!--n:definition--> パーセンタイルが 13.0<!--m:weak_bend_noise.excess_p95_deg--> 度、99<!--n:definition--> パーセンタイルが 17.3<!--m:weak_bend_noise.excess_p99_deg--> 度で、輪郭長
 1<!--n:definition--> µm あたり 6.5<!--m:weak_bend_noise.per_um_at_least_10--> 個が 10<!--n:value tried--> 度に、0.21<!--m:weak_bend_noise.per_um_at_least_20--> 個が 20<!--n:value tried--> 度に、0<!--m:weak_bend_noise.per_um_at_least_30--> 個が 30<!--n:value tried--> 度に届いた。これらの繊維に
 キンクは無いので、この範囲のしきい値では、それらの折れをキンクとして数えることになる。
@@ -1086,7 +1092,7 @@ $W$ 以内にある報告された折れの件数である。規則が報告し�
 対しては 43<!--m:kink_reference_human.all.both.false--> 件のうち 42<!--m:kink_reference_human.NDTOC.both.false--> 件で、このスキャンではその印 11<!--m:kink_reference_human.NDTOC.both.ref--> 件をすべて検出している。
 
 見落とした印は、次の判定のうち最初に当てはまるもので分けた。$W$ 以内に中心線が無い。
-中心線の端から 1.5<!--c:lib/kink_detector.py::END_MARGIN_WIDTHS--> W の範囲内にある（規則はここの折れを判定しない）。画像の縁から $W$ 以内に
+中心線の端から 1.5<!--c:afm_nanofiber_analyzer/kink_detector.py::END_MARGIN_WIDTHS--> W の範囲内にある（規則はここの折れを判定しない）。画像の縁から $W$ 以内に
 ある。分岐点から 2<!--n:definition--> W 以内にある。別の明瞭な印から 1.5<!--n:definition--> W 以内にある。いずれでもなければ
 その他とする。画像の縁と分岐点の判定で分けられた印は、どの基準にも無かった。
 
@@ -1098,6 +1104,27 @@ $W$ 以内にある報告された折れの件数である。規則が報告し�
 
 §4.4 の目視基準の明瞭なキンク 53<!--m:kink_reference_human.all.ai.clear--> 件のうち、$W$ 以内に A の明瞭な印があるものは 43<!--m:kink_reference_human.all.ai.by_a--> 件、
 B の明瞭な印があるものは 50<!--m:kink_reference_human.all.ai.by_b--> 件、2<!--n:count--> 人とも明瞭とした印があるものは 43<!--m:kink_reference_human.all.ai.by_both--> 件だった。
+
+形式 1.0<!--n:bundle format version--> のバンドルのために残してある折れ線規則（§4.4。
+`KinkDetector.kinks_and_decomposed_from_track`、`kink_decompose_px` = 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px、
+`kinkangle_deg` = 150<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg--> 度）を、同じ繊維のスケルトントラックに適用した。この規則は、折れがその頂点の
+角度の誤差を超えることも条件にしている（[アルゴリズムの説明](algorithms.ja.md) §4.6）。報告した折れは
+149<!--m:kink_reference_polyline.all.detections--> 件で、採点の結果を上の表の超過回転規則の合計と並べて示す（実験 kink_reference_polyline）。
+
+| 基準 | 規則 | 明瞭な印 | 検出 | 印から 1〜2<!--n:definition--> 幅ずれて検出 | 統合 | 見落とし | 一致なし |
+|---|---|---|---|---|---|---|---|
+| A の明瞭な印 | 超過回転規則（中心線上） | 80<!--m:kink_reference_human.all.A.ref--> | 65<!--m:kink_reference_human.all.A.found--> | 3<!--m:kink_reference_human.all.A.displaced--> | 3<!--m:kink_reference_human.all.A.merged--> | 9<!--m:kink_reference_human.all.A.missed--> | 59<!--m:kink_reference_human.all.A.false--> |
+| A の明瞭な印 | 折れ線規則（スケルトントラック上） | 80<!--m:kink_reference_polyline.all.A.ref--> | 70<!--m:kink_reference_polyline.all.A.found--> | 1<!--m:kink_reference_polyline.all.A.displaced--> | 1<!--m:kink_reference_polyline.all.A.merged--> | 8<!--m:kink_reference_polyline.all.A.missed--> | 67<!--m:kink_reference_polyline.all.A.false--> |
+| B の明瞭な印 | 超過回転規則（中心線上） | 122<!--m:kink_reference_human.all.B.ref--> | 82<!--m:kink_reference_human.all.B.found--> | 3<!--m:kink_reference_human.all.B.displaced--> | 4<!--m:kink_reference_human.all.B.merged--> | 33<!--m:kink_reference_human.all.B.missed--> | 45<!--m:kink_reference_human.all.B.false--> |
+| B の明瞭な印 | 折れ線規則（スケルトントラック上） | 122<!--m:kink_reference_polyline.all.B.ref--> | 81<!--m:kink_reference_polyline.all.B.found--> | 5<!--m:kink_reference_polyline.all.B.displaced--> | 7<!--m:kink_reference_polyline.all.B.merged--> | 29<!--m:kink_reference_polyline.all.B.missed--> | 53<!--m:kink_reference_polyline.all.B.false--> |
+| 2<!--n:count--> 人とも明瞭とした印 | 超過回転規則（中心線上） | 76<!--m:kink_reference_human.all.both.ref--> | 64<!--m:kink_reference_human.all.both.found--> | 2<!--m:kink_reference_human.all.both.displaced--> | 2<!--m:kink_reference_human.all.both.merged--> | 8<!--m:kink_reference_human.all.both.missed--> | 43<!--m:kink_reference_human.all.both.false--> |
+| 2<!--n:count--> 人とも明瞭とした印 | 折れ線規則（スケルトントラック上） | 76<!--m:kink_reference_polyline.all.both.ref--> | 66<!--m:kink_reference_polyline.all.both.found--> | 2<!--m:kink_reference_polyline.all.both.displaced--> | 2<!--m:kink_reference_polyline.all.both.merged--> | 6<!--m:kink_reference_polyline.all.both.missed--> | 52<!--m:kink_reference_polyline.all.both.false--> |
+
+どの基準でも、折れ線規則の一致しない折れのほうが多い。A の印、B の印、2<!--n:count--> 人とも明瞭とした
+印に対して、それぞれ 8<!--x:67 - 59--> 件、8<!--x:53 - 45--> 件、9<!--x:52 - 43--> 件多い。一方、見つけた明瞭な印は、それぞれ 5<!--x:70 - 65--> 件多く、
+1<!--x:82 - 81--> 件少なく、2<!--x:66 - 64--> 件多い。§4.4 では、超過回転規則とその中心線を選ぶのに使った目視基準に対して、
+見つけたキンクの数に差が出ている。この印に対しては、その差は現れない。2<!--n:count--> つの規則を
+別のサンプリング間隔（nm/px）で比べた結果は §4.21 にある。
 
 ### 4.20 明瞭なキンクの前後の区間にある別の折れ
 
@@ -1114,11 +1141,63 @@ B の明瞭な印があるものは 50<!--m:kink_reference_human.all.ai.by_b--> 
 | 両方とも同じ側へ曲がる | 5<!--m:kink_neighbour_flanks.both_same--> | 4<!--m:kink_neighbour_flanks.both_same_found--> |
 | それ以外 | 30<!--m:kink_neighbour_flanks.otherwise--> | 29<!--m:kink_neighbour_flanks.otherwise_found--> |
 
+### 4.21 サンプリング間隔（nm/px）を変えたときのキンクの規則
+
+超過回転規則の長さは $W$ の倍数である。一方 §4.19 の折れ線規則は、スケルトントラックを
+固定の `kink_decompose_px` で分割する。その影響を見るため、同梱の各スキャンを同じ視野のまま
+サンプリング間隔（nm/px）を変えて作り直した。倍率 0.5<!--n:value tried--> では生データの 2<!--n:definition-->×2<!--n:definition--> 画素ごとに平均し、倍率 2<!--n:value tried--> では
+生データを 3<!--n:definition--> 次補間し、補正後の背景と同じ水準の白色ノイズを加えた。画素数で表す
+`ProcParams` の設定はすべて倍率を掛け（面積は倍率の 2<!--n:definition--> 乗を掛け）、二値化を比べられる
+ようにしたので、差はキンクの規則だけによる。2<!--n:count--> 人が付けた印を作り直した格子へ移し、
+§4.19 と同じく 2<!--n:count--> 人とも明瞭とした印に対して採点した（実験 kink_pixel_size）。各欄は
+「検出 / 見落とし / 一致なし」である。倍率 1<!--n:value tried--> は §4.19 の解析である。
+
+| 倍率 | $W$ (px)：高等植物 TOC、チュニケート CNF、Bruker NDTOC | 超過回転規則（中心線上） | 折れ線規則、`kink_decompose_px` = 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px | 折れ線規則、3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px × 倍率 |
+|---|---|---|---|---|
+| 0.5<!--n:value tried--> | 4.0<!--m:kink_pixel_size.x0.5.hplantTOC.width_px-->、4.25<!--m:kink_pixel_size.x0.5.tunicate.width_px-->、4.25<!--m:kink_pixel_size.x0.5.NDTOC.width_px--> | 60<!--m:kink_pixel_size.x0.5.excess.found--> / 14<!--m:kink_pixel_size.x0.5.excess.missed--> / 53<!--m:kink_pixel_size.x0.5.excess.false--> | 44<!--m:kink_pixel_size.x0.5.polyline.found--> / 27<!--m:kink_pixel_size.x0.5.polyline.missed--> / 28<!--m:kink_pixel_size.x0.5.polyline.false--> | 58<!--m:kink_pixel_size.x0.5.polyline_scaled.found--> / 12<!--m:kink_pixel_size.x0.5.polyline_scaled.missed--> / 69<!--m:kink_pixel_size.x0.5.polyline_scaled.false--> |
+| 1<!--n:value tried--> | 7.625<!--m:kink_pixel_size.x1.hplantTOC.width_px-->、8.0<!--m:kink_pixel_size.x1.tunicate.width_px-->、8.625<!--m:kink_pixel_size.x1.NDTOC.width_px--> | 64<!--m:kink_pixel_size.x1.excess.found--> / 8<!--m:kink_pixel_size.x1.excess.missed--> / 43<!--m:kink_pixel_size.x1.excess.false--> | 66<!--m:kink_pixel_size.x1.polyline.found--> / 6<!--m:kink_pixel_size.x1.polyline.missed--> / 52<!--m:kink_pixel_size.x1.polyline.false--> | 66<!--m:kink_pixel_size.x1.polyline_scaled.found--> / 6<!--m:kink_pixel_size.x1.polyline_scaled.missed--> / 52<!--m:kink_pixel_size.x1.polyline_scaled.false--> |
+| 2<!--n:value tried--> | 15.5<!--m:kink_pixel_size.x2.hplantTOC.width_px-->、16.0<!--m:kink_pixel_size.x2.tunicate.width_px-->、17.0<!--m:kink_pixel_size.x2.NDTOC.width_px--> | 60<!--m:kink_pixel_size.x2.excess.found--> / 11<!--m:kink_pixel_size.x2.excess.missed--> / 31<!--m:kink_pixel_size.x2.excess.false--> | 62<!--m:kink_pixel_size.x2.polyline.found--> / 11<!--m:kink_pixel_size.x2.polyline.missed--> / 166<!--m:kink_pixel_size.x2.polyline.false--> | 59<!--m:kink_pixel_size.x2.polyline_scaled.found--> / 13<!--m:kink_pixel_size.x2.polyline_scaled.missed--> / 34<!--m:kink_pixel_size.x2.polyline_scaled.false--> |
+
+`kink_decompose_px` を 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px のままにすると、折れ線規則は倍率 0.5<!--n:value tried--> で 76<!--m:kink_pixel_size.x0.5.polyline.ref--> 件の印のうち
+27<!--m:kink_pixel_size.x0.5.polyline.missed--> 件を見落とし、倍率 2<!--n:value tried--> で一致しない折れを 166<!--m:kink_pixel_size.x2.polyline.false--> 件報告した。チュニケートのスキャンで、
+補正後の画像に重ねて描くと、倍率 0.5<!--n:value tried--> で見落とした折れには、ほかの繊維から離れた繊維の
+明瞭な角が含まれていた。倍率 2<!--n:value tried--> の一致しない折れは、幅の広い繊維に沿ったスケルトン
+トラックの画素単位の小さな揺れの上と、1<!--n:count--> 本の繊維の中でスケルトンが分かれる所にあった。
+`kink_decompose_px` に倍率を掛けると、折れ線規則の検出と見落としは、設定を変えていない超過回転規則と
+2<!--x:max(60 - 58, 14 - 12, 60 - 59, 13 - 11)--> 件以内で一致した。一致しない折れは、倍率 0.5<!--n:value tried--> と 2<!--n:value tried--> で 69<!--m:kink_pixel_size.x0.5.polyline_scaled.false--> 件と 34<!--m:kink_pixel_size.x2.polyline_scaled.false--> 件で、
+超過回転規則の 53<!--m:kink_pixel_size.x0.5.excess.false--> 件と 31<!--m:kink_pixel_size.x2.excess.false--> 件より多かった。
+
+どの倍率でも、規則は同じ繊維の上で採点した。ただし追跡された繊維は、Bruker NDTOC の
+スキャンでは倍率によって違い、倍率 0.5<!--n:value tried-->、1<!--n:value tried-->、2<!--n:value tried--> でそれぞれ 121<!--m:kink_pixel_size.x0.5.NDTOC.fibers--> 本、142<!--m:kink_pixel_size.x1.NDTOC.fibers--> 本、96<!--m:kink_pixel_size.x2.NDTOC.fibers--> 本
+だった。チュニケートのスキャンではどの倍率でも 63<!--m:kink_pixel_size.x0.5.tunicate.fibers--> 本だった。作り直したスキャンは同梱の
+スキャンから作ったもので、別のサンプリング間隔（nm/px）で撮ったものではない。
+
+### 4.22 円弧の曲率と窓
+
+`measure.fiber_mean_curvature` は、弧の長さの窓にわたる回転を測る。窓の既定値は
+100<!--c:afm_nanofiber_analyzer/measure.py::DEFAULT_CURVATURE_WINDOW_NM--> nm である（GUI03 の「曲率窓」）。半径 80<!--n:condition-->、150<!--n:condition-->、250<!--n:condition-->、400<!--n:condition--> nm の円弧を
+サンプリング間隔 2<!--n:condition--> nm/px で、シードを変えて 3<!--n:condition--> 枚ずつ画像にし、既定の設定で解析した。
+どの円弧も、ひとつの繊維として追跡された。表は、その繊維の曲率を真の曲率 $1/R$ で
+割り、シードについて平均した値で、中心線とスケルトントラックの両方で測った
+（実験 curvature_window_arcs）。
+
+| 半径 (nm) | 中心線、窓 100<!--n:condition--> nm | 中心線、50<!--n:condition--> nm | 中心線、20<!--n:condition--> nm | スケルトントラック、20<!--n:condition--> nm |
+|---|---|---|---|---|
+| 80<!--n:condition--> | 1.002<!--m:curvature_window_arcs.r80.w100_ratio--> | 0.999<!--m:curvature_window_arcs.r80.w50_ratio--> | 1.001<!--m:curvature_window_arcs.r80.w20_ratio--> | 1.074<!--m:curvature_window_arcs.r80.skeleton_w20_ratio--> |
+| 150<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r150.w100_ratio--> | 1.000<!--m:curvature_window_arcs.r150.w50_ratio--> | 0.998<!--m:curvature_window_arcs.r150.w20_ratio--> | 1.417<!--m:curvature_window_arcs.r150.skeleton_w20_ratio--> |
+| 250<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r250.w100_ratio--> | 0.998<!--m:curvature_window_arcs.r250.w50_ratio--> | 1.010<!--m:curvature_window_arcs.r250.w20_ratio--> | 2.039<!--m:curvature_window_arcs.r250.skeleton_w20_ratio--> |
+| 400<!--n:condition--> | 0.999<!--m:curvature_window_arcs.r400.w100_ratio--> | 0.997<!--m:curvature_window_arcs.r400.w50_ratio--> | 1.111<!--m:curvature_window_arcs.r400.w20_ratio--> | 3.231<!--m:curvature_window_arcs.r400.skeleton_w20_ratio--> |
+
+中心線では、100<!--n:condition--> nm と 50<!--n:condition--> nm の窓は $1/R$ の 0.2<!--m:curvature_window_arcs.centerline_w100.max_error_percent--> % 以内と 0.3<!--m:curvature_window_arcs.centerline_w50.max_error_percent--> % 以内で読み、
+20<!--n:condition--> nm の窓は 400<!--n:condition--> nm の円弧を実際の 1.11<!--m:curvature_window_arcs.centerline_w20.r400_ratio--> 倍曲がっていると読んだ。ステップが直交か斜め
+しか無いスケルトントラックでは、20<!--n:condition--> nm の窓は $1/R$ の 1.07–3.23<!--m:curvature_window_arcs.skeleton_w20.ratio_range--> 倍を読み、円弧が
+緩いほど大きくずれた。
+
 ## 5. 縞ノイズの検査
 
 ### 5.1 段差のしきい値
 
-`stripe_noise.evaluate_scan_lines` は、中央値の高さが 3<!--c:lib/stripe_noise.py::DEFAULT_STEP_THRESHOLD_NM--> nm を超えて違う 2<!--n:count--> 本の
+`stripe_noise.evaluate_scan_lines` は、中央値の高さが 3<!--c:afm_nanofiber_analyzer/stripe_noise.py::DEFAULT_STEP_THRESHOLD_NM--> nm を超えて違う 2<!--n:count--> 本の
 走査線の境界を検出する。GUI01 が検査するのと同じく、各テスト入力の生の高さで調べた
 （実験 stripe_threshold）。
 

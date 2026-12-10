@@ -26,8 +26,11 @@ Usage
 
 Writes ``sweep.csv`` (one row per scan and variant) and prints a summary
 table under the output directory (``.tmp/kink_rule_sweep`` by default).
+``--jobs N`` sets how many worker processes analyze the scans; the result does
+not depend on it.
 出力ディレクトリ（既定 ``.tmp/kink_rule_sweep``）に ``sweep.csv``（画像 × 変種
-ごとに 1 行）を書き、要約表を表示する。
+ごとに 1 行）を書き、要約表を表示する。``--jobs N`` で、画像を解析するワーカー
+プロセスの数を指定する。結果はこの数によらない。
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ import math
 import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -50,9 +54,9 @@ if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
 import synthetic_fibers as sf  # noqa: E402
-from lib import measure  # noqa: E402
-from lib.kink_detector import KinkDetector  # noqa: E402
-from lib.pipeline import ProcParams, process_file  # noqa: E402
+from afm_nanofiber_analyzer import measure  # noqa: E402
+from afm_nanofiber_analyzer.kink_detector import KinkDetector  # noqa: E402
+from afm_nanofiber_analyzer.pipeline import ProcParams, process_file  # noqa: E402
 
 # Apparent width of the modelled fiber (3 nm cylinder, 10 nm tip) is about
 # 15.5 nm on the bundled generator settings; the pixel size is chosen from it.
@@ -127,61 +131,170 @@ def _fiber_kinks(fibers, detector: KinkDetector):
     return kinks, length_px, (float(np.median(widths)) if widths else float("nan"))
 
 
+def default_jobs() -> int:
+    """
+    Return the number of worker processes the sweep uses by default.
+    掃引が既定で使うワーカープロセスの数を返す。
+
+    Returns
+    -------
+    int
+        One less than the logical CPU count, at least 1, so the machine stays
+        usable while the scans are analyzed.
+        論理 CPU 数より 1 少ない数（最小 1）。画像を解析している間も PC を
+        使えるようにするためである。
+    """
+    return max(1, (os.cpu_count() or 2) - 1)
+
+
+def _scan_bundle(out: str, reuse: bool, w_px: float, noise: float, seed: int,
+                 fam: str) -> Tuple[str, str, list, float]:
+    """
+    Return one scan's name, bundle, centerlines and true interior angle.
+    画像 1 枚の名前・バンドル・中心線・真の内角を返す。
+
+    The scan is drawn and analyzed here unless ``reuse`` is set and its bundle
+    is already in ``out``: drawing and the pipeline are nearly all of a scan's
+    time, and neither depends on the code that reads the bundle.
+    ``reuse`` が真で、バンドルがすでに ``out`` にある場合を除き、ここで画像を描いて
+    解析する。1 枚にかかる時間のほとんどは描画とパイプラインであり、どちらも
+    バンドルを読む側のコードには依存しない。
+
+    Everything that decides what a scan's bundle holds is this function and
+    the definitions it reads (`families`, `_shape_for`, and the fiber and
+    background constants). `bundle_cache.GENERATOR_DEFINITIONS` names exactly
+    those, so changing one of them starts a new cache folder, while the
+    scoring in `_scan_rows` can change without the scans being analyzed again.
+    バンドルの中身を決めるものは、この関数と、それが読む定義（`families`、
+    `_shape_for`、繊維と背景の定数）がすべてである。
+    `bundle_cache.GENERATOR_DEFINITIONS` はちょうどそれらを挙げているので、その
+    どれかを変えると新しいキャッシュフォルダから始まる。一方 `_scan_rows` の採点は、
+    画像を解析し直すことなく変えられる。
+    """
+    nm_per_px = APPARENT_WIDTH_NM / w_px
+    shape = _shape_for(nm_per_px)
+    lines, interior = families(nm_per_px, shape)[fam]
+    stem = "W%g_n%.2f_s%d_%s" % (w_px, noise, seed, fam)
+    bundle = os.path.join(out, stem + ".b2z")
+    if not (reuse and os.path.isfile(bundle)):
+        scan = sf.render_scan(
+            lines, shape=shape, nm_per_px=nm_per_px,
+            fiber_diameter_nm=FIBER_DIAMETER_NM,
+            tip_radius_nm=TIP_RADIUS_NM, noise_nm=noise, seed=seed,
+            **BACKGROUND,
+        )
+        txt = sf.write_afm_text(scan, os.path.join(out, stem + ".txt"))
+        bundle = process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
+                              scan_size_source="manual").bundle_path
+    return stem, bundle, lines, interior
+
+
+def _scan_rows(task: tuple) -> Tuple[List[dict], str]:
+    """
+    Score one scan against its known answer; return its rows and a progress note.
+    画像 1 枚を正解と照らして採点し、その行と進捗表示用の文字列を返す。
+
+    A module-level function taking one picklable tuple, so `run` can hand the
+    scans to worker processes. A scan depends on nothing but its own task: the
+    noise is drawn from the task's seed and every file it writes is named by
+    its own stem. The true kinks are read from the centerlines, so a scan
+    whose bundle `_scan_bundle` reuses is not drawn at all.
+    `run` が画像をワーカープロセスへ渡せるよう、pickle 可能なタプル 1 つを受け取る
+    モジュール直下の関数にしている。1 枚の画像は自分のタスクだけで決まる。ノイズは
+    タスクの乱数の種から引き、書き出すファイルはすべて自分の stem で名付ける。
+    真のキンクは中心線から読むので、`_scan_bundle` がバンドルを使い回す画像は
+    一切描かない。
+    """
+    out, variant_names, reuse, w_px, noise, seed, fam = task
+    nm_per_px = APPARENT_WIDTH_NM / w_px
+    stem, bundle, lines, interior = _scan_bundle(out, reuse, w_px, noise, seed, fam)
+    image = measure.load_tracking_image(bundle, nm_per_px, nm_per_px)
+    fibers = image.fibers_in_image_parallel()
+    tx = np.concatenate([line.x[line.kink_indices] for line in lines])
+    ty = np.concatenate([line.y[line.kink_indices] for line in lines])
+    rows: List[dict] = []
+    w_med = float("nan")
+    for vname in variant_names:
+        kinks, length_px, w_med = _fiber_kinks(
+            fibers, KinkDetector(**DEFAULT_VARIANTS[vname]))
+        length_um = length_px * nm_per_px / 1000.0
+        row = dict(W_px=w_px, W_measured_px=round(w_med, 2),
+                   nm_per_px=round(nm_per_px, 3), noise_nm=noise,
+                   seed=seed, family=fam, variant=vname,
+                   n_fibers=len(fibers), length_um=round(length_um, 3),
+                   kinks=len(kinks), true_interior_deg=interior,
+                   found=0, false=len(kinks),
+                   arm_interior_deg=float("nan"),
+                   excess_deg=float("nan"))
+        if tx.size and kinks:
+            # The nearest detection within 1.5 W of the true
+            # apex is the match; everything else is false.
+            # 真の頂点から 1.5 W 以内で最も近い検出を対応とし、
+            # それ以外はすべて偽とする。
+            d = [math.hypot(kx - tx[0], ky - ty[0]) for kx, ky, *_ in kinks]
+            j = int(np.argmin(d))
+            if d[j] <= 1.5 * kinks[j][4]:
+                row["found"] = 1
+                row["false"] = len(kinks) - 1
+                row["arm_interior_deg"] = round(kinks[j][2], 2)
+                row["excess_deg"] = round(kinks[j][3], 2)
+        rows.append(row)
+    return rows, "%-28s fibers %d  W %.1f px" % (stem, len(fibers), w_med)
+
+
 def run(args) -> List[dict]:
-    variants = {k: DEFAULT_VARIANTS[k] for k in args.variants}
+    """
+    Analyze every scan of the sweep and return one row per scan and variant.
+    掃引のすべての画像を解析し、画像 × 変種ごとに 1 行を返す。
+
+    The scans are independent, so ``args.jobs`` worker processes analyze them
+    side by side (1, or an ``args`` without ``jobs``, runs them in this
+    process). The rows come back in the order of the scans whatever the number
+    of workers, so ``sweep.csv`` and everything computed from the rows are the
+    same for any ``jobs``.
+    画像どうしは独立なので、``args.jobs`` 個のワーカープロセスが並行して解析する
+    （1、または ``jobs`` を持たない ``args`` では、このプロセス内で実行する）。行は
+    ワーカー数によらず画像の順に返るため、``sweep.csv`` と、行から計算するものは
+    すべて、どの ``jobs`` でも同じになる。
+
+    ``args.reuse`` (absent means off) keeps the bundles already in ``args.out``
+    instead of drawing and analyzing their scans again. Only a caller whose
+    folder is named by the code that makes the bundles sets it
+    (`bundle_cache.cache_root`, as `scripts/measure_docs.py` does): in any
+    other folder a bundle left by older code would be read as current.
+    ``args.reuse``（無ければ無効）は、``args.out`` にすでにあるバンドルを使い、
+    その画像の描画と解析をやり直さない。これを指定するのは、バンドルを作るコードで
+    名付けたフォルダを渡す呼び出し側だけである（`bundle_cache.cache_root`。
+    `scripts/measure_docs.py` がそうしている）。それ以外のフォルダでは、古いコードが
+    残したバンドルを今のものとして読んでしまう。
+    """
     widths = WIDTHS_PX if not args.quick else (3.0, 8.0)
     noises = NOISES_NM if not args.quick else (0.05, 0.30)
     seeds = SEEDS if not args.quick else (1,)
     os.makedirs(args.out, exist_ok=True)
-    rows: List[dict] = []
-    t0 = time.time()
-    n_scans = 0
+    reuse = bool(getattr(args, "reuse", False))
+    tasks = []
     for w_px in widths:
         nm_per_px = APPARENT_WIDTH_NM / w_px
-        shape = _shape_for(nm_per_px)
+        fam_names = list(families(nm_per_px, _shape_for(nm_per_px)))
         for noise in noises:
             for seed in seeds:
-                for fam, (lines, interior) in families(nm_per_px, shape).items():
-                    stem = "W%g_n%.2f_s%d_%s" % (w_px, noise, seed, fam)
-                    scan = sf.render_scan(
-                        lines, shape=shape, nm_per_px=nm_per_px,
-                        fiber_diameter_nm=FIBER_DIAMETER_NM,
-                        tip_radius_nm=TIP_RADIUS_NM, noise_nm=noise, seed=seed,
-                        **BACKGROUND,
-                    )
-                    txt = sf.write_afm_text(scan, os.path.join(args.out, stem + ".txt"))
-                    result = process_file(txt, ProcParams(), scan_size_um=scan.scan_size_um,
-                                          scan_size_source="manual")
-                    image = measure.load_tracking_image(result.bundle_path, nm_per_px, nm_per_px)
-                    fibers = image.fibers_in_image_parallel()
-                    n_scans += 1
-                    tx, ty = scan.true_kinks_xy
-                    for vname, kwargs in variants.items():
-                        kinks, length_px, w_med = _fiber_kinks(fibers, KinkDetector(**kwargs))
-                        length_um = length_px * nm_per_px / 1000.0
-                        row = dict(W_px=w_px, W_measured_px=round(w_med, 2),
-                                   nm_per_px=round(nm_per_px, 3), noise_nm=noise,
-                                   seed=seed, family=fam, variant=vname,
-                                   n_fibers=len(fibers), length_um=round(length_um, 3),
-                                   kinks=len(kinks), true_interior_deg=interior,
-                                   found=0, false=len(kinks),
-                                   arm_interior_deg=float("nan"),
-                                   excess_deg=float("nan"))
-                        if tx.size and kinks:
-                            # The nearest detection within 1.5 W of the true
-                            # apex is the match; everything else is false.
-                            # 真の頂点から 1.5 W 以内で最も近い検出を対応とし、
-                            # それ以外はすべて偽とする。
-                            d = [math.hypot(kx - tx[0], ky - ty[0]) for kx, ky, *_ in kinks]
-                            j = int(np.argmin(d))
-                            if d[j] <= 1.5 * kinks[j][4]:
-                                row["found"] = 1
-                                row["false"] = len(kinks) - 1
-                                row["arm_interior_deg"] = round(kinks[j][2], 2)
-                                row["excess_deg"] = round(kinks[j][3], 2)
-                        rows.append(row)
-                    print("[%3d] %-28s fibers %d  W %.1f px  %.0fs" % (
-                        n_scans, stem, len(fibers), w_med, time.time() - t0), flush=True)
+                for fam in fam_names:
+                    tasks.append((args.out, tuple(args.variants), reuse, w_px, noise, seed, fam))
+    jobs = max(1, min(int(getattr(args, "jobs", 1) or 1), len(tasks)))
+    rows: List[dict] = []
+    t0 = time.time()
+
+    def collect(results) -> None:
+        for n_scans, (scan_rows, note) in enumerate(results, 1):
+            rows.extend(scan_rows)
+            print("[%3d] %s  %.0fs" % (n_scans, note, time.time() - t0), flush=True)
+
+    if jobs == 1:
+        collect(map(_scan_rows, tasks))
+    else:
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            collect(pool.map(_scan_rows, tasks))
     with open(os.path.join(args.out, "sweep.csv"), "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         writer.writeheader()
@@ -230,6 +343,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--out", default=os.path.join(PROJECT_ROOT, ".tmp", "kink_rule_sweep"))
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--variants", nargs="*", default=list(DEFAULT_VARIANTS))
+    parser.add_argument("--jobs", type=int, default=default_jobs(),
+                        help="worker processes analyzing the scans (default: %(default)s)")
     args = parser.parse_args(argv)
     rows = run(args)
     summary = summarize(rows)

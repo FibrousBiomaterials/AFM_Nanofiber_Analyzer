@@ -16,7 +16,7 @@ kink rule itself is explained there (§4.3–§4.6) and only its use is covered 
 Every code block starts with a header naming where it comes from:
 
 ```text
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 ```
 
 That is the file and the function, method (`Class.method`), or module constant
@@ -67,7 +67,13 @@ computation differs, the difference is stated (§2.7, §3.5).
 **Pixel size.** Every physical length on this page uses the pixel size that
 `measure.measure_bundle` works out from the scan size. By default the scan
 size is the one recorded in the bundle (`spatial_calibration`). GUI04 passes the
-X and Y scan sizes from its scale fields instead, and a blank Y reuses X. The
+X and Y scan sizes from its scale fields instead, and a blank Y reuses X.
+Opening a dataset sets the fields to the recorded scan size, or asks for one
+when the bundle records none; a scale the user then commits in the fields is
+used until the dataset is opened again. When its Y/X ratio differs from the
+recorded one, GUI04 warns that the centerline and the kinks stay in the
+geometry they were placed in (§1.2), so lengths and kinks rest on different
+aspect ratios. The
 analysis arrays are one pixel smaller than the raw scan on each axis (see
 [Analysis algorithms](algorithms.md), *Conventions*), so the divisor is the
 array size plus one. That division is `bundle_schema.pixel_size_nm`, which the
@@ -76,15 +82,16 @@ part of the scan's rows, so such a crop and the whole image measure with the
 same pixel size:
 
 ```python
-# source: lib/bundle_schema.py::pixel_size_nm
+# source: afm_nanofiber_analyzer/bundle_schema.py::pixel_size_nm
 return float(scan_size_um) * 1000.0 / (int(stored_pixels) + 1)
 ```
 
 ```python
-# source: lib/measure.py::measure_bundle
+# source: afm_nanofiber_analyzer/measure.py::measure_bundle
 data, meta = _load_validated_arrays(
     bundle_path, TRACKING_BUNDLE_KEYS, optional=_TRACKING_OPTIONAL_KEYS,
 )
+...
 height_px, width_px = data["calibrated"].shape
 x_size_per_pixel = pixel_size_nm(scale_um, width_px)
 y_size_per_pixel = pixel_size_nm(scale_y_um, height_px)
@@ -104,10 +111,25 @@ result = curate_fibers(
 
 `curate_fibers` applies the user's saved exclusions to the traced fragments.
 It then applies the saved connection plan to the fragments that remain (§5).
-The fibers it returns are the rows of the fiber table. GUI04 passes
-`measure_bundle` neither another kink threshold nor a length floor, which only
-GUI03 and `cli.py measure` use, so the table shows the kinks the bundle stores
-and every fiber.
+The fibers it returns are the rows of the fiber table, so the table shows
+the kinks the bundle stores and every fiber.
+
+The fiber CSV ends every row with the scan sizes the lengths were measured at
+(`scale_x_um`, `scale_y_um`, in µm) and `scale_source`, which `measure_bundle`
+sets to `recorded` when both equal the scan size the bundle records and to
+`entered` otherwise, so a file says whether its lengths can be reproduced from
+the bundle alone:
+
+```python
+# source: afm_nanofiber_analyzer/measure.py::measure_bundle
+scale_source = (
+    SCALE_SOURCE_RECORDED
+    if recorded is not None
+    and math.isclose(scale_um, recorded[0], rel_tol=1e-9)
+    and math.isclose(scale_y_um, recorded[1], rel_tol=1e-9)
+    else SCALE_SOURCE_ENTERED
+)
+```
 
 ## 1. From a bundle to fibers
 
@@ -152,8 +174,13 @@ places the centerline by the bundle's rule
 (`bundle_schema.symmetric_section_from_meta`).
 
 ```python
-# source: lib/fiber_tracking_image.py::_build_fiber
-xtrack_prcimg, ytrack_prcimg = imp_tools.tracking(target_image)
+# source: afm_nanofiber_analyzer/fiber_tracking_image.py::_build_fiber
+y0, x0 = max(int(y) - 1, 0), max(int(x) - 1, 0)
+sub_label = label_image[y0: y + h + 1, x0: x + w + 1]
+target_image = (sub_label == label).astype(np.uint8)
+xtrack_local, ytrack_local = imp_tools.tracking(target_image)
+xtrack_prcimg = xtrack_local + x0
+ytrack_prcimg = ytrack_local + y0
 fiber_image = cal[y: y + h, x: x + w].copy()
 if is_placed_line(centerline):
     placed = place_centerline(
@@ -197,7 +224,11 @@ for i, (px, py) in enumerate(zip(xtrack_prcimg.tolist(), ytrack_prcimg.tolist())
 ```
 
 `imp_tools.tracking` walks the component from one end to the other and returns
-its pixels in order. The centerline has exactly one point per skeleton pixel,
+its pixels in order. It is run on the component's bounding box (`x`, `y`, `w`,
+`h`) grown by one pixel and clipped to the image, and the corner of that region
+(`x0`, `y0`) is added to the coordinates it returns, which gives
+`xtrack_prcimg` / `ytrack_prcimg` in the coordinates of the whole image.
+The centerline has exactly one point per skeleton pixel,
 so index `i` refers to the same place on the centerline and on the skeleton
 track. That is why the kinks, endpoints, and unjudged bends stored at skeleton
 pixels in the bundle can be looked up by skeleton coordinate and then drawn at
@@ -229,7 +260,7 @@ accuracy on synthetic scans are in [Evaluation on particular data](validation.md
 `centerline.place_centerline` measures the width, then places the centerline:
 
 ```python
-# source: lib/centerline.py::place_centerline
+# source: afm_nanofiber_analyzer/centerline.py::place_centerline
 width, measured = measure_apparent_width(
     height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
     adaptive_range=width_adaptive, symmetric_section=symmetric_section)
@@ -253,7 +284,7 @@ Every length used to place the centerline is a multiple of the apparent width W,
 the procedure means the same thing at any pixel size:
 
 ```python
-# source: lib/centerline.py::_WIDTH_SEARCH_PX, _WIDTH_STEP_PX, _WIDTH_RANGE_MIN_WIDTHS, _WIDTH_RANGE_WIDTHS, _WIDTH_SEARCH_MAX_PX, _WIDTH_SECOND_CREST_FRAC, _WIDTH_TANGENT_HALF, FALLBACK_WIDTH_PX, _MIN_WIDTH_PX, _CREST_WINDOW_WIDTHS, _FRAME_SIGMA_WIDTHS, _CREST_REACH_WIDTHS, _HALF_MAX_REACH_WIDTHS, _MAX_SECTION_WIDTHS, _OFFSET_SMOOTH_WIDTHS, _JUNCTION_WIDTHS, _MIN_CREST_AMPLITUDE_FRAC
+# source: afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX, _WIDTH_STEP_PX, _WIDTH_RANGE_MIN_WIDTHS, _WIDTH_RANGE_WIDTHS, _WIDTH_SEARCH_MAX_PX, _WIDTH_SECOND_CREST_FRAC, _WIDTH_TANGENT_HALF, FALLBACK_WIDTH_PX, _MIN_WIDTH_PX, _CREST_WINDOW_WIDTHS, _FRAME_SIGMA_WIDTHS, _CREST_REACH_WIDTHS, _HALF_MAX_REACH_WIDTHS, _MAX_SECTION_WIDTHS, _OFFSET_SMOOTH_WIDTHS, _JUNCTION_WIDTHS, _MIN_CREST_AMPLITUDE_FRAC
 _WIDTH_SEARCH_PX = 12.0
 _WIDTH_STEP_PX = 0.25
 _WIDTH_RANGE_MIN_WIDTHS = 1.25
@@ -285,7 +316,7 @@ smallest width used (§2.1).
 from the **height** image. It does not use the binarized mask.
 
 ```python
-# source: lib/centerline.py::measure_apparent_width, _width_in_range
+# source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width, _width_in_range
 if peak not in WIDTH_PEAKS:
     raise ValueError(f"peak must be one of {WIDTH_PEAKS}, got {peak!r}")
 x = np.asarray(xtrack, dtype=np.float64)
@@ -325,34 +356,35 @@ else:
 base = np.percentile(profiles, 10.0, axis=1)
 level = base + 0.5 * (top - base)
 above = profiles >= level[:, None]
-widths = np.empty(x.size, dtype=np.float64)
-usable = np.zeros(x.size, dtype=bool)
-lo_of = np.zeros(x.size, dtype=np.intp)
-hi_of = np.zeros(x.size, dtype=np.intp)
-for i in range(x.size):
-    lo = centre
-    while lo > 0 and above[i, lo - 1]:
-        lo -= 1
-    hi = centre
-    while hi < offsets.size - 1 and above[i, hi + 1]:
-        hi += 1
-    widths[i] = offsets[hi] - offsets[lo]
-    lo_of[i], hi_of[i] = lo, hi
-    usable[i] = lo > 0 and hi < offsets.size - 1
+left_of_centre = above[:, :centre][:, ::-1]
+right_of_centre = above[:, centre + 1:]
+lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                       np.argmin(left_of_centre, axis=1))
+hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                       np.argmin(right_of_centre, axis=1))
+widths = offsets[hi] - offsets[lo]
+usable = (lo > 0) & (hi < offsets.size - 1)
 if peak == WIDTH_PEAK_NEAREST:
     usable &= above[:, centre]
 if usable.sum() < max(1, x.size // 2):
     return None, 0.0
-single = 0
-for i in np.flatnonzero(usable):
-    run = profiles[i, lo_of[i]:hi_of[i] + 1]
-    peak_at = int(np.argmax(run))
-    tol = _WIDTH_SECOND_CREST_FRAC * (top[i] - base[i])
-    right = run[peak_at:]
-    left = run[:peak_at + 1][::-1]
-    if (np.max(right - np.minimum.accumulate(right)) <= tol
-            and np.max(left - np.minimum.accumulate(left)) <= tol):
-        single += 1
+rows = np.flatnonzero(usable)
+run_profiles = profiles[rows]
+cols = np.arange(offsets.size)[None, :]
+in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+rightward = in_run & (cols >= peak_at)
+leftward = in_run & (cols <= peak_at)
+low_right = np.minimum.accumulate(
+    np.where(rightward, run_profiles, np.inf), axis=1)
+low_left = np.minimum.accumulate(
+    np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                    axis=1)
+rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                   axis=1)
+single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
 single_frac = single / float(usable.sum())
 width = float(np.median(widths[usable]))
 if not np.isfinite(width) or width <= 0.0:
@@ -360,45 +392,21 @@ if not np.isfinite(width) or width <= 0.0:
 return max(width, _MIN_WIDTH_PX), single_frac
 ```
 
-Step by step:
-
-1. At each skeleton point the normal comes from a centered difference over ±3
-   points of the skeleton track. A height profile is sampled along it every 0.25 px, out to
-   ±12 px at first (step 5), by bilinear interpolation.
-2. Each profile has its own base, the 10th percentile of its samples, so a fiber
-   on a residual background slope is measured against its local base. The level
-   is halfway between that base and the fiber's own crest: the maximum reached
-   by climbing uphill from the skeleton point to the first maximum
-   (`_climb_to_maximum`, §2.3), not the highest sample of the profile, so a
-   taller fiber elsewhere within the ±12 px does not set the level as long as
-   the fiber has a maximum of its own. A faint fiber that is only a shoulder on
-   a taller fiber's flank climbs to the taller fiber's maximum. A bundle of
-   format 1.1 to 1.3 is read with the profile's highest sample
-   (`centerline.WIDTH_PEAK_GLOBAL`), the maximum its format reads the width
-   from (§1.2).
-3. The run above that level is grown outward from the skeleton point. It stops
-   where the profile first drops below the level, so a second fiber further
-   along the normal cannot widen it, provided the profile between them falls
-   below the level; a fiber so close that it does not is included in the run.
-   A run that reaches the end of the search range never came back down and is
-   not used. For a bundle of format 1.4, a skeleton point that lies below the
-   level itself is not used either: it is on the flank, not on the fiber. The
-   run is grown from the point's neighbours, so it would not be this fiber's
-   width; it can be empty, a width of 0 that pulls the median down.
-4. W is the **median** over the usable points. A width is a property of the
-   fiber, so one value is used along the whole fiber.
-5. If the range read is shorter than 1.25 W, the profiles are read again over
-   2 W (at most 96 px) and steps 2–4 repeated. The base is the 10th percentile
-   of the profile, which lies on the background only while the range reaches
-   well beyond the fiber; a fiber spread over many pixels, as at a fine pixel
-   size, would otherwise take its base on its own skirt and read narrow. The
-   longer reading is kept only if, in at least half the usable sections, the
-   run holds a single crest: from the crest outward the profile never rises
-   again by more than 0.1 of the crest's height above the base. A longer range
-   also lowers the base beside a neighbouring fiber, whose crest the run could
-   then take in; when that is what happened, the reading at the shorter range
-   is kept. A bundle of format 1.4 or older is read over the fixed ±12 px, as it
-   was judged (§1.2).
+What these steps measure, and why the width is read this way, is explained in
+[Analysis algorithms](algorithms.md) §4.2, step 1. In the code, the normal comes
+from `_unit_tangents` over ±3 points of the skeleton track; `offsets` samples
+each profile every 0.25 px out to `search`; `base` is the 10th percentile of
+each profile and `top` the maximum `_climb_to_maximum` climbs to (§2.3); the run
+above `level` is grown outward from the skeleton point; and W is the median of
+the runs over the `usable` points. A run that reaches the end of the range is
+not usable, and when `top` comes from the climb, neither is a skeleton point
+that lies below `level` (`usable &= above[:, centre]`): its run is grown from
+its neighbours and would not be this fiber's width. The `while` loop reads the
+profiles again over 2 W (at most 96 px) while the range is shorter than
+1.25 W, and keeps the longer reading only while at least half the usable
+sections hold a single crest (`single`). A bundle of format 1.1 to 1.3 is read
+with the profile's highest sample (`centerline.WIDTH_PEAK_GLOBAL`), and one of
+format 1.4 or older over the fixed ±12 px, as each was judged (§1.2).
 
 If fewer than half the points are usable, or the median is zero or not finite,
 `FALLBACK_WIDTH_PX` (8 px) is used instead. A fiber measured narrower than
@@ -418,7 +426,7 @@ its sideways offset is measured from. No point is ever moved to the smoothed
 position, which would round off real corners.
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 a = float(aspect)
 y = y * a
 width = float(width_px)
@@ -463,7 +471,7 @@ fiber from capturing the centerline. The climb is `_climb_to_maximum`, the same
 one the width measurement of a format 1.4 bundle uses (§2.1).
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 c = int(np.argmin(np.abs(s)))
 k = _climb_to_maximum(prof, c, symmetric_section)
 peak = prof[rows, k]
@@ -471,7 +479,7 @@ within_reach = np.abs(s[k]) < reach - 0.5 * _WIDTH_STEP_PX
 ```
 
 ```python
-# source: lib/centerline.py::_climb_to_maximum
+# source: afm_nanofiber_analyzer/centerline.py::_climb_to_maximum
 n, ns = prof.shape
 dif = np.diff(prof, axis=1)
 k = np.full(n, c)
@@ -519,7 +527,7 @@ sub-sample position by linear interpolation. The centerline point is placed at
 the midpoint of the two crossings.
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 window = np.abs(s[None, :] - s[k][:, None]) <= half_reach
 left = window & (col < k[:, None])
 right = window & (col > k[:, None])
@@ -573,7 +581,7 @@ skeleton track's median resolved amplitude, and must lie more than 1 W from ever
 point:
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 typical = float(np.median(amplitude[resolved])) if resolved.any() else float(np.median(amplitude))
 weight = (resolved & (amplitude >= _MIN_CREST_AMPLITUDE_FRAC * typical)).astype(np.float64)
 ...
@@ -588,7 +596,9 @@ reliable = weight > 0.0
 ```
 
 The offsets are then joined along the skeleton track by a weighted first-order
-Whittaker smoother, in which unreliable points have zero weight:
+Whittaker smoother (Whittaker, 1922, *Proc. Edinburgh Math. Soc.* 41, 63–75;
+Eilers, 2003, *Anal. Chem.* 75(14), 3631–3636), in which unreliable points have
+zero weight:
 
 $$
 \min_z \; \sum_i w_i\,(z_i - \text{offset}_i)^2 \;+\; \lambda \sum_i (z_{i+1} - z_i)^2,
@@ -596,7 +606,7 @@ $$
 $$
 
 ```python
-# source: lib/centerline.py::_whittaker_first_order
+# source: afm_nanofiber_analyzer/centerline.py::_whittaker_first_order
 n = target.size
 if n == 1:
     return target.astype(np.float64).copy()
@@ -622,7 +632,7 @@ centerline would read
 low. A fiber's height is therefore the **crest** of its section:
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 near = np.abs(s[None, :] - lateral[:, None]) <= _CREST_WINDOW_WIDTHS * width
 crest_near = np.where(near, prof, -np.inf).max(1)
 line_x = fx + nx * lateral
@@ -653,7 +663,7 @@ point is clamped to the range of pixel centres. Here the centerline also
 returns from X-pixel units to pixel coordinates (`line_y / a`):
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 line_x = np.clip(line_x, 0.0, img.shape[1] - 1.0)
 line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
 ```
@@ -668,7 +678,7 @@ On the centerline, distance along the fiber is the plain Euclidean length of
 the polyline. Each axis is scaled by its own pixel size:
 
 ```python
-# source: lib/centerline.py::polyline_distance
+# source: afm_nanofiber_analyzer/centerline.py::polyline_distance
 x = np.asarray(xtrack, dtype=np.float64)
 y = np.asarray(ytrack, dtype=np.float64)
 x_step = float(pixel_step_size)
@@ -687,7 +697,7 @@ $$
 This array is `Fiber.horizon`, and the fiber's length is its last element:
 
 ```python
-# source: lib/fiber.py::Fiber.length
+# source: afm_nanofiber_analyzer/fiber.py::Fiber.length
 @property
 def length(self) -> float:
 ...
@@ -697,8 +707,11 @@ def length(self) -> float:
 On the skeleton track of an older bundle, and on the `skeleton_pixels`
 centerline (§2.8), which is the same pixel chain,
 `imp_tools.convert_track_to_distance` is used instead. Its corrected chain-code
-weights remove the length overestimate of an 8-connected pixel chain, which a
-sub-pixel centerline does not have.
+weights, 0.948 per orthogonal step (Kulpa, 1977, *Comput. Graph. Image Process.*
+6(5), 434–451) and 1.340 per diagonal step (Vossepoel and Smeulders, 1982,
+*Comput. Graph. Image Process.* 20(4), 347–364, Table 3), remove on average the
+length overestimate of an 8-connected pixel chain, which a sub-pixel centerline
+does not have.
 
 ### 2.8 Other centerlines an analysis can be run on
 
@@ -725,7 +738,7 @@ point is placed differs:
 The smoothing widths and levels are:
 
 ```python
-# source: lib/centerline.py::_SKELETON_SMOOTH_WIDTHS, _WIDE_SMOOTH_WIDTHS, _QUARTER_LEVEL, _CENTROID_LEVEL
+# source: afm_nanofiber_analyzer/centerline.py::_SKELETON_SMOOTH_WIDTHS, _WIDE_SMOOTH_WIDTHS, _QUARTER_LEVEL, _CENTROID_LEVEL
 _SKELETON_SMOOTH_WIDTHS = {
     SMOOTHED_SKELETON_05W: 0.5,
     SMOOTHED_SKELETON_1W: 1.0,
@@ -740,7 +753,7 @@ of the offsets (the excerpts of §2.2 and §2.5). Methods D, E and F replace the
 offset of §2.4 after the reliability tests have been taken:
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 if method == QUARTER_MAX_CENTERLINE:
     ql, qr, qok = _level_crossings(
         prof, s, left, right, base + _QUARTER_LEVEL * amplitude)
@@ -773,7 +786,7 @@ elif method == CREST_CENTERLINE:
 maximum, as §2.4 does at half the amplitude:
 
 ```python
-# source: lib/centerline.py::_level_crossings
+# source: afm_nanofiber_analyzer/centerline.py::_level_crossings
 n, ns = prof.shape
 rows = np.arange(n)
 col = np.arange(ns)[None, :]
@@ -813,7 +826,7 @@ still supply their reliability and crest height, and the centerline is then
 replaced by the skeleton track, raw or smoothed along its length:
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 if method == SKELETON_PIXEL_LINE:
     line_x, line_y = x.copy(), y.copy()
 elif method in _SKELETON_SMOOTH_WIDTHS:
@@ -835,7 +848,7 @@ synthetic and real scans, is in [Evaluation on particular data](validation.md)
 §4.2–§4.3.
 Re-analyzing the same images with another centerline compares the centerlines,
 not the specimens: every length, height and kink changes with it. GUI03
-therefore names the centerlines of each folder whenever one of them is not the
+therefore names the centerlines of each group whenever one of them is not the
 default.
 
 ## 3. The fiber table
@@ -852,16 +865,16 @@ cols = ("#", "length (nm)", "median (nm)", "max (nm)", "p90 (nm)",
 ```
 
 All of them except `#`, `EP count`, and `Kink count` are computed by
-`lib/measure.py`. The same functions are called by the CSV export, by GUI03, and
+`afm_nanofiber_analyzer/measure.py`. The same functions are called by the CSV export, by GUI03, and
 by `cli.py measure`, so a value checked here is the value those report.
 
 | Column | Source | Blank when |
 |---|---|---|
 | `#` | Row position in the displayed list | — |
 | `length (nm)` | `Fiber.length`, prefixed `≥` when it is a lower bound (§3.2) | — |
-| `median (nm)` | `FiberStats.height_median_nm` | — |
-| `max (nm)` | `FiberStats.height_max_nm` | — |
-| `p90 (nm)` | `FiberStats.height_p90_nm` | no height samples |
+| `median (nm)` | `FiberStats.height_median_nm` | no height sample kept (§3.3) |
+| `max (nm)` | `FiberStats.height_max_nm` | no height sample kept (§3.3) |
+| `p90 (nm)` | `FiberStats.height_p90_nm` | no height sample kept (§3.3) |
 | `straightness` | `measure.fiber_straightness` | contour length is 0 |
 | `curvature (rad/µm)` | `measure.fiber_mean_curvature` | fiber shorter than the 100 nm window |
 | `EP count` | `len(Fiber.ep_indices)` | — |
@@ -888,8 +901,8 @@ fresh = _table_values(
 self.fiber_tree.insert("", "end", iid=str(i), values=(
     i,
     ("≥ " if lower_bound else "") + f"{f.length:.0f}",
-    f"{med:.2f}",
-    f"{mx:.2f}",
+    blank_if_nan(med, "{0:.2f}"),
+    blank_if_nan(mx, "{0:.2f}"),
     blank_if_nan(p90, "{0:.2f}"),
     blank_if_nan(straight, "{0:.3f}"),
     blank_if_nan(curv, "{0:.2f}"),
@@ -947,7 +960,7 @@ The two conditions are recorded by `compute_fiber_stats` from the image shape
 and the fiber's endpoints:
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 touches_frame=(None if frame_shape is None
                else _reaches_frame(f, frame_shape)),
 cut_end_count=_cut_end_count(f),
@@ -961,7 +974,7 @@ cut_end_count=_cut_end_count(f),
   [Evaluation on particular data](validation.md) §6.1.
 
   ```python
-  # source: lib/measure.py::_reaches_frame
+  # source: afm_nanofiber_analyzer/measure.py::_reaches_frame
   if frame is None:
       return False
   height, width = frame
@@ -983,7 +996,7 @@ cut_end_count=_cut_end_count(f),
   the frame is not counted twice.
 
   ```python
-  # source: lib/measure.py::_cut_end_count
+  # source: afm_nanofiber_analyzer/measure.py::_cut_end_count
   n = len(fiber.xtrack)
   if n == 0:
       return 0
@@ -1007,14 +1020,13 @@ Not every point of `Fiber.height` enters the height statistics.
 `measure.height_sample_mask` leaves out three kinds of sample:
 
 ```python
-# source: lib/measure.py::CUT_END_EXCLUSION_WIDTHS, MIN_HEIGHT_SAMPLES, HEIGHT_UPPER_PERCENTILE
+# source: afm_nanofiber_analyzer/measure.py::CUT_END_EXCLUSION_WIDTHS, HEIGHT_UPPER_PERCENTILE
 CUT_END_EXCLUSION_WIDTHS = 1.0
-MIN_HEIGHT_SAMPLES = 3
 HEIGHT_UPPER_PERCENTILE = 90.0
 ```
 
 ```python
-# source: lib/measure.py::height_sample_mask
+# source: afm_nanofiber_analyzer/measure.py::height_sample_mask
 n = len(fiber.height)
 if n == 0:
     return np.zeros(0, dtype=bool)
@@ -1035,13 +1047,7 @@ if np.isfinite(width) and width > 0.0 and n > 1:
     bridge = np.flatnonzero(~measured)
     if bridge.size:
         gap = np.abs(arc[:, None] - arc[bridge][None, :]).min(axis=1)
-        away_from_bridges = mask & (gap >= zone)
-        if away_from_bridges.sum() >= MIN_HEIGHT_SAMPLES:
-            mask = away_from_bridges
-if mask.sum() < MIN_HEIGHT_SAMPLES:
-    mask = measured
-    if not mask.any():
-        mask = np.ones(n, dtype=bool)
+        mask &= gap >= zone
 return mask
 ```
 
@@ -1061,29 +1067,28 @@ return mask
    end. The samples within 1 W of a bridge point, measured the same way, are
    left out.
 
-If fewer than 3 samples would remain, the bridge-neighbourhood exclusion is
-dropped, and then, if still too few remain, the cut-end exclusion, so that a
-short fragment still reports a height and no sample the cut-end rule alone
-leaves out comes back first; the bridge samples themselves stay out. If nothing
-measured remains at all, every sample is used. A fiber without a width (format 1.0, on the skeleton track) has
+A fragment that lies wholly inside these zones keeps no sample: every sample
+it has reads the crossing, so none of them is this fiber's height, and its
+height cells are blank (§3.4). A fiber without a width (format 1.0, on the skeleton track) has
 neither of the two exclusions that W sets.
 
 ### 3.4 `median (nm)`, `max (nm)`, `p90 (nm)`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 for i, f in enumerate(fibers):
     samples = np.asarray(f.height, dtype=float)
     if samples.size:
         samples = samples[height_sample_mask(f)]
-    med = float(np.median(samples)) if samples.size else 0.0
-    mx = float(np.max(samples)) if samples.size else 0.0
+    med = float(np.median(samples)) if samples.size else float("nan")
+    mx = float(np.max(samples)) if samples.size else float("nan")
     p90 = (float(np.percentile(samples, HEIGHT_UPPER_PERCENTILE))
            if samples.size else float("nan"))
 ```
 
 These are the median, the maximum, and the 90th percentile of the crest heights
-(§2.6) that the mask keeps. NumPy's default linear interpolation between order
+(§2.6) that the mask keeps; with no sample kept, all three are NaN and the
+cells are blank. NumPy's default linear interpolation between order
 statistics is used. The maximum is an extreme value and moves with a single
 noise spike or contamination particle. `p90` summarizes the tall end of the
 fiber without depending on one sample.
@@ -1091,7 +1096,7 @@ fiber without depending on one sample.
 ### 3.5 `straightness`
 
 ```python
-# source: lib/measure.py::fiber_straightness
+# source: afm_nanofiber_analyzer/measure.py::fiber_straightness
 length = float(fiber.length)
 if not (length > 0.0):
     return float("nan")
@@ -1135,18 +1140,20 @@ connected fibril is at least as high as it would be over that real path.
 For the skeleton track of an older bundle, and for the `skeleton_pixels`
 centerline (§2.8), the numerator is not the Euclidean chord. It is a digitised straight line between the same two pixels, measured
 with the same chain-code metric as the contour. That metric reports a straight
-pixel chain about 5 % shorter than its Euclidean chord, and measuring both
+pixel chain along a row, a column or a diagonal about 5 % shorter than its
+Euclidean chord, and one in a direction between them up to about 2.6 % longer
+(at 22.5°), and measuring both
 lengths the same way cancels that bias for a straight fiber.
 
 ### 3.6 `curvature (rad/µm)`
 
 ```python
-# source: lib/measure.py::DEFAULT_CURVATURE_WINDOW_NM
+# source: afm_nanofiber_analyzer/measure.py::DEFAULT_CURVATURE_WINDOW_NM
 DEFAULT_CURVATURE_WINDOW_NM = 100.0
 ```
 
 ```python
-# source: lib/measure.py::fiber_curvature_profile
+# source: afm_nanofiber_analyzer/measure.py::fiber_curvature_profile
 if y_size_per_pixel is None:
     y_size_per_pixel = x_size_per_pixel
 horizon = np.asarray(fiber.horizon, dtype=float)
@@ -1179,7 +1186,7 @@ return (turn[good] / arc[good]) * 1000.0
 ```
 
 ```python
-# source: lib/measure.py::fiber_mean_curvature
+# source: afm_nanofiber_analyzer/measure.py::fiber_mean_curvature
 profile = fiber_curvature_profile(
     fiber, x_size_per_pixel, y_size_per_pixel, window_nm=window_nm,
 )
@@ -1203,8 +1210,9 @@ by the whole arc reports half the true curvature. The column shows the mean of
 $\kappa_i$ over the fiber.
 
 The window is needed even on the sub-pixel centerline. Over a few pixels the
-turning angle is set by the centerline's own sideways noise. On synthetic arcs of
-80–400 nm radius with 2 nm pixels, the 100 nm window read within 2 % of $1/R$.
+turning angle is set by the centerline's own sideways noise. How closely each
+window recovers the curvature of synthetic arcs is in
+[Evaluation on particular data](validation.md) §4.22.
 
 A point is used only if at least half a window of arc exists on **both** sides
 of it (`before >= 0` and `after < horizon.size`), so the points within 50 nm of
@@ -1267,12 +1275,12 @@ end or a magenta diamond at a bridge (§4.1). It is never counted in
 ### 3.9 `kink density (1/µm)`
 
 ```python
-# source: lib/kink_detector.py::END_MARGIN_WIDTHS
+# source: afm_nanofiber_analyzer/kink_detector.py::END_MARGIN_WIDTHS
 END_MARGIN_WIDTHS = 1.5
 ```
 
 ```python
-# source: lib/measure.py::fiber_judged_length_um
+# source: afm_nanofiber_analyzer/measure.py::fiber_judged_length_um
 length_um = float(stat.length_nm) / 1000.0
 width_nm = float(getattr(stat, "width_nm", float("nan")))
 if np.isfinite(width_nm) and width_nm > 0.0:
@@ -1286,7 +1294,7 @@ return length_um
 ```
 
 ```python
-# source: lib/measure.py::fiber_kink_density
+# source: afm_nanofiber_analyzer/measure.py::fiber_kink_density
 length_um = fiber_judged_length_um(stat)
 if not np.isfinite(length_um):
     return float("nan")
@@ -1299,7 +1307,7 @@ $$
 
 The divisor is the **judged** length, computed by
 `measure.fiber_judged_length_um`; GUI03 sums the same length when it pools the
-kinks of an image or a folder. The kink rule does not judge a bend within
+kinks of an image. The kink rule does not judge a bend within
 1.5 W of either end, so dividing by the whole contour would bias the density
 low, most of all on dense specimens with many short fragments. A fiber shorter
 than 3 W had nothing judged and is blank. A fiber with no kink over a judged
@@ -1322,7 +1330,7 @@ divisor it was written with.
 ### 3.10 `W (nm)`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 width_px = float(getattr(f, "width_px", float("nan")))
 width_nm = (
     width_px * x_size_per_pixel
@@ -1346,7 +1354,7 @@ probe's broadening. It is not the fiber's physical diameter.
 ### 3.11 `reliable`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 reliable = getattr(f, "line_reliable", None)
 reliable_fraction = (
     float("nan") if reliable is None or len(reliable) == 0
@@ -1449,7 +1457,7 @@ else:
             color="dimgray", lw=1.5)
     ax.plot(horizon, np.where(~used, height, np.nan),
             color="silver", lw=1.2, linestyle="--")
-if app.show_medmax_var.get():
+if app.show_medmax_var.get() and used.any():
     med = float(np.median(height[used]))
     mx  = float(np.max(height[used]))
 ...
@@ -1464,7 +1472,8 @@ The profile plots `Fiber.height` (the crest heights, §2.6) against
 `Fiber.horizon` (§2.7). The samples the height statistics use are solid. The ones
 `height_sample_mask` leaves out (§3.3) are dashed and lighter. The median and
 maximum guide lines are computed from the same mask as `median (nm)` and
-`max (nm)`, so the plot and the table always agree. The vertical cyan lines mark
+`max (nm)`, so the plot and the table always agree; a fiber with no sample kept
+has no guide lines, as its cells are blank. The vertical cyan lines mark
 the kinks at their distance along the centerline.
 
 ## 5. Connected fibrils
@@ -1478,7 +1487,7 @@ join are saved as chains of fragments and rebuilt at measurement time.
 ### 5.1 Candidate values
 
 ```python
-# source: lib/fiber_connector.py::ConnectParams
+# source: afm_nanofiber_analyzer/fiber_connector.py::ConnectParams
 clusters_range: float = 20.0
 angle_threshold: float = 110.0
 lookback_length: int = 15
@@ -1502,7 +1511,7 @@ points inside it. For a fragment shorter than 15 points, it is the fragment's ot
 end:
 
 ```python
-# source: lib/fiber_connector.py::_fragment_end_geometry
+# source: afm_nanofiber_analyzer/fiber_connector.py::_fragment_end_geometry
 sx, sy = skeleton_track(frag)
 xs = sx + frag.data[0]
 ys = sy + frag.data[1]
@@ -1514,7 +1523,7 @@ backs[i, 1] = _physical((ys[-step], xs[-step]), aspect)
 ```
 
 ```python
-# source: lib/fiber_connector.py::_physical
+# source: afm_nanofiber_analyzer/fiber_connector.py::_physical
 return (float(point[0]) * float(aspect), float(point[1]))
 ```
 
@@ -1522,19 +1531,19 @@ Each fragment's height for the height gate is the median of the calibrated
 image over its skeleton pixels. This is not the crest height of §2.6.
 
 ```python
-# source: lib/fiber_connector.py::_fragment_median_heights
+# source: afm_nanofiber_analyzer/fiber_connector.py::_fragment_median_heights
 medians[i] = float(np.median(calibrated[ys, xs]))
 ```
 
 The dialog searches within twice `clusters_range`, 40 px by default:
 
 ```python
-# source: lib/fiber_connector.py::MANUAL_RANGE_FACTOR
+# source: afm_nanofiber_analyzer/fiber_connector.py::MANUAL_RANGE_FACTOR
 MANUAL_RANGE_FACTOR = 2.0
 ```
 
 ```python
-# source: lib/fiber_connector.py::_manual_reach
+# source: afm_nanofiber_analyzer/fiber_connector.py::_manual_reach
 if radius is None:
     return float(params.clusters_range * MANUAL_RANGE_FACTOR)
 return float(radius)
@@ -1544,7 +1553,7 @@ For every end $C$ of another fiber within that radius, with look-back point
 $D$, the dialog reports:
 
 ```python
-# source: lib/fiber_connector.py::_candidates_for
+# source: afm_nanofiber_analyzer/fiber_connector.py::_candidates_for
 dist = float(np.hypot(B[0] - C[0], B[1] - C[1]))
 if dist > reach:
     continue
@@ -1591,7 +1600,7 @@ with the cosine clipped to $[-1, 1]$; when either side has zero length it
 returns 0. The second call passes $C$ as the middle point.
 
 ```python
-# source: lib/fiber_connector.py::angle_between_three_points
+# source: afm_nanofiber_analyzer/fiber_connector.py::angle_between_three_points
 ba = np.array(A) - np.array(B)
 bd = np.array(D) - np.array(B)
 denom = np.linalg.norm(ba) * np.linalg.norm(bd)
@@ -1614,7 +1623,7 @@ rejects can still be chosen by hand. The list comes back in the order
 distance:
 
 ```python
-# source: lib/fiber_connector.py::connection_candidates
+# source: afm_nanofiber_analyzer/fiber_connector.py::connection_candidates
 ends, backs = _fragment_end_geometry(
     fibers, params.lookback_length, _aspect_of(image))
 medians = _fragment_median_heights(image.calibrated_image, fibers)
@@ -1625,10 +1634,15 @@ return _candidates_for(index, ends, backs, medians, params, reach)
 ### 5.2 Building a fibril from a chain
 
 A chain is an ordered list of fragments, each with a flag saying whether to
-reverse it. `_build_chain_fiber` joins the fragments end to end:
+reverse it. `connect_selection.resolve_plan_chains` reads it from the saved plan
+and turns it, if needed, to run from its lower-numbered fragment to its
+higher-numbered one: the kink rule samples the centerline from its first point,
+so one fibril stored in the two directions would otherwise be judged twice and
+could carry different kink angles. `_build_chain_fiber` joins the fragments end
+to end:
 
 ```python
-# source: lib/fiber_connector.py::_build_chain_fiber
+# source: afm_nanofiber_analyzer/fiber_connector.py::_build_chain_fiber
 long_enough = len(fh) > trim + n_avg
 head_trim = trim if (k > 0 and long_enough) else 0
 tail_trim = trim if (k < last and long_enough) else 0
@@ -1677,7 +1691,7 @@ if xs:
 The joined centerline then becomes a `Fiber`:
 
 ```python
-# source: lib/fiber_connector.py::_rebuild_connected_fiber
+# source: afm_nanofiber_analyzer/fiber_connector.py::_rebuild_connected_fiber
 if is_placed_line(kind):
     if is_pixel_chain_line(kind):
         horizon = imp_tools.convert_track_to_distance(
@@ -1735,7 +1749,7 @@ ep_indices = np.array([
   which the kink density leaves out of its divisor (§3.9).
 
 ```python
-# source: lib/kink_detector.py::_bridge_intervals
+# source: afm_nanofiber_analyzer/kink_detector.py::_bridge_intervals
 if observed is None:
     return []
 unobserved = ~np.asarray(observed, dtype=bool)
@@ -1750,18 +1764,16 @@ return [(float(arc[max(a - 1, 0)]), float(arc[min(b + 1, last)]))
 ```
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
 ...
 point_arc = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
 bridges = _bridge_intervals(observed, point_arc)
 ...
     if not margin <= p <= length - margin:
-        if strong:
-            unjudged.append((index, UNJUDGED_NEAR_END))
+        unjudged.append((index, UNJUDGED_NEAR_END))
     elif not judge_bridges and any(
             a <= p + c and b >= p - c for a, b in bridges):
-        if strong:
-            unjudged.append((index, UNJUDGED_AT_BRIDGE))
+        unjudged.append((index, UNJUDGED_AT_BRIDGE))
 ...
 reach = 0.0 if judge_bridges else c
 bridge_excluded = _covered_length(
@@ -1777,7 +1789,7 @@ contiguous runs whose `Fiber.height` lies in the chosen band, bridge heights
 included, and rebuilds each run with `_rebuild_connected_fiber`:
 
 ```python
-# source: lib/fiber_connector.py::filter_fibers_by_height
+# source: afm_nanofiber_analyzer/fiber_connector.py::filter_fibers_by_height
 h = np.asarray(fib.height)
 lower_cond = (h >= lower_height) if include_lower_limit else (h > lower_height)
 upper_cond = (h <= upper_height) if include_upper_limit else (h < upper_height)

@@ -16,7 +16,7 @@
 各コードブロックの先頭には、出典を示すヘッダがある。
 
 ```text
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 ```
 
 これは、その行が属するファイルと、関数・メソッド（`Class.method`）・モジュール
@@ -61,25 +61,30 @@
 トラック」と読み替える。計算方法が変わる箇所では、その違いを個別に書いている
 （§2.7、§3.5）。
 
-**画素サイズ。** このページの物理的な長さはすべて、`measure.measure_bundle` が
-走査範囲から求めた画素サイズを使う。既定の走査範囲はバンドルに記録されたもの
+**サンプリング間隔（nm/px）。** このページの物理的な長さはすべて、`measure.measure_bundle` が
+走査範囲から求めたサンプリング間隔（nm/px）を使う。既定の走査範囲はバンドルに記録されたもの
 （`spatial_calibration`）である。GUI04 は代わりに、スケール欄の X・Y 走査範囲を
-渡す。Y が空欄なら X を使う。解析配列は生スキャンより各軸 1 画素小さいので
+渡す。Y が空欄なら X を使う。データセットを開くとスケール欄は記録された走査範囲に
+なり、バンドルに記録が無ければ入力を求める。その後ユーザーがスケール欄で確定した
+スケールは、データセットを開き直すまで使われる。その Y/X の比が記録と異なるとき、
+GUI04 は、中心線とキンクは置かれた幾何のまま変わらない（§1.2）ため、長さとキンクが
+別の縦横比に基づくことを警告する。解析配列は生スキャンより各軸 1 画素小さいので
 （[解析アルゴリズム](algorithms.ja.md) の「全体を通じた表記規則」参照）、割る数は
-配列サイズに 1 を足したものになる。この割り算は `bundle_schema.pixel_size_nm` が
+その軸の画素数に 1 を足したものになる。この割り算は `bundle_schema.pixel_size_nm` が
 行う。解析パイプラインも、走査の一部の行だけを解析したときの走査範囲を記録する際にこの
-関数を使うため、切り出した画像と画像全体は同じ画素サイズで測られる。
+関数を使うため、切り出した画像と画像全体は同じサンプリング間隔（nm/px）で測られる。
 
 ```python
-# source: lib/bundle_schema.py::pixel_size_nm
+# source: afm_nanofiber_analyzer/bundle_schema.py::pixel_size_nm
 return float(scan_size_um) * 1000.0 / (int(stored_pixels) + 1)
 ```
 
 ```python
-# source: lib/measure.py::measure_bundle
+# source: afm_nanofiber_analyzer/measure.py::measure_bundle
 data, meta = _load_validated_arrays(
     bundle_path, TRACKING_BUNDLE_KEYS, optional=_TRACKING_OPTIONAL_KEYS,
 )
+...
 height_px, width_px = data["calibrated"].shape
 x_size_per_pixel = pixel_size_nm(scale_um, width_px)
 y_size_per_pixel = pixel_size_nm(scale_y_um, height_px)
@@ -99,9 +104,23 @@ result = curate_fibers(
 
 `curate_fibers` は、保存済みの除外を追跡済みの断片に適用し、残った断片に保存済み
 の連結プランを適用する（§5）。返されるファイバーがファイバー一覧の各行になる。
-GUI04 は `measure_bundle` に別のキンクのしきい値も下限長も渡さない（それらを使うのは
-GUI03 と `cli.py measure` だけである）。そのため一覧には、バンドルが保存したキンクと
-すべてのファイバーが出る。
+そのため一覧には、バンドルが保存したキンクとすべてのファイバーが出る。
+
+ファイバー CSV は、各行の末尾に、長さを計測した走査範囲（`scale_x_um`、`scale_y_um`、
+単位 µm）と `scale_source` を書く。`measure_bundle` は、両方がバンドルに記録された
+走査範囲と等しいとき `scale_source` を `recorded` に、それ以外では `entered` にする。
+これにより、その長さがバンドルだけから再現できるかをファイル自体が示す。
+
+```python
+# source: afm_nanofiber_analyzer/measure.py::measure_bundle
+scale_source = (
+    SCALE_SOURCE_RECORDED
+    if recorded is not None
+    and math.isclose(scale_um, recorded[0], rel_tol=1e-9)
+    and math.isclose(scale_y_um, recorded[1], rel_tol=1e-9)
+    else SCALE_SOURCE_ENTERED
+)
+```
 
 ## 1. バンドルからファイバーへ
 
@@ -139,8 +158,13 @@ GUI04 はその名前をログに出す。数値がどの中心線に沿って�
 バンドルの規則で中心線を置く（`bundle_schema.symmetric_section_from_meta`）。
 
 ```python
-# source: lib/fiber_tracking_image.py::_build_fiber
-xtrack_prcimg, ytrack_prcimg = imp_tools.tracking(target_image)
+# source: afm_nanofiber_analyzer/fiber_tracking_image.py::_build_fiber
+y0, x0 = max(int(y) - 1, 0), max(int(x) - 1, 0)
+sub_label = label_image[y0: y + h + 1, x0: x + w + 1]
+target_image = (sub_label == label).astype(np.uint8)
+xtrack_local, ytrack_local = imp_tools.tracking(target_image)
+xtrack_prcimg = xtrack_local + x0
+ytrack_prcimg = ytrack_local + y0
 fiber_image = cal[y: y + h, x: x + w].copy()
 if is_placed_line(centerline):
     placed = place_centerline(
@@ -184,6 +208,9 @@ for i, (px, py) in enumerate(zip(xtrack_prcimg.tolist(), ytrack_prcimg.tolist())
 ```
 
 `imp_tools.tracking` は成分を一方の端からもう一方の端まで辿り、画素を順番に返す。
+追跡は成分の外接矩形（`x`, `y`, `w`, `h`）を 1 画素広げて画像の範囲で切った領域で
+行い、返った座標に領域の左上（`x0`, `y0`）を足して、画像全体の座標
+`xtrack_prcimg` / `ytrack_prcimg` に戻す。
 中心線はスケルトン画素 1 つにつきちょうど 1 点を持つので、添字 `i` は中心線と
 スケルトントラックで同じ場所を指す。そのため、バンドルにスケルトン画素として保存された
 キンク・端点・未判定の折れを、スケルトン座標で照合したうえで、中心線上の同じ添字に
@@ -212,7 +239,7 @@ for i, (px, py) in enumerate(zip(xtrack_prcimg.tolist(), ytrack_prcimg.tolist())
 `centerline.place_centerline` は幅を測ってから中心線を置く。
 
 ```python
-# source: lib/centerline.py::place_centerline
+# source: afm_nanofiber_analyzer/centerline.py::place_centerline
 width, measured = measure_apparent_width(
     height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
     adaptive_range=width_adaptive, symmetric_section=symmetric_section)
@@ -221,9 +248,9 @@ lx, ly, reliable, crest = _refine(
 return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
 ```
 
-`aspect` は Y 画素サイズ ÷ X 画素サイズ（`bundle_schema.pixel_aspect`）である。
+`aspect`（`bundle_schema.pixel_aspect`）は Y のサンプリング間隔（nm/px） ÷ X のサンプリング間隔（nm/px）である。
 どちらの関数も、向きや距離を計算する前にすべての Y 座標にこれを掛け、高さ画像を
-画素の行で読むところではまた割り戻す。そのため X と Y の画素サイズが違う走査でも、
+画素の行で読むところではまた割り戻す。そのため X と Y のサンプリング間隔（nm/px）が違う走査でも、
 法線は試料上で繊維に垂直になる。以下の長さは W も含めてすべて X 画素単位である。
 正方画素では `aspect` は 1 で、何も変わらない。
 
@@ -231,10 +258,10 @@ return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
 以外をすべて共有しており、§2.8 で説明する。
 
 中心線を置くときの長さはすべて見かけ幅 W の倍数である。したがって、この手順は
-どの画素サイズでも同じ意味を持つ。
+どのサンプリング間隔（nm/px）でも同じ意味を持つ。
 
 ```python
-# source: lib/centerline.py::_WIDTH_SEARCH_PX, _WIDTH_STEP_PX, _WIDTH_RANGE_MIN_WIDTHS, _WIDTH_RANGE_WIDTHS, _WIDTH_SEARCH_MAX_PX, _WIDTH_SECOND_CREST_FRAC, _WIDTH_TANGENT_HALF, FALLBACK_WIDTH_PX, _MIN_WIDTH_PX, _CREST_WINDOW_WIDTHS, _FRAME_SIGMA_WIDTHS, _CREST_REACH_WIDTHS, _HALF_MAX_REACH_WIDTHS, _MAX_SECTION_WIDTHS, _OFFSET_SMOOTH_WIDTHS, _JUNCTION_WIDTHS, _MIN_CREST_AMPLITUDE_FRAC
+# source: afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX, _WIDTH_STEP_PX, _WIDTH_RANGE_MIN_WIDTHS, _WIDTH_RANGE_WIDTHS, _WIDTH_SEARCH_MAX_PX, _WIDTH_SECOND_CREST_FRAC, _WIDTH_TANGENT_HALF, FALLBACK_WIDTH_PX, _MIN_WIDTH_PX, _CREST_WINDOW_WIDTHS, _FRAME_SIGMA_WIDTHS, _CREST_REACH_WIDTHS, _HALF_MAX_REACH_WIDTHS, _MAX_SECTION_WIDTHS, _OFFSET_SMOOTH_WIDTHS, _JUNCTION_WIDTHS, _MIN_CREST_AMPLITUDE_FRAC
 _WIDTH_SEARCH_PX = 12.0
 _WIDTH_STEP_PX = 0.25
 _WIDTH_RANGE_MIN_WIDTHS = 1.25
@@ -266,7 +293,7 @@ _MIN_CREST_AMPLITUDE_FRAC = 0.25
 二値化マスクは使わない。
 
 ```python
-# source: lib/centerline.py::measure_apparent_width, _width_in_range
+# source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width, _width_in_range
 if peak not in WIDTH_PEAKS:
     raise ValueError(f"peak must be one of {WIDTH_PEAKS}, got {peak!r}")
 x = np.asarray(xtrack, dtype=np.float64)
@@ -306,34 +333,35 @@ else:
 base = np.percentile(profiles, 10.0, axis=1)
 level = base + 0.5 * (top - base)
 above = profiles >= level[:, None]
-widths = np.empty(x.size, dtype=np.float64)
-usable = np.zeros(x.size, dtype=bool)
-lo_of = np.zeros(x.size, dtype=np.intp)
-hi_of = np.zeros(x.size, dtype=np.intp)
-for i in range(x.size):
-    lo = centre
-    while lo > 0 and above[i, lo - 1]:
-        lo -= 1
-    hi = centre
-    while hi < offsets.size - 1 and above[i, hi + 1]:
-        hi += 1
-    widths[i] = offsets[hi] - offsets[lo]
-    lo_of[i], hi_of[i] = lo, hi
-    usable[i] = lo > 0 and hi < offsets.size - 1
+left_of_centre = above[:, :centre][:, ::-1]
+right_of_centre = above[:, centre + 1:]
+lo = centre - np.where(left_of_centre.all(axis=1), left_of_centre.shape[1],
+                       np.argmin(left_of_centre, axis=1))
+hi = centre + np.where(right_of_centre.all(axis=1), right_of_centre.shape[1],
+                       np.argmin(right_of_centre, axis=1))
+widths = offsets[hi] - offsets[lo]
+usable = (lo > 0) & (hi < offsets.size - 1)
 if peak == WIDTH_PEAK_NEAREST:
     usable &= above[:, centre]
 if usable.sum() < max(1, x.size // 2):
     return None, 0.0
-single = 0
-for i in np.flatnonzero(usable):
-    run = profiles[i, lo_of[i]:hi_of[i] + 1]
-    peak_at = int(np.argmax(run))
-    tol = _WIDTH_SECOND_CREST_FRAC * (top[i] - base[i])
-    right = run[peak_at:]
-    left = run[:peak_at + 1][::-1]
-    if (np.max(right - np.minimum.accumulate(right)) <= tol
-            and np.max(left - np.minimum.accumulate(left)) <= tol):
-        single += 1
+rows = np.flatnonzero(usable)
+run_profiles = profiles[rows]
+cols = np.arange(offsets.size)[None, :]
+in_run = (cols >= lo[rows, None]) & (cols <= hi[rows, None])
+peak_at = np.argmax(np.where(in_run, run_profiles, -np.inf), axis=1)[:, None]
+tol = _WIDTH_SECOND_CREST_FRAC * (top[rows] - base[rows])
+rightward = in_run & (cols >= peak_at)
+leftward = in_run & (cols <= peak_at)
+low_right = np.minimum.accumulate(
+    np.where(rightward, run_profiles, np.inf), axis=1)
+low_left = np.minimum.accumulate(
+    np.where(leftward, run_profiles, np.inf)[:, ::-1], axis=1)[:, ::-1]
+rise_right = np.max(np.where(rightward, run_profiles - low_right, -np.inf),
+                    axis=1)
+rise_left = np.max(np.where(leftward, run_profiles - low_left, -np.inf),
+                   axis=1)
+single = int(np.count_nonzero((rise_right <= tol) & (rise_left <= tol)))
 single_frac = single / float(usable.sum())
 width = float(np.median(widths[usable]))
 if not np.isfinite(width) or width <= 0.0:
@@ -341,38 +369,18 @@ if not np.isfinite(width) or width <= 0.0:
 return max(width, _MIN_WIDTH_PX), single_frac
 ```
 
-手順は次のとおりである。
-
-1. 各スケルトン点の法線を、スケルトントラック上の前後 ±3 点の中心差分から求める。その法線に
-   沿って、まず ±12 px の範囲（手順 5）の高さプロファイルを 0.25 px ごとに双線形補間で
-   標本化する。
-2. 各プロファイルは、自身の標本の 10 パーセンタイルを基準にする。そのため、背景に
-   傾斜が残っていても、繊維はその場の基準に対して測られる。レベルは、その基準と
-   繊維自身の頂点の中間である。頂点は、プロファイルのいちばん高い標本ではなく、
-   スケルトン点から坂を上って最初に着いた極大である
-   （`_climb_to_maximum`、§2.3）。そのため、繊維が自身の極大を持つ限り、±12 px の中の
-   別の場所にある高い繊維がレベルを決めることはない。高い繊維の斜面の肩にすぎない
-   淡い繊維は、高い繊維の極大まで上る。形式 1.1〜1.3 のバンドルは、その形式が幅を
-   読む極大、すなわちプロファイルのいちばん高い標本（`centerline.WIDTH_PEAK_GLOBAL`）で
-   読む（§1.2）。
-3. レベルを上回る区間を、スケルトン点から外側へ広げていく。プロファイルが最初に
-   レベルを下回った所で止めるので、間のプロファイルがレベルを下回る限り、法線上の
-   さらに先にある別の繊維が区間を広げることはない。間がレベルを下回らないほど近い
-   繊維は区間に含まれる。探索範囲の端まで達した区間は、レベルまで下がらなかったということ
-   なので使わない。形式 1.4 のバンドルでは、スケルトン点そのものがレベルより低い
-   場合も使わない。その点は繊維の上ではなく斜面にある。区間は点の両隣から広げるので、
-   その区間はこの繊維の幅にならず、空（幅 0 で、中央値を下げる）になることもある。
-4. W は使える点での**中央値**である。幅は繊維の性質なので、1 本の繊維全体で 1 つの
-   値を使う。
-5. 読んだ範囲が 1.25 W より短ければ、2 W（最大 96 px）の範囲でプロファイルを読み直し、
-   手順 2〜4 を繰り返す。基準はプロファイルの 10 パーセンタイルであり、範囲が繊維の
-   外まで十分に届いているときだけ背景の上に来る。そうしないと、細かい画素で撮った場合の
-   ように多くの画素にまたがる繊維では、基準が自身の裾に来て幅が細く読まれる。長い範囲での
-   読み取りは、使える断面の半数以上で区間が頂点を 1 つしか含まないときだけ使う。頂点から
-   外側へ向かって、プロファイルが基準からの頂点の高さの 0.1 倍を超えて再び上がることが
-   なければ、頂点は 1 つとする。範囲を長くすると隣の繊維の脇でもふもとが下がり、区間が
-   その頂点まで取り込みうるためで、そうなったときは短い範囲での読み取りを残す。形式 1.4
-   以前のバンドルは、判定されたときと同じく固定の ±12 px で読む（§1.2）。
+これらの手順が何を測るか、なぜ幅をこのように読むかは、[解析アルゴリズム](algorithms.ja.md)
+§4.2 の手順 1 で説明している。コードでは、法線はスケルトントラック上の前後 ±3 点から
+`_unit_tangents` で求め、`offsets` が各プロファイルを 0.25 px ごとに `search` まで
+標本化する。`base` は各プロファイルの 10 パーセンタイル、`top` は `_climb_to_maximum`
+が上って着いた極大（§2.3）であり、`level` を上回る区間をスケルトン点から外側へ広げ、
+W は `usable` な点での区間の中央値である。範囲の端まで達した区間は使わず、`top` を坂を
+上って求めるときは、`level` より低いスケルトン点も使わない（`usable &= above[:, centre]`）。
+その点の区間は両隣から広がるので、この繊維の幅にならないためである。`while` の
+ループは、範囲が 1.25 W より短い間、2 W（最大 96 px）の範囲でプロファイルを読み直し、
+使える断面の半数以上で頂点が 1 つ（`single`）のときだけ長い範囲での読み取りを残す。
+形式 1.1〜1.3 のバンドルはプロファイルのいちばん高い標本（`centerline.WIDTH_PEAK_GLOBAL`）
+で、形式 1.4 以前のバンドルは固定の ±12 px で、それぞれ判定されたときと同じく読む（§1.2）。
 
 使える点が半数未満の場合、または中央値がゼロか有限でない場合は、`FALLBACK_WIDTH_PX`
 （8 px）で代用する。`_MIN_WIDTH_PX`（2 px）より細く測られた繊維には 2 px を与える。
@@ -389,7 +397,7 @@ return max(width, _MIN_WIDTH_PX), single_frac
 決してない。そうすると本物のコーナーが丸まってしまう。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 a = float(aspect)
 y = y * a
 width = float(width_px)
@@ -431,7 +439,7 @@ prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
 `_climb_to_maximum` で、形式 1.4 のバンドルの幅の測定（§2.1）と同じである。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 c = int(np.argmin(np.abs(s)))
 k = _climb_to_maximum(prof, c, symmetric_section)
 peak = prof[rows, k]
@@ -439,7 +447,7 @@ within_reach = np.abs(s[k]) < reach - 0.5 * _WIDTH_STEP_PX
 ```
 
 ```python
-# source: lib/centerline.py::_climb_to_maximum
+# source: afm_nanofiber_analyzer/centerline.py::_climb_to_maximum
 n, ns = prof.shape
 dif = np.diff(prof, axis=1)
 k = np.full(n, c)
@@ -483,7 +491,7 @@ return np.where(rises_left & (~rises_right | left_wins), left_end, k)
 2 つの交点の中点に置く。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 window = np.abs(s[None, :] - s[k][:, None]) <= half_reach
 left = window & (col < k[:, None])
 right = window & (col > k[:, None])
@@ -536,7 +544,7 @@ $$
 からも 1 W より離れていることである。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 typical = float(np.median(amplitude[resolved])) if resolved.any() else float(np.median(amplitude))
 weight = (resolved & (amplitude >= _MIN_CREST_AMPLITUDE_FRAC * typical)).astype(np.float64)
 ...
@@ -550,7 +558,8 @@ lateral = np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach)
 reliable = weight > 0.0
 ```
 
-次に、重み付きの一次 Whittaker 平滑化で、オフセットをスケルトントラックに沿ってつなぐ。
+次に、重み付きの一次 Whittaker 平滑化（Whittaker、1922、*Proc. Edinburgh Math. Soc.* 41, 63–75。
+Eilers、2003、*Anal. Chem.* 75(14), 3631–3636）で、オフセットをスケルトントラックに沿ってつなぐ。
 信頼できない点の重みは 0 である。
 
 $$
@@ -559,7 +568,7 @@ $$
 $$
 
 ```python
-# source: lib/centerline.py::_whittaker_first_order
+# source: afm_nanofiber_analyzer/centerline.py::_whittaker_first_order
 n = target.size
 if n == 1:
     return target.astype(np.float64).copy()
@@ -582,7 +591,7 @@ return _solve_tridiagonal(off, main, off, weight * target)
 高さは低めに出てしまう。そこで、繊維の高さは断面の**頂点**とする。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 near = np.abs(s[None, :] - lateral[:, None]) <= _CREST_WINDOW_WIDTHS * width
 crest_near = np.where(near, prof, -np.inf).max(1)
 line_x = fx + nx * lateral
@@ -611,7 +620,7 @@ return line_x, line_y, reliable, crest.astype(np.float64)
 画素座標へ戻る（`line_y / a`）。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 line_x = np.clip(line_x, 0.0, img.shape[1] - 1.0)
 line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
 ```
@@ -622,10 +631,10 @@ line_y = np.clip(line_y / a, 0.0, img.shape[0] - 1.0)
 走査範囲の縁の外まで広げてしまう。
 
 中心線では、繊維に沿った距離は折れ線の単純なユークリッド長である。各軸はそれぞれの
-画素サイズで換算する。
+サンプリング間隔（nm/px）で換算する。
 
 ```python
-# source: lib/centerline.py::polyline_distance
+# source: afm_nanofiber_analyzer/centerline.py::polyline_distance
 x = np.asarray(xtrack, dtype=np.float64)
 y = np.asarray(ytrack, dtype=np.float64)
 x_step = float(pixel_step_size)
@@ -644,7 +653,7 @@ $$
 この配列が `Fiber.horizon` で、ファイバーの長さはその末尾の値である。
 
 ```python
-# source: lib/fiber.py::Fiber.length
+# source: afm_nanofiber_analyzer/fiber.py::Fiber.length
 @property
 def length(self) -> float:
 ...
@@ -653,8 +662,10 @@ def length(self) -> float:
 
 古いバンドルのスケルトントラックと、同じ画素鎖である `skeleton_pixels` の中心線
 （§2.8）では、代わりに `imp_tools.convert_track_to_distance` を使う。その補正済み
-チェーンコード重みは、8 連結画素鎖の長さの過大評価を取り除く。小数座標の中心線に
-はこの過大評価は無い。
+チェーンコード重み、直交ステップ 0.948（Kulpa、1977、*Comput. Graph. Image Process.*
+6(5), 434–451）と斜めステップ 1.340（Vossepoel と Smeulders、1982、*Comput. Graph.
+Image Process.* 20(4), 347–364、Table 3）は、8 連結画素鎖の長さの過大評価を平均と
+して取り除く。小数座標の中心線にはこの過大評価は無い。
 
 ### 2.8 解析に選べる他の中心線
 
@@ -680,7 +691,7 @@ def length(self) -> float:
 平滑化の幅とレベルは次のとおりである。
 
 ```python
-# source: lib/centerline.py::_SKELETON_SMOOTH_WIDTHS, _WIDE_SMOOTH_WIDTHS, _QUARTER_LEVEL, _CENTROID_LEVEL
+# source: afm_nanofiber_analyzer/centerline.py::_SKELETON_SMOOTH_WIDTHS, _WIDE_SMOOTH_WIDTHS, _QUARTER_LEVEL, _CENTROID_LEVEL
 _SKELETON_SMOOTH_WIDTHS = {
     SMOOTHED_SKELETON_05W: 0.5,
     SMOOTHED_SKELETON_1W: 1.0,
@@ -694,7 +705,7 @@ _CENTROID_LEVEL = 0.10
 抜粋）。方式 D・E・F は、信頼性の判定を済ませた後で §2.4 のオフセットを置き換える。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 if method == QUARTER_MAX_CENTERLINE:
     ql, qr, qok = _level_crossings(
         prof, s, left, right, base + _QUARTER_LEVEL * amplitude)
@@ -727,7 +738,7 @@ elif method == CREST_CENTERLINE:
 あるレベルの 2 つの交点を求める。
 
 ```python
-# source: lib/centerline.py::_level_crossings
+# source: afm_nanofiber_analyzer/centerline.py::_level_crossings
 n, ns = prof.shape
 rows = np.arange(n)
 col = np.arange(ns)[None, :]
@@ -765,7 +776,7 @@ D と E では、低いレベルが最大値から 1.5 W 以内で閉じない�
 したもので置き換えられる。
 
 ```python
-# source: lib/centerline.py::_refine
+# source: afm_nanofiber_analyzer/centerline.py::_refine
 if method == SKELETON_PIXEL_LINE:
     line_x, line_y = x.copy(), y.copy()
 elif method in _SKELETON_SMOOTH_WIDTHS:
@@ -783,7 +794,7 @@ elif method in _SKELETON_SMOOTH_WIDTHS:
 `half_max_025w` を既定とする理由と、各代替案が合成スキャンと実スキャンで何が劣るかは
 [個別データでの評価](validation.ja.md) §4.2〜§4.3 にある。同じ画像を別の中心線で再解析
 して比べることは、試料ではなく中心線を比べることになる。長さ・高さ・キンクは
-すべて中心線と一緒に変わる。そのため GUI03 は、フォルダのバンドルに既定以外の
+すべて中心線と一緒に変わる。そのため GUI03 は、グループのバンドルに既定以外の
 中心線が 1 つでもあれば、その中心線の名前を示す。
 
 ## 3. ファイバー一覧
@@ -799,7 +810,7 @@ cols = ("#", "length (nm)", "median (nm)", "max (nm)", "p90 (nm)",
         "unjudged", "W (nm)", "reliable")
 ```
 
-`#`・`EP count`・`Kink count` 以外の列はすべて `lib/measure.py` が計算する。CSV
+`#`・`EP count`・`Kink count` 以外の列はすべて `afm_nanofiber_analyzer/measure.py` が計算する。CSV
 出力・GUI03・`cli.py measure` も同じ関数を呼ぶので、ここで確認した値はそれらが
 報告する値と同じである。
 
@@ -807,9 +818,9 @@ cols = ("#", "length (nm)", "median (nm)", "max (nm)", "p90 (nm)",
 |---|---|---|
 | `#` | 表示中の一覧での行位置 | — |
 | `length (nm)` | `Fiber.length`。下限値のときは前に `≥` を付ける（§3.2） | — |
-| `median (nm)` | `FiberStats.height_median_nm` | — |
-| `max (nm)` | `FiberStats.height_max_nm` | — |
-| `p90 (nm)` | `FiberStats.height_p90_nm` | 高さ標本が無い |
+| `median (nm)` | `FiberStats.height_median_nm` | 残る高さ標本が無い（§3.3） |
+| `max (nm)` | `FiberStats.height_max_nm` | 残る高さ標本が無い（§3.3） |
+| `p90 (nm)` | `FiberStats.height_p90_nm` | 残る高さ標本が無い（§3.3） |
 | `straightness` | `measure.fiber_straightness` | 輪郭長が 0 |
 | `curvature (rad/µm)` | `measure.fiber_mean_curvature` | ファイバーが 100 nm の窓より短い |
 | `EP count` | `len(Fiber.ep_indices)` | — |
@@ -836,8 +847,8 @@ fresh = _table_values(
 self.fiber_tree.insert("", "end", iid=str(i), values=(
     i,
     ("≥ " if lower_bound else "") + f"{f.length:.0f}",
-    f"{med:.2f}",
-    f"{mx:.2f}",
+    blank_if_nan(med, "{0:.2f}"),
+    blank_if_nan(mx, "{0:.2f}"),
     blank_if_nan(p90, "{0:.2f}"),
     blank_if_nan(straight, "{0:.3f}"),
     blank_if_nan(curv, "{0:.2f}"),
@@ -892,7 +903,7 @@ return bool(stat.touches_frame) or bool(stat.cut_end_count)
 2 つの条件は、`compute_fiber_stats` が画像の形状とファイバーの端点から記録する。
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 touches_frame=(None if frame_shape is None
                else _reaches_frame(f, frame_shape)),
 cut_end_count=_cut_end_count(f),
@@ -905,7 +916,7 @@ cut_end_count=_cut_end_count(f),
   [個別データでの評価](validation.ja.md) §6.1 にある。
 
   ```python
-  # source: lib/measure.py::_reaches_frame
+  # source: afm_nanofiber_analyzer/measure.py::_reaches_frame
   if frame is None:
       return False
   height, width = frame
@@ -926,7 +937,7 @@ cut_end_count=_cut_end_count(f),
   スケルトンの端点で終わるため、枠が二重に数えられることはない。
 
   ```python
-  # source: lib/measure.py::_cut_end_count
+  # source: afm_nanofiber_analyzer/measure.py::_cut_end_count
   n = len(fiber.xtrack)
   if n == 0:
       return 0
@@ -949,14 +960,13 @@ cut_end_count=_cut_end_count(f),
 `measure.height_sample_mask` は 3 種類の標本を外す。
 
 ```python
-# source: lib/measure.py::CUT_END_EXCLUSION_WIDTHS, MIN_HEIGHT_SAMPLES, HEIGHT_UPPER_PERCENTILE
+# source: afm_nanofiber_analyzer/measure.py::CUT_END_EXCLUSION_WIDTHS, HEIGHT_UPPER_PERCENTILE
 CUT_END_EXCLUSION_WIDTHS = 1.0
-MIN_HEIGHT_SAMPLES = 3
 HEIGHT_UPPER_PERCENTILE = 90.0
 ```
 
 ```python
-# source: lib/measure.py::height_sample_mask
+# source: afm_nanofiber_analyzer/measure.py::height_sample_mask
 n = len(fiber.height)
 if n == 0:
     return np.zeros(0, dtype=bool)
@@ -977,13 +987,7 @@ if np.isfinite(width) and width > 0.0 and n > 1:
     bridge = np.flatnonzero(~measured)
     if bridge.size:
         gap = np.abs(arc[:, None] - arc[bridge][None, :]).min(axis=1)
-        away_from_bridges = mask & (gap >= zone)
-        if away_from_bridges.sum() >= MIN_HEIGHT_SAMPLES:
-            mask = away_from_bridges
-if mask.sum() < MIN_HEIGHT_SAMPLES:
-    mask = measured
-    if not mask.any():
-        mask = np.ones(n, dtype=bool)
+        mask &= gap >= zone
 return mask
 ```
 
@@ -1000,27 +1004,27 @@ return mask
    間の隙間をまたぐ（§5.2）。そのため、その脇の標本は、切断端と同じ理由でその交差の
    そばにある。橋渡し部の点から同じ測り方で 1 W 以内の標本を外す。
 
-残る標本が 3 未満になる場合は、まず橋渡し部の周囲の除外をやめ、それでも足りなければ
-切断端の除外をやめる。こうして短い断片でも高さを報告でき、切断端の規則だけで外れる
-標本が先に戻ることはない。橋渡し部そのものの標本は外したままにする。測定値が 1 つも
-残らない場合は全標本を使う。幅を持たないファイバー（形式 1.0 のバンドルで、
+断片全体がこれらの範囲に入るときは、標本が 1 つも残らない。その断片の標本はどれも
+交差を読んでおり、どれもこのファイバーの高さではないため、高さのセルは空欄になる
+（§3.4）。幅を持たないファイバー（形式 1.0 のバンドルで、
 スケルトントラック上のもの）には、W で決まる 2 つの除外をどちらも行わない。
 
 ### 3.4 `median (nm)`、`max (nm)`、`p90 (nm)`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 for i, f in enumerate(fibers):
     samples = np.asarray(f.height, dtype=float)
     if samples.size:
         samples = samples[height_sample_mask(f)]
-    med = float(np.median(samples)) if samples.size else 0.0
-    mx = float(np.max(samples)) if samples.size else 0.0
+    med = float(np.median(samples)) if samples.size else float("nan")
+    mx = float(np.max(samples)) if samples.size else float("nan")
     p90 = (float(np.percentile(samples, HEIGHT_UPPER_PERCENTILE))
            if samples.size else float("nan"))
 ```
 
-マスクが残した頂点高さ（§2.6）の中央値・最大値・90 パーセンタイルである。
+マスクが残した頂点高さ（§2.6）の中央値・最大値・90 パーセンタイルである。残る標本が
+無いときは 3 つとも NaN で、セルは空欄になる。
 パーセンタイルには NumPy 既定の、順序統計量の間の線形補間を使う。最大値は極値
 なので、ノイズの尖塔 1 つや汚染粒子 1 つで動く。`p90` は、1 つの標本に左右されずに
 繊維の高い側を要約する。
@@ -1028,7 +1032,7 @@ for i, f in enumerate(fibers):
 ### 3.5 `straightness`
 
 ```python
-# source: lib/measure.py::fiber_straightness
+# source: afm_nanofiber_analyzer/measure.py::fiber_straightness
 length = float(fiber.length)
 if not (length > 0.0):
     return float("nan")
@@ -1071,18 +1075,19 @@ $$
 古いバンドルのスケルトントラックと `skeleton_pixels` の中心線（§2.8）では、分子は
 ユークリッド弦ではない。同じ 2 画素を
 結ぶ離散化した直線を、輪郭と同じチェーンコード尺度で測った長さである。この尺度は
-まっすぐな画素鎖をユークリッド弦より約 5 % 短く報告するが、2 つの長さを同じ方法で
+行・列・45° の斜めに沿うまっすぐな画素鎖をユークリッド弦より約 5 % 短く、その間の
+向きの画素鎖を最大で約 2.6 %（22.5°）長く報告するが、2 つの長さを同じ方法で
 測ることで、直線状のファイバーではこの偏りが打ち消される。
 
 ### 3.6 `curvature (rad/µm)`
 
 ```python
-# source: lib/measure.py::DEFAULT_CURVATURE_WINDOW_NM
+# source: afm_nanofiber_analyzer/measure.py::DEFAULT_CURVATURE_WINDOW_NM
 DEFAULT_CURVATURE_WINDOW_NM = 100.0
 ```
 
 ```python
-# source: lib/measure.py::fiber_curvature_profile
+# source: afm_nanofiber_analyzer/measure.py::fiber_curvature_profile
 if y_size_per_pixel is None:
     y_size_per_pixel = x_size_per_pixel
 horizon = np.asarray(fiber.horizon, dtype=float)
@@ -1115,7 +1120,7 @@ return (turn[good] / arc[good]) * 1000.0
 ```
 
 ```python
-# source: lib/measure.py::fiber_mean_curvature
+# source: afm_nanofiber_analyzer/measure.py::fiber_mean_curvature
 profile = fiber_curvature_profile(
     fiber, x_size_per_pixel, y_size_per_pixel, window_nm=window_nm,
 )
@@ -1137,8 +1142,8 @@ $$
 列に表示するのは、ファイバー全体での $\kappa_i$ の平均である。
 
 小数座標の中心線でも窓は必要である。数画素の範囲では、回転角は中心線自身の横方向
-ノイズで決まってしまう。画素 2 nm で半径 80〜400 nm の合成円弧では、100 nm の窓で
-$1/R$ の 2 % 以内に収まった。
+ノイズで決まってしまう。各窓が合成円弧の曲率をどこまで正しく読むかは
+[個別データでの評価](validation.ja.md) §4.22 にある。
 
 点を使うのは、その**前後両方**に弧長で半窓以上がある場合だけである（`before >= 0`
 かつ `after < horizon.size`）。したがって、どちらかの端から 50 nm 以内の点は曲率を
@@ -1156,9 +1161,9 @@ $1/R$ の 2 % 以内に収まった。
 
 回転角は符号なしなので、まっすぐなファイバーでも 0 にはならない。中心線自身の横方向の
 揺れが平均を 0 より上に保ち、画像のノイズがそれを変える（測った場合のうち 1 つを除いて
-平均を上げた）。どちらも画素サイズに依存する。合成の直線
+平均を上げた）。どちらもサンプリング間隔（nm/px）に依存する。合成の直線
 ファイバーでの大きさは [個別データでの評価](validation.ja.md) §4.13 にある。GUI03 は、
-曲率で比べるバンドルの画素サイズが違うときに警告する。
+曲率で比べるバンドルのサンプリング間隔（nm/px）が違うときに警告する。
 
 ### 3.7 `EP count`
 
@@ -1194,12 +1199,12 @@ CSV には、そのうち橋渡し部にかかった数（`unjudged_bridge_count
 ### 3.9 `kink density (1/µm)`
 
 ```python
-# source: lib/kink_detector.py::END_MARGIN_WIDTHS
+# source: afm_nanofiber_analyzer/kink_detector.py::END_MARGIN_WIDTHS
 END_MARGIN_WIDTHS = 1.5
 ```
 
 ```python
-# source: lib/measure.py::fiber_judged_length_um
+# source: afm_nanofiber_analyzer/measure.py::fiber_judged_length_um
 length_um = float(stat.length_nm) / 1000.0
 width_nm = float(getattr(stat, "width_nm", float("nan")))
 if np.isfinite(width_nm) and width_nm > 0.0:
@@ -1213,7 +1218,7 @@ return length_um
 ```
 
 ```python
-# source: lib/measure.py::fiber_kink_density
+# source: afm_nanofiber_analyzer/measure.py::fiber_kink_density
 length_um = fiber_judged_length_um(stat)
 if not np.isfinite(length_um):
     return float("nan")
@@ -1224,8 +1229,8 @@ $$
 \text{kink density} = \frac{N_\text{kink}}{(L - 2 \times 1.5\,W - L_\text{bridge})/1000}
 $$
 
-分母は**判定した**長さで、`measure.fiber_judged_length_um` が求める。GUI03 が画像や
-フォルダのキンクをまとめるときも、この同じ長さを合計する。キンク規則は両端から 1.5 W 以内の折れを判定しない
+分母は**判定した**長さで、`measure.fiber_judged_length_um` が求める。GUI03 が画像の
+キンクをまとめるときも、この同じ長さを合計する。キンク規則は両端から 1.5 W 以内の折れを判定しない
 ので、輪郭全体で割ると密度は低めに偏る。その偏りは、短い断片の多い密な試料ほど
 大きい。3 W より短いファイバーは何も判定していないので空欄になる。判定した長さの
 上にキンクが無いファイバーは、実在する 0.00 である。ここで使う W は
@@ -1248,7 +1253,7 @@ $L_\text{bridge}$ は `FiberStats.bridge_excluded_nm` で、橋渡し部の無�
 ### 3.10 `W (nm)`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 width_px = float(getattr(f, "width_px", float("nan")))
 width_nm = (
     width_px * x_size_per_pixel
@@ -1257,10 +1262,10 @@ width_nm = (
 )
 ```
 
-§2.1 の見かけ幅 W を、**X** の画素サイズで nm に換算したものである。W は、Y を
+§2.1 の見かけ幅 W を、**X** のサンプリング間隔（nm/px）で nm に換算したものである。W は、Y を
 画素の縦横比で拡大したうえで法線方向に X 画素単位で測る（§2）ので、走査範囲が記録
 された形式 1.3 以降のバンドルでは繊維の向きによらず正確である。それより古いバンドルは画素座標の幾何で
-測っている（§1.2）。X と Y の画素サイズが異なる走査では、その W が正確なのは Y 方向に
+測っている（§1.2）。X と Y のサンプリング間隔（nm/px）が異なる走査では、その W が正確なのは Y 方向に
 走る繊維の場合だけである。画素の縦横比はバンドルに記録された走査範囲から、X の画素
 サイズは GUI04 のスケール欄から取るので、両者が一致するのはスケール欄が記録された
 走査範囲のときである。代替幅を代用した場合
@@ -1271,7 +1276,7 @@ W はそのファイバーのキンクを判定した尺度であり、探針に
 ### 3.11 `reliable`
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
 reliable = getattr(f, "line_reliable", None)
 reliable_fraction = (
     float("nan") if reliable is None or len(reliable) == 0
@@ -1350,8 +1355,8 @@ if any(item != "kink" for item in legend):
 中心へ置くためのもので、これにより中心線が稜線の上に載る。全体像も、2 種類の
 判定しなかった折れを同じ記号で描く。
 
-このビューは、表示範囲を配列サイズで割って軸を換算する（`x_scale / full_w`）。
-一方、計測用の画素サイズは配列サイズに 1 を足した数で割る（「表記規則」参照）。
+このビューは、表示範囲をその軸の画素数で割って軸を換算する（`x_scale / full_w`）。
+一方、計測用のサンプリング間隔（nm/px）はその軸の画素数に 1 を足した数で割る（「表記規則」参照）。
 そのため、描画される軸と計測される長さは、走査幅にして 1 画素分だけ異なる。
 
 ### 4.2 高さプロファイル
@@ -1369,7 +1374,7 @@ else:
             color="dimgray", lw=1.5)
     ax.plot(horizon, np.where(~used, height, np.nan),
             color="silver", lw=1.2, linestyle="--")
-if app.show_medmax_var.get():
+if app.show_medmax_var.get() and used.any():
     med = float(np.median(height[used]))
     mx  = float(np.max(height[used]))
 ...
@@ -1383,7 +1388,8 @@ if app.show_kink_var.get() and len(fiber.kink_indices) > 0:
 プロファイルは `Fiber.height`（頂点高さ、§2.6）を `Fiber.horizon`（§2.7）に対して
 描く。高さ統計が使う標本は実線で描く。`height_sample_mask` が外す標本（§3.3）は
 薄い破線で描く。中央値と最大値の補助線は `median (nm)`・`max (nm)` と同じマスクから
-計算するので、プロットと表は常に一致する。シアンの縦線は、中心線に沿ったキンクの位置を
+計算するので、プロットと表は常に一致する。残る標本が無いファイバーはセルが空欄なので、
+補助線も引かない。シアンの縦線は、中心線に沿ったキンクの位置を
 示す。
 
 ## 5. 連結したフィブリル
@@ -1397,7 +1403,7 @@ GUI01 はスケルトンを交差と分岐のたびに切断するので、1 本
 ### 5.1 候補の値
 
 ```python
-# source: lib/fiber_connector.py::ConnectParams
+# source: afm_nanofiber_analyzer/fiber_connector.py::ConnectParams
 clusters_range: float = 20.0
 angle_threshold: float = 110.0
 lookback_length: int = 15
@@ -1411,14 +1417,14 @@ judge_bridge_kinks: bool = True
 互いに続いているかはトポロジーの問題であり、しきい値もスケルトンの上で調整した
 ためである。ゲートが比べる点は、まず `_physical` で試料上の幾何に直す。行に画素の
 縦横比（`FiberTrackingImage.pixel_aspect`、§1.2）を掛けるので、走査範囲が記録された
-形式 1.3 以降のバンドルでは、X と Y の画素サイズが違う走査でも、距離（X 画素単位）と
+形式 1.3 以降のバンドルでは、X と Y のサンプリング間隔（nm/px）が違う走査でも、距離（X 画素単位）と
 角度は中心線と同じく試料上のものになる。正方画素、および古いバンドルや走査範囲の
 記録が無いバンドル（縦横比 1）では何も変わらない。断片の各端 $B$ について、振り返り点 $A$ は端から
 スケルトントラック上で `lookback_length` − 1 = 14 点だけ内側にある。15 点より短い断片では、
 断片のもう一方の端になる。
 
 ```python
-# source: lib/fiber_connector.py::_fragment_end_geometry
+# source: afm_nanofiber_analyzer/fiber_connector.py::_fragment_end_geometry
 sx, sy = skeleton_track(frag)
 xs = sx + frag.data[0]
 ys = sy + frag.data[1]
@@ -1430,7 +1436,7 @@ backs[i, 1] = _physical((ys[-step], xs[-step]), aspect)
 ```
 
 ```python
-# source: lib/fiber_connector.py::_physical
+# source: afm_nanofiber_analyzer/fiber_connector.py::_physical
 return (float(point[0]) * float(aspect), float(point[1]))
 ```
 
@@ -1438,19 +1444,19 @@ return (float(point[0]) * float(aspect), float(point[1]))
 §2.6 の頂点高さではない。
 
 ```python
-# source: lib/fiber_connector.py::_fragment_median_heights
+# source: afm_nanofiber_analyzer/fiber_connector.py::_fragment_median_heights
 medians[i] = float(np.median(calibrated[ys, xs]))
 ```
 
 ダイアログは `clusters_range` の 2 倍（既定 40 px）以内を探す。
 
 ```python
-# source: lib/fiber_connector.py::MANUAL_RANGE_FACTOR
+# source: afm_nanofiber_analyzer/fiber_connector.py::MANUAL_RANGE_FACTOR
 MANUAL_RANGE_FACTOR = 2.0
 ```
 
 ```python
-# source: lib/fiber_connector.py::_manual_reach
+# source: afm_nanofiber_analyzer/fiber_connector.py::_manual_reach
 if radius is None:
     return float(params.clusters_range * MANUAL_RANGE_FACTOR)
 return float(radius)
@@ -1460,7 +1466,7 @@ return float(radius)
 次の値を報告する。
 
 ```python
-# source: lib/fiber_connector.py::_candidates_for
+# source: afm_nanofiber_analyzer/fiber_connector.py::_candidates_for
 dist = float(np.hypot(B[0] - C[0], B[1] - C[1]))
 if dist > reach:
     continue
@@ -1505,7 +1511,7 @@ $\theta = \arccos\dfrac{(A-B)\cdot(D-B)}{\lVert A-B\rVert\,\lVert D-B\rVert}$
 2 回目の呼び出しでは $C$ を中央の点として渡す。
 
 ```python
-# source: lib/fiber_connector.py::angle_between_three_points
+# source: afm_nanofiber_analyzer/fiber_connector.py::angle_between_three_points
 ba = np.array(A) - np.array(B)
 bd = np.array(D) - np.array(B)
 denom = np.linalg.norm(ba) * np.linalg.norm(bd)
@@ -1527,7 +1533,7 @@ return float(np.degrees(np.arccos(np.clip(cosine_angle, -1.0, 1.0))))
 先に、次に距離の順で返る。
 
 ```python
-# source: lib/fiber_connector.py::connection_candidates
+# source: afm_nanofiber_analyzer/fiber_connector.py::connection_candidates
 ends, backs = _fragment_end_geometry(
     fibers, params.lookback_length, _aspect_of(image))
 medians = _fragment_median_heights(image.calibrated_image, fibers)
@@ -1538,10 +1544,13 @@ return _candidates_for(index, ends, backs, medians, params, reach)
 ### 5.2 連鎖からフィブリルを組み立てる
 
 連鎖は断片の順序付きリストで、各断片には反転するかどうかのフラグが付いている。
+`connect_selection.resolve_plan_chains` は保存されたプランから連鎖を読み、必要なら向きを変えて、
+番号の小さい断片から大きい断片へ向かうようにする。キンク規則は中心線を先頭の点から標本化するため、
+そうしないと 1 本のフィブリルが 2 通りの向きで保存されたとき別々に判定され、キンク角が異なりうる。
 `_build_chain_fiber` は断片を端と端でつなぐ。
 
 ```python
-# source: lib/fiber_connector.py::_build_chain_fiber
+# source: afm_nanofiber_analyzer/fiber_connector.py::_build_chain_fiber
 long_enough = len(fh) > trim + n_avg
 head_trim = trim if (k > 0 and long_enough) else 0
 tail_trim = trim if (k < last and long_enough) else 0
@@ -1588,7 +1597,7 @@ if xs:
 つないだ中心線は、次に `Fiber` になる。
 
 ```python
-# source: lib/fiber_connector.py::_rebuild_connected_fiber
+# source: afm_nanofiber_analyzer/fiber_connector.py::_rebuild_connected_fiber
 if is_placed_line(kind):
     if is_pixel_chain_line(kind):
         horizon = imp_tools.convert_track_to_distance(
@@ -1640,7 +1649,7 @@ ep_indices = np.array([
   （`bridge_excluded_px`）を報告し、キンク密度はそれを分母から除く（§3.9）。
 
 ```python
-# source: lib/kink_detector.py::_bridge_intervals
+# source: afm_nanofiber_analyzer/kink_detector.py::_bridge_intervals
 if observed is None:
     return []
 unobserved = ~np.asarray(observed, dtype=bool)
@@ -1655,18 +1664,16 @@ return [(float(arc[max(a - 1, 0)]), float(arc[min(b + 1, last)]))
 ```
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
 ...
 point_arc = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
 bridges = _bridge_intervals(observed, point_arc)
 ...
     if not margin <= p <= length - margin:
-        if strong:
-            unjudged.append((index, UNJUDGED_NEAR_END))
+        unjudged.append((index, UNJUDGED_NEAR_END))
     elif not judge_bridges and any(
             a <= p + c and b >= p - c for a, b in bridges):
-        if strong:
-            unjudged.append((index, UNJUDGED_AT_BRIDGE))
+        unjudged.append((index, UNJUDGED_AT_BRIDGE))
 ...
 reach = 0.0 if judge_bridges else c
 bridge_excluded = _covered_length(
@@ -1682,7 +1689,7 @@ GUI04 の高さフィルターは連結のあとに走る。各ファイバー�
 `_rebuild_connected_fiber` で組み立て直す。
 
 ```python
-# source: lib/fiber_connector.py::filter_fibers_by_height
+# source: afm_nanofiber_analyzer/fiber_connector.py::filter_fibers_by_height
 h = np.asarray(fib.height)
 lower_cond = (h >= lower_height) if include_lower_limit else (h > lower_height)
 upper_cond = (h <= upper_height) if include_upper_limit else (h < upper_height)

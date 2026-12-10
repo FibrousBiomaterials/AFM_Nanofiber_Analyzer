@@ -6,6 +6,72 @@
       "date": "2026-11-10",
       "status": "baseline",
       "note": "The analysis code this check was introduced on; no visual review covers it. docs/history.md shows its effect against 1.0.0 and 2.0.0."
+    },
+    {
+      "fingerprint": "9a4c73421ca8",
+      "base": "f7ca796d01c7d9231f868fb7496a56b4a88b5253",
+      "date": "2026-11-11",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "8db94d8afbda",
+      "base": "f7ca796d01c7d9231f868fb7496a56b4a88b5253",
+      "date": "2026-11-11",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "d7b80ab6a1c9",
+      "base": "f7ca796d01c7d9231f868fb7496a56b4a88b5253",
+      "date": "2026-11-11",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "fbf4f6e1ae80",
+      "base": "f7ca796d01c7d9231f868fb7496a56b4a88b5253",
+      "date": "2026-11-12",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "75b3e4e98f69",
+      "base": "301a7cf5128af7a5becbac242ed40c43689aaced",
+      "date": "2026-11-19",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "409486ba9d62",
+      "base": "f6e5c034f87b0b22ee9f2aa1af63549f2d1dd318",
+      "date": "2026-11-24",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "686844e44a3f",
+      "base": "88bf81e1c43b15b8e20a4359baec9278ce134b99",
+      "date": "2026-11-25",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "933b4fe4835e",
+      "base": "b6812a02677656618f209007622db78fb278c275",
+      "date": "2026-11-26",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "9a9bfc97d1fd",
+      "base": "a1f7bb5bd00f563b6467891d80c7e0d8a08fd8ce",
+      "date": "2026-12-03",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "78fa372b53cb",
+      "base": "817c0868cf7dfdce9a16826dc427688926deabf9",
+      "date": "2026-12-03",
+      "status": "identical"
+    },
+    {
+      "fingerprint": "103a8ad666f9",
+      "base": "f3e82fa4cedf14b3c78cfd61f73ce6c16c946ddd",
+      "date": "2026-12-09",
+      "status": "identical"
     }
   ]
 }

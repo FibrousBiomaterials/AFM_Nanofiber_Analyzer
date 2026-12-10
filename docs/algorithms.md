@@ -24,7 +24,7 @@ do not read the code, skip to "Conventions used throughout".
 
 Code is referenced **by symbol name**, never by line number, because line
 numbers go stale on the first unrelated edit. A reference such as
-`Segmenter._binaryzation` means the method of that name in `lib/segmenter.py`;
+`Segmenter._binaryzation` means the method of that name in `afm_nanofiber_analyzer/segmenter.py`;
 `bg_calibrator.BG_METHOD_NAMES` means the module-level constant. Every symbol
 named on this page is checked against the source by
 `tests/test_algorithm_docs.py` on every run of the test suite, so a rename or
@@ -38,13 +38,17 @@ measures and inspects fibers one at a time) §2, so only the entry function is
 quoted here. Every code block starts with a header naming where it comes from:
 
 ```text
-# source: lib/segmenter.py::Segmenter._binaryzation
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._binaryzation
 ```
 
 That is the file and the function, method (`Class.method`), or module constant
 the code belongs to; a header may list several symbols of one file, separated by
 commas. A line holding only `...` marks omitted code, and comments, blank rows
-and the method's indentation are left out. Every excerpt is compared, line for
+and the method's indentation are left out. An excerpt taken from the middle of a
+loop may keep its indentation from the function body, so that it reads as the
+inside of the loop. A line starting with `#` inside an excerpt is not a comment
+of the source but this document's explanation of the code below it, and it is
+not compared with the code. Every excerpt is compared, line for
 line, with the symbol it names (`scripts/doc_excerpts.py`, run by
 `tests/test_algorithm_docs.py` and by the pre-commit hook, the check that runs
 automatically just before a commit), and the English and
@@ -52,7 +56,7 @@ Japanese pages must quote identical code, so an excerpt cannot silently differ
 from what the software runs.
 
 The same test guards the reverse direction: it hashes the algorithm modules —
-the four stages and `lib/centerline.py`, which places the centerline kinks are
+the four stages and `afm_nanofiber_analyzer/centerline.py`, which places the centerline kinks are
 judged on — with comments and docstrings stripped, so any change to what the
 code computes fails until the recorded hashes are refreshed. The test checks
 only that the code matches the record; it cannot tell whether this page was
@@ -131,6 +135,20 @@ mask and `skeleton_image` the skeleton. The "input" and "output" lines of the
 sections below use these names. `ep` is the map of endpoints (where a line ends)
 and `bp` the map of branch points (where a line forks); see §3.8.
 
+![What each stage writes, on part of a bundled scan](images/pipeline_overview.png)
+
+Figure 1<!--n:label-->: part of the bundled tunicate scan
+(`testdata/TunicateACTOCCNF.txt`), analyzed with the default settings, as each
+stage writes it. a: the raw height, with its first row and column cut off as
+described above; the substrate is tilted. b: the height after background
+correction (§1). c: the mask (§2), in cyan. d: the skeleton (§3), in blue, with
+its endpoints (orange) and branch points (green). e: the centerline of each
+fiber (§4.2), in purple, and the kinks judged on it (§4.3), circled in red. f:
+the dashed square of d and e enlarged. The centerline does not follow the
+steps of the skeleton pixels, and it stops short of the crossing, where §4.1
+cuts the skeleton apart. (Drawn by `scripts/make_doc_figures.py` from the
+bundle the default analysis writes.)
+
 `pipeline.process_file` runs exactly this sequence, and both GUI01 (the
 preprocessing window) and `cli.py process` (the command-line preprocessing
 command) call it, so the two entry points cannot diverge. The stage
@@ -144,7 +162,7 @@ rather than failing somewhere inside OpenCV.
 
 ## 1. Background correction
 
-**Code:** `lib/bg_calibrator.py` — `BGCalibrator.__call__`, dispatching to
+**Code:** `afm_nanofiber_analyzer/bg_calibrator.py` — `BGCalibrator.__call__`, dispatching to
 `_call_trendfill`, `_call_tophat`, or `_call_spline1d`.
 **Reads:** `original_image`. **Writes:** `calibrated_image`.
 
@@ -153,12 +171,16 @@ chosen with the parameter `bg_method` (default `trendfill`).
 `BGCalibrator.__call__` itself only dispatches to the chosen method:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator.__call__
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__call__
+# Call the method bg_method selects
 if self.bg_method == 'tophat':
+    # §1.4
     self._call_tophat(image)
 elif self.bg_method == 'spline1d':
+    # §1.5
     self._call_spline1d(image)
 else:
+    # The default method (§1.3)
     self._call_trendfill(image)
 ```
 
@@ -185,12 +207,13 @@ Two consequences follow, and they set the design of this whole stage:
 The methods estimate the background in different ways, which §1.3–§1.5 explain
 one method at a time. This section covers only what every method uses.
 
-**Savitzky–Golay smoothing.** The Savitzky–Golay filter smooths data by fitting
+**Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay,
+1964<!--n:citation-->, *Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->; `scipy.signal.savgol_filter`) smooths data by fitting
 a polynomial within a small window slid along it. Every method smooths its
 estimated background with this filter. The window is `savgol_window` pixels
-wide (default 31<!--c:lib/pipeline.py::ProcParams.savgol_window-->; on an image 1024<!--n:example--> pixels square, about 3<!--x:31 / 1024 * 100--> % of its
+wide (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->; on an image 1024<!--n:example--> pixels square, about 3<!--x:31 / 1024 * 100--> % of its
 width), and the polynomial fitted in the window has degree `savgol_polyorder`
-(default 1<!--c:lib/pipeline.py::ProcParams.savgol_polyorder-->, a straight line). It runs along X (along the rows) only and does
+(default 1<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_polyorder-->, a straight line). It runs along X (along the rows) only and does
 not smooth between rows (along Y). In the code, `signal.savgol_filter` is called
 with its default axis, the image's last axis, which runs along the rows.
 
@@ -215,8 +238,10 @@ from which the centerline and every height are read, is never filtered.
 `BGCalibrator._store` is the last step of every method:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._store
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
+# The stored heights are never median-filtered
 image.calibrated_image = calibrated_image
+# The heights binarization and skeletonization read: median-filtered only when apply_median is on
 image.detection_image = (
     cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
     if self.apply_median else calibrated_image
@@ -257,21 +282,27 @@ solved by least squares over the background pixels only (`valid_mask` in the
 code; which pixels count as background differs by method, §1.3–§1.5):
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._fit_trend_surface
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
 y_grid, x_grid = np.mgrid[0:h, 0:w]
+# Normalise the coordinates so that the image spans the range of x_n and y_n in the formula
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
 ones = np.ones_like(x_n)
+# Only the heights of the background pixels are fitted
 z = image[valid_mask]
+# Try the quadratic surface (the six terms of the formula) first, then the plane
 for terms in (
     (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
     (x_n, y_n, ones),
 ):
+    # Least-squares coefficients
     design = np.column_stack([t[valid_mask] for t in terms])
     coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
+    # Return the surface only when its coefficients are uniquely determined
     if rank == design.shape[1]:
         return sum(c * t for c, t in zip(coef, terms))
+# When neither is, return a flat surface at the mean background height
 return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
 ```
 
@@ -286,36 +317,36 @@ background candidates. This marked image is also called a "fiber mask", but it i
 not the mask built by binarization in §2: it is used only to estimate the
 background.
 
-`_call_trendfill` makes these calls:
+`_call_trendfill` makes these calls; the comments name the step that explains
+each line:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._call_trendfill
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
+# Step 1: find the fiber pixels
 self._detect_fiber_mask(image.original_image)
+# Step 2 and the first part of Step 3: clean and dilate the mask, fill the holes, build the background
 self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
+# Omitted: clear the other methods' intermediates (the reason is at the end of §1.4)
 ...
+# The end of Step 3: subtract the background from the original
 calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+# Store the result (the final median filter of §1.2)
 self._store(image, calibrated_image)
 ```
-
-Where each line is explained:
-
-| Line | Explained in |
-|---|---|
-| `_detect_fiber_mask(...)` | Step 1<!--n:label--> (finding the fiber pixels) |
-| `_bg_generate(...)` | Step 2<!--n:label--> (cleaning and dilating the mask) and the part of Step 3<!--n:label--> that builds the background (detrend, fill, smooth, retrend) |
-| `...` (omitted lines) | Sets the other methods' intermediates `bg_open` and `bg_spline1d` to `None`, so values left by an earlier run of another method cannot be read by mistake (the same reason as at the end of §1.4) |
-| `_bg_calibrate(...)` | The end of Step 3<!--n:label--> (subtracting the background from the original) |
-| `_store(...)` | "The final median filter (optional)" in §1.2 |
 
 #### Step 1 — Find the fiber pixels from gradient statistics
 
 `BGCalibrator._detect_fiber_mask` runs four helpers in sequence.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._detect_fiber_mask
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._detect_fiber_mask
+# Height differences of neighbouring pixels (along X and along Y)
 self.dif_x, self.dif_y = self._difXY(original)
+# Fit a Gaussian plus a line to the peak of their histograms
 self.histx, self.histy, self.outx, self.outy = self._bg_fit(self.dif_x, self.dif_y)
+# Turn the differences into ternary maps of rises, flats and falls, against the peak's width
 self.tri_difx, self.tri_dify = self._dif_sep(self.dif_x, self.dif_y, self.outx, self.outy)
+# Read the maps row by row and column by column, and mark the patterns a fiber crossing makes
 self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self.tri_dify)
 ```
 
@@ -324,13 +355,15 @@ Large absolute differences mark edges, which on this specimen means fiber
 flanks.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._difXY
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._difXY
+# Along X: the height of the right pixel minus that of the left one
 dif_x = image[:, 1:] - image[:, 0:-1]
+# Along Y: the height of the lower pixel minus that of the upper one
 dif_y = image[1:, :] - image[0:-1, :]
 return dif_x, dif_y
 ```
 
-`_bg_fit` histograms each difference image into 150<!--c:lib/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins, counting how often
+`_bg_fit` histograms each difference image into 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins, counting how often
 each difference value occurs. Most of the image is flat substrate, so most
 neighbouring-pixel differences are small, noise-sized values that pile up into a
 tall peak near zero. Where a step crosses a fiber flank the difference is large,
@@ -359,39 +392,48 @@ would then be set by the largest step in the image, a particle edge or a
 feedback glitch, rather than by the noise, and the peak would fall into a few
 bins, so the fitted width, and every threshold taken from it, would depend on
 the most extreme pixel pair. `BGCalibrator._noise_range` instead spans the
-median plus and minus 8<!--c:lib/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> robust standard deviations (the median absolute
+median plus and minus 8<!--c:afm_nanofiber_analyzer/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> robust standard deviations (the median absolute
 deviation times 1.4826<!--n:literal in the quoted code-->, which neither the steps nor the fibers move), so
-each of the 150<!--c:lib/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins is about 0.11<!--x:2 * 8 / 150--> of a deviation wide and the whole peak
+each of the 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins is about 0.11<!--x:2 * 8 / 150--> of a deviation wide and the whole peak
 lies inside. The differences outside the range only leave the fit: the next
 step still classifies every pixel.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._noise_range
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
 values = np.ravel(dif)
+# The median of the differences
 center = float(np.median(values))
+# A robust standard deviation: the median absolute deviation times a constant
 scale = 1.4826 * float(np.median(np.abs(values - center)))
+# When no spread can be measured, set no range (the full range is used)
 if not np.isfinite(scale) or scale <= 0.0:
     return None
+# A fixed number of robust standard deviations on either side of the median
 half = _NOISE_RANGE_SIGMAS * scale
 return center - half, center + half
 ```
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._bg_fit
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit
+# The histogram of the X differences, over the noise range only
 histx = np.histogram(np.ravel(dif_x), bins=bin_n,
                      range=BGCalibrator._noise_range(dif_x))
 ...
+# The centre value of each bin
 h_arrayx = (histx[1][1:] + histx[1][:-1]) / 2
 ...
+# The model: a Gaussian (the peak) plus a line (the base under it)
 bg = PolynomialModel(prefix='bg_', degree=1)
 pV1 = GaussianModel(prefix='pv1_')
 model = pV1 + bg
+# Starting values: a flat base at zero, the peak centred on the median, its width from the interquartile range
 pars_x = model.make_params()
 pars_x['bg_c0'].set(0)
 pars_x['bg_c1'].set(0)
 pars_x['pv1_amplitude'].set(dif_x.size / 10)
 pars_x['pv1_center'].set(np.median(dif_x))
 pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 1.349)
+# Fit it to the histogram
 outx = model.fit(histx[0], pars_x, x=h_arrayx)
 ```
 
@@ -406,7 +448,7 @@ $$
 \end{cases}
 $$
 
-where $\kappa$ is `threshold_factor` (default 2.0<!--c:lib/pipeline.py::ProcParams.threshold_factor-->). So $\pm 1$ marks "this step is
+where $\kappa$ is `threshold_factor` (default 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->). So $\pm 1$ marks "this step is
 too large to be substrate noise", calibrated per image rather than by a fixed
 nm value. $\Delta$ is the height of the right (lower) pixel minus that of the
 left (upper) one, so $+1$ is a step that rises when read from left to right (top
@@ -415,10 +457,12 @@ to bottom) and $-1$ one that falls; they are called a rise and a fall below.
 The Y map is built the same way from the Y fit.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._dif_sep
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._dif_sep
+# μ − κσ and μ + κσ of the formula
 outx_min = outx.best_values['pv1_center'] - self.threshold_factor * outx.best_values['pv1_sigma']
 outx_max = outx.best_values['pv1_center'] + self.threshold_factor * outx.best_values['pv1_sigma']
 ...
+# Below the lower bound a fall, above the upper bound a rise, otherwise flat
 tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 ```
 
@@ -431,10 +475,10 @@ marked right up to the edge.
 
 - **Pattern 1<!--n:label--> — `[+1, 0, -1]`**: up the flank, flat over the crest, down the
   far flank. Accepted when the flat run is shorter than `fiber_detect_factor`
-  (default 10<!--c:lib/pipeline.py::ProcParams.fiber_detect_factor--> pixels), i.e. the crest is narrow enough to be a fiber.
+  (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.fiber_detect_factor--> pixels), i.e. the crest is narrow enough to be a fiber.
 - **Pattern 2<!--n:label--> — `[+1, -1]`**: a sharp ridge with no resolved flat crest.
-  Accepted when the span exceeds `noise_detect_factor` (default 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> pixels); this
-  condition rejects short steps, spans of 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor--> pixels or less by default, as
+  Accepted when the span exceeds `noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor--> pixels); this
+  condition rejects short steps, spans of 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor--> pixels or less by default, as
   noise. A shorter span is still accepted when its mark lines up with the
   other marks of the same scan direction into an object longer than
   `noise_detect_factor` (explained below the code).
@@ -473,40 +517,49 @@ The rise (pixels 2–3<!--n:example-->), flat (pixel 4<!--n:example-->) and fall
 pixels 2–5<!--n:example--> are marked. The last pixel of the fall, pixel 6<!--n:example-->, has height 0<!--n:example--> and is
 left unmarked.
 
-In the code, `l_arr` holds the value of each run and `arg_arr` the index where
-it starts. Pattern 1<!--n:label--> is accepted when the zero run is shorter than
-`fiber_detect_factor`, and pattern 2<!--n:label--> when the distance from the start of the +1<!--n:label-->
-run to the start of the run after the −1<!--n:label--> run exceeds `noise_detect_factor`; a
-pattern-2<!--n:label--> mark with a shorter span goes to `short_x` instead. The Y pass is the
-same code with rows and columns swapped:
+The Y pass is the same code with rows and columns swapped:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._extract_fiber
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._extract_fiber
+# The map of fiber marks, and the map of short marks whose span falls short
 tri_difx_fill = np.zeros(tri_difx.shape)
 short_x = np.zeros(tri_difx.shape, dtype=bool)
+# Read the rows one at a time
 for j in range(tri_difx.shape[0]):
     row = tri_difx[j, :]
+    # Split the row into runs of one value where the value changes
     change_pos = np.where(np.diff(row) != 0)[0]
+    # l_arr: the value of each run (rise, flat or fall)
     l_arr = np.empty(len(change_pos) + 1, dtype=row.dtype)
     l_arr[0] = row[0]
     l_arr[1:] = row[change_pos + 1]
+    # arg_arr: where each run starts
     arg_arr = np.empty(len(change_pos) + 1, dtype=np.intp)
     arg_arr[0] = 0
     arg_arr[1:] = change_pos + 1
     n = len(l_arr)
+    # A row of fewer than four runs is skipped unexamined
     if n < 4:
         continue
+    # Pattern one: a rise, a flat and a fall in a row
     mask1 = (l_arr[:-3] == 1) & (l_arr[1:-2] == 0) & (l_arr[2:-1] == -1)
+    # Accepted only when the flat run is shorter than fiber_detect_factor
     gap1_ok = (arg_arr[2:-1] - arg_arr[1:-2]) < self.fiber_detect_factor
+    # Mark from the start of the rise to just before the end of the fall
     for vi in np.where(mask1 & gap1_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 3] - 1] = 1
+    # Pattern two: a rise directly followed by a fall
     mask2 = (l_arr[:-2] == 1) & (l_arr[1:-1] == -1)
+    # Accepted only when rise and fall together are longer than noise_detect_factor
     gap2_ok = (arg_arr[2:] - arg_arr[:-2]) > self.noise_detect_factor
     for vi in np.where(mask2 & gap2_ok)[0]:
         tri_difx_fill[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = 1
+    # A shorter one goes to the map of short marks for now
     for vi in np.where(mask2 & ~gap2_ok)[0]:
         short_x[j, arg_arr[vi]:arg_arr[vi + 2] - 1] = True
+# Omitted: the same for the Y map, read column by column
 ...
+# Add the short marks that line up with other marks into a long object
 tri_difx_fill[self._lined_up_marks(tri_difx_fill, short_x)] = 1
 tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 ```
@@ -530,30 +583,57 @@ length. How the fibers along the axes fare is in
 [Evaluation on particular data](validation.md) §1.12.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._lined_up_marks
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._lined_up_marks
 keep = np.zeros(short.shape, dtype=bool)
 if not short.any():
     return keep
+# Split the accepted and the short marks together into components, diagonal neighbours included
 union = ((fill > 0) | short).astype(np.uint8)
 n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(union, connectivity=8)
 limit = self.noise_detect_factor
 accepted = np.zeros(n_cc, dtype=bool)
+# Only the components holding a short mark are examined
 for k in np.unique(labels[short]):
+    # The width and height of the component's bounding box
     w = stats[k, cv2.CC_STAT_WIDTH]
     h = stats[k, cv2.CC_STAT_HEIGHT]
+    # A side longer than the limit: the extent is longer too, so keep it
     if max(w, h) > limit:
         accepted[k] = True
+    # Only the diagonal is longer: measure the largest extent to decide
     elif np.hypot(w, h) > limit:
         x0 = stats[k, cv2.CC_STAT_LEFT]
         y0 = stats[k, cv2.CC_STAT_TOP]
         accepted[k] = _max_extent_px(labels[y0:y0 + h, x0:x0 + w] == k) > limit
+# The short-mark pixels of the components kept
 keep[short] = accepted[labels[short]]
 return keep
 ```
 
 The bounding box decides most components without the Feret diameter: a box
-with a side longer than the limit holds a longer extent, and a box whose
-diagonal is not longer cannot.
+whose diagonal is not longer than the limit cannot hold a longer extent, so its
+marks are dropped.
+
+![How the first step of trendfill marks fiber pixels](images/bg_gradient_marks.png)
+
+Figure 2<!--n:label-->: Step 1<!--n:label--> on a synthetic height image, tilted and with noise, that
+holds a fiber, a narrow fiber along the rows and a particle, shown on the grid
+of the analysis image. a: the height; the dashed line is the row read in c.
+b: the histogram of the row differences $\Delta_x$ and the Gaussian plus line
+fitted to it. The dotted lines are $\mu \pm \kappa\sigma$ (`threshold_factor`,
+default 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->); differences beyond them become +1<!--n:label--> (orange, a rise) and −1<!--n:label--> (blue,
+a fall). c: along that row, the height (top) and the ternary values (bottom).
+Purple marks the run accepted by pattern 1<!--n:label--> on the fiber; pink marks a pattern-2<!--n:label-->
+span of `noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels or less, on the particle, which
+is dropped. d: the ternary map of the rows; besides the fiber's two flanks,
+noise sets scattered pixels to ±1<!--n:label-->. e, f: the marks of the row pass and of the
+column pass. Purple marks are accepted by a pattern, green ones are short
+pattern-2<!--n:label--> marks kept because they line up (`_lined_up_marks`), pink ones are
+short marks dropped. The rows run along the narrow fiber and give it no mark;
+the columns mark it, with short marks kept because they line up. g: the union
+of e and f, the mask Step 2<!--n:label--> receives. (Drawn by
+`scripts/make_doc_figures.py` with the real `BGCalibrator`, which checks these
+statements.)
 
 #### Step 2 — Clean and dilate the mask
 
@@ -566,15 +646,15 @@ these small marks come from pattern 1<!--n:label-->. Within one row, pattern 1<!
 2<!--x:1 + 1 + 1 - 1--> pixels (rise, flat and fall one pixel each, the last pixel left unmarked)
 and a pattern-2<!--n:label--> mark accepted by its span at least
 `noise_detect_factor` pixels. Such a mark therefore runs for at least
-`noise_detect_factor` (default 10<!--c:lib/pipeline.py::ProcParams.noise_detect_factor-->) pixels within a single row, which already
-gives it an area of at least `min_mask_component_area` (default 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area--> pixels,
+`noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels within a single row, which already
+gives it an area of at least `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> pixels,
 explained next). A shorter pattern-2<!--n:label--> mark is kept only as part of an object
 longer than `noise_detect_factor`, which can still have a smaller area when it
 is a thin diagonal; otherwise, with the two defaults, the components smaller
-than that come from pattern 1<!--n:label-->. The two defaults are both 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters.
+than that come from pattern 1<!--n:label-->. The two defaults are both 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters.
 Pattern 2<!--n:label--> makes small components too when `noise_detect_factor` is lowered (the stage-class
-constructor default is 2<!--c:lib/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)-->). Components
-smaller than `min_mask_component_area` (default 10<!--c:lib/pipeline.py::ProcParams.min_mask_component_area-->, 8<!--n:literal in the quoted code-->-connected) are dropped.
+constructor default is 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)-->). Components
+smaller than `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, 8<!--n:literal in the quoted code-->-connected) are dropped.
 Without this, the dilation below expands each false positive into a square
 $2d+1$ pixels on a side ($d$ is the dilation width `mask_dilation`, explained
 next). Masked pixels are left out of the background candidates in Step 3<!--n:label-->
@@ -583,7 +663,7 @@ and filled from the surrounding background (such a masked region is called a
 image, the reconstructed background acquires a salt-and-pepper field, visible
 as a tiled or cellular artefact.
 
-**Mask dilation.** The mask is dilated by `mask_dilation` px (default 3<!--c:lib/pipeline.py::ProcParams.mask_dilation-->). Fiber
+**Mask dilation.** The mask is dilated by `mask_dilation` px (default 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.mask_dilation-->). Fiber
 *shoulder* pixels that `_extract_fiber` does not catch still carry residual
 fiber height; leaving them in the background pool biases the estimate upward
 and produces over-subtraction — a dark halo — on both sides of every fiber.
@@ -598,16 +678,20 @@ rows are still those of the raw scan, so its first row is dropped; the Y map is
 the other way round and drops its first column.
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._bg_generate
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# Align the X and Y marks on one grid and join them (a mark in either is fiber)
 raw_mask = (np.abs(tri_difx_fill[1:, :]) + np.abs(tri_dify_fill[:, 1:])) > 0
+# Remove the small components only when the mask is to be dilated
 if self.mask_dilation > 0 and self.min_mask_component_area > 1:
     n_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(
         raw_mask.astype(np.uint8), connectivity=8,
     )
+    # Keep, background aside, the components of at least min_mask_component_area pixels
     keep = np.zeros(n_cc, dtype=bool)
     if n_cc > 1:
         keep[1:] = cc_stats[1:, cv2.CC_STAT_AREA] >= self.min_mask_component_area
     raw_mask = keep[cc_labels]
+# Dilation: thicken with a square window reaching mask_dilation pixels in every direction
 if self.mask_dilation > 0:
     kernel = np.ones(
         (self.mask_dilation * 2 + 1, self.mask_dilation * 2 + 1),
@@ -616,6 +700,21 @@ if self.mask_dilation > 0:
     fiber_mask = cv2.dilate(raw_mask.astype(np.uint8), kernel).astype(bool)
 else:
     fiber_mask = raw_mask
+```
+
+A caller can also supply the mask itself. `BGCalibrator.calibrate_with_mask`
+runs the same correction with a given mask, which takes the place of the
+detected, cleaned and dilated one at this point; Step 3<!--n:label--> then follows
+unchanged. The given mask is used as it is, without the cleanup or the dilation
+above. The bundle editor (`guis/GUI06_Bundle_Editor.py`) uses this to repeat the
+correction with a mask corrected by hand; the analysis itself never supplies
+one.
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# A given mask takes the place of the detected one
+if self._given_fiber_mask is not None:
+    fiber_mask = self._given_fiber_mask
 ```
 
 #### Step 3 — Fill, smooth, subtract
@@ -627,25 +726,54 @@ background pixel is itself, background pixels keep their values.
 This fill copies nearby background values as they are, so inside a hole it
 produces a flat surface that cannot reproduce a tilt. The trend fitted to the
 background pixels only (§1.2) is therefore subtracted from the image before the
-fill; on the detrended image a flat fill is harmless.
+fill.
 
 The filled surface is smoothed along X with the Savitzky–Golay filter (§1.2) and
 the trend is added back. This is the background, and `_bg_calibrate` subtracts it
 from the original image.
 
+![How trendfill fills the fiber holes](images/trendfill_fill.png)
+
+Figure 3<!--n:label-->: Step 3<!--n:label--> on a synthetic height image that is tilted and bowed, with two
+straight fibers along Y. The fiber mask is given rather than detected, so the
+figure does not depend on what the detection picks up in the synthetic noise;
+the fill, the smoothing and the subtraction are those of the code below. Each
+row is one step: on the left its image, on the right that image read along the
+green dashed row, drawn in the same green; grey is an earlier image, drawn for
+comparison. The fiber mask (the holes) lies between the cyan lines, its left
+and right edges (its other edges are outside the image), and the holes are
+shaded in the same cyan in the graphs. (a) The original height. (b) The trend,
+the quadratic surface fitted to the background pixels only. (c) The original
+minus the trend, with each hole filled from its nearest background pixel, so
+its left half takes the value at its left edge and its right half the value at
+its right edge. (d) c smoothed along each row with the Savitzky–Golay filter of
+§1.2, with its window of
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> px: the pixel noise and the steps in the holes are smoothed out.
+(e) d with the trend added back is the background. (f) The original minus the
+background. c and d are drawn on a narrower colour scale than the other images.
+(Drawn by `scripts/make_doc_figures.py` with
+`BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
+
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._bg_generate
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# The image with its first row and column cut off (Conventions)
 crop = original[1:, 1:]
+# The background pixels alone (the holes hold no value)
 bg_only = np.where(~fiber_mask, crop, float('nan'))
 valid_mask = ~fiber_mask
+# With no background pixel at all, the background is zero everywhere
 if not valid_mask.any():
     return bg_only, np.zeros_like(crop, dtype=np.float64)
+# Subtract the trend fitted to the background pixels only (§1.2)
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = crop - bg_trend
+# For every pixel, the position of its nearest background pixel
 nearest_idx = distance_transform_edt(
     fiber_mask, return_distances=False, return_indices=True,
 )
+# Fill the holes with that pixel's value
 bg_int = detrended[tuple(nearest_idx)]
+# Smoothed along X (§1.2) and with the trend added back, this is the background
 bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
@@ -653,7 +781,8 @@ return bg_only, bg_sm
 ```
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._bg_calibrate
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_calibrate
+# Subtract the background from the original with its first row and column cut off
 height_bgcalib = original[1:, 1:] - bg_sm
 return height_bgcalib
 ```
@@ -662,7 +791,7 @@ return height_bgcalib
 
 `_call_tophat` estimates the background as a morphological **opening** with a
 disk-shaped structuring element (a `cv2.MORPH_ELLIPSE` with equal axes) of
-diameter `tophat_se_size` (default 25<!--c:lib/pipeline.py::ProcParams.tophat_se_size--> px).
+diameter `tophat_se_size` (default 25<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.tophat_se_size--> px).
 
 An opening is two steps run one after the other. It removes narrow bumps and
 leaves everything else as it was. The erosion and dilation here act on height
@@ -694,41 +823,62 @@ the disk is not removed, stays in the background, and is subtracted along with
 it. The residual `original - opening` is what image processing calls the white
 top-hat transform.
 
+![The opening of tophat across a cross-section](images/tophat_profile.png)
+
+Figure 4<!--n:label-->: the opening on a synthetic cross-section across three objects. Only
+the opening is drawn; the trend removal and the smoothing of `_call_tophat` are
+left out. (a) Along a row, the disk is a flat bar as long as its diameter.
+Pushed up from below as far as it fits, it stays at the substrate under the
+narrow fiber, enters only the base of the fiber nearly as wide as the disk, and
+fits inside the aggregate wider than the disk. (b) The highest level the disk
+reaches at each position is the opening, which is taken as the background.
+(c) The original minus the opening keeps the narrow fiber at nearly its full
+height and removes the aggregate. The fiber nearly as wide as the disk is kept
+but comes out lower, because the disk enters its base. (Drawn by
+`scripts/make_doc_figures.py` with the structuring element and the OpenCV call
+of `_call_tophat`.)
+
+![The opening of tophat seen from above](images/tophat_top_view.png)
+
+Figure 5<!--n:label-->: the same opening seen from above, on a synthetic height image of two
+narrow fibers (one of them curved) and a flat aggregate. The circles are the
+disk at the scale of the image, with the default diameter of
+25<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.tophat_se_size--> px. (a) The disk fits on the substrate and inside the aggregate,
+but it is wider than a fiber and cannot fit inside one. (b) The opening keeps
+the aggregate and not the fibers. (c) The original minus the opening keeps the
+fibers and removes the aggregate. (Drawn by `scripts/make_doc_figures.py`, as
+Figure 4<!--n:label-->.)
+
 This method builds no fiber mask, so the trend surface is fitted over every
 pixel, fibers included. The opening is taken of the detrended image and smoothed
 along X before the trend is restored:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._call_tophat
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
+# The disk of diameter tophat_se_size
 se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
+# Fit the trend to every pixel, fibers included (§1.2)
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
+# Open the detrended image (the first point below)
 opened_detrended = cv2.morphologyEx(
     (original - bg_trend).astype(np.float32), cv2.MORPH_OPEN, se,
 ).astype(np.float64)
+# Kept only as an intermediate result; nothing after it uses it
 self.bg_open = opened_detrended + bg_trend
+# Smoothed along X (§1.2) and with the trend added back, this is the background
 self.bg_sm = signal.savgol_filter(
     opened_detrended, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
+# Subtract the background from the original, first row and column cut off (Conventions)
 calibrated_image = original[1:, 1:] - self.bg_sm[1:, 1:]
+# Subtract the image median (the second point below)
 calibrated_image -= np.median(calibrated_image)
 ```
-
-Where each line is explained:
-
-| Line | Explained in |
-|---|---|
-| `se = ...` | Builds the disk of diameter `tophat_se_size` (the start of this section) |
-| `bg_trend = ...` | Fits the trend to every pixel, fibers included ("Fitting the trend" in §1.2) |
-| `opened_detrended = ...` | Opens the detrended image ("It removes the tilt (the trend) before opening" below) |
-| `self.bg_open = ...` | The opening with the trend restored. Kept only so the intermediate result can be inspected while tuning; nothing after it uses it |
-| `self.bg_sm = ...` | Smooths along X with the Savitzky–Golay filter and restores the trend, giving the background (§1.2) |
-| `calibrated_image = ...` | Subtracts the background from the original; why the first row and column are cut off is under "Conventions used throughout" |
-| `calibrated_image -= ...` | Subtracts the image median ("It re-centres by the median afterwards" below) |
 
 Two details are not optional:
 
@@ -739,7 +889,26 @@ and the maximum filter cannot restore the result. On a flat image the values
 outside would equal those inside, so losing them changes nothing. On a tilted
 image they differ, so the opening departs from the plane and a band is left
 along the uphill edge ([Evaluation on particular data](validation.md) §1.4).
-Removing the tilt first removes what this departure comes from.
+Removing the tilt first removes what this departure comes from (Figure 6<!--n:label-->).
+
+![Opening a tilted image as it is](images/tophat_tilt.png)
+
+Figure 6<!--n:label-->: a synthetic tilted image with two narrow fibers, opened as it is (a)
+and with the trend removed first, as `_call_tophat` does (b). Both panels show
+the original minus the opening, before the smoothing (`bg_open` of the code in
+b). The tilt is exaggerated for the drawing. (c) The dashed row of a around a
+fiber. On the slope the flat disk stops where its downhill end touches, so away
+from the fibers the opening follows the slope. Under the fiber it is held up by
+the fiber and stops above the substrate below it, so the background is raised
+there and the fiber comes out lower. (d) The same row at the uphill edge. The
+disk's centre cannot leave the image, so the highest disk there is centred on
+the edge, with its outer half outside the image. Its height is that of the
+slope one radius inside the edge, and the gap between it and the slope is the
+band. (e) The height left along the row. Opened as it is, the fibers are lower
+and the band rises toward the edge; with the trend removed first, neither
+appears. (Drawn by `scripts/make_doc_figures.py`; in c and d the disks are
+drawn at the height of the OpenCV erosion with the structuring element of
+`_call_tophat`.)
 
 **It re-centres by the median afterwards.** An opening is a *lower-envelope*
 estimator: over a noisy substrate it tracks the local noise minima, so after
@@ -757,7 +926,7 @@ instead of returning the wrong image.
 ### 1.5 `spline1d` — for line-noise-dominated scans
 
 `_call_spline1d` reuses `trendfill`'s fiber mask, then fills each line
-independently with a 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:lib/pipeline.py::ProcParams.spline1d_degree-->),
+independently with a 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->),
 along the axis named by `spline1d_axis` (the cases filled with straight lines
 instead are given below). Where the spline is used, it is not a curve forced
 through the points but a smooth curve passing near them (a smoothing spline):
@@ -795,31 +964,48 @@ samples (values not hidden by fibers), or a degree below 2<!--n:literal in the q
 linearly instead.
 
 Line ends are deliberately **not extrapolated with a shape**. Beyond a line's
-first or last valid sample there is background data on one side only, so any
-shape a 1<!--n:definition-->-D method puts there — the spline's own extrapolation, or a linear
-ramp — is fitted to that single line, its error grows with the length of the
-run, and it is uncorrelated with the neighbouring lines, so each line paints its
-own band. `_spline1d_fill` instead holds, across each end run, the **mean of
+first or last valid sample there is background data on one side only.
+`_spline1d_fill` holds, across each end run, the **mean of
 that line's nearest `end_window` background samples**, with `end_window` set to
-`savgol_window` (default 31<!--c:lib/pipeline.py::ProcParams.savgol_window-->). With the default `'x'`, what remains specific to
-one line of a detrended image is essentially its scan-line offset, which is
-constant along the line, so holding a level estimates it without extrapolating
-a slope (with `'y'`, the level held is that column's). Averaging many
-samples keeps pixel noise out of that level. Only a line with fewer than two
+`savgol_window` (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->); with `'y'`, the level held is that column's.
+Averaging many samples keeps pixel noise out of that level. Only a line with fewer than two
 valid samples is left unfilled; its pixels are filled from the nearest
 background pixel in 2<!--n:definition-->-D.
 
+![spline1d and trendfill filling the same holes](images/spline1d_fill.png)
+
+Figure 7<!--n:label-->: `trendfill` and `spline1d` filling the same holes, on a synthetic height
+image in which every scan line has a height offset of its own and an aggregate
+runs off the left end of every line. Both methods are given the same fiber mask,
+so they share the trend and differ only in the fill. (a) The height image, with
+the tilt removed for display. (b), (c) The original minus the background of each
+method. (d) The green dashed row with the trend removed, and how each method
+fills its holes. `trendfill` fills the end run with values of edge pixels of
+other lines; `spline1d` holds the mean of the
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of this line nearest to the end. (e) Down the cyan
+column, which lies under the aggregate on every line: the background each
+method builds there (trend removed), line by line, and the true background,
+known because the image is synthetic. `spline1d` follows the true background
+line by line; `trendfill` departs from it. (Drawn by
+`scripts/make_doc_figures.py`, as Figure 3<!--n:label-->.)
+
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._call_spline1d
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
+# The same fiber mask as trendfill (§1.3, Step 1 and Step 2)
 self._detect_fiber_mask(original)
+# The background built here is discarded; only which pixels are background is used
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
+# Omitted: clear the other method's intermediate, and prepare the cropped image and the mark of the background pixels; with no background pixel, the trend and the background are zero everywhere
 ...
+# Subtract the trend fitted to the background pixels only, and leave the fiber pixels empty
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
+# Fill each line with a spline, holding a constant level at its ends (the function below)
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
 )
+# Fill anything still empty from the nearest background pixel in two dimensions
 unfilled = np.isnan(bg_int)
 if unfilled.any():
     nearest_idx = distance_transform_edt(
@@ -827,39 +1013,35 @@ if unfilled.any():
     )
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
+# Add the trend back before the smoothing
 bg_int = bg_int + bg_trend
+# Omitted: keep the background before smoothing as an intermediate result
 ...
+# Smoothed along X, this is the background (§1.2)
 self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+# Subtract the background from the original (Conventions)
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
-Where each line is explained:
-
-| Line | Explained in |
-|---|---|
-| `_detect_fiber_mask(...)`, `_bg_generate(...)` | Build the same fiber mask as `trendfill` (§1.3, Steps 1<!--n:label--> and 2<!--n:label-->). The background `_bg_generate` builds is discarded; only which pixels are background (`bg_only`) is used |
-| the first `...` (omitted lines) | Sets the other method's intermediate `bg_open` to `None`, and prepares `crop`, the image with its first row and column cut off, and `valid_mask`, which marks the background pixels. With no background pixel at all, the trend and the background are both zero everywhere |
-| `bg_trend = ...`, `detrended = ...` | Fits the trend to the background pixels only and subtracts it, leaving the fiber pixels empty (NaN) (the paragraph of this section on removing the trend first) |
-| `bg_int = self._spline1d_fill(...)` | Fills each line with a spline and holds a constant level at its ends (the first paragraph of this section and the paragraph on line ends; the `_spline1d_fill` code below) |
-| `unfilled = ...` through the end of `if unfilled.any():` | Fills anything still empty from the nearest background pixel in 2<!--n:definition-->-D (the end of the paragraph on line ends) |
-| `bg_int = bg_int + bg_trend` | Adds the trend back **before** the smoothing (the paragraph on removing the trend first) |
-| the second `...` (omitted line) | Keeps the background before smoothing as the intermediate `bg_spline1d` |
-| `self.bg_sm = ...` | Smooths along X with the Savitzky–Golay filter (§1.2) |
-| `calibrated_image = ...` | Subtracts the background from the original ("Conventions used throughout") |
+`_spline1d_fill` fills each line as follows:
 
 ```python
-# source: lib/bg_calibrator.py::BGCalibrator._spline1d_fill
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
+# A line with too few valid samples is left unfilled
 if n_valid < 2:
     continue
 s = pd.Series(line)
+# A smoothing spline with enough valid samples and a high enough degree, a straight line otherwise
 if n_valid >= order + 1 and order >= 2:
     filled = s.interpolate(method='spline', order=order,
                            limit_direction='both')
 else:
     filled = s.interpolate(method='linear', limit_direction='both')
 filled = filled.to_numpy(copy=True)
+# The positions of the first and last valid samples
 valid_pos = np.flatnonzero(valid)
 first, last = valid_pos[0], valid_pos[-1]
+# Beyond them, no extrapolation: a constant level, the mean of the background values nearest the end
 k = max(1, min(end_window, n_valid))
 filled[:first] = np.mean(line[valid_pos[:k]])
 filled[last + 1:] = np.mean(line[valid_pos[-k:]])
@@ -882,7 +1064,7 @@ method would change the numbers a stored `_param.json` reproduces.
 
 ## 2. Binarization
 
-**Code:** `lib/segmenter.py` — `Segmenter.__call__`.
+**Code:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`.
 **Reads:** `calibrated_image`. **Writes:** `binarized_image`.
 
 This stage decides, for every pixel of the background-corrected height image,
@@ -892,50 +1074,63 @@ removes what is not fiber step by step (§2.2–§2.5); optionally it recovers
 missed fibers (§2.6), and finally it fills small gaps (§2.7).
 
 The stage is a chain of filters. Each one is a separate method so its output
-can be inspected while tuning:
-
-| Order | Step | Function | Section |
-|---|---|---|---|
-| 1<!--n:label--> | Mark pixels by height thresholds | `_binaryzation` | §2.1 |
-| 2<!--n:label--> | Remove components that are too small | `_remove_small_fragments` | §2.2 |
-| 3<!--n:label--> | Remove components that are not line-like | `_remove_nonlinear_objects` | §2.3 |
-| 4<!--n:label--> | Break fragments joined by thin bridges (optional) | `_remove_connecting_fragments` | §2.4 |
-| 5<!--n:label--> | Remove components that are too low | `remove_low_component` | §2.5 |
-| 6<!--n:label--> | Recover missed fibers (optional) | `_recover_missed_ridges` | §2.6 |
-| 7<!--n:label--> | Fill small gaps | `skimage.morphology.closing` | §2.7 |
+can be inspected while tuning, and each output stays on the `Segmenter` (the
+names after `self.` in the excerpt below); the final output goes to the
+`ProcessedImage` handed to the next stage instead.
 
 `Segmenter.__call__` wires them in this order. Every height it reads is from
 `detection_image`, the calibrated heights after the optional median filter
-(§1.2):
+(§1.2), or from `calibrated_image` when there is none; the code calls these
+heights `heights`.
+
+The comments in the excerpt say which step each line is and which section
+explains it.
 
 ```python
-# source: lib/segmenter.py::Segmenter.__call__
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter.__call__
+# The heights read (heights): after the median filter, else the calibrated ones
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image
+# Step 1: mark pixels by height thresholds (§2.1); reads the heights
 self.binary_image = self._binaryzation(
     heights, self.global_threshold, self.wsize_localbin
 )
+# Step 2: remove components that are too small (§2.2)
 self.no_small_binary_image = self._remove_small_fragments(self.binary_image, self.area_min)
+# Step 3: remove components that are not line-like (§2.3)
 self.no_linear_binary_image = self._remove_nonlinear_objects(
     self.no_small_binary_image, self.h_length, self.h_sratio
 )
+# Step 4 (optional): break fragments joined by thin bridges (§2.4)
 if self.apply_no_connecting:
     self.no_connecting_binary_image = self._remove_connecting_fragments(
         self.no_linear_binary_image
     )
 else:
+    # When skipped, the result of step 3 is passed on as it is
     self.no_connecting_binary_image = self.no_linear_binary_image
+# Step 5: remove components that are too low (§2.5); reads the heights
 self.no_low_binary_image = self.remove_low_component(
     heights, self.no_connecting_binary_image
 )
+# Step 6 (optional): recover missed fibers (§2.6); reads the heights
+# Returns only the recovered pixels, all false when skipped
 self.ridge_recovered_image = self._recover_missed_ridges(
     heights, self.no_low_binary_image, nm_per_px, pixel_aspect,
 )
+# Add the pixels of step 6 to the mask of step 5 (| is a pixel-wise OR)
 recovered_union = self.no_low_binary_image | self.ridge_recovered_image
+# Step 7: fill small gaps with a closing (§2.7)
+# Despite its name, this is the stage's final result, handed to the next stage
 no_small_binary_image4 = closing(recovered_union).astype(bool)
 image.binarized_image = no_small_binary_image4
 ```
+
+Only steps 1<!--n:label-->, 5<!--n:label--> and 6<!--n:label--> read the heights (`heights`); the other steps receive only
+the mask of the step before. The final **closing** thickens the mask (dilation)
+and then thins the result by the same amount (erosion). This fills narrow gaps
+and small holes in and between fibers (Figure 10<!--n:label--> in §2.7 shows how).
 
 ### 2.1 Two thresholds, ANDed
 
@@ -945,12 +1140,55 @@ $$
 \text{mask} = (h > t_{\text{global}}) \;\wedge\; (h > t_{\text{local}}(x,y))
 $$
 
-The global threshold `global_threshold` (default 0.3<!--c:lib/pipeline.py::ProcParams.global_threshold--> nm) is an absolute height
+The symbols of the formula are these in the code:
+
+| Formula | Code | Meaning |
+|---|---|---|
+| $h$ | `image` | the pixel's height (nm); the `heights` that `Segmenter.__call__` passes |
+| $t_{\text{global}}$ | `global_threshold` | the global threshold (nm), one value for the whole image |
+| $t_{\text{local}}(x,y)$ | `threshold_local(image, wsize_localbin)` | the local threshold (nm), a different value at every pixel |
+| $\wedge$ | `&` | a pixel-wise AND: true only where both are true |
+
+The code computes the formula in 3<!--n:count--> parts.
+
+**The global threshold.** `global_threshold` (default 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm) is an absolute height
 above the substrate — this is the number that makes background correction
-load-bearing. The local threshold comes from
-`skimage.filters.threshold_local` over a window of `wsize_localbin` px
-(default 17<!--c:lib/pipeline.py::ProcParams.wsize_localbin-->): a weighted mean of the pixel's surroundings, so it changes
-from place to place.
+load-bearing.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._binaryzation
+# The global test: true where the height exceeds the global threshold
+binary_global = image > global_threshold
+```
+
+**The local threshold.** `skimage.filters.threshold_local` is called with its
+defaults, so the local threshold is a Gaussian-weighted mean of the heights
+around the pixel, and it changes from place to place. `wsize_localbin` (default
+17<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.wsize_localbin--> px) sets the standard deviation $\sigma$ of that Gaussian: with $w$ for
+`wsize_localbin`, $\sigma = (w - 1)/6$, which is 2.67<!--x:(17 - 1) / 6--> px by default. The weights
+are cut off at $4\sigma$ from the centre, the default of scikit-image's Gaussian
+filter, so by default they reach 11<!--x:floor(4 * (17 - 1) / 6 + 0.5)--> px from the centre and cover a square of
+23<!--x:2 * floor(4 * (17 - 1) / 6 + 0.5) + 1--> px. The weighted mean is not taken over a square of `wsize_localbin` =
+17<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.wsize_localbin--> px. A pixel is compared with that mean directly, with nothing added to it (an
+offset of 0<!--n:library default (skimage.filters.threshold_local offset)-->).
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._binaryzation
+# The local threshold: a Gaussian-weighted mean of the surrounding heights (one value per pixel)
+local_threshold = threshold_local(image, wsize_localbin)
+# The local test: true where the height exceeds that mean
+binary_local = image > local_threshold
+```
+
+**Both.** Finally the two tests are ANDed, and only the pixels that pass both
+are taken as fiber.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._binaryzation
+# Fiber only where both tests are true (& is a pixel-wise AND)
+binary_final = binary_global & binary_local
+return binary_final
+```
 
 Requiring both is deliberate: the local test alone would promote noise in an
 empty region (where it only has noise to compare against), which the global
@@ -969,38 +1207,65 @@ fiber's mask and leaves a side branch on the skeleton. Trimming the flanks
 separates both. How much this changes the masks of the bundled scans is shown in
 [Evaluation on particular data](validation.md) §2.4.
 
-`skimage.filters.threshold_local` is called with its defaults, so the local threshold is a
-Gaussian-weighted mean over the window, and a pixel is compared with that mean
-directly, with nothing added to it (an offset of 0<!--n:library default (skimage.filters.threshold_local offset)-->):
+![The global and the local height test, and both together](images/binarize_thresholds.png)
 
-```python
-# source: lib/segmenter.py::Segmenter._binaryzation
-binary_global = image > global_threshold
-local_threshold = threshold_local(image, wsize_localbin)
-binary_local = image > local_threshold
-binary_final = binary_global & binary_local
-return binary_final
-```
+Figure 8<!--n:label-->: the two tests of `_binaryzation` on a synthetic background-corrected
+height image holding two fibers close together, a single fiber and empty
+substrate with noise. a: the height; the dashed line is the row read in b. b:
+along that row, the height, `global_threshold` (default 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm, orange) and the
+local threshold (purple); the strips below mark the pixels above each, and
+above both (cyan). c: the global test alone joins the two close fibers through
+their flanks into one component. d: the local test alone marks noise all over
+the empty substrate. e: both tests, the mask of this step: the two close
+fibers are kept apart, the empty substrate stays empty, and the single fiber's
+mask is narrower than in c in every row. (Drawn by
+`scripts/make_doc_figures.py`, which compares the two tests ANDed with
+`Segmenter._binaryzation` and checks these outcomes.)
 
 ### 2.2 Area filter
 
 `_remove_small_fragments` drops 8<!--n:literal in the quoted code-->-connected components with area
-$\le$ `area_min` (default 100<!--c:lib/pipeline.py::ProcParams.area_min--> pixels) and then applies a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> median blur, which
+$\le$ `area_min` (default 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.area_min--> pixels) and then applies a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> median blur, which
 removes isolated single pixels and smooths ragged component edges.
 
+First the mask is split into components and the small ones are removed:
+
 ```python
-# source: lib/segmenter.py::Segmenter._remove_small_fragments
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_small_fragments
 out_binary_image = binary_image.copy()
+# Split the marked pixels into components and number each one (its label);
+# label_image holds every pixel's label, stats a table with one row per label
 n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
     np.uint8(out_binary_image), 8
 )
+# The number of pixels (the area) of each label
 areas = stats[:, cv2.CC_STAT_AREA]
+# The labels whose area is at most area_min
 small_labels = np.where(areas <= area_min)[0]
+# Set the pixels of those labels to false (not fiber)
 mask_remove = np.isin(label_image, small_labels)
 out_binary_image[mask_remove] = 0
+```
+
+Components are 8<!--n:literal in the quoted code-->-connected (the last argument of
+`cv2.connectedComponentsWithStats`). Label 0<!--n:library convention (cv2 background label)--> stands for all unmarked pixels (the
+background). The background label can be among those selected, but its pixels
+are false already, so this changes nothing.
+
+Then a median filter is applied and the result turned back into true and false:
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_small_fragments
+# The median filter, applied after turning true and false into numbers
 out_binary_image = cv2.medianBlur(out_binary_image.astype(np.float32), ksize=3)
+# Back to true and false
 return out_binary_image.astype(bool)
 ```
+
+`cv2.medianBlur(..., ksize=3)` gives each pixel the median of the 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> window
+around it. The mask holds only two values, true and false, so at a pixel away
+from the image border this is a majority vote: the pixel is fiber when at least
+5<!--x:(3 * 3 + 1) / 2--> of the 9<!--x:3 * 3--> pixels of the window are, and not fiber otherwise.
 
 ### 2.3 Linearity filter
 
@@ -1013,7 +1278,7 @@ Fibers do; contamination particles and tip artefacts do not.
   of them, so skipping the test did not change the result
   ([Evaluation on particular data](validation.md) §2.6). A large non-linear
   object, such as a big contamination blob, is still kept untested.
-- Components whose largest extent is shorter than `h_length` (default 20<!--c:lib/pipeline.py::ProcParams.h_length--> px)
+- Components whose largest extent is shorter than `h_length` (default 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px)
   are removed: they cannot contain a line of the required length. The largest
   extent (`_max_extent_px`, the maximum Feret diameter) is the longest distance
   between two corners of the component's pixels. It is used rather than the
@@ -1021,10 +1286,12 @@ Fibers do; contamination particles and tip artefacts do not.
   component lying diagonally its sides are up to $\sqrt{2}$ times shorter than
   the component, so the same shape would pass or fail depending on its angle.
 - Otherwise the component's bounding box, with a one-pixel margin added, is
-  Canny-edged (Canny's method is the standard way to extract an image's edges)
+  Canny-edged (Canny's method extracts an image's edges;
+  Canny, 1986<!--n:citation-->, *IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->)
   and run through a Hough line transform. The Hough transform describes a
-  straight line by two numbers, its distance from the origin and the angle of
-  its tilt, and counts, for every candidate straight line, the edge points
+  straight line by two numbers (the parametrization of Duda and Hart, 1972<!--n:citation-->,
+  *Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->), its distance from the origin and the angle of
+  its normal (the perpendicular dropped onto it from the origin), and counts, for every candidate straight line, the edge points
   lying on it; that count is the line's "votes", and a line with many votes (a
   Hough peak) has many of the outline's points on it. Lines longer than
   `h_length` are taken (how votes are read as a length is explained below, and
@@ -1039,38 +1306,111 @@ Fibers do; contamination particles and tip artefacts do not.
   fraction: one outline point votes for many lines at slightly different angles
   and offsets, so the summed votes can exceed the number of outline pixels and
   $s_{\text{ratio}} > 1$ can occur. A component is removed when $s_{\text{ratio}} <$ `h_sratio`
-  (default 0.5<!--c:lib/pipeline.py::ProcParams.h_sratio-->). (The code also requires a pixel count below 1000<!--n:literal in the quoted code-->,
+  (default 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->). (The code also requires a pixel count below 1000<!--n:literal in the quoted code-->,
   but the first item has already set aside components of 1000<!--n:literal in the quoted code--> pixels or more,
   so this does not change the result.)
 
-The edge map is built from the component's own pixels
-(`label_image[bbox] == i`), not from the whole mask inside the bounding box. A
+![The largest extent and the Hough score of six components](images/binarize_linearity.png)
+
+Figure 9<!--n:label-->: the linearity filter on 6<!--n:count--> synthetic components, with the defaults
+`h_length` = 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px and `h_sratio` = 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->. Each panel shows the component's pixels
+(grey) and its largest extent (dashed); where the component is tested, also its
+outline (blue, `skimage.feature.canny` on the crop with its one-pixel margin) and
+the Hough lines taken (orange). Below each panel are the values the filter
+compares and its verdict; a green frame means kept, a magenta frame removed. a:
+a straight piece. b: a short diagonal piece whose bounding box (dotted) has
+sides shorter than `h_length` while its largest extent is longer, so it is
+tested, and kept. c: a piece along a row whose largest extent is shorter than
+`h_length`, removed without the Hough test. d: a blob, on which no line is long
+enough. e, f: a tightly and a gently bent piece; the first scores below
+`h_sratio` and is removed, the second scores above it and is kept. In a and b
+the summed votes exceed the outline pixels, so $s_{\text{ratio}} > 1$. (Drawn
+by `scripts/make_doc_figures.py`, which runs the six components through
+`Segmenter._remove_nonlinear_objects` and checks each verdict and each score.)
+
+The code of `_remove_nonlinear_objects` follows, in the order it runs. Label
+0<!--n:library convention (cv2 background label)--> is the background, so the components are examined from label 1<!--n:library convention (cv2 labels after the background)-->. A component of
+1000<!--n:literal in the quoted code--> pixels or more is kept untested (the first item above).
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+out_binary_image = binary_image.copy()
+# Split into components (as in §2.2)
+n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
+    np.uint8(out_binary_image), 8
+)
+# Examine the components one at a time, leaving out the background
+for i in range(1, n_labels):
+    # The left column, top row, width and height of the bounding box, and the pixel count
+    left, top, width, height, area = stats[i]
+    # A large component is kept untested (the first item above)
+    if area >= 1000:
+        continue
+```
+
+The edge map is built from the component's own pixels, not from the whole mask
+inside the bounding box. A
 bounding box is axis-aligned, so a diagonal fiber's box is large and mostly
 empty and neighbouring objects land inside it often; cropping the whole mask
 let their outlines enter both sides of the $s_{\text{ratio}}$ fraction, and a
 component's verdict could turn on what happened to lie near it.
 
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # Crop the bounding box and make only this component's pixels in it true
+    target = label_image[
+        top : top + height, left : left + width
+    ] == i
+```
+
 The largest extent is the longest distance between two vertices of the convex
-hull of the corners of the component's pixels:
+hull of the corners of the component's pixels. The pixel in column $x$ and row
+$y$ covers the square from $x$ to $x+1$ and from $y$ to $y+1$, so with `dx` and
+`dy` each set to 0<!--n:literal in the quoted code--> and 1<!--n:literal in the quoted code--> the code gets the 4<!--n:count--> corners of every pixel. The
+2<!--n:count--> points farthest apart are always hull vertices, so only the vertices need
+to be compared.
 
 ```python
-# source: lib/segmenter.py::_max_extent_px
+# source: afm_nanofiber_analyzer/segmenter.py::_max_extent_px
+# The rows and columns of the component's pixels
 ys, xs = np.nonzero(mask)
+# The four corners of every pixel (column, row)
 corners = np.concatenate(
     [np.column_stack((xs + dx, ys + dy)) for dx in (0, 1) for dy in (0, 1)]
 ).astype(np.float32)
+# The vertices of the convex hull of all the corners
 hull = cv2.convexHull(corners).reshape(-1, 2).astype(float)
+# The coordinate differences of every pair of vertices
 gaps = hull[:, None, :] - hull[None, :, :]
+# The largest of their distances is the largest extent
 return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 ```
 
-The crop is padded with a margin of one empty pixel on every side
-(`np.pad(target, 1)`). `skimage.feature.canny` does not mark the outermost
+Back in `_remove_nonlinear_objects`, this value makes the first decision.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # Shorter than h_length: removed without the Hough test (the second item above)
+    if _max_extent_px(target) < h_length:
+        out_binary_image[label_image == i] = 0
+        continue
+```
+
+The crop is padded with a margin of one empty pixel on every side.
+`skimage.feature.canny` does not mark the outermost
 pixels of an image as edges, so without the margin the parts of a component's
 border that lie on the sides of its bounding box would not be counted as
 outline. A band running straight along the rows or columns has both of its long
 borders there: without the margin no long line would be found and the band
 would be removed although it is straight.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # Pad with an empty margin, then find the outline (sigma asks for no Gaussian blur first)
+    target_edge = canny(
+        np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1
+    )
+```
 
 A line's votes are the number of outline pixels on it, and the number of pixels
 a straight line of a given length holds depends on its angle. A digital line
@@ -1092,41 +1432,21 @@ itself would ask a diagonal line to be up to $\sqrt{2}$ times longer than one
 along an axis. How far the verdict on a straight rod still depends on its angle
 is measured in [Evaluation on particular data](validation.md) §2.5.
 
-Bent or kinked fiber pieces, whose outline does not follow long straight lines,
-score low and can be removed when their area is below 1000<!--n:literal in the quoted code--> pixels. What the
-filter removed on the test inputs, real fiber pieces included, is shown in
-[Evaluation on particular data](validation.md) §2.5. An analysis that counts
-short fiber pieces should keep this in mind.
-
 ```python
-# source: lib/segmenter.py::Segmenter._remove_nonlinear_objects
-for i in range(1, n_labels):
-    left, top, width, height, area = stats[i]
-    if area >= 1000:
-        continue
-    target = label_image[
-        top : top + height, left : left + width
-    ] == i
-    if _max_extent_px(target) < h_length:
-        out_binary_image[label_image == i] = 0
-        continue
-    target_edge = canny(
-        np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1
-    )
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # The table of votes h, and its steps (angle of the normal theta, distance from the origin d)
     h, theta, d = hough_line(target_edge)
+    # Pick the peaks of the table with their votes and angles; threshold is the smallest of the per-angle thresholds
     accums, angles, _ = hough_line_peaks(
         h, theta, d,
         min_distance=max(1, linegap),
         min_angle=1,
         threshold=h_length / np.sqrt(2),
     )
+    # max(|cos θ|, |sin θ|) of the formula
     pixels_per_length = np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
+    # True for the peaks that satisfy the inequality above
     long_enough = accums > h_length * pixels_per_length
-    total_length = float(np.sum(accums[long_enough]))
-    s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
-    self.h_sratio_list.append(s_ratio)
-    if s_ratio < h_sratio and np.sum(target) < 1000:
-        out_binary_image[label_image == i] = 0
 ```
 
 One further detail: `h_length` is used twice in this function, both times as a
@@ -1136,7 +1456,7 @@ strict — a line whose votes equal the threshold at its angle is not taken —
 which is also how `skimage.transform.hough_line_peaks` applies its own
 `threshold` argument.
 
-`linegap` in the code is an argument of this function with a default of 1<!--c:lib/segmenter.py::Segmenter._remove_nonlinear_objects(linegap)-->
+`linegap` in the code is an argument of this function with a default of 1<!--c:afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects(linegap)-->
 (`Segmenter.__call__` does not pass it, so the default always applies). In
 `skimage.transform.hough_line_peaks`, the arguments min_distance and min_angle
 give how close two lines may be and still count as separate peaks, in steps of
@@ -1151,26 +1471,74 @@ picked as a separate peak even when it differs only slightly in position or
 tilt; this is also why
 $s_{\text{ratio}} > 1$ can occur.
 
+Finally the score $s_{\text{ratio}}$ is computed, and the component is removed
+when it is below `h_sratio`:
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # The numerator of the formula: the summed votes of the peaks that satisfy the inequality
+    total_length = float(np.sum(accums[long_enough]))
+    # The denominator is the number of outline pixels; the constant added is tiny and keeps the division valid when there is no outline
+    s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
+    # Record the score of every component in turn
+    self.h_sratio_list.append(s_ratio)
+    # Remove the component when its score falls short of h_sratio (the third item above)
+    if s_ratio < h_sratio and np.sum(target) < 1000:
+        out_binary_image[label_image == i] = 0
+```
+
+`np.sum(target)` in the condition is the component's pixel count; why this
+condition does not change the result is given in the third item above.
+
+Bent or kinked fiber pieces, whose outline does not follow long straight lines,
+score low and can be removed when their area is below 1000<!--n:literal in the quoted code--> pixels. What the
+filter removed on the test inputs, real fiber pieces included, is shown in
+[Evaluation on particular data](validation.md) §2.5. An analysis that counts
+short fiber pieces should keep this in mind.
+
 ### 2.4 Weak-connection cleanup (off by default)
 
 `_remove_connecting_fragments` erodes the mask (by one pixel up, down, left and
-right, the default of `skimage.morphology.binary_erosion`), drops components at or below
-`area_min_connecting` pixels (default 3<!--c:lib/pipeline.py::ProcParams.area_min_connecting-->), dilates back, and applies a closing (§2.7). The intent is
+right), drops components at or below
+`area_min_connecting` pixels (default 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.area_min_connecting-->), dilates back, and applies a closing (§2.7). The intent is
 to break fragments joined by a one-pixel-wide bridge. It runs only when
 `apply_no_connecting` is true, which is **not** the default.
 
+The erosion and the dilation use a cross of the pixel and its 4<!--n:count--> orthogonal
+neighbours (`scipy.ndimage.generate_binary_structure` in 2<!--n:literal in the quoted code--> dimensions with
+connectivity 1<!--n:literal in the quoted code-->):
+
 ```python
-# source: lib/segmenter.py::Segmenter._remove_connecting_fragments
+# source: afm_nanofiber_analyzer/segmenter.py::_CROSS_FOOTPRINT
+_CROSS_FOOTPRINT = generate_binary_structure(2, 1)
+```
+
+The erosion (`scipy.ndimage.binary_erosion`) counts the pixels outside the image
+as fiber (`border_value=1`), so a component touching the image border is not
+eroded from the border, only where it meets real background. The dilation
+(`scipy.ndimage.binary_dilation`) counts them as background (this function's
+default).
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_connecting_fragments
 out_binary_image = binary_image.copy()
-out_binary_image = binary_erosion(out_binary_image)
+# Erosion: shave one layer off with the cross; outside the image counts as fiber
+out_binary_image = binary_erosion(
+    out_binary_image, structure=_CROSS_FOOTPRINT, border_value=1
+)
+# Split into components (as in §2.2)
 n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
     np.uint8(out_binary_image), 8
 )
 for i in range(1, n_labels):
+    # The last value is the component's pixel count
     *_, area = stats[i]
+    # Remove the components of at most area_min_connecting pixels
     if area <= self.area_min_connecting:
         out_binary_image[label_image == i] = 0
-out_binary_image = binary_dilation(out_binary_image)
+# Dilation: back to the original width with the same cross; outside the image counts as background
+out_binary_image = binary_dilation(out_binary_image, structure=_CROSS_FOOTPRINT)
+# The closing (as in §2.7)
 out_binary_image = closing(out_binary_image).astype(bool)
 return out_binary_image
 ```
@@ -1178,7 +1546,7 @@ return out_binary_image
 ### 2.5 Height filter
 
 `remove_low_component` removes any component whose **maximum** height over the
-calibrated image is below `low_threshold` (default 1.8<!--c:lib/pipeline.py::ProcParams.low_threshold--> nm). A component is kept
+calibrated image is below `low_threshold` (default 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm). A component is kept
 as soon as one of its pixels reaches `low_threshold`, so the test asks how high
 the component rises at its highest point, not how high it is along its length.
 A low strand that lies in the same component as a fiber reaching the threshold,
@@ -1187,15 +1555,39 @@ that fiber or particle, while a component that stays below `low_threshold` every
 whatever its shape. What the filter removes from the bundled scans is described
 in [Evaluation on particular data](validation.md) §2.7.
 
+As a formula, a component $C$ is kept when
+
+$$
+\max_{p \in C} h(p) \ge t_{\text{low}},
+$$
+
+where $h$ is the height (`height_image` in the code, the `heights` that
+`Segmenter.__call__` passes) and $t_{\text{low}}$ is `low_threshold`.
+
 ```python
-# source: lib/segmenter.py::Segmenter.remove_low_component
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter.remove_low_component
+out_binary_image = binary_image.copy()
+# Split into components (as in §2.2)
+n_labels, label_image, data, centers = cv2.connectedComponentsWithStats(
+    np.uint8(out_binary_image), 8
+)
+# When the only label is the background there is no component: return the mask as it is
+if n_labels <= 1:
+    return out_binary_image
+# Every label except the background
 labels = np.arange(1, n_labels)
+# The largest height of each label (the left-hand side of the formula)
 max_heights = ndi_maximum(height_image, labels=label_image, index=labels)
+# The labels whose maximum falls short of low_threshold
 low_labels = labels[np.asarray(max_heights) < self.low_threshold]
+# Set their pixels to false
 if low_labels.size > 0:
     out_binary_image[np.isin(label_image, low_labels)] = 0
 return out_binary_image
 ```
+
+`ndi_maximum(...)` is `scipy.ndimage.maximum`. The comparison is `<`, so a
+component whose maximum equals `low_threshold` exactly is kept.
 
 ### 2.6 Ridge recovery (off by default)
 
@@ -1207,31 +1599,48 @@ is known, because its settings are physical lengths. The pixel size is known
 when the scan size is recorded, for example in the input file.
 
 1. A **Frangi** filter (a filter that emphasizes elongated structures such as
-   blood vessels) runs at several scales (the thickness of structure looked
+   blood vessels; Frangi et al., 1998<!--n:citation-->, MICCAI, *Lect. Notes Comput. Sci.*
+   1496<!--n:citation-->, 130–137<!--n:citation-->) runs at several scales (the thickness of structure looked
    for): five scales geometrically spaced between `ridge_min_width_nm` and
    `ridge_max_width_nm` converted to pixels. Working in physical units means
    one setting describes the same structure at any scan resolution.
 2. The response is thresholded by **hysteresis** (keeping the parts above a high
-   threshold and the parts connected to them above a low threshold), with the
-   high level from
+   threshold and the parts connected to them above a low threshold; Canny,
+   1986<!--n:citation-->), with the high level from
    Otsu's method (the level at which the histogram splits into the two most
-   clearly separated groups) and the low level from the triangle method (draw
+   clearly separated groups; Otsu, 1979<!--n:citation-->, *IEEE Trans. Syst. Man Cybern.*
+   9<!--n:citation-->(1<!--n:citation-->), 62–66<!--n:citation-->) and the low level from the triangle method (draw
    a line from the histogram's peak to the end of the distribution and take
-   the level where the histogram lies farthest from that line). The code uses
+   the level where the histogram lies farthest from that line; Zack et al.,
+   1977<!--n:citation-->, *J. Histochem. Cytochem.* 25<!--n:citation-->(7<!--n:citation-->), 741–753<!--n:citation-->). The code uses
    `skimage.filters.threshold_otsu` and `skimage.filters.threshold_triangle`.
 3. The pixels already accepted as fiber are removed **before** the rest is split
    into connected components. A long fiber that touches an already-found fiber
    at one point is then still recovered. Taking instead only the candidate
    components that do not touch the existing mask at all would discard such a
    fiber whole — and the longer a fiber, the more likely it touches.
-4. Surviving components are kept when their skeleton's pixel count times the
-   pixel size reaches `ridge_min_length_nm` (default 100<!--c:lib/pipeline.py::ProcParams.ridge_min_length_nm--> nm). The default is an
-   empirical choice that no evaluation supports.
+4. Surviving components are kept when the length of their skeleton times the
+   pixel size reaches `ridge_min_length_nm` (default 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_length_nm--> nm). Each component
+   is thinned with `skimage.morphology.thin`, as the binarized mask is (§3.1),
+   inside its bounding box with an empty margin of one pixel. The length
+   (`_skeleton_path_length_px`) is taken along the longest path through that
+   skeleton, found by two shortest-path sweeps over its 8<!--n:definition-->-connected pixels
+   (from any pixel to the farthest one, and from there to the farthest again),
+   so the side branches that thinning grows near the ends of a wide region,
+   whose number changes with the ridge's direction, are not counted. Along the
+   path it is the corner-count estimate of Vossepoel and Smeulders (1982<!--n:citation-->,
+   *Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->), 347–364<!--n:citation-->):
+   0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL--> per orthogonal step and 1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> per diagonal step, less 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> per
+   step whose direction differs from the one before, which corrects for the
+   staircase a line between the axes and the diagonal forms. A count of its
+   pixels reads a diagonal segment about $\sqrt{2}$ times short; this length does
+   not, though no estimate from the pixels reads every direction exactly the
+   same. The default is an empirical choice that no evaluation supports.
 
 The Frangi filter is isotropic: one scale is one width in pixels in every
 direction. On a scan whose X and Y pixel sizes differ, it would therefore look
 for a different physical width across a fiber running along X than along Y, and
-a skeleton's pixel count would not be a length. So when the pixel aspect (the Y
+a step along the skeleton would not be as long along Y as along X. So when the pixel aspect (the Y
 pixel size over the X pixel size, `bundle_schema.pixel_aspect`) is not 1<!--n:definition-->, the
 heights and the accepted mask are first resampled along Y onto square pixels as
 wide as an X pixel (`segmenter._to_square_pixels`; heights linearly, the mask
@@ -1239,8 +1648,8 @@ by the nearest row), all four steps run there, and the recovered mask is mapped
 back onto the scan's rows (`segmenter._from_square_pixels`), less the pixels
 already accepted. On square pixels nothing is resampled.
 
-The scale range of the Frangi filter defaults to `ridge_min_width_nm` = 3.0<!--c:lib/pipeline.py::ProcParams.ridge_min_width_nm--> nm
-and `ridge_max_width_nm` = 20.0<!--c:lib/pipeline.py::ProcParams.ridge_max_width_nm--> nm.
+The scale range of the Frangi filter defaults to `ridge_min_width_nm` = 3.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_width_nm--> nm
+and `ridge_max_width_nm` = 20.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_max_width_nm--> nm.
 
 It is off by default so that re-analysing with an older parameter file does not
 change the numbers. A field missing from a parameter file is filled with the
@@ -1249,61 +1658,259 @@ file written before this feature existed has no `ridge_recovery` field, so an
 enabled default would add a step that did not exist when the file was written.
 When on, the Frangi filter dominates the cost of this stage.
 
-In the code, the smallest scale is never below 0.6<!--n:literal in the quoted code--> px and the largest is at
-least 1.5<!--n:literal in the quoted code--> times the smallest, and when the triangle level is not below the Otsu
-level the low level falls back to 0.3<!--n:literal in the quoted code--> of the high one:
+The code follows, in the order of the steps above.
+
+**Preparation.** The last argument of `_to_square_pixels` is
+1<!--n:literal in the quoted code--> for linear interpolation between rows (for heights) and 0<!--n:literal in the quoted code--> for the nearest row
+(for a mask).
 
 ```python
-# source: lib/segmenter.py::Segmenter._recover_missed_ridges
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
+# An all-false mask, returned when nothing is recovered
+empty = np.zeros_like(binary_image, dtype=bool)
+# No recovery: ridge_recovery is false, or the pixel size is missing or not positive
 if not self.ridge_recovery or not nm_per_px or nm_per_px <= 0:
     return empty
+# The scan's row count and the accepted mask, used to map back onto the scan's rows at the end
 rows = np.asarray(binary_image).shape[0]
 original_binary = np.asarray(binary_image, dtype=bool)
+# When the pixels are not square, resample the heights and the mask onto square pixels
 resampled = float(pixel_aspect) != 1.0
 if resampled:
     calibrated_image = _to_square_pixels(
         np.asarray(calibrated_image, dtype=np.float64), pixel_aspect, 1)
     binary_image = _to_square_pixels(original_binary, pixel_aspect, 0)
+```
+
+**Step 1<!--n:label--> (Frangi filter).** The code limits the range of scales, the
+settings converted to pixels: the smallest scale is never
+below 0.6<!--n:literal in the quoted code--> px, and the largest is at least 1.5<!--n:literal in the quoted code--> times the smallest.
+The range is divided into 5<!--n:literal in the quoted code--> geometrically spaced values, both ends included.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
+# The range of scales, the settings in pixels (with a floor, and a floor on the ratio of the top to the bottom)
 lo = max(0.6, self.ridge_min_width_nm / nm_per_px)
 hi = max(lo * 1.5, self.ridge_max_width_nm / nm_per_px)
+# Geometrically spaced scales over the range, both ends included
 sigmas = np.geomspace(lo, hi, 5)
+# Look for bright (high) ridges; a NaN or an infinity in the output becomes a finite value
 response = np.nan_to_num(
     frangi(calibrated_image, sigmas=sigmas, black_ridges=False)
 )
+# When the output is nowhere positive, nothing is recovered
 if not np.any(response > 0):
     return empty
+```
+
+**Step 2<!--n:label--> (hysteresis).** When the triangle level is not below the Otsu
+level, the low level falls back to 0.3<!--n:literal in the quoted code--> of the high one.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
 try:
+    # The high level from Otsu's method and the low level from the triangle method
     high = threshold_otsu(response)
     low = threshold_triangle(response)
 except ValueError:
+    # When a level cannot be set, nothing is recovered
     return empty
+# When the low level is not below the high one, replace it by a fixed fraction of the high one
 if not low < high:
     low = high * 0.3
+# True for the connected regions above low that contain a pixel above high
 candidate = apply_hysteresis_threshold(response, low, high)
+```
+
+**Step 3<!--n:label--> (remove the accepted pixels).** `~` is a negation, so
+`~binary_image.astype(bool)` is the pixels not yet accepted as fiber.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
+# The candidates not yet accepted as fiber
 outside = candidate & ~binary_image.astype(bool)
 if not outside.any():
     return empty
-n_labels, labels = cv2.connectedComponents(outside.astype(np.uint8), connectivity=8)
-keep = [
-    label for label in range(1, n_labels)
-    if skeletonize(labels == label).sum() * nm_per_px >= self.ridge_min_length_nm
-]
+# Split into components (as in §2.2)
+n_labels, labels, boxes, _ = cv2.connectedComponentsWithStats(
+    outside.astype(np.uint8), connectivity=8)
+```
+
+**Step 4<!--n:label--> (select by length).** The empty margin added to the crop is
+1<!--n:literal in the quoted code--> pixel wide, and the thinning is `skimage.morphology.thin`.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
+keep = []
+for label in range(1, n_labels):
+    # The left column, top row, width and height of the bounding box
+    x, y, w, h = boxes[label, :4]
+    # This component's pixels inside the box, with an empty margin
+    component = np.pad(labels[y:y + h, x:x + w] == label, 1)
+    # Keep it when the length of its thinned skeleton, in nm, is at least ridge_min_length_nm
+    if _skeleton_path_length_px(thin(component)) * nm_per_px >= self.ridge_min_length_nm:
+        keep.append(label)
 if not keep:
     return empty
 recovered = np.isin(labels, keep)
+# If the pixels were resampled, map back onto the scan's rows, less the accepted pixels
 if resampled:
     recovered = _from_square_pixels(recovered, rows, pixel_aspect) & ~original_binary
 return recovered
 ```
 
+The length of step 4<!--n:label-->, `_skeleton_path_length_px`, has 3<!--n:count--> parts.
+
+First the skeleton is split into 8<!--n:literal in the quoted code-->-connected pieces (`ndi_label(...)`, that is
+`scipy.ndimage.label` with a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> `structure`), and a graph is built for each
+piece: the skeleton pixels are its nodes, and neighbouring pixels are joined by
+edges. Only the 4<!--n:literal in the quoted code--> directions right, down, down-right and down-left are
+looked at from each pixel, but every edge found is entered both ways
+(`np.concatenate([r, c])` and `np.concatenate([c, r])`), so all 8<!--n:literal in the quoted code--> neighbours
+end up joined. An edge weighs `np.hypot(dy, dx)`: 1<!--n:definition--> between orthogonal
+neighbours and $\sqrt{2}$ between diagonal ones. A piece of a single pixel is skipped.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
+s = np.asarray(skeleton, dtype=bool)
+# Split into connected pieces, diagonal neighbours included
+labels, n_pieces = ndi_label(s, structure=np.ones((3, 3), dtype=bool))
+longest = 0.0
+for piece in range(1, n_pieces + 1):
+    ys, xs = np.nonzero(labels == piece)
+    # Skip a piece of a single pixel
+    if ys.size < 2:
+        continue
+    # The node number of every pixel (negative outside this piece)
+    index = np.full(s.shape, -1, dtype=np.int64)
+    index[ys, xs] = np.arange(ys.size)
+    rows, cols, weights = [], [], []
+    # Join a pixel to its right, lower, lower-right and lower-left neighbour when that is in the piece
+    for dy, dx in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        y2, x2 = ys + dy, xs + dx
+        inside = (y2 < s.shape[0]) & (x2 >= 0) & (x2 < s.shape[1])
+        j = np.full(ys.size, -1, dtype=np.int64)
+        j[inside] = index[y2[inside], x2[inside]]
+        joined = j >= 0
+        rows.append(np.nonzero(joined)[0]); cols.append(j[joined])
+        # An edge weighs the distance to the neighbour
+        weights.append(np.full(int(joined.sum()), float(np.hypot(dy, dx))))
+    r, c, w = np.concatenate(rows), np.concatenate(cols), np.concatenate(weights)
+    # The graph, with every edge entered both ways
+    graph = csr_matrix((np.concatenate([w, w]), (np.concatenate([r, c]), np.concatenate([c, r]))),
+                       shape=(ys.size, ys.size))
+```
+
+Next the longest path is found by 2<!--n:count--> shortest-path sweeps
+(`scipy.sparse.csgraph.dijkstra`). The first sweeps from node 0<!--n:literal in the quoted code--> and calls the
+farthest node `start`. The second sweeps from `start`, and from the node
+farthest from it follows `previous` (the node before each node) back to
+`start`; the nodes passed are the path `path`. The edge weights serve only to
+choose this path.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
+    # First sweep: the node farthest from the first node
+    start = int(np.argmax(dijkstra(graph, indices=0)))
+    # Second sweep: the distances from start, and the node before each node
+    distance, previous = dijkstra(graph, indices=start, return_predecessors=True)
+    # Follow back from the farthest node to start
+    node = int(np.argmax(distance))
+    path = [node]
+    while node != start:
+        node = int(previous[node])
+        path.append(node)
+```
+
+Last, the length along the path is counted with the weights given in step 4<!--n:label-->:
+
+$$
+L = w_{\text{o}} \, n_{\text{o}} + w_{\text{d}} \, n_{\text{d}} + w_{\text{c}} \, n_{\text{c}}
+$$
+
+`steps` holds the coordinate differences of neighbouring pixels of the path (the
+row and column move of each step), and a step that moves in both row and column
+(`np.abs(steps).sum(axis=1) == 2`) is a diagonal one. $n_{\text{o}}$ is the
+number of orthogonal steps (`int((~diagonal).sum())`), $n_{\text{d}}$ the number
+of diagonal steps (`int(diagonal.sum())`) and $n_{\text{c}}$ the number of
+steps whose direction differs from the one before (`turns`). The weights are
+$w_{\text{o}}$ = `_LENGTH_WEIGHT_ORTHOGONAL`, $w_{\text{d}}$ =
+`_LENGTH_WEIGHT_DIAGONAL` and $w_{\text{c}}$ = `_LENGTH_WEIGHT_CORNER`;
+$w_{\text{c}}$ is negative, so every change of direction shortens the length.
+When there are several pieces, the length of the longest is returned.
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
+    # The row and column move of each step along the path
+    steps = np.diff(np.column_stack([ys[path], xs[path]]), axis=0)
+    # A step that moves in both row and column is diagonal
+    diagonal = np.abs(steps).sum(axis=1) == 2
+    # The number of steps whose direction differs from the one before
+    turns = int(np.any(steps[1:] != steps[:-1], axis=1).sum())
+    # L of the formula
+    length = (_LENGTH_WEIGHT_ORTHOGONAL * int((~diagonal).sum())
+              + _LENGTH_WEIGHT_DIAGONAL * int(diagonal.sum())
+              + _LENGTH_WEIGHT_CORNER * turns)
+    # With several pieces, return the length of the longest
+    longest = max(longest, length)
+return longest
+```
+
 ### 2.7 Fill gaps with a closing
 
-Finally a closing is applied to the mask. A closing is the opening of §1.4 in
-the opposite order: the maximum filter (dilation) first, then the minimum
-filter (erosion). The mask is thickened and then thinned by the same amount, so
-only the small gaps and notches that closed up while it was thick stay filled.
-It is `skimage.morphology.closing` with that function's default footprint, a
-3<!--n:library default (skimage closing footprint)-->×3<!--n:library default (skimage closing footprint)--> pixel cross.
+Finally a closing is applied to the mask. A closing applies the maximum filter
+(dilation) and then the minimum filter (erosion) to its result; it is the
+opening of §1.4 in the opposite order. It is
+`skimage.morphology.closing` with that function's default footprint, a
+3<!--n:library default (skimage closing footprint)-->×3<!--n:library default (skimage closing footprint)--> pixel cross (the pixel and its neighbours above, below, left and right).
+
+The dilation makes a pixel fiber when at least 1<!--n:count--> pixel of the window around
+it is fiber. The erosion keeps a pixel fiber only when every pixel of the window
+is fiber. The outer edge that the dilation added therefore has background
+outside it and is eroded away again, while a pixel the dilation filled whose
+neighbours above, below, left and right are all fiber now survives the erosion
+(Figure 10<!--n:label-->, a to c). As a result, inside the image the pixels that stay
+background are those where the cross-shaped window fits entirely in the
+background; gaps and holes too narrow to hold it become fiber.
+
+Not every pixel the dilation fills stays filled, however. A narrow crack across
+a fiber is filled inside, but where it opens onto the fiber's edge the window
+fits together with the background outside, and a small notch remains (the upper
+window in Figure 10<!--n:label--> b). A 1<!--n:example-->-pixel break in a line 1<!--n:example--> pixel thick is closed
+by the dilation and opened again by the erosion (Figure 10<!--n:label-->, d to f).
+
+At the image border, `skimage.morphology.closing` reads the outside of the image
+as the image mirrored at the border (that function's default `mode="reflect"`).
+Seen on the image extended by its mirror image, the rule above holds at the
+border too. When a single row or column of background pixels, 1<!--n:definition--> pixel wide, lies
+between a fiber and the border, it is a narrow gap between the fiber and its
+mirror image and is filled, so the fiber reaches the border; only the pixel at
+each end of that row stays background, as at the mouths of a crack. With
+2<!--n:definition--> or more rows of background between them, nothing changes at the border.
+
+![How a closing fills gaps](images/binarize_closing.png)
+
+Figure 10<!--n:label-->: a closing on 2<!--n:count--> synthetic masks. The top row is a band 5<!--n:example--> pixels
+thick with a crack 1<!--n:example--> pixel wide and a hole of 1<!--n:example--> pixel, the bottom row a line
+1<!--n:example--> pixel thick with a break of 1<!--n:example--> pixel. a, d: the mask and an example window
+of the dilation; a pixel of the crack or the break has fiber in its window and
+is made fiber. b, e: after the dilation (orange: the pixels it added), with
+example windows of the erosion: a pixel stays when its window is all fiber
+(green window) and is removed when its window holds background (magenta
+window). c, f: after the erosion, which is the result of the closing. The inside
+of the crack and the hole are filled (blue); both mouths of the crack and the
+break in the line stay open. (Drawn by `scripts/make_doc_figures.py`, which
+checks that `skimage.morphology.closing` equals the dilation followed by the
+erosion and that every outcome the figure states holds.)
+
+```python
+# source: afm_nanofiber_analyzer/segmenter.py::Segmenter.__call__
+# The OR of the mask up to §2.5 and the pixels recovered in §2.6
+recovered_union = self.no_low_binary_image | self.ridge_recovered_image
+# The closed mask is this stage's final result, handed to the next stage
+no_small_binary_image4 = closing(recovered_union).astype(bool)
+image.binarized_image = no_small_binary_image4
+```
 
 Ridge recovery (§2.6) runs *before* the closing deliberately. A recovered
 segment can end right next to an existing component; this way the closing
@@ -1314,7 +1921,7 @@ fiber.
 
 ## 3. Skeletonization
 
-**Code:** `lib/skeletonizer.py` (with `lib/imp_tools.py` for the morphology).
+**Code:** `afm_nanofiber_analyzer/skeletonizer.py` (with `afm_nanofiber_analyzer/imp_tools.py` for the morphology).
 **Reads:** `binarized_image`, `calibrated_image`.
 **Writes:** `skeleton_image` (the skeleton), `ep` (the map of endpoints), `bp` (the
 map of branch points; §3.8 says how endpoints and branch points are told), and the skeleton split into connected components
@@ -1335,80 +1942,90 @@ would cause that split.
 reads its heights from `detection_image` (§1.2).
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.__call__
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
+# Heights are read from detection_image (§1.2)
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image
+# §3.1: thin without letting the image border cut fibers (how thinning works is in §3.2)
 init_skeleton_image = thin_ignoring_image_border(image.binarized_image)
+# Omitted: keep the intermediate result (get_close_eps reads the initial skeleton from it)
 ...
+# §3.3: split the branch points by height and prune the short branches from endpoints near low ones
 self.set_low_bp_coor(heights, init_skeleton_image, self.bp_height)
 self.get_close_eps()
 nobranch_image = self.prune_branches(init_skeleton_image)
+# Omitted: keep the intermediate result
 ...
+# End of §3.3: thin again so the pruned places are one pixel wide
 nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
+# Omitted: keep the intermediate result
 ...
+# §3.4: collapse the false loops
 cleaned_skeleton_image = collapse_skeleton_loops(
     nobranch_skeleton_image, self.max_loop_area, heights
 )
+# §3.5: prune the short spurs
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
 )
+# §3.6: trim the hooks at the ends of the lines
 cleaned_skeleton_image = prune_terminal_hooks(
     cleaned_skeleton_image, heights
 )
+# §3.5 once more: prune the arms that trimming a hook has shortened (the reason is at the end of §3.6)
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
 )
+# Omitted: keep the intermediate result
 ...
+# §3.7: remove the small components and the rings
 nosmall_skeleton_image = self.remove_small_and_ring(cleaned_skeleton_image)
+# Omitted: keep the intermediate result and split the final skeleton into connected components
 ...
+# Store the final skeleton
 image.skeleton_image = nosmall_skeleton_image
+# Omitted: store the connected components
 ...
+# §3.8: the maps of endpoints and branch points
 image.ep = imp_tools.endPoints(nosmall_skeleton_image)
 image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 ```
 
-The sections below follow this code in order. Where each line is explained:
-
-| Line | Explained in |
-|---|---|
-| `thin_ignoring_image_border(...)` | §3.1 (the thinning it calls is explained in §3.2) |
-| `set_low_bp_coor(...)`, `get_close_eps()`, `prune_branches(...)` | §3.3 |
-| `skeletonize(nobranch_image)` | The end of §3.3 (re-thinning after pruning) |
-| `collapse_skeleton_loops(...)` | §3.4 |
-| `prune_short_spurs(...)` | §3.5; run again after `prune_terminal_hooks`, end of §3.6 |
-| `prune_terminal_hooks(...)` | §3.6 |
-| `remove_small_and_ring(...)` | §3.7 |
-| `imp_tools.endPoints(...)`, `imp_tools.branchedPoints(...)` | §3.8 |
-| `...` (omitted lines) | Keep the intermediate images as attributes (for inspection while tuning; `get_close_eps` reads the initial skeleton from there), and label the final skeleton's connected components into `label_image`, `nLabels` and `data` |
+The sections below follow this code in order; the comments name the section
+that explains each line.
 
 ### 3.1 The initial thinning — without letting the image border cut fibers
 
 The initial skeleton comes from `thin_ignoring_image_border`. The code runs in
 this order:
 
-1. Thin the mask as it is, and call the result `plain`.
-2. If the pad width `pad` (`DEFAULT_BORDER_PAD` = 12<!--c:lib/skeletonizer.py::DEFAULT_BORDER_PAD--> px; a fixed value, not a
-   parameter the user changes) is 0<!--n:literal in the quoted code--> or less, return `plain`.
-3. Pad the image by repeating its outermost pixel values `pad` pixels outward
+1. If the pad width `pad` (`DEFAULT_BORDER_PAD` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_BORDER_PAD--> px; a fixed value, not a
+   parameter the user changes) is 0<!--n:literal in the quoted code--> or less, thin the mask as it is and
+   return the result.
+2. Pad the image by repeating its outermost pixel values `pad` pixels outward
    (`np.pad` with `mode='edge'`), thin it, crop the padding off again, and call
    the result `padded`.
-4. Find each connected component that has a skeleton in `plain` but none in
-   `padded`, and give only that component its `plain` result back. Everything
-   else keeps the `padded` result.
+3. Find each connected component that has no skeleton in `padded`. Thin those
+   components as they are, without padding, call the result `plain`, and give
+   only those components the `plain` result. Everything else keeps the
+   `padded` result. Thinning decides each pixel from its 3<!--n:definition-->×3<!--n:definition--> neighbourhood,
+   and two 8<!--n:definition-->-connected components never share one, so these
+   components get the same lines as when the whole mask is thinned without
+   padding.
 
 **Why pad the image.** `skimage.morphology.thin` treats everything outside the
 image as background (§3.2), so it thins a fiber cut off by the image edge as a
 fiber that ends there. The thinned line runs through the middle of the shape,
 so at an end it bends to follow the shape of the end: at an obliquely cut end it
-bends toward a corner (`plain` in Figure 1<!--n:label-->). The fiber actually continues outside
+bends toward a corner (`plain` in Figure 11<!--n:label-->). The fiber actually continues outside
 the image, so this bend is not a real kink. Repeating the edge pixel values
 outward makes the fiber continue past the edge, and the line then reaches the
-edge without bending (`padded` in Figure 1<!--n:label-->).
+edge without bending (`padded` in Figure 11<!--n:label-->).
 
 ![Thinning a fiber that crosses the image at an angle](images/thin_border_oblique.png)
 
-Figure 1<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
+Figure 11<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
 angle and leaves through the top and the bottom edge (the whole image is shown;
 the blue line is the image edge). From the left: the height and the mask edge
 ("height and mask edge"), the result thinned without padding (`plain`), and the
@@ -1422,7 +2039,7 @@ of the cut (the left corner at the top, the right corner at the bottom); in
 `thin_ignoring_image_border`.
 
 **The side effect of padding.** A narrow fiber lying along the image edge
-(left in panel 1<!--n:label--> of Figure 2<!--n:label-->) gets thicker outward when the edge pixels are
+(left in panel 1<!--n:label--> of Figure 12<!--n:label-->) gets thicker outward when the edge pixels are
 repeated. The thinned line runs through the middle of the thickened blob, so it
 lands outside the original image, in the padding (panel 2<!--n:label-->). Cropping the
 padding off removes that line (panel 3<!--n:label-->).
@@ -1442,7 +2059,7 @@ the same with and without padding ([Evaluation on particular data](validation.md
 
 ![Thinning a fiber along the image edge and a fiber crossing it](images/thin_border_along_edge.png)
 
-Figure 2<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
+Figure 12<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
 (left) and a fiber crossing it (right); only the top of the image is shown, and
 the image edge (blue) is at the same height in all four panels. Panel 1<!--n:label--> is the
 image before padding. Panel 2<!--n:label--> is the padded image, with its top padding,
@@ -1456,24 +2073,30 @@ thinning does at any end. Panel 3<!--n:label--> is
 the result with the padding cropped off (`padded`): that line is gone. Panel 4<!--n:label-->
 is what `thin_ignoring_image_border` returns: only the fiber along the edge is
 back to `plain`, and the crossing fiber keeps the straight `padded` line.
-Green is the mask edge, red the skeleton. As in Figure 1<!--n:label-->, the mask is the
+Green is the mask edge, red the skeleton. As in Figure 11<!--n:label-->, the mask is the
 pixels higher than half the fiber height, for illustration.
 
 ```python
-# source: lib/skeletonizer.py::thin_ignoring_image_border
+# source: afm_nanofiber_analyzer/skeletonizer.py::thin_ignoring_image_border
+# Make the mask plain fiber or background
 mask = (np.asarray(binary_image) > 0).astype(np.uint8)
-plain = thin(mask).astype(np.uint8)
+# Step 1: with no padding, thin the mask as it is and stop
 if pad <= 0:
-    return plain
+    return thin(mask).astype(np.uint8)
+# Step 2: repeat the border pixels outwards, thin, then cut the padding off
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
+# Step 3: count, for each component of the mask, the skeleton pixels left in padded
 n_labels, labels = cv2.connectedComponents(mask)
-plain_counts = np.bincount(labels[plain > 0], minlength=n_labels)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
-lost = np.nonzero((plain_counts > 0) & (padded_counts == 0))[0]
+# The components left with no pixel (the background label aside)
+lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
+# Thin only those components without padding, and put that result back
 if lost.size:
-    padded = np.where(np.isin(labels, lost), plain, padded).astype(np.uint8)
+    in_lost = np.isin(labels, lost)
+    plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
+    padded = np.where(in_lost, plain, padded).astype(np.uint8)
 return padded
 ```
 
@@ -1595,7 +2218,7 @@ Height is also used by the loop height guard of §3.4 and the hook pruning of
 §3.6, but this is the only step that classifies branch points by height.
 
 `set_low_bp_coor` splits the skeleton's branch points into **low** and **high**
-by comparing the calibrated height against `bp_height` (default 10<!--c:lib/pipeline.py::ProcParams.bp_height--> nm). In
+by comparing the calibrated height against `bp_height` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.bp_height--> nm). In
 §3.3–§3.5 an **arm** is the line from an endpoint to a branch point (an arm chosen
 for pruning is a **branch**). An arm is pruned below only when its walk reaches a
 low branch point or dead-ends;
@@ -1606,22 +2229,24 @@ one lies on the other and their heights add up, so the branch point there stands
 higher than either fiber. Whether the split works therefore depends on how high
 the fibers are: when they are well below `bp_height`, every branch point,
 crossings included, is low, and the split does nothing. Also, the spur pruning
-of §3.5 removes spurs up to `spur_length` (default 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px) whatever their
+of §3.5 removes spurs up to `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) whatever their
 height, and the arms this step looks at are also at most `branch_length`
-(default 12<!--c:lib/pipeline.py::ProcParams.branch_length--> px) long, so an arm kept here because it meets a high branch
+(default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px) long, so an arm kept here because it meets a high branch
 point can still be removed in §3.5. On the bundled scans the final skeleton
 therefore changes little whether this step runs or not
 ([Evaluation on particular data](validation.md) §3.2; with the spur pruning
 switched off, this step does make a difference).
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.set_low_bp_coor
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.set_low_bp_coor
+# The branch points of the initial skeleton
 all_bps = imp_tools.branchedPoints(init_skeleton_image)
+# Those lower than bp_height, and the others
 low_bp_coor = np.where(all_bps & (calibrated_image < bp_height))
 high_bp_coor = np.where(all_bps & (calibrated_image >= bp_height))
 ```
 
-`get_close_eps` then finds endpoints within `branch_length` px (default 12<!--c:lib/pipeline.py::ProcParams.branch_length-->) of
+`get_close_eps` then finds endpoints within `branch_length` px (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length-->) of
 a low branch point — only those can plausibly be short spurious branches.
 
 "Within" means inside a square about $2k$ pixels on a side centred on each low
@@ -1630,14 +2255,18 @@ The code builds it by applying `scipy.ndimage.maximum_filter` (a filter taking
 the largest value in a $2k$-pixel square) to the map of low branch points:
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.get_close_eps
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.get_close_eps
+# The endpoints of the initial skeleton
 all_eps_image = imp_tools.endPoints(self._init_skeleton_image)
+# Mark the low branch points
 _low_bps_image = np.zeros_like(self._init_skeleton_image, dtype=np.uint8)
 _low_bps_image[self._coor_low_bps] = 1
+# Widen each mark to a square of side twice branch_length
 k = self.branch_length
 dilated_low_bps = maximum_filter(
     _low_bps_image.astype(float), size=2 * k, mode='constant', cval=0, origin=0
 )
+# Only the endpoints inside it are where the walks start
 close_eps = all_eps_image & (dilated_low_bps > 0).astype(np.uint8)
 self._coor_close_eps = np.where(close_eps)
 ```
@@ -1648,25 +2277,50 @@ point, or dead-ends without reaching any branch point (an isolated short
 fragment). It is **kept** if the walk touches a high branch point or exhausts
 the step budget, because neither confirms a short low branch.
 
-At each step the dead-end test comes first, then the low-branch-point test and
-then the high one, each over the 3<!--n:definition-->×3<!--n:definition--> neighbourhood of the current pixel; the
-pixels walked so far are recorded as the branch when the arm is pruned. In the
-code below, `x` is the row index and `y` the column index:
+![Branch pruning decided by branch-point height](images/skeleton_branch_pruning.png)
+
+Figure 13<!--n:label-->: a synthetic height image in which 2<!--n:count--> fibers 6<!--n:example--> nm high cross, a low
+ridge 2<!--n:example--> nm high grows a short way out of the horizontal fiber, and a short fragment
+lies near it (part of the image, enlarged; grey is height, blue the skeleton).
+Heights add up at the crossing, so the branch points there are higher than
+`bp_height` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.bp_height--> nm). a: the branch points split by height. Orange is a
+low branch point and green a high one; the dashed orange square is the range
+around the low branch point in which endpoints are searched for. b: the walks
+from the endpoints inside that range (arrows) and how each ends. The walk from
+the end of the low ridge reaches the low branch point, and the walk along the
+fragment dead-ends before any branch point, so both arms are pruned (magenta).
+The walk from the end of the fiber that continues a short way past the crossing
+touches a high branch point, so that arm is kept. c: the pruned branches
+subtracted and the result re-thinned with `skimage.morphology.skeletonize`;
+magenta outlines mark the pruned pixels. At the root of the low ridge, the line
+of the horizontal fiber runs one row higher for a few pixels. That shape comes
+from the initial thinning (§3.1) and is the same before pruning. (Drawn by
+`scripts/make_doc_figures.py` with the real `Skeletonizer` at the default
+settings.)
+
+The dead-end test and both branch-point tests look at the 3<!--n:definition-->×3<!--n:definition-->
+neighbourhood of the current pixel:
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.track_branches
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.track_branches
+# Whether mask is set in the three-by-three neighbourhood of the current pixel
 def touches(mask: np.ndarray, row: int, col: int) -> bool:
     return bool(mask[max(0, row - 1): row + 2, max(0, col - 1): col + 2].any())
+# The walks start at the endpoints get_close_eps chose (x is the row index, y the column index)
 starts_x, starts_y = self._coor_close_eps
 bl = self.branch_length
 for start_x, start_y in zip(starts_x, starts_y):
+    # Endpoints near the image border are not examined
     if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
         continue
     x, y = int(start_x), int(start_y)
     xtrack = [x]
     ytrack = [y]
+    # Each endpoint keeps its own record of the pixels already walked
     visited = {(x, y)}
+    # Walk at most branch_length steps
     for _ in range(bl):
+        # The neighbouring skeleton pixels not walked yet
         next_pixels = [
             (x + dx, y + dy)
             for dx in (-1, 0, 1) for dy in (-1, 0, 1)
@@ -1675,16 +2329,20 @@ for start_x, start_y in zip(starts_x, starts_y):
             and skeleton[x + dx, y + dy]
             and (x + dx, y + dy) not in visited
         ]
+        # A dead end: prune
         if not next_pixels:
             branches_coor_x += xtrack
             branches_coor_y += ytrack
             break
+        # Touching a low branch point: prune
         if touches(image_low_bps, x, y):
             branches_coor_x += xtrack
             branches_coor_y += ytrack
             break
+        # Touching a high branch point: keep
         if touches(image_high_bps, x, y):
             break
+        # Step to the next pixel (the first one, when there are several)
         x, y = next_pixels[0]
         visited.add((x, y))
         xtrack.append(x)
@@ -1709,14 +2367,18 @@ keeps such a fiber from being taken for a short branch and pruned.
 the skeleton:
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.prune_branches
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.prune_branches
+# The map of the pixels track_branches decided to prune
 branches_image = self.calc_branches_image(init_skeleton_image)
+# Subtract it from the skeleton
 return init_skeleton_image - branches_image
 ```
 
 `Skeletonizer.__call__` then re-thins the pruned skeleton with
-`skimage.morphology.skeletonize` (by default for a 2<!--n:definition-->-D image, the thinning of
-Zhang and Suen, 1984<!--n:citation-->, *Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->) to tidy the pruned
+`skimage.morphology.skeletonize` (by default for a 2<!--n:definition-->-D image, a look-up-table
+thinning that scikit-image bases on the thinning of
+Zhang and Suen, 1984<!--n:citation-->, *Comm. ACM* 27<!--n:citation-->(3<!--n:citation-->), 236–239<!--n:citation-->; its deletion rule is not
+identical to the paper's conditions) to tidy the pruned
 places back to one pixel wide. Everywhere else the skeleton is already one pixel
 wide, but it is not guaranteed to stay unchanged: `skimage.morphology.skeletonize`
 can delete a pixel that `skimage.morphology.thin` left on a corner of the line
@@ -1728,9 +2390,31 @@ always comes from `skimage.morphology.thin` (§3.1).
 ### 3.4 Collapse loop artefacts
 
 A hole in the binary mask survives topology-preserving thinning (§3.2) as a
-double path around it, which puts branch points on its ring.
-`collapse_skeleton_loops` finds such background regions **enclosed** by the
-skeleton.
+double path around it, which puts branch points on its ring. Later processing
+cuts the skeleton at its branch points and traces each piece left as a separate
+fiber (§4.1). One fiber with a hole is therefore split into the part before the
+loop, the 2<!--n:count--> paths on either side of the loop, and the part after it: 1<!--n:count--> fiber is
+counted as several short fibers, and the length of the looped stretch is
+counted twice (Figure 14<!--n:label-->). To avoid this, `collapse_skeleton_loops` finds such
+background regions **enclosed** by the skeleton and fills them.
+
+![A loop splits one fiber into several](images/skeleton_loop_split.png)
+
+Figure 14<!--n:label-->: part of `testdata/NDTOC250306.000.txt` holding
+1<!--n:count--> fiber, background-corrected and binarized with the defaults, its mask thinned by
+the real `Skeletonizer`. The left 2<!--n:count--> images of the top row are the corrected
+height and the binarization mask with nothing drawn over them. The mask has a
+hole inside the fiber, and in the height image that place does not look like a
+dip below the fiber around it. a: with `max_loop_area` = 0<!--n:example-->, which keeps the loop,
+the skeleton (blue) is a double path around the hole, with 2<!--n:count--> branch points (black
+boxes) at the ends of the loop. b: the skeleton of a, cut at its branch points
+with `imp_tools.remove_bp` and `imp_tools.remove_Lcorner` and traced with
+`imp_tools.tracking` as in §4.1, becomes 4<!--n:count--> separate fibers in this window (1<!--n:count--> colour
+per fiber; magenta marks the pixels removed in the process). The 2<!--n:count--> fibers on
+either side of the loop are the same stretch of the same fiber. c: at the
+default settings the loop is collapsed, leaving 1<!--n:count--> line without branch points in
+this window: 1<!--n:count--> fiber. a–c are drawn over the height in grey, with the mask edge
+as a green line. (Drawn by `scripts/make_doc_figures.py`.)
 
 The skeleton is connected including diagonals (8<!--n:definition-->-connected), so the background is
 split into components connected only up, down, left and right (4<!--n:literal in the quoted code-->-connected).
@@ -1738,21 +2422,33 @@ If the background were connected diagonally too, then wherever the skeleton
 takes a diagonal step the background inside and outside the line would touch at
 a corner and join, and the inside of a loop could not be told from the outside.
 Of the components so found, one whose bounding box avoids the image border is a
-true hole. A hole of area up to `max_loop_area` (default 100<!--c:lib/pipeline.py::ProcParams.max_loop_area--> pixels) is filled
+true hole. A hole of area up to `max_loop_area` (default 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> pixels) is filled
 and the result re-thinned, merging the double path back into one line. The line
 re-thinned here has already been through `skimage.morphology.skeletonize` at the
 end of §3.3, so no pixel is left that this thinning can delete, and skeleton
 pixels far from the filled loops keep their coordinates, and features looked up by pixel
 coordinate, such as kinks and endpoints, do not change there.
 
-A **height guard** prevents this from fusing two real fibers. A hole in the mask
+![Why the background is connected only up, down, left and right](images/skeleton_loop_connectivity.png)
+
+Figure 15<!--n:label-->: the background around a diamond-shaped ring made only of diagonal steps
+(blue), split in 2<!--n:count--> ways. a: connected only up, down, left and right
+(4<!--n:definition-->-connected, as `collapse_skeleton_loops` splits it), the inside of the ring (cyan)
+is a component separate from the outside (grey). b: connected diagonally too
+(8<!--n:definition-->-connected), an inside pixel and an outside pixel touch at a corner between
+2<!--n:count--> skeleton pixels, as the 2<!--n:count--> pixels outlined in black do, and the inside and the
+outside become 1<!--n:count--> component. (Drawn by `scripts/make_doc_figures.py` with the same
+OpenCV labelling as `collapse_skeleton_loops`, only the connectivity changed.)
+
+A **height guard** prevents this from fusing two fibers whose gap reaches down
+near the background. A hole in the mask
 is not made of substrate-level pixels only: a pixel well above the substrate is
 still dropped when the local threshold (§2.1) finds it below the weighted mean of
 its surroundings, so holes also open inside a fiber body or a crossing. Such a
 loop artefact keeps an elevated interior (values on the bundled scans in
 [Evaluation on particular data](validation.md) §3.3). The enclosure is filled
 only when its median interior height is at least `DEFAULT_LOOP_HEIGHT_RATIO` =
-0.3<!--c:lib/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> of the surrounding ridge's median. Filling the wrong one would fuse two
+0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> of the surrounding ridge's median. Filling the wrong one would fuse two
 fibers and fabricate a path down the middle of the groove between them.
 
 The guard, however, stops only enclosures whose interior lies near the
@@ -1764,11 +2460,30 @@ one line; wider gaps enclosed more than `max_loop_area` and kept both fibers
 ([Evaluation on particular data](validation.md) §3.4). Whether the bundled scans
 contain such slivers is reported in §3.3 there.
 
+![Loops that are collapsed and a loop that is kept](images/skeleton_loop_collapse.png)
+
+Figure 16<!--n:label-->: the skeleton `collapse_skeleton_loops` receives (top row) and its result
+(bottom row), for 3<!--n:count--> synthetic height images run through `Skeletonizer` at the
+default settings. Green is the mask edge, blue the skeleton, cyan the enclosure
+the function examines (at most `max_loop_area` = 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> pixels and not touching
+the image border), and yellow the surrounding ridge it is compared with (`ring`).
+The box gives the 2<!--n:count--> medians compared and their ratio. A: a hole punched in the
+mask of 1<!--n:count--> wide fiber, standing in for pixels the local threshold drops. The
+inside stays high, so the hole is filled and the double path becomes 1<!--n:count--> line
+again. B: the region enclosed by 2<!--n:count--> thin fibers (cross-section standard deviation
+0.8<!--n:example--> px) that cross twice. The inside lies near the background and the ratio is
+below `DEFAULT_LOOP_HEIGHT_RATIO` = 0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO-->, so it is not filled. C: 2<!--n:count--> fibers that part and
+rejoin around a narrow gap. The flanks of the 2<!--n:count--> fibers overlap, so the inside is
+high too, the ratio is 0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> or more, the gap is filled, and the 2<!--n:count--> fibers are
+joined into 1<!--n:count--> line down the gap. As stated above, the height guard does not stop
+this case. (Drawn by `scripts/make_doc_figures.py`.)
+
 The ring is the skeleton within a 5<!--n:literal in the quoted code-->×5<!--n:literal in the quoted code--> dilation of the hole, and both heights are
 medians:
 
 ```python
-# source: lib/skeletonizer.py::collapse_skeleton_loops
+# source: afm_nanofiber_analyzer/skeletonizer.py::collapse_skeleton_loops
+# Split the pixels off the skeleton into components joined up, down, left and right only
 inv = (skel == 0).astype(np.uint8)
 n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
     inv, connectivity=4
@@ -1776,27 +2491,35 @@ n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
 height, width = skel.shape
 fill_labels = []
 for i in range(1, n_labels):
+    # The bounding box and the area
     x, y, cw, ch, area = stats[i]
+    # Skip those larger than max_loop_area and those whose box touches the image border
     if not (area <= max_loop_area and x > 0 and y > 0
             and x + cw < width and y + ch < height):
         continue
+    # The height check
     if calibrated_image is not None:
+        # Cut out a small window around the hole
         x0, y0 = max(0, x - 2), max(0, y - 2)
         x1, y1 = min(width, x + cw + 2), min(height, y + ch + 2)
         hole_local = labels[y0:y1, x0:x1] == i
+        # The surrounding ridge: the skeleton pixels inside the dilated hole
         dilated = cv2.dilate(
             hole_local.astype(np.uint8), np.ones((5, 5), np.uint8)
         )
         ring = (dilated > 0) & ~hole_local & (skel[y0:y1, x0:x1] > 0)
         cal_local = calibrated_image[y0:y1, x0:x1]
         if ring.any():
+            # The median height inside, and the median height of the ridge
             interior_h = float(np.median(cal_local[hole_local]))
             ridge_h = float(np.median(cal_local[ring]))
+            # Do not fill when the inside is lower than min_height_ratio times the ridge
             if interior_h < min_height_ratio * ridge_h:
                 continue
     fill_labels.append(i)
 if not fill_labels:
     return skel
+# Fill the chosen holes and thin again, turning the double path back into one line
 filled = (skel > 0) | np.isin(labels, fill_labels)
 return skeletonize(filled).astype(np.uint8)
 ```
@@ -1804,7 +2527,7 @@ return skeletonize(filled).astype(np.uint8)
 ### 3.5 Prune short spurs
 
 `prune_short_spurs` removes dead-end arms at most `spur_length` long
-(default 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px) that start at an endpoint and reach a branch point.
+(default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) that start at an endpoint and reach a branch point.
 
 Unlike §3.3 this is **purely geometric**, and that is the point. The branch
 point at the root of a spur growing from the fiber body lies on the fiber, so it
@@ -1812,21 +2535,21 @@ sits at about fiber height. As §3.3 explains, whether a branch point's height
 tells a crossing apart depends on the fiber heights, so a single height
 threshold does not necessarily separate spurs from crossings on every image.
 A length limit does, whatever the fiber height — a real fiber arm is rarely that
-short (though what 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px amounts to in nm depends on the pixel
+short (though what 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px amounts to in nm depends on the pixel
 size, §5).
 
 Isolated short segments with no branch point in reach are not handled here.
 Such a segment is pruned by §3.3 when it meets that section's conditions, and
 removed by §3.7 when its area is below `min_area`.
 
-Arms whose endpoint lies within `border_margin` = 2<!--c:lib/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image border are
+Arms whose endpoint lies within `border_margin` = 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image border are
 never pruned. As in §3.3, an arm ending at the border can be a fiber that
 continues outside the view. For example, two fibers that touch just before
 exiting the scan form a genuine junction, leaving a short arm out to the border.
 Pruning that arm removes the junction, and the two remaining arms join into one
 line.
 
-The margin is narrower than §3.3's `branch_length` (default 12<!--c:lib/pipeline.py::ProcParams.branch_length--> px). A narrower
+The margin is narrower than §3.3's `branch_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px). A narrower
 margin also prunes short spurs right next to the border; a wider one keeps short
 arms running into it. No reason for the two margins to differ was found; with
 either set to the other's value, the test inputs changed by at most a few tens
@@ -1846,23 +2569,41 @@ The walk from the endpoint stops at the first of these:
   is pruned.
 - **It has walked more than `spur_length`**: nothing is pruned.
 
+![Pruning short spurs](images/skeleton_spur_pruning.png)
+
+Figure 17<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> arms,
+and its thinning (blue); the frame is the image edge. a: the walks from the
+endpoints toward a junction. The short spur on the left reaches a junction
+within `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) and is pruned (magenta). The middle arm
+walks past `spur_length` without reaching a junction and is kept. The arm at the
+bottom right has its endpoint within `border_margin` = 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image edge,
+so it is not walked and is kept (as are the left and right endpoints of the
+horizontal fiber). b: the result of `prune_short_spurs`; magenta outlines mark
+the pruned pixels. The step does not use heights, so the mask is shown instead
+of a height image. (Drawn by `scripts/make_doc_figures.py` with the real
+`thin_ignoring_image_border` and `prune_short_spurs`.)
+
 The whole pass repeats until no spur is removed:
 
 ```python
-# source: lib/skeletonizer.py::prune_short_spurs
+# source: afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs
+# Go over the whole image again until no spur is pruned
 while True:
+    # The branch-point map is made at the start of each pass
     bp = imp_tools.branchedPoints(skel).astype(bool)
     if not bp.any():
         return skel
     ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
     removed = False
     for sy, sx in zip(*np.where(ep_mask)):
+        # Endpoints within border_margin of the image border are not examined
         if (sy < border_margin or sx < border_margin
                 or sy >= height - border_margin
                 or sx >= width - border_margin):
             continue
         path = [(int(sy), int(sx))]
         cy, cx = int(sy), int(sx)
+        # Stop, without pruning, after walking past max_length (spur_length)
         while len(path) <= max_length:
             candidates = []
             hit_junction = False
@@ -1873,21 +2614,26 @@ while True:
                     ny, nx = cy + dy, cx + dx
                     if not (0 <= ny < height and 0 <= nx < width):
                         continue
+                    # Ignore pixels off the skeleton and pixels already walked
                     if not skel[ny, nx] or (ny, nx) in path:
                         continue
+                    # A branch point that still has three or more neighbours is a junction
                     if bp[ny, nx] and _junction_degree(skel, ny, nx) >= 3:
                         hit_junction = True
                     else:
                         candidates.append((ny, nx))
+            # At a junction: prune the arm walked (the junction itself stays)
             if hit_junction:
                 for py, px in path:
                     skel[py, px] = 0
                 removed = True
                 break
+            # The path forks or ends: do not prune
             if len(candidates) != 1:
                 break
             cy, cx = candidates[0]
             path.append((cy, cx))
+    # Stop when this pass pruned nothing
     if not removed:
         return skel
 ```
@@ -1903,7 +2649,7 @@ the hook has none of them.
 
 ![A hook made by a low skirt at a fiber tip, and its trimming](images/terminal_hook.png)
 
-Figure 3<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
+Figure 18<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
 round mound) above and to the right of its tip (the whole image is shown; the
 blue line is the image edge). From the left: the
 height and the mask edge ("height and mask edge"), the thinned result
@@ -1918,19 +2664,19 @@ high as the body, so the trim stopped there. Drawn by `scripts/make_doc_figures.
 `thin_ignoring_image_border` and `prune_terminal_hooks`.
 
 A hook is recognised by a direction reversal near an endpoint: an interior apex
-angle below `DEFAULT_HOOK_APEX_ANGLE_DEG` = 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° within
-`DEFAULT_HOOK_LENGTH` = 12<!--c:lib/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px of the end (how this angle is measured is explained later in
+angle below `DEFAULT_HOOK_APEX_ANGLE_DEG` = 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° within
+`DEFAULT_HOOK_LENGTH` = 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px of the end (how this angle is measured is explained later in
 this section). It is trimmed only where the
-calibrated height has fallen below `DEFAULT_HOOK_HEIGHT_RATIO` = 0.5<!--c:lib/skeletonizer.py::DEFAULT_HOOK_HEIGHT_RATIO--> of the
+calibrated height has fallen below `DEFAULT_HOOK_HEIGHT_RATIO` = 0.5<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_HEIGHT_RATIO--> of the
 adjacent fiber body's median height, so a bent end whose height stays at or
 above that fraction of the body is not cut.
 
-This 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the angle between vectors joining pixel points (how it
+This 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the angle between vectors joining pixel points (how it
 is measured is explained later in this section). A kink, by contrast, is judged
 (§4.3) by whether the centerline's excess turning reaches
 180<!--n:definition-->° − `kinkangle_deg` (30<!--x:180 - 150-->° by default). The two are measured differently and
 cannot be compared directly by size. Still, a reversal with an interior angle
-below 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° turns the line by more than 60<!--x:180 - 120-->°, which is sharp enough to be
+below 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° turns the line by more than 60<!--x:180 - 120-->°, which is sharp enough to be
 judged a kink. This step still does not remove real kinks, because how far it
 cuts is decided by height, not by angle: it removes only the pixels that run on
 from the endpoint below half the body height, and stops at the first pixel at or
@@ -1946,18 +2692,31 @@ needed is the height. This step therefore applies the criterion "a line tracing 
 fiber must lie on the height ridge" and trims only the pixels that have left
 the ridge and become low.
 
+![How the apex of a hook is found and how far it is trimmed](images/skeleton_hook_apex.png)
+
+Figure 19<!--n:label-->: the steps `prune_terminal_hooks` takes on the hook of Figure 18<!--n:label-->. a: the path
+walked from the endpoint (the tip of Figure 18<!--n:label-->, enlarged; grey is the height, blue the
+skeleton). The interior angle at the apex (black box) is the angle between the vector to the
+point 6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps further on and the vector back to the endpoint. Green boxes are the
+body pixels, magenta boxes the pixels removed. b: the interior angle at each step $j$; the
+deepest step with an angle below 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the apex. c: the height of each pixel on
+the path. The trimming limit is half the median height of the body pixels; starting at the
+endpoint, pixels are removed only while they stay below it (magenta), and trimming stops at the
+first pixel above it. (Drawn by `scripts/make_doc_figures.py`, which checks that the pixels
+removed are the ones the real `prune_terminal_hooks` removes.)
+
 In the code the walk from each endpoint (`_walk_from_endpoint`) is followed for
-up to 30<!--x:12 + 6 + 12--> px: 12<!--c:lib/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px from the end in which the apex is searched, the
-6<!--c:lib/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps beyond the apex that give its direction, and the 12<!--c:lib/skeletonizer.py::_HOOK_BODY_WINDOW--> pixels the body
+up to 30<!--x:12 + 6 + 12--> px: 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_LENGTH--> px from the end in which the apex is searched, the
+6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps beyond the apex that give its direction, and the 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_BODY_WINDOW--> pixels the body
 height is measured over. At walk index $j \le 12$, the apex angle is the angle between the
-vector to the point 6<!--c:lib/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps further along ($j + 6$) and the vector back to the
-endpoint; the deepest $j$ with an angle below 120<!--c:lib/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the apex. The body height
-is the median over the 12<!--c:lib/skeletonizer.py::_HOOK_BODY_WINDOW--> pixels after the apex (at least 4<!--n:literal in the quoted code--> are needed), and the
+vector to the point 6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps further along ($j + 6$) and the vector back to the
+endpoint; the deepest $j$ with an angle below 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG-->° is the apex. The body height
+is the median over the 12<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_BODY_WINDOW--> pixels after the apex (at least 4<!--n:literal in the quoted code--> are needed), and the
 leading pixels are removed while their height stays below half of it, never past
 the apex:
 
 ```python
-# source: lib/skeletonizer.py::DEFAULT_HOOK_LENGTH, DEFAULT_HOOK_APEX_ANGLE_DEG, DEFAULT_HOOK_HEIGHT_RATIO, _HOOK_DIRECTION_WINDOW, _HOOK_BODY_WINDOW
+# source: afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_LENGTH, DEFAULT_HOOK_APEX_ANGLE_DEG, DEFAULT_HOOK_HEIGHT_RATIO, _HOOK_DIRECTION_WINDOW, _HOOK_BODY_WINDOW
 DEFAULT_HOOK_LENGTH = 12
 DEFAULT_HOOK_APEX_ANGLE_DEG = 120.0
 DEFAULT_HOOK_HEIGHT_RATIO = 0.5
@@ -1966,39 +2725,52 @@ _HOOK_BODY_WINDOW = 12
 ```
 
 ```python
-# source: lib/skeletonizer.py::prune_terminal_hooks
+# source: afm_nanofiber_analyzer/skeletonizer.py::prune_terminal_hooks
+# Walk the single path from the endpoint for at most walk_cap pixels
 path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
 n = len(path)
 py = np.array([p[0] for p in path], dtype=float)
 px = np.array([p[1] for p in path], dtype=float)
+# Find the apex: the deepest point within max_hook_length of the end whose interior angle is below the limit
 apex = -1
 for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
+    # The vector towards the body (to the point _HOOK_DIRECTION_WINDOW steps on)
     body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
     body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
+    # The vector back to the endpoint
     end_y = py[0] - py[j]
     end_x = px[0] - px[j]
     norm_body = float(np.hypot(body_y, body_x))
     norm_end = float(np.hypot(end_y, end_x))
     if norm_body == 0.0 or norm_end == 0.0:
         continue
+    # The angle between the two vectors (the interior angle)
     cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
     angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
     if angle < max_apex_angle_deg:
         apex = j
+# An end without an apex is not trimmed
 if apex < 0:
     continue
+# The body pixels: those beyond the apex
 body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
+# Too few body pixels: do not trim
 if len(body_px) < 4:
     continue
+# The body height: their median height
 body_median = float(np.median(
     [calibrated_image[p] for p in body_px]
 ))
+# The trimming limit: max_height_ratio times the body height
 threshold = max_height_ratio * body_median
+# Do not trim when the body height is not positive
 if threshold <= 0.0:
     continue
+# Count the pixels below the limit, from the endpoint on (stopping before the apex)
 run = 0
 while run < apex and calibrated_image[path[run]] < threshold:
     run += 1
+# Remove those pixels
 for i in range(run):
     skel[path[i]] = 0
 ```
@@ -2010,19 +2782,37 @@ had it been that short when §3.5 ran, so `Skeletonizer.__call__` runs
 
 ### 3.7 Remove small and ring components
 
-`remove_small_and_ring` drops components below `min_area` (default 10<!--c:lib/pipeline.py::ProcParams.min_area--> pixels) and
+`remove_small_and_ring` drops components below `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels) and
 components with **no endpoints at all**. An endpoint-free component is a closed
 ring, which no fiber tracing can traverse. A fiber that really is ring-shaped is
-therefore removed here as well.
+therefore removed here as well, and so are the sections of several fibers that
+close around one cell of a mesh when nothing else of the skeleton remains
+attached to them. The rings removed on the bundled scans are in
+[Evaluation on particular data](validation.md) §3.7.
+
+![Removing small components and rings](images/skeleton_small_and_ring.png)
+
+Figure 20<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and the result of
+`remove_small_and_ring` (b). Orange outlines mark endpoints (`imp_tools.endPoints`)
+and magenta outlines the removed pixels. The fragment at the bottom left is
+removed because it is smaller than `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels), and the
+closed ring in the middle because it has no endpoint at all. The ring on the
+right is kept: its ring is closed, but its tail ends in an endpoint. (Drawn by
+`scripts/make_doc_figures.py` with the real `thin_ignoring_image_border` and
+`Skeletonizer.remove_small_and_ring`.)
 
 ```python
-# source: lib/skeletonizer.py::Skeletonizer.remove_small_and_ring
+# source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.remove_small_and_ring
 returned_image = np.copy(skeleton_image)
+# Split the skeleton into connected components
 nLabels, label_Images, data, center = cv2.connectedComponentsWithStats(returned_image)
+# The components with no endpoint (closed rings)
 ep = imp_tools.endPoints(returned_image)
 ring_frac_label = np.setdiff1d(np.arange(1, nLabels), label_Images[ep > 0])
+# The components of fewer than min_area pixels
 areas = np.array([data[i][4] for i in range(1, nLabels)])
 small_labels = np.nonzero(areas < self.min_area)[0] + 1
+# Remove the components of either kind
 remove_labels = np.union1d(small_labels, ring_frac_label)
 if remove_labels.size > 0:
     returned_image[np.isin(label_Images, remove_labels)] = 0
@@ -2052,27 +2842,47 @@ may be either (`_to_cv2_hitmiss_kernel` converts the table to OpenCV's form).
   upright and diagonal, turned by 90<!--n:definition-->° steps), crosses (upright and
   diagonal), and a 2<!--n:definition-->×2<!--n:definition--> block.
 
+![Endpoint and branch-point templates](images/skeleton_point_patterns.png)
+
+Figure 21<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
+the code below. Blue is 1<!--n:definition--> (a skeleton pixel), white 0<!--n:definition--> (background), hatching
+2<!--n:definition--> (either), and the thick frame the pixel being classified. A template marked
+"×4<!--n:count-->" is used in all 4<!--n:count--> orientations, turned by 90<!--n:definition-->° steps. Bottom,
+`imp_tools.endPoints` (orange) and `imp_tools.branchedPoints` (green) applied to a
+thinned synthetic skeleton. The crossing on the left is not found as 1<!--n:count--> cross
+but as 2<!--n:count--> branch points slightly apart. (Drawn by `scripts/make_doc_figures.py`;
+the templates are read back from the kernels `_build_end_patterns` and
+`_build_branch_patterns` build.)
+
 ```python
-# source: lib/imp_tools.py::_build_branch_patterns, _build_end_patterns
+# source: afm_nanofiber_analyzer/imp_tools.py::_build_branch_patterns, _build_end_patterns
+# Branch-point templates: the crosses (upright and diagonal)
 vh_xbranch = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]])
 diagonal_xbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 1]])
+# The Y shapes (upright and diagonal)
 vh_ybranch = np.array([[1, 0, 1], [0, 1, 0], [2, 1, 2]])
 diagonal_ybranch = np.array([[0, 1, 2], [1, 1, 2], [2, 2, 1]])
+# The T shapes (upright and diagonal)
 vh_tbranch = np.array([[0, 0, 0], [1, 1, 1], [0, 1, 0]])
 diagonal_tbranch = np.array([[1, 0, 1], [0, 1, 0], [1, 0, 0]])
+# The square block
 square_branch = np.array([[2, 2, 2], [1, 1, 2], [1, 1, 2]])
 patterns = []
+# The Y and T shapes are used in all four orientations, turned by a right angle each
 for rot_time in range(4):
     for branch_pattern in [vh_ybranch, diagonal_ybranch, vh_tbranch, diagonal_tbranch]:
         patterns.append(_to_cv2_hitmiss_kernel(np.rot90(branch_pattern, k=rot_time)))
+# The crosses and the square are used unturned
 for branch_pattern in [vh_xbranch, diagonal_xbranch, square_branch]:
     patterns.append(_to_cv2_hitmiss_kernel(branch_pattern))
 return patterns
 ...
+# Endpoint templates: continuing straight down, continuing diagonally down, and an isolated pixel
 endpoint1 = np.array([[0, 0, 0], [0, 1, 0], [2, 1, 2]])
 endpoint2 = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 1]])
 endpoint_single = np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]])
 patterns = []
+# All but the isolated pixel are used in all four orientations
 for rot_time in range(4):
     for end_pattern in [endpoint1, endpoint2]:
         patterns.append(_to_cv2_hitmiss_kernel(np.rot90(end_pattern, k=rot_time)))
@@ -2080,19 +2890,46 @@ patterns.append(_to_cv2_hitmiss_kernel(endpoint_single))
 return patterns
 ```
 
-The skeleton is padded by one background pixel first, so a pixel on the image
-border is classified as if the scan ended there:
+Whether a pixel matches depends only on its 3<!--n:definition-->×3<!--n:definition--> neighbourhood, which can be
+arranged in 512<!--x:2 ** 9--> ways. `_hitmiss_table` therefore lays all 512<!--x:2 ** 9--> arrangements
+side by side, with background between them, matches the patterns against them
+once, and records which arrangements match. Each pixel's neighbourhood is
+numbered by correlating the image with `_NEIGHBOURHOOD_WEIGHTS`, which gives
+cell $(r, c)$ the weight $2^{3r+c}$, and the pixel reads its answer from the
+table under that number. The skeleton is padded by one background pixel first,
+so a pixel on the image border is classified as if the scan ended there:
 
 ```python
-# source: lib/imp_tools.py::_hitmiss_union, branchedPoints, endPoints
-padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
-hits = np.zeros_like(padded, dtype=np.uint8)
+# source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
+# _hitmiss_table: draw every possible neighbourhood as a three-by-three tile
+codes = np.arange(512)
+tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
+# Lay the tiles out in one row with background between them
+cells = np.zeros((5, 512, 4), dtype=np.uint8)
+cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
+canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
+# Match them against the templates once
+hits = np.zeros_like(canvas)
 for p in patterns:
-    hits |= cv2.morphologyEx(padded, cv2.MORPH_HITMISS, p)
-return np.ascontiguousarray(np.where(hits > 0, 1, 0).astype(np.uint8)[1:-1, 1:-1])
+    hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
+# The result at the centre of each tile makes the table
+return (hits[2, 2::4] > 0).astype(np.uint8)
 ...
+# The weight given to each cell of the neighbourhood
+_NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
+...
+# _hitmiss_union: surround the skeleton with background (the scan is taken to end at the image edge)
+padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
+foreground = (padded != 0).astype(np.float32)
+# Number each pixel's neighbourhood
+codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
+# Read the result from the table by that number
+return np.ascontiguousarray(table[codes.astype(np.uint16)])
+...
+# branchedPoints: classify with the branch-point templates
 return _hitmiss_union(skel, _BRANCH_PATTERNS)
 ...
+# endPoints: classify with the endpoint templates
 return _hitmiss_union(skel, _END_PATTERNS)
 ```
 
@@ -2100,8 +2937,8 @@ return _hitmiss_union(skel, _END_PATTERNS)
 
 ## 4. Kink detection
 
-**Code:** `lib/kink_detector.py` — `KinkDetector.__call__` and
-`KinkDetector.kinks_on_line`, on the centerline placed by `lib/centerline.py`
+**Code:** `afm_nanofiber_analyzer/kink_detector.py` — `KinkDetector.__call__` and
+`KinkDetector.kinks_on_line`, on the centerline placed by `afm_nanofiber_analyzer/centerline.py`
 (§4.2).
 **Reads:** `skeleton_image`, `calibrated_image` and `bp`. **Writes:** the kink
 positions and angles per fiber, the positions of the bends left unjudged next to
@@ -2122,31 +2959,44 @@ kinks on it. Each centerline point corresponds one-to-one to a skeleton point
 (§4.2), so a kink is stored as the position of the corresponding skeleton pixel:
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.__call__
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.__call__
+# §4.1: erase around the branch points, remove the L corners, and split into unbranched components
 no_bp_skel = imp_tools.remove_bp(image.skeleton_image)
 no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
 nLabels, label_image, data, center = cv2.connectedComponentsWithStats(no_Lcorner_skel)
+# The branch-point map (the centerline is not measured next to a branch point, §4.2)
 branch_points = getattr(image, "bp", None)
 if branch_points is None:
     branch_points = imp_tools.branchedPoints(image.skeleton_image)
+# Omitted: prepare the lists that collect the results
 ...
+# Take the components one at a time
 for label in range(1, nLabels):
+    # Cut out the bounding box of the component
     x, y, w, h, area = data[label]
     sub_label = label_image[y:y+h, x:x+w]
     target_image = (sub_label == label).astype(np.uint8)
     try:
+        # §4.1: walk from one endpoint to the other, listing the pixels in order
         _xtrack_local, _ytrack_local = imp_tools.tracking(target_image)
+# Omitted: a component without exactly two endpoints is logged and skipped
 ...
+    # Turn the coordinates in the box back into image coordinates
     _xtrack = _xtrack_local + x
     _ytrack = _ytrack_local + y
+    # §4.2: place the centerline
     placed = place_centerline(
         image.calibrated_image, _xtrack, _ytrack, branch_points,
         method=self.centerline_method, aspect=pixel_aspect,
     )
+# Omitted: record the apparent width and whether it was measured
 ...
+    # §4.3 and §4.4: find the kinks, and the bends not judged, on the centerline
     judged = self.judge_line(
         placed.x, placed.y, placed.width_px, pixel_aspect)
+# Omitted: record the results of the component
 ...
+    # Add to the lists for the whole image, writing each position as the skeleton pixel of its centerline point
     all_kink_coordinate_x.extend(_xtrack[kink_indices])
     all_kink_coordinate_y.extend(_ytrack[kink_indices])
     all_kink_angles.extend(list(kink_angles))
@@ -2158,9 +3008,9 @@ for label in range(1, nLabels):
 ### 4.1 Prepare traceable tracks
 
 `imp_tools.remove_bp` clears a $(2r+1)$-square neighbourhood ($r$ =
-`remove_size` = 1<!--c:lib/imp_tools.py::remove_bp(remove_size)-->) around every branch point, cutting the skeleton at crossings
+`remove_size` = 1<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(remove_size)-->) around every branch point, cutting the skeleton at crossings
 so that each remaining component is a single unbranched line. Components with
-an area below `min_area` = 10<!--c:lib/imp_tools.py::remove_bp(min_area)--> pixels are dropped (a fixed value, separate from
+an area below `min_area` = 10<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(min_area)--> pixels are dropped (a fixed value, separate from
 the parameter `min_area` of §3.7).
 
 `imp_tools.remove_Lcorner` then removes the corner pixel of each L (a pixel
@@ -2180,7 +3030,8 @@ cannot be traced; it is logged and skipped rather than aborting the image, and
 it is left out of both kink detection and measurement:
 
 ```python
-# source: lib/imp_tools.py::remove_bp
+# source: afm_nanofiber_analyzer/imp_tools.py::remove_bp
+# Erase the square around each branch point
 bp = branchedPoints(imgcopy)
 bp_coor = np.where(bp)
 for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
@@ -2188,6 +3039,7 @@ for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
     max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
     max(int(bp_y) - remove_size, 0): bp_y + remove_size + 1,
     ] = 0
+# Drop the components smaller than min_area
 if min_area != 0:
     tmp_nlabels, tmp_label_image = cv2.connectedComponents(np.uint8(imgcopy))
     sizes = np.bincount(tmp_label_image.ravel())
@@ -2197,19 +3049,23 @@ if min_area != 0:
 ```
 
 ```python
-# source: lib/imp_tools.py::remove_Lcorner
+# source: afm_nanofiber_analyzer/imp_tools.py::remove_Lcorner
+# The L-corner template (continuing up and left; the three omitted continue up and right, left and down, right and down)
 corner = np.array([[0, 1, 0],
                    [1, 1, 0],
                    [0, 0, 0]])
 ...
+# Mark the pixels that match any of the four templates as corners
 for corner_pattern in [corner, corner2, corner3, corner4]:
     h = cv2.morphologyEx(src, cv2.MORPH_HITMISS, _to_cv2_hitmiss_kernel(corner_pattern))
     hits += np.where(h > 0, 1, 0).astype(np.uint8)
+# Remove the corner pixels
 Lremoved_img = imgcopy - hits
 ```
 
 ```python
-# source: lib/imp_tools.py::tracking
+# source: afm_nanofiber_analyzer/imp_tools.py::tracking
+# Without exactly two endpoints the line cannot be walked
 ep = endPoints(imgcopy)
 ep_y, ep_x = np.where(ep)
 if len(ep_y) != 2:
@@ -2217,22 +3073,44 @@ if len(ep_y) != 2:
         "tracking requires exactly 2 endpoints; "
         f"detected {len(ep_y)} endpoint(s)"
     )
+# Omitted: start at the endpoint that comes first reading the image row by row from the top left, and end at the other
 ...
+# Advance one pixel at a time
 for i in range(np.sum(imgcopy)):
+    # Erase the current pixel, then look for the pixels left in its three-by-three neighbourhood
     imgcopy[y, x] = 0
     window = imgcopy[y - 1: y + 2, x - 1: x + 2]
     direction_y, direction_x = np.where(window != 0)
+    # Stop when none is left
     if len(direction_y) == 0:
         break
+    # Step to the first one found and record it
     dy = int(direction_y[0]) - 1
     dx = int(direction_x[0]) - 1
     y += dy
     x += dx
     xtrack.append(x)
     ytrack.append(y)
+    # Stop at the other endpoint
     if x == ep_x_end and y == ep_y_end:
         break
 ```
+
+![The three steps that prepare traceable lines](images/track_preparation.png)
+
+Figure 22<!--n:label-->: the three steps of §4.1 on a part of the bundled NDTOC scan
+(`testdata/NDTOC250306.000.txt`, analyzed with the default settings) at the right edge of the
+image. Grey is the height after background correction, blue the skeleton. a:
+`imp_tools.remove_bp` erases the pixels (magenta boxes) in the 3<!--n:definition-->×3<!--n:definition--> square (black dashes)
+centred on the branch point (black box). The short piece left to the right of the branch point
+is smaller than `min_area` = 10<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(min_area)--> pixels and is dropped (orange boxes). b:
+`imp_tools.remove_Lcorner` removes the corner pixel of an L (green box: its only neighbours are
+the pixels above and to the left); the pixels on either side of it stay joined diagonally. c:
+`imp_tools.tracking` walks each remaining component from the endpoint that comes first reading
+the image row by row from the top left (black dot) to the other endpoint (white square); the
+numbers count the pixels walked from the start, and the dashed frame is the area of a and b.
+(Drawn by `scripts/make_doc_figures.py`, which looks for a place where all three steps act and
+checks that each track starts at the endpoint the text names.)
 
 Because `remove_bp` clears the branch-point neighbourhoods before tracing,
 kink detection and the height sampling that shares the same tracing path never
@@ -2241,7 +3119,7 @@ single fiber.
 
 ### 4.2 Place the fiber's centerline from its height cross-sections
 
-**Code:** `lib/centerline.py` — `centerline.place_centerline`.
+**Code:** `afm_nanofiber_analyzer/centerline.py` — `centerline.place_centerline`.
 
 The traced skeleton decides which pixels form one fiber and in what order, but
 it is a poor estimate of *where* the fiber runs. The skeleton is the medial
@@ -2267,15 +3145,15 @@ in five steps:
 
 1. `centerline.measure_apparent_width` measures the fiber's apparent width
    $W$. At each track point it takes the height cross-section across the track,
-   12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px to either side. The track's direction there is the direction between
-   the points 3<!--c:lib/centerline.py::_WIDTH_TANGENT_HALF--> steps before and after it (`_unit_tangents`); it comes from the
+   12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px to either side. The track's direction there is the direction between
+   the points 3<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_TANGENT_HALF--> steps before and after it (`_unit_tangents`); it comes from the
    skeleton track alone and does not use $W$, so it is available before step 2<!--n:label-->,
    which does. Each section gives its full width at half maximum (the width of
    the part at least half-way from the base to the crest). The base height here is
    the value 10<!--n:literal percentile in centerline.measure_apparent_width--> % of the way up the section's values sorted from lowest. The crest
    is the first maximum reached by climbing uphill from the track point
    (`_climb_to_maximum`, the same climb as step 3<!--n:label-->), not the highest value of
-   the section, so a taller fiber elsewhere within 12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px on either side does not set the
+   the section, so a taller fiber elsewhere within 12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px on either side does not set the
    half maximum as long as the fiber has a maximum of its own (a faint fiber
    that is only a shoulder on a taller one's flank climbs to the taller one's
    crest). A taller fiber so close that the section between them stays above
@@ -2283,14 +3161,14 @@ in five steps:
    lies below that half maximum is on the flank rather than on the fiber, and
    its section is not used. $W$ is the
    median of this width over the track, one value per fiber. If the range read
-   is shorter than 1.25<!--c:lib/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$, the cross-sections are read again over 2<!--c:lib/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ to either side
-   (at most 96<!--c:lib/centerline.py::_WIDTH_SEARCH_MAX_PX--> px) and $W$ is measured again: the base is a low value of
+   is shorter than 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> $W$, the cross-sections are read again over 2<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_WIDTHS--> $W$ to either side
+   (at most 96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px) and $W$ is measured again: the base is a low value of
    the section, so it lies on the background only while the range reaches well
    beyond the fiber, and a fiber spread over many pixels, as at a fine pixel
    size, would otherwise take its base on its own skirt and read narrow. The
    longer reading is kept only if, in at least half the sections used, the
    part above the half maximum holds a single crest: from the crest outward the
-   section never rises again by more than 0.1<!--c:lib/centerline.py::_WIDTH_SECOND_CREST_FRAC--> of the crest's height above the
+   section never rises again by more than 0.1<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SECOND_CREST_FRAC--> of the crest's height above the
    base. A longer range also lowers the base beside a neighbouring fiber, whose
    crest the width could then take in; when that happens, the shorter reading is
    kept (`_width_in_range`). Every length in the steps that follow is a multiple of $W$,
@@ -2330,11 +3208,13 @@ in five steps:
    - sections whose crest, found by climbing, does not lie within $0.75\,W$ of
      the reference point (`_CREST_REACH_WIDTHS`; a distant crest belongs to
      another object; the limit is taken inside $0.75\,W$ by half the step at
-     which the section is read, a step of 0.25<!--c:lib/centerline.py::_WIDTH_STEP_PX--> px);
+     which the section is read, a step of 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px);
    - sections whose hill height (crest minus base) is below
-     0.25<!--c:lib/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median over this fiber's sections (too faint).
+     0.25<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_CREST_AMPLITUDE_FRAC--> of the median over this fiber's sections (too faint).
 
-   The offsets are joined along the track by Whittaker smoothing: the smoothed
+   The offsets are joined along the track by Whittaker smoothing (Whittaker,
+   1922<!--n:citation-->, *Proc. Edinburgh Math. Soc.* 41<!--n:citation-->, 63–75<!--n:citation-->; Eilers, 2003<!--n:citation-->, *Anal. Chem.*
+   75<!--n:citation-->(14<!--n:citation-->), 3631–3636<!--n:citation-->): the smoothed
    offsets $z_i$ are kept close to the measured offsets $y_i$ and change little
    from one point to the next, by minimizing
 
@@ -2356,15 +3236,38 @@ in five steps:
    fiber that runs off the scan, steps 2–4<!--n:label--> can otherwise carry the last points
    past the edge, where no height was measured.
 
+![Placing the centerline on the cross-sections](images/centerline_placement.png)
+
+Figure 23<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
+beside it. The skeleton track is the fiber's crest pulled toward the taller
+fiber where the two come close, as a skeleton is where the mask widens on that
+side. a: the skeleton track (blue pixels), the reference line (dashed) and the
+centerline `centerline.place_centerline` returns (purple); the yellow lines are
+the cross-sections drawn in b and c. b: a cross-section along the normal of the
+reference line. From the reference-line point it is climbed to the first crest
+(orange), not to the taller fiber's crest further along it; the base is the
+lower minimum within $1.5\,W$ of the crest (grey band), and the point is placed
+at the midpoint of the two half-maximum crossings (purple diamond). c: where the
+two fibers come closer, the cross-section does not fall to the half maximum
+within $1.5\,W$ of the crest on the taller fiber's side, so it is not used
+(step 4<!--n:label-->). d: the offset measured on each cross-section used (dots) and the
+offsets after Whittaker smoothing (purple), which the centerline is placed
+with; in the grey range the cross-sections are not used and the offset is
+interpolated. (Drawn by `scripts/make_doc_figures.py`, which repeats the
+cross-sections and checks that they give the centerline
+`centerline.place_centerline` returns.)
+
 The computation is shown step by step, with its code, in
 [GUI04 fiber measurements](gui04_measurements.md) §2; kink detection calls the
 same function:
 
 ```python
-# source: lib/centerline.py::place_centerline
+# source: afm_nanofiber_analyzer/centerline.py::place_centerline
+# Step 1: measure the apparent width W
 width, measured = measure_apparent_width(
     height, x, y, return_measured=True, aspect=aspect, peak=width_peak,
     adaptive_range=width_adaptive, symmetric_section=symmetric_section)
+# Step 2 on: with W as the scale, place each point by the chosen method, mark the reliable points and read the crest heights
 lx, ly, reliable, crest = _refine(
     height, x, y, width, branch_points, method, aspect, symmetric_section)
 return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
@@ -2381,9 +3284,11 @@ including $W$, and the centerline is returned in pixel coordinates. A scan
 with no recorded scan size is treated as having square pixels:
 
 ```python
-# source: lib/bundle_schema.py::pixel_aspect
+# source: afm_nanofiber_analyzer/bundle_schema.py::pixel_aspect
+# Without a recorded scan size the pixels are taken as square
 if not scan_size_um:
     return 1.0
+# The Y sampling interval divided by the X sampling interval
 rows, cols = int(stored_shape[0]), int(stored_shape[1])
 return (pixel_size_nm(scan_size_um[1], rows)
         / pixel_size_nm(scan_size_um[0], cols))
@@ -2440,9 +3345,9 @@ the numbers built on it depend on, as a `centerline.CenterlineResult`:
   with. $W$ includes the probe's broadening as well as the fiber's own width.
   When fewer than half of the track points have a cross-section whose
   half-maximum run could be measured, or the measured $W$ is zero or not
-  finite, `centerline.FALLBACK_WIDTH_PX` (8<!--c:lib/centerline.py::FALLBACK_WIDTH_PX--> px) is substituted. A fiber
-  measured narrower than 2<!--c:lib/centerline.py::_MIN_WIDTH_PX--> px (`centerline._MIN_WIDTH_PX`) is instead given
-  2<!--c:lib/centerline.py::_MIN_WIDTH_PX--> px: the fallback would judge its kinks at several times its own width,
+  finite, `centerline.FALLBACK_WIDTH_PX` (8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px) is substituted. A fiber
+  measured narrower than 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px (`centerline._MIN_WIDTH_PX`) is instead given
+  2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px: the fallback would judge its kinks at several times its own width,
   and its measured $W$ would shrink the rule's window to one step of the pixel
   staircase, where the staircase and pixel noise read as bends. The fallback is a pixel count,
   not a multiple of the fiber's width, so the substitution is reported rather
@@ -2479,7 +3384,7 @@ the numbers built on it depend on, as a `centerline.CenterlineResult`:
 
 The half-maximum midpoint smoothed with a standard deviation of $W/4$ is the
 default, but `centerline_method` (GUI01's Kinkdetector group,
-`cli.py process --centerline`) selects one of the 8<!--c:lib/centerline.py::len(CENTERLINE_METHODS)--> centerlines in
+`cli.py process --centerline`) selects one of the 8<!--c:afm_nanofiber_analyzer/centerline.py::len(CENTERLINE_METHODS)--> centerlines in
 `centerline.CENTERLINE_METHODS`. The default is an empirical choice, made from
 comparisons on synthetic data and the bundled scans
 ([Evaluation on particular data](validation.md) §4.2, §4.3); the others remain
@@ -2517,7 +3422,10 @@ Besides where the point is placed, they differ as follows:
 
 A fibril with an anisotropic cross-section (one whose shape differs with
 direction) turns the highest part of its cross-section to alternating sides as
-it twists. A centerline placed at the crest (`"crest"`) therefore swings from
+it twists. Twisted cellulose nanofibrils have been imaged by AFM, and in AFM
+amplitude images the twist is observable only where the cross-section has
+distinct corners (Usov et al., 2015<!--n:citation-->,
+*Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->). A centerline placed at the crest (`"crest"`) therefore swings from
 side to side of the fiber's axis; that is why the default uses the half-maximum
 midpoint rather than the crest ([Evaluation on particular data](validation.md)
 §4.2). With a blunt probe that swing is in the image itself, and no centerline
@@ -2558,7 +3466,7 @@ The difference between the headings at two positions is the **turning**
 between them.
 
 The heading is computed as follows (`kink_detector._heading_profile`). The
-centerline is resampled every 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px of arc length, the direction from each point
+centerline is resampled every 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_STEP_PX--> px of arc length, the direction from each point
 to the next is taken, and the sequence is smoothed with a Gaussian of standard
 deviation $W/4$, because wiggles of the centerline shorter than $W/4$ are not
 the fiber's shape.
@@ -2579,13 +3487,13 @@ the spread turning.
 At a corner of a real fiber of a bundled scan, the centerline is smooth, and
 on straight parts the angle between the segments to the neighbours is small. At
 the corner this angle stays below the threshold as well, because the turning is
-shared among several points before and after it (Figure 4<!--n:label-->, red in b).
+shared among several points before and after it (Figure 24<!--n:label-->, red in b).
 
 ![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
 
-Figure 4<!--n:label-->: a corner of one fiber of the bundled tunicate scan
-(`testdata_tunicateCNF/TunicateACTOCCNF.txt`), analyzed with the default
-settings; the same fiber as in Figure 8<!--n:label-->.
+Figure 24<!--n:label-->: a corner of one fiber of the bundled tunicate scan
+(`testdata/TunicateACTOCCNF.txt`), analyzed with the default
+settings; the same fiber as in Figure 28<!--n:label-->.
 
 **Measuring across a longer piece picks up gentle curving too**
 
@@ -2595,13 +3503,13 @@ centred on a position $p$ as the **window** and its turning
 $T(p) = \theta(p + c) - \theta(p - c)$ as the turning across the window. The
 probe spreads a corner's turning over about $W$ of the centerline, so a length
 of $1.5\,W$ holds the whole rounded corner even when its centre is placed a
-little off. As Figure 4<!--n:label--> b shows, the turning read this way passes the threshold
+little off. As Figure 24<!--n:label--> b shows, the turning read this way passes the threshold
 at the corner and stays near 0<!--n:analytic (a straight line does not turn)--> on straight parts.
 
 But this turning appears wherever the fiber curves, corner or not. On a piece
 that curves with radius $R$, the headings at the two ends of the window differ
 by $2c/R$ radians. A gentle curve of radius $3\,W$ already gives 29<!--x:degrees(2 * 0.75 / 3)-->°, and a
-slightly tighter curve would pass the default threshold of 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° at every
+slightly tighter curve would pass the default threshold of 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° at every
 position along it, although it has no corner at all. A corner on a curve also
 reads larger than it is, because the curve's share is added to it.
 
@@ -2648,9 +3556,9 @@ When both flanks turn at the same rate, that rate is subtracted. A corner
 between straight parts has flanks that do not turn, so nothing is subtracted and
 $E = T$; a corner partway along a curve loses only the curve's share; and a part
 that curves at a steady rate loses all of its turning, so $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->
-(Figure 5<!--n:label-->).
+(Figure 25<!--n:label-->).
 
-In Figures 5<!--n:label--> to 7<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
+In Figures 25<!--n:label--> to 27<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
 centerline, with the window coloured green and the flanks hatched. The front
 end of the window is marked by a short pink bar and the back end by an orange
 one; the pink dashed line is the tangent to the centerline at the front end,
@@ -2667,7 +3575,7 @@ arrows at the front and back ends of the window.
 
 ![The shape and heading of three lines, with the turning T and the excess E](images/kink_heading.png)
 
-Figure 5<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
+Figure 25<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
 image; apparent width $W$ = 8<!--n:example--> px). Column 1<!--n:label-->: a corner between straight parts.
 The flanks do not turn, so nothing is subtracted and $E = T$. Column 2<!--n:label-->: a corner
 where the fiber curves with radius $4\,W$. The flanks turn the same way, so
@@ -2684,11 +3592,11 @@ against the output of `KinkDetector.judge_line`.
 When the two flanks turn the same way at different rates, the centerline could
 be assumed to keep turning at either rate; the rule takes the smaller and
 subtracts only its share. If one flank is straight, the smaller rate is 0<!--n:analytic (a straight line does not turn)--> and
-nothing is subtracted, as at a corner where a curve ends (Figure 6<!--n:label-->).
+nothing is subtracted, as at a corner where a curve ends (Figure 26<!--n:label-->).
 
 ![Corners between flanks that curve at different rates](images/kink_flank_rates.png)
 
-Figure 6<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
+Figure 26<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
 detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). Left and middle: the
 same line, which curves with radius $3\,W$ before the corner and $8\,W$ after it,
 both the same way; on the left the centerline is assumed at the front flank's
@@ -2699,7 +3607,7 @@ used (middle and right), the assumed centerline is drawn back from the back end,
 and $E$ is the angle its tangent makes with the tangent at the front end; drawn
 from either end, it gives the same $E$. The window is drawn at the corner
 itself; the kink the detector reports (×) lies a little before it. Other colours
-and lines mean the same as in Figure 5<!--n:label-->. The
+and lines mean the same as in Figure 25<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -2715,11 +3623,11 @@ the other flank:
 - **The other flank is straight or turns the other way**: the smaller of the two
   rates, counted in the window's sense, is 0<!--n:analytic (a straight line does not turn)--> or below, nothing is subtracted,
   and the corner keeps all of its turning, as at a corner where a curve ends
-  (Figure 6<!--n:label-->, right column).
+  (Figure 26<!--n:label-->, right column).
 - **Both flanks hold a corner turning the same way**: both rates are high, the
   smaller is subtracted as if it were a gentle curving of the fiber, and a
   corner between close neighbours of this kind can fall below the threshold
-  (Figure 7<!--n:label-->).
+  (Figure 27<!--n:label-->).
 
 On the bundled scans, a kink both of two people called clear more often has a
 flank turning the other way than both flanks turning the same way, and the rule
@@ -2727,11 +3635,11 @@ finds most kinks of either kind ([evaluation on particular data](validation.md) 
 
 ![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
 
-Figure 7<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
+Figure 27<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
 1.25<!--n:example--> W apart, so that a neighbouring corner lies in the middle of each flank and
 both flanks hold a corner turning the same way (given directly to the detector,
 not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window is at the middle
-corner. Colours and lines mean the same as in Figure 5<!--n:label-->. The
+corner. Colours and lines mean the same as in Figure 25<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -2758,8 +3666,8 @@ $$
 E \ge 180^\circ - \phi_{\text{max}}
 $$
 
-with $\phi_{\text{max}}$ = `kinkangle_deg`, default 150<!--c:lib/pipeline.py::ProcParams.kinkangle_deg-->°, so by default a kink
-needs 30<!--c:lib/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° of excess turning. `pipeline.build_stages` converts it to radians for
+with $\phi_{\text{max}}$ = `kinkangle_deg`, default 150<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg-->°, so by default a kink
+needs 30<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kinkangle_deg|180 - v-->° of excess turning. `pipeline.build_stages` converts it to radians for
 the detector. The polyline rule used for bundles of format 1.0<!--n:bundle format version--> (§4.6) reads the
 same `kinkangle_deg` as an interior-angle threshold. The angle *stored* for a
 kink is measured separately, from its arms (see *The angle stored for a kink*
@@ -2768,17 +3676,17 @@ below).
 **Following the detector on a real fiber**
 
 The detector (`KinkDetector.judge_line`) works in the order below, followed
-here on one fiber of a bundled scan (Figure 8<!--n:label-->):
+here on one fiber of a bundled scan (Figure 28<!--n:label-->):
 
 ![The kink rule on one fiber of a bundled scan](images/kink_real_fiber.png)
 
-Figure 8<!--n:label-->: one fiber of the bundled tunicate scan
-(`testdata_tunicateCNF/TunicateACTOCCNF.txt`), analyzed with the default
+Figure 28<!--n:label-->: one fiber of the bundled tunicate scan
+(`testdata/TunicateACTOCCNF.txt`), analyzed with the default
 settings.
 
 - **Take the centerline and the width** (a, b): the centerline placed in §4.2
   and the apparent width $W$ measured on the same cross-sections. The window is
-  then 1.5<!--c:lib/kink_detector.py::_CORE_WIDTHS|2 * v--> widths long and each flank one width.
+  then 1.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_CORE_WIDTHS|2 * v--> widths long and each flank one width.
 - **Compute the heading** (c): at the corner the heading falls, but not in a
   step, because the probe rounds the corner and the smoothing spreads it
   further. Along the arms the heading wavers by a few degrees.
@@ -2786,17 +3694,17 @@ settings.
   corners are. It takes as candidates the positions where the curvature
   $|d\theta/ds|$ (how fast the heading changes per length) has a maximum, and
   the maxima of $|T|$, except where a curvature-maximum candidate with at least
-  the same excess lies within 0.75<!--c:lib/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ (*Finding candidates* below). Panel d
+  the same excess lies within 0.75<!--c:afm_nanofiber_analyzer/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ (*Finding candidates* below). Panel d
   draws $|T|$ and $E$ at every position, but the detector judges only the
   candidates.
 - **Compute the turning and the excess at each candidate** (b, c): at the
   corner of this fiber the left flank turns slightly the other way, so nothing
   is subtracted, the dashed line in c is level, and $E = T$. A candidate whose
   $|T|$ or $E$ stays below a fixed search floor is dropped, and of candidates
-  closer than 0.75<!--c:lib/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ only the one with the larger excess is kept (both
+  closer than 0.75<!--c:afm_nanofiber_analyzer/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ only the one with the larger excess is kept (both
   described below).
 - **Compare with the threshold** (d): a candidate whose $E$ reaches the
-  threshold is a kink, unless it lies within 1.5<!--c:lib/kink_detector.py::END_MARGIN_WIDTHS--> $W$ of an end, where bends
+  threshold is a kink, unless it lies within 1.5<!--c:afm_nanofiber_analyzer/kink_detector.py::END_MARGIN_WIDTHS--> $W$ of an end, where bends
   are not judged (§4.4; grey in d). On this fiber only the corner reaches the
   threshold; elsewhere $|T|$ stays far below it.
 
@@ -2814,8 +3722,8 @@ smaller by that length's fraction of $f$ ($= W$); when $W$ is much larger than
 $\delta$, the fraction is about $1/4$.
 
 Bends are searched for not at the threshold but down to a fixed **search
-floor** $F$ of excess turning: `WEAK_BEND_FLOOR_DEG` = 10<!--c:lib/kink_detector.py::WEAK_BEND_FLOOR_DEG-->°, or the
-threshold's excess when that is lower (`KinkDetector.weak_bend_floor`). A
+floor** $F$ of excess turning: `_SEARCH_FLOOR_DEG` = 10<!--c:afm_nanofiber_analyzer/kink_detector.py::_SEARCH_FLOOR_DEG-->°, or the
+threshold's excess when that is lower (`search`). A
 position $p$ is kept as a bend only when all of the following hold:
 
 - it lies at least $c$ from both ends. Closer to an end the window runs off the
@@ -2832,38 +3740,47 @@ position $p$ is kept as a bend only when all of the following hold:
 
 A kept bend is a **kink** when $E(p)$ reaches both the threshold and the noise
 floor (described in "Scale and the noise floor" below; by default no noise
-floor is used, it is 0<!--c:lib/kink_detector.py::NOISE_SIGMAS-->). The others are **weak bends**, which are
-not kinks but are stored (§4.5). The search runs at $F$ so that which bends a
-threshold makes kinks does not depend on the threshold the search ran at: any
-threshold down to $F$ can then be applied to the stored bends afterwards and
-selects the kinks an analysis at that threshold reports (§4.5).
+floor is used, it is 0<!--c:afm_nanofiber_analyzer/kink_detector.py::NOISE_SIGMAS-->). The others are discarded. The depth of the
+search still matters: $F$ also sets the curvature floor of *Finding candidates*
+below, so a lower $F$ admits more candidates, and which candidate stands for a
+bend above the threshold can change with it.
 
 The threshold is $\pi - \phi_{\text{max}}$ in radians (`turn_threshold`):
 
 ```python
-# source: lib/kink_detector.py::_CORE_WIDTHS, _FLANK_WIDTHS, _HEADING_SIGMA_WIDTHS
+# source: afm_nanofiber_analyzer/kink_detector.py::_CORE_WIDTHS, _FLANK_WIDTHS, _HEADING_SIGMA_WIDTHS
+# Half the length of the window, c (in multiples of W)
 _CORE_WIDTHS = 0.75
+# The length of each flank, f (in multiples of W)
 _FLANK_WIDTHS = 1.0
+# The standard deviation of the Gaussian that smooths the heading (in multiples of W)
 _HEADING_SIGMA_WIDTHS = 0.25
 ```
 
 ```python
-# source: lib/kink_detector.py::_heading_profile
+# source: afm_nanofiber_analyzer/kink_detector.py::_heading_profile
+# Drop the points that coincide with the previous one
 seg = np.hypot(np.diff(x), np.diff(y))
 keep = np.concatenate([[True], seg > 1e-9])
+# Which point of the original centerline each kept point is
 orig = np.nonzero(keep)[0]
 x, y = x[keep], y[keep]
 if x.size < 2:
     return None
+# The arc length up to each point
 s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
 length = float(s[-1])
+# Resample the points at equal arc-length steps
 su = np.arange(0.0, length + 1e-9, _HEADING_STEP_PX)
 if su.size < 2:
     return None
 xu = np.interp(su, s, x)
 yu = np.interp(su, s, y)
+# The heading between neighbouring points (unwrapped so it does not jump at a full turn)
 theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
+# Each heading sits halfway between its two points
 sm = su[:-1] + 0.5 * _HEADING_STEP_PX
+# Smooth the heading with the Gaussian
 heading = _smooth_extrapolated(
     theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
 )
@@ -2871,45 +3788,61 @@ return orig, s, length, sm, heading
 ```
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
 width = float(width_px)
+# Half the window length c, and the flank length f
 c = _CORE_WIDTHS * width
 f = _FLANK_WIDTHS * width
+# The smoothed heading at points resampled by arc length
 profile = _heading_profile(x, y, width)
+# Omitted: judge nothing on a centerline too short for a heading, and find the arc-length ranges of the bridges (§4.4)
 ...
+# The threshold as an excess turning, and the search floor F
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
-search = self.weak_bend_floor
+search = min(np.radians(_SEARCH_FLOOR_DEG), turn_threshold)
+# The curvature, and the lowest curvature taken as a candidate
 curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
 curvature_floor = _CURVATURE_FLOOR_FRAC * search / (2.0 * c)
+# Candidates closer than this are taken as one bend
 radius = _SUPPRESS_WIDTHS * width
+# The turning T of the window at p, and the excess turning E
 def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
+    # The turning T of the window
     core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
     sense = np.sign(core)
+    # The turning rate of each flank (a flank cut short by the end of the centerline is still divided by f)
     left = (np.interp(p - c, sm, heading)
             - np.interp(np.maximum(sm[0], p - c - f), sm, heading)) / f
     right = (np.interp(np.minimum(sm[-1], p + c + f), sm, heading)
              - np.interp(p + c, sm, heading)) / f
+    # The smaller of the two rates, counted in the sense of the bend (zero if negative)
     background = np.maximum(0.0, np.minimum(sense * left, sense * right))
+    # E is |T| less the turning at that rate over the length of the window
     return core, np.abs(core) - 2.0 * c * background
+# The positions at least c from both ends
 grid = sm[(sm >= c) & (sm <= length - c)]
+# Omitted: compute the noise floor (not used by default)
 ...
+# The kink level: the larger of the threshold and the noise floor
 kink_level = max(turn_threshold, floor)
+# The excess turning at p, or None when p fails a condition
 def excess_at(p: float) -> Optional[float]:
+    # At least c from both ends
     if p < c or p > length - c:
         return None
     core, excess = excess_profile(np.array([p]))
+    # |T| at least F
     if abs(float(core[0])) < search:
         return None
     excess = float(excess[0])
+    # E at least F
     return excess if excess >= search else None
 ```
 
 ```python
-# source: lib/kink_detector.py::WEAK_BEND_FLOOR_DEG, KinkDetector.weak_bend_floor
-WEAK_BEND_FLOOR_DEG = 10.0
-...
-turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
-return min(np.radians(WEAK_BEND_FLOOR_DEG), turn_threshold)
+# source: afm_nanofiber_analyzer/kink_detector.py::_SEARCH_FLOOR_DEG
+# The search floor F (degrees)
+_SEARCH_FLOOR_DEG = 10.0
 ```
 
 In the code, `self.threshold_angle_from_decomposed_indices` is `kinkangle_deg`
@@ -2930,7 +3863,7 @@ $E$ is evaluated only at candidate positions, which are of two kinds:
 - **Curvature maxima.** The curvature $|d\theta/ds|$ is how fast the heading
   changes per unit length. Its maxima are candidates when they reach a floor: half the mean curvature that a bend exactly at the search floor has
   across the window, $0.5 \times F / (2c)$
-  (`_CURVATURE_FLOOR_FRAC` = 0.5<!--c:lib/kink_detector.py::_CURVATURE_FLOOR_FRAC-->).
+  (`_CURVATURE_FLOOR_FRAC` = 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_CURVATURE_FLOOR_FRAC-->).
 - **Maxima of $|T|$ itself**, added wherever no candidate accepted from the
   curvature maxima above, with an excess at least as large, lies within $0.75\,W$. A corner whose curvature peak is split in two by noise, or whose
   turning runs straight into a curve, has no single curvature maximum at its
@@ -2946,7 +3879,8 @@ decreasing order of excess, so of such a group the one with the largest excess
 is kept:
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
+# First kind of candidate: the curvature maxima at or above the curvature floor
 fine: List[Tuple[float, float]] = []
 for i in range(1, curvature.size - 1):
     if (curvature[i] >= curvature[i - 1] and curvature[i] > curvature[i + 1]
@@ -2954,8 +3888,10 @@ for i in range(1, curvature.size - 1):
         excess = excess_at(float(sm[i]))
         if excess is not None:
             fine.append((excess, float(sm[i])))
+# Second kind: the maxima of |T|, except where a curvature candidate with at least the same excess is near
 coarse: List[Tuple[float, float]] = []
 if grid.size >= 3:
+    # |T| at each position at least c from both ends
     window_turn = np.abs(np.interp(grid + c, sm, heading)
                          - np.interp(grid - c, sm, heading))
     for i in range(1, grid.size - 1):
@@ -2967,6 +3903,7 @@ if grid.size >= 3:
             if excess is not None and all(
                     abs(p - q) > radius or e < excess for e, q in fine):
                 coarse.append((excess, p))
+# In order of falling excess, keep a candidate only if it is farther than radius from every one kept
 kept: List[Tuple[float, float]] = []
 for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
     if all(abs(p - q) > radius for _, q in kept):
@@ -2982,16 +3919,16 @@ The value stored in the bundle as a kink's angle (`ka`) is not 180<!--n:definiti
 excess but the interior angle between the two parts of the line on either side
 of the bend (called **arms** in this section; not the arms of §3.3–§3.5)
 (`KinkDetector.judge_line`). Each arm's direction is the
-mean heading over a stretch 1<!--c:lib/kink_detector.py::_ARM_LENGTH_WIDTHS--> $W$ long, starting $W/2$ beyond the bend (outside
+mean heading over a stretch 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> $W$ long, starting $W/2$ beyond the bend (outside
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,
 where two bends turn back against each other to form a step) does not enter the
-arm's direction (Figure 9<!--n:label-->). The excess the bend was judged by is stored beside the
+arm's direction (Figure 29<!--n:label-->). The excess the bend was judged by is stored beside the
 angle too (§4.5).
 
 ![Two bends forming a step, and the arms of the first one](images/kink_arms.png)
 
-Figure 9<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
+Figure 29<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
 given directly to the detector, not taken from an image; apparent width $W$ =
 8<!--n:example--> px, bends $1.375\,W$ apart). Blue is the left arm of the first bend and orange
 its right arm, cut short before the second bend ($p_{\text{next}} - g$). The
@@ -3019,8 +3956,7 @@ where:
 - $p_{\text{prev}}$ and $p_{\text{next}}$ are the nearest of the bends left after
   candidates were merged into one whose excess reaches the kink level
   (including those next to an end that are not judged), and are left out when
-  there is none. A weak bend does not cut an arm, so a kink's angle does not
-  depend on $F$.
+  there is none. A bend below the kink level does not cut an arm.
 
 Each arm's direction $\bar\theta$ is the mean of the smoothed heading sampled at
 16<!--n:literal in the quoted code--> evenly spaced points of its interval, and the interior angle is
@@ -3053,56 +3989,72 @@ along a fiber are distinct defect events, not repeated measurements of one
 fiber property, so no per-fiber value is formed from their angles. GUI03 (the
 window that pools fiber values from many images and compares groups)
 histograms, by aggregation unit, every kink's angle as it is (kink), or the
-median of all kink angles in each image (image) or in each registered folder
-(folder):
+median of all kink angles in each image (image):
 
 ```python
-# source: lib/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS
+# source: afm_nanofiber_analyzer/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS
+# The gap g between the bend and an arm (in multiples of W)
 _ARM_GAP_WIDTHS = 0.5
+# The arm length a (in multiples of W)
 _ARM_LENGTH_WIDTHS = 1.0
+# The shortest arm (in multiples of W)
 _ARM_MIN_WIDTHS = 0.25
 ```
 
 ```python
-# source: lib/kink_detector.py::_arm_interior_angle
+# source: afm_nanofiber_analyzer/kink_detector.py::_arm_interior_angle
+# The gap g and the arm length a
 gap = _ARM_GAP_WIDTHS * width
 arm = _ARM_LENGTH_WIDTHS * width
+# Left arm: cut at the first heading point and at g past the previous bend
 left_lo = max(float(sm[0]), p - gap - arm)
 if prev_bend is not None:
     left_lo = max(left_lo, prev_bend + gap)
 left_hi = p - gap
+# Right arm: cut at the last heading point and at g before the next bend
 right_lo = p + gap
 right_hi = min(float(sm[-1]), p + gap + arm)
 if next_bend is not None:
     right_hi = min(right_hi, next_bend - gap)
+# No angle when either arm is too short
 shortest = _ARM_MIN_WIDTHS * width
 if left_hi - left_lo < shortest or right_hi - right_lo < shortest:
     return float("nan")
+# The arm's heading: the mean of the headings read at equally spaced points in it
 def mean_heading(lo: float, hi: float) -> float:
     return float(np.mean(np.interp(np.linspace(lo, hi, 16), sm, heading)))
+# The interior angle φ
 turn = abs(mean_heading(right_lo, right_hi) - mean_heading(left_lo, left_hi))
 return max(np.pi - turn, 0.0)
 ```
 
 ```python
-# source: lib/kink_detector.py::KinkDetector.judge_line
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector.judge_line
+# §4.4: the stretch near each end that is not judged
 margin = END_MARGIN_WIDTHS * width
+# The bends that bound arms: every kept bend that reaches the kink level
 positions = sorted(q for e, q in kept if e >= kink_level)
+# Omitted: prepare the result lists
 ...
 for excess, p in kept:
+    # The centerline point nearest p in arc length
     index = int(orig[int(np.argmin(np.abs(s - p)))])
+    # When two bends fall on one point, keep the one seen first (the larger excess)
     if index in taken:
         continue
     taken.add(index)
-    strong = excess >= kink_level
+    # A bend below the kink level is kept nowhere
+    if excess < kink_level:
+        continue
+    # §4.4: a bend near an end is not judged
     if not margin <= p <= length - margin:
-        if strong:
-            unjudged.append((index, UNJUDGED_NEAR_END))
+        unjudged.append((index, UNJUDGED_NEAR_END))
+    # §4.4: a bend whose window meets a bridge is not judged unless that was chosen
     elif not judge_bridges and any(
             a <= p + c and b >= p - c for a, b in bridges):
-        if strong:
-            unjudged.append((index, UNJUDGED_AT_BRIDGE))
+        unjudged.append((index, UNJUDGED_AT_BRIDGE))
     else:
+        # Otherwise a kink: take the arms up to the nearest bounding bends and store their interior angle
         before = [q for q in positions if q < p]
         after = [q for q in positions if q > p]
         angle = _arm_interior_angle(
@@ -3110,12 +4062,14 @@ for excess, p in kept:
             max(before) if before else None,
             min(after) if after else None,
         )
+        # Without arms, store π − E
         if not np.isfinite(angle):
             angle = np.pi - excess
-        (kinks if strong else weak).append((index, angle, excess))
+        kinks.append((index, angle, excess))
+# Order by centerline point
 kinks.sort()
-weak.sort()
 unjudged.sort()
+# Clip the angles to just inside zero and π
 def columns(bends):
     indices = np.array([k for k, _, _ in bends], dtype=np.intp)
     angles = np.clip(
@@ -3124,14 +4078,14 @@ def columns(bends):
     )
     return indices, angles, np.array([e for _, _, e in bends], dtype=np.float64)
 kink_indices, kink_angles, kink_excess = columns(kinks)
-weak_indices, weak_angles, weak_excess = columns(weak)
 ```
 
-A weak bend next to an end, or at a bridge whose bends are not judged, is not
-kept: bends there are not judged, so it would be a kink at no threshold.
+A bend below the kink level is not kept anywhere, and is not reported as
+unjudged either.
 
 ```python
-# source: lib/measure.py::compute_fiber_stats
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
+# Convert the angles from radians to degrees
 angles = tuple(float(np.degrees(a)) for a in f.kink_angles)
 ```
 
@@ -3154,10 +4108,10 @@ empirical, checked against a visual reference on the bundled scans
 Fixed in pixels rather than in multiples of $W$ are:
 
 - lengths inside the procedure that measures $W$: the range over which a
-  cross-section is first read (±12<!--c:lib/centerline.py::_WIDTH_SEARCH_PX--> px from the track, widened with $W$ up to
-  96<!--c:lib/centerline.py::_WIDTH_SEARCH_MAX_PX--> px), the fallback used when
-  $W$ cannot be measured, `centerline.FALLBACK_WIDTH_PX` (8<!--c:lib/centerline.py::FALLBACK_WIDTH_PX--> px), and others;
-- the sampling steps: 0.25<!--c:lib/centerline.py::_WIDTH_STEP_PX--> px across a cross-section, 0.5<!--c:lib/kink_detector.py::_HEADING_STEP_PX--> px along the heading.
+  cross-section is first read (±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> px from the track, widened with $W$ up to
+  96<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_MAX_PX--> px), the fallback used when
+  $W$ cannot be measured, `centerline.FALLBACK_WIDTH_PX` (8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px), and others;
+- the sampling steps: 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px across a cross-section, 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_STEP_PX--> px along the heading.
 
 `kink_decompose_px` is not used by this rule; only the polyline rule for format
 1.0<!--n:bundle format version--> bundles uses it (§4.6).
@@ -3169,7 +4123,7 @@ along the whole centerline, taken as 1.4826<!--n:literal in KinkDetector.judge_l
 (the median of the absolute deviations from the median; for normally distributed
 values this equals the standard deviation), which a bend's excess would then
 have to exceed `NOISE_SIGMAS` times over. It is **off** by default
-(`NOISE_SIGMAS` = 0<!--c:lib/kink_detector.py::NOISE_SIGMAS-->); why is in [Evaluation on particular data](validation.md) §4.7.
+(`NOISE_SIGMAS` = 0<!--c:afm_nanofiber_analyzer/kink_detector.py::NOISE_SIGMAS-->); why is in [Evaluation on particular data](validation.md) §4.7.
 
 ### 4.4 Bends next to an end are shown, not judged
 
@@ -3192,8 +4146,7 @@ Such a bend is not dropped silently. `KinkDetector.kinks_on_line` returns it
 separately, the bundle stores it separately too (`up`), it reaches each
 fiber as `Fiber.unjudged_indices`, and GUI04 draws it as a grey hollow circle,
 so "reached the threshold but not judged because it lies next to an end" stays
-distinguishable from "below the threshold" (the weak bends of §4.3, stored in
-`wp` only where kinks are judged).
+distinguishable from "below the threshold", which is not stored.
 Kink counts, densities and angles, in GUI04's fiber table and in the CSV alike,
 are computed from judged kinks only and never include such a bend. The number of
 bends not judged is reported separately from the kinks, in the `unjudged`
@@ -3209,7 +4162,7 @@ stops being judged.
 
 A reconnected fibril also has bridges: the straight segments the connector
 draws across the gaps between its fragments, where no fiber was observed
-(`lib/fiber_connector.py`). Their corners are made by the connection rather than seen
+(`afm_nanofiber_analyzer/fiber_connector.py`). Their corners are made by the connection rather than seen
 in the image, so whether a bend whose window reaches a bridge is judged is the
 user's choice, saved with the connection (`ConnectParams.judge_bridge_kinks`,
 on by default). When it is off, such a bend is returned unjudged with the
@@ -3218,7 +4171,7 @@ reason `UNJUDGED_AT_BRIDGE`; the reason of each unjudged bend is in
 (the `bridges` test in the excerpt above) as a magenta hollow diamond. A bundle never
 holds such a bend, because the analysis that writes it does not connect
 fragments; bridges exist only in fibrils built from a connection plan, which
-GUI04, GUI03 and `lib/measure.py` given a plan do. Either way the
+GUI04, GUI03 and `afm_nanofiber_analyzer/measure.py` given a plan do. Either way the
 bridges are left out of the length a kink density divides by
 ([GUI04 fiber measurements](gui04_measurements.md) §3.9).
 
@@ -3226,7 +4179,7 @@ bridges are left out of the length a kink density divides by
 
 The kink parameters are written into the bundle as the settings of the analysis
 (`params`), and `bundle_schema.kink_params_from_meta` reads them back later.
-(`lib.measure` reads them when it opens a bundle and passes them to
+(`afm_nanofiber_analyzer.measure` reads them when it opens a bundle and passes them to
 `fiber_tracking_image.FiberTrackingImage`.) When kinks are recomputed after a
 bundle is opened, `kinkangle_deg` is the analysis field acted on, and it has to
 be: anything that recomputes kinks on a track the
@@ -3245,72 +4198,13 @@ was judged by (`ke`, `KinkJudgement.kink_excess`). The angle is the geometry
 of the bend and the excess is the quantity the rule tested; keeping both means
 a kink can be audited against the threshold without re-running the rule.
 
-From format 1.6<!--n:bundle format version--> the bundle also stores the weak bends of §4.3 (`wp`, with
-their angles `wa` and excesses `we`) and the search floor they were found down
-to (the vlmeta entry `bundle_schema.WEAK_BEND_FLOOR_KEY`). The
-stored kinks and weak bends together are every bend the search kept, so a
-different threshold can be applied to them when the bundle is measured
-(`measure.measure_bundle` with `kink_threshold_deg`, GUI03's kink threshold,
-`cli.py measure --kink-threshold-deg`). Because the search does not depend on
-the threshold, the bends whose excess reaches the new threshold are, down to
-the floor, the kinks an analysis at that threshold reports. Which bends those
-are is taken from the bundle; the values read at them are not. A kink's angle
-has its arms cut at the neighbouring kinks, and the bends left unjudged next to
-an end are those that reach the threshold, so both depend on the threshold.
-Each traced centerline is therefore judged again at the new threshold
-(`FiberTrackingImage.kink_rejudge`), and its kinks must be exactly the stored
-bends the threshold selects, or the bundle is refused as no longer matching the
-rule. Fibers reconnected across crossings are judged at the new threshold as
-well. How the result compares with an analysis at that threshold on the
-bundled scans is in [Evaluation on particular data](validation.md) §4.18. A
-threshold asking for bends below the stored floor, or a bundle older than
-format 1.6<!--n:bundle format version-->, which stores no weak bends, is refused rather than measured from an
-incomplete set of bends.
-
-```python
-# source: lib/measure.py::_apply_kink_threshold
-floor = weak_bend_floor_from_meta(meta)
-if floor is None:
-...
-excess_deg = 180.0 - float(kink_threshold_deg)
-if excess_deg < floor - 1e-9:
-...
-empty_points = np.zeros((2, 0), dtype=np.int64)
-points = np.concatenate(
-    [np.asarray(data["kp"]), np.asarray(data.get("wp", empty_points))], axis=1)
-angles = np.concatenate([np.asarray(data["ka"]), np.asarray(data.get("wa", ()))])
-excess = np.concatenate([np.asarray(data.get("ke", ())), np.asarray(data.get("we", ()))])
-keep = excess >= np.radians(excess_deg) - 1e-12
-image.all_kink_coordinates = (points[0][keep], points[1][keep])
-image.all_kink_angles = angles[keep]
-image.all_kink_excess = excess[keep]
-image.kink_angle_deg = float(kink_threshold_deg)
-image.kink_rejudge = KinkDetector(
-    threshold_angle_from_decomposed_indices=np.radians(float(kink_threshold_deg)),
-    centerline_method=image.centerline,
-)
-```
-
-```python
-# source: lib/fiber_tracking_image.py::_build_fiber
-if rejudge is not None and is_placed_line(centerline):
-    judged = rejudge.judge_line(placed.x, placed.y, placed.width_px, pixel_aspect)
-    if [int(i) for i in judged.kink_indices] != kink_indices:
-        raise ValueError(
-            "the kinks found again at the requested threshold differ from "
-            "the bends the bundle stores; re-analyze the bundle"
-        )
-    kink_angles = np.asarray(judged.kink_angles, dtype=np.float64)
-    kink_excess = np.asarray(judged.kink_excess, dtype=np.float64)
-    unjudged_indices = [int(i) for i in judged.unjudged_indices]
-```
-
 ### 4.6 The polyline rule of format 1.0 bundles
 
 The kinks of a bundle of format 1.0<!--n:bundle format version--> are judged by a polyline rule, on the
 skeleton track. `KinkDetector._binary_decompose_simple` reduces the track to a
-polyline by the **Douglas–Peucker** idea, inserting a vertex wherever a track
-point lies at least `kink_decompose_px` (default 3.0<!--c:lib/pipeline.py::ProcParams.kink_decompose_px--> px) from its chord, and
+polyline by the **Douglas–Peucker** idea (Douglas and Peucker, 1973<!--n:citation-->,
+*Cartographica* 10<!--n:citation-->(2<!--n:citation-->), 112–122<!--n:citation-->), inserting a vertex wherever a track
+point lies at least `kink_decompose_px` (default 3.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px) from its chord, and
 `KinkDetector._detect_kink_from_decomposed_indices` keeps a vertex whose
 interior angle $\phi$ is at most `kinkangle_deg` and whose distance below
 straight, $\pi - \phi$, exceeds the angular error that the vertex position's
@@ -3327,6 +4221,39 @@ $d$ tilts an arm of length $A$ by about $d/A$ radians. A vertex has an arm on
 each side, so the interior angle moves by about $2d/A$; the right-hand side is
 that error.
 
+Figures 30<!--n:label--> and 31<!--n:label--> apply the rule to a synthetic skeleton track: Figure 30<!--n:label-->
+shows the simplification one vertex at a time, and Figure 31<!--n:label--> the test at each
+interior vertex.
+
+![How a skeleton track is simplified to a polyline](images/polyline_steps.png)
+
+Figure 30<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
+path made of a short hook at one end, a straight run, an arc of radius 18<!--n:example--> px, a
+straight run, a corner and a straight run, and traced by the steps of §4.1, reduced to
+a polyline by `KinkDetector._binary_decompose_simple`. An index is a pixel's position
+along the track, counted from 0<!--n:definition-->. Each panel inserts one vertex: the thick blue
+line is the chord tested, the orange dot the pixel farthest from it, and the orange
+line that pixel's distance to the chord. The last panel is the polyline on which every
+chord's farthest pixel lies closer than `kink_decompose_px` (3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.kink_decompose_px--> px); the orange
+labels give each chord's distance to its farthest pixel. (Drawn by
+`scripts/make_doc_figures.py`, which checks the steps against the vertices the
+function returns.)
+
+![The test at each interior vertex of the polyline](images/polyline_angles.png)
+
+Figure 31<!--n:label-->: the test at each interior vertex of the polyline of Figure 30<!--n:label-->
+(`KinkDetector._detect_kink_from_decomposed_indices`). The arcs mark each vertex's
+interior angle $\phi$, and the list on the right gives each vertex's $\phi$,
+$180^\circ - \phi$, $2d/A$ and verdict, where $A$ is the shorter of the two edges
+(arms) at the vertex, $\min(A_{\text{prev}},\, A_{\text{next}})$. Kinks are drawn in
+red. The arc carries two vertices: one is reported as a kink, and the other is
+dropped because its $\phi$ is larger than `kinkangle_deg`. The vertex of the short
+hook at the end has $\phi$ at most `kinkangle_deg`, but its shorter arm is short, so
+$180^\circ - \phi$ does not exceed $2d/A$ and the vertex is dropped. (Drawn by
+`scripts/make_doc_figures.py`, which checks the verdicts against
+`KinkDetector.kinks_and_decomposed_from_track` and fails to build when what is said
+here no longer holds.)
+
 That rule has no scale beyond a pixel tolerance, so it can split a smooth arc
 into vertices and report them as kinks, and because it judges the skeleton it
 can also report the staircase and the swings at wide spots, which are bends the
@@ -3336,34 +4263,40 @@ bundle keeps its skeleton track and stored kinks until it is re-analyzed
 by that rule (`KinkDetector.kinks_and_decomposed_from_track`), so one image
 never carries kinks from two rules.
 
-In the code, the polyline starts as the two end points and repeatedly gains
-the track point farthest from one of its chords until every point lies closer
-than `threshold_distance` (`kink_decompose_px`) to its chord; the angle at each
-interior vertex is then tested:
+`KinkDetector._binary_decompose_simple` builds the polyline and
+`KinkDetector._detect_kink_from_decomposed_indices` tests each interior vertex:
 
 ```python
-# source: lib/kink_detector.py::KinkDetector._binary_decompose_simple
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector._binary_decompose_simple
+# The polyline starts from the two end points
 decomposed_indices = [0, n_pts - 1]
 updated = True
+# Repeat until no vertex is added
 while updated:
     updated = False
+    # For each chord between neighbouring vertices
     for n, (i, j) in enumerate(zip(decomposed_indices[:-1], decomposed_indices[1:])):
+        # Skip a chord with no track point between its ends
         if j - i < 2:
             continue
         ax = cx[i]; ay = cy[i]
         bx = cx[j]; by = cy[j]
         abx = bx - ax
         aby = by - ay
+        # The chord length
         length_ab = (abx * abx + aby * aby) ** 0.5
         if length_ab == 0.0:
             continue
+        # The distance of the track points between the chord's ends from the line through it
         xs = cx[i + 1:j]
         ys = cy[i + 1:j]
         dist = np.abs(abx * (ys - ay) - aby * (xs - ax)) / length_ab
+        # The farthest point
         k = int(dist.argmax())
         farthest_distance = dist[k]
         if farthest_distance == 0:
             continue
+        # At least threshold_distance (kink_decompose_px) away: add a vertex there and start again from the first chord
         elif farthest_distance >= threshold_distance:
             added_indices = [k + i + 1]
             decomposed_indices = decomposed_indices[:n + 1] + added_indices + decomposed_indices[n + 1:]
@@ -3372,21 +4305,27 @@ while updated:
 ```
 
 ```python
-# source: lib/kink_detector.py::KinkDetector._detect_kink_from_decomposed_indices
+# source: afm_nanofiber_analyzer/kink_detector.py::KinkDetector._detect_kink_from_decomposed_indices
+# The vectors from each inner vertex to the previous and the next vertex
 v1x = cx[prev_idx] - cx[mid_idx]
 v1y = cy[prev_idx] - cy[mid_idx]
 v2x = cx[next_idx] - cx[mid_idx]
 v2y = cy[next_idx] - cy[mid_idx]
+# The angle between them is the vertex's interior angle φ
 dot = v1x * v2x + v1y * v2y
 norm1 = np.sqrt(v1x ** 2 + v1y ** 2)
 norm2 = np.sqrt(v2x ** 2 + v2y ** 2)
 angles = np.arccos(dot / (norm1 * norm2))
+# Those with an interior angle at most threshold_angle (kinkangle_deg)
 mask = angles <= threshold_angle
+# The shorter arm A
 arm = np.minimum(norm1, norm2)
+# The angle error that the vertex position error causes (the right-hand side of the formula)
 with np.errstate(divide="ignore", invalid="ignore"):
     angular_error = np.where(arm > 0.0,
                              2.0 * self.threshold_distance / arm,
                              np.inf)
+# Keep those whose departure from straight, π − φ, exceeds that error
 mask &= (np.pi - angles) > angular_error
 return mid_idx[mask], angles[mask]
 ```
@@ -3401,7 +4340,7 @@ into numbers happens elsewhere, and keeping the boundary sharp is what lets a
 measurement be redone without re-analysing an image:
 
 - **Per-fiber measurement** — contour length, height statistics, straightness,
-  curvature, kink density — lives in `lib/measure.py`, shared by GUI03, GUI04,
+  curvature, kink density — lives in `afm_nanofiber_analyzer/measure.py`, shared by GUI03, GUI04,
   and `cli.py measure`. It reads every fiber along the centerline of §4.2 (along
   the skeleton track for a format 1.0<!--n:bundle format version--> bundle, as the table in §4.2 shows),
   which `fiber_tracking_image.FiberTrackingImage` rebuilds from the stored
@@ -3410,7 +4349,7 @@ measurement be redone without re-analysing an image:
   - **Height statistics**: taken over the crest heights of §4.2, leaving out the
     last $W$ at an end that is a cut rather than a fiber end
     (`measure.height_sample_mask`): §4.1 clears only
-    a 3<!--c:lib/imp_tools.py::remove_bp(remove_size)|2 * v + 1-->×3<!--c:lib/imp_tools.py::remove_bp(remove_size)|2 * v + 1--> neighbourhood around a branch point, while the other fiber's skirt at
+    a 3<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(remove_size)|2 * v + 1-->×3<!--c:afm_nanofiber_analyzer/imp_tools.py::remove_bp(remove_size)|2 * v + 1--> neighbourhood around a branch point, while the other fiber's skirt at
     a crossing extends past it, so the samples near a cut are partly the other
     fiber's height. On the test inputs the height at a cut end was raised above
     the fiber's own height and fell back within about one width
@@ -3426,16 +4365,16 @@ measurement be redone without re-analysing an image:
     A connected fibril's bridges, where no fiber was observed, are left out of
     that length too (§4.4).
 - **Reconnecting fragments** split at crossings lives in
-  `lib/fiber_connector.py`, and only GUI04 runs the search; other readers apply
+  `afm_nanofiber_analyzer/fiber_connector.py`, and only GUI04 runs the search; other readers apply
   the chains that search recorded.
-- **Manual exclusions** live in `lib/fiber_selection.py`.
+- **Manual exclusions** live in `afm_nanofiber_analyzer/fiber_selection.py`.
 - **The pixel size** enters only at measurement time. Every stage above is
   pixel-based, except ridge recovery (§2.6, off by default, whose settings are
   in nm and which does not run without a pixel size), which is why a stage
   parameter means the same thing regardless of whether the scan size was
   recorded. The other side of that choice is that the same parameter file acts
   at a different physical scale on every scan size — on a scan 1024<!--n:example--> pixels on
-  a side, a 12<!--c:lib/pipeline.py::ProcParams.spur_length--> px spur limit is about 23<!--x:12 * 2000 / 1024--> nm for a 2<!--n:example--> µm scan range and about
+  a side, a 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px spur limit is about 23<!--x:12 * 2000 / 1024--> nm for a 2<!--n:example--> µm scan range and about
   117<!--x:12 * 10000 / 1024--> nm for a 10<!--n:example--> µm one. The bundle records the settings the analysis ran
   with (`bundle_schema.PARAMS_KEY`) and the scan size
   (`bundle_schema.SPATIAL_CALIBRATION_KEY`), so what each pixel

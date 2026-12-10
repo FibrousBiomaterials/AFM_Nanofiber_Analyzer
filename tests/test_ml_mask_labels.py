@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Tests for lib/ml_mask_labels.py, the manual mask-correction sidecar contract.
-手動マスク修正 sidecar の契約 lib/ml_mask_labels.py のテスト。
+Tests for afm_nanofiber_analyzer/ml_mask_labels.py, the manual mask-correction sidecar contract.
+手動マスク修正 sidecar の契約 afm_nanofiber_analyzer/ml_mask_labels.py のテスト。
 
 The sidecar's whole purpose is that a human judgement reaches training intact,
 so these tests concentrate on the ways it could silently fail to: corrections
@@ -18,8 +18,8 @@ import os
 import numpy as np
 import pytest
 
-from lib.blosc2_io import load_bundle_meta, save_bundle
-from lib.ml_mask_labels import (
+from afm_nanofiber_analyzer.blosc2_io import load_bundle_meta, save_bundle
+from afm_nanofiber_analyzer.ml_mask_labels import (
     BASE_BG_CALIBRATOR_MASK,
     BASE_BUNDLE_BINARIZED,
     BASE_SEGMENTER_INTERMEDIATE,

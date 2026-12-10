@@ -7,6 +7,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .tmp/
+# Jupyter's autosave copies, which keep the outputs the notebooks under
+# docs/manual/notebooks/ are stored without.
+.ipynb_checkpoints/
 
 # ===== Virtual environments =====
 .venv/
@@ -66,12 +69,6 @@ desktop.ini
 # ===== GUI local settings (machine-specific, regenerated at runtime) =====
 guis/afmpp_settings.json
 
-# ===== Sample data =====
-# Bruker NanoScope sample scans are 33 MB each; only one representative file
-# is version-controlled to keep clone size reasonable.
-testdata_Bruker_txt/*
-!testdata_Bruker_txt/NDTOC250306.000.txt
-
 # ===== Analysis outputs =====
 # Exclude large or sensitive analysis results unless they are sample data
 # intentionally checked in under examples/.
@@ -91,6 +88,12 @@ testdata_Bruker_txt/*
 # GUI04-measurement-document fingerprints, for the same reason
 # (tests/test_gui04_docs.py and scripts/check_gui04_docs.py).
 !tests/gui04_doc_manifest.json
+# GUI03-statistics-document fingerprints, for the same reason
+# (tests/test_gui03_docs.py and scripts/check_gui03_docs.py).
+!tests/gui03_doc_manifest.json
+# Citation records: every literature citation with what it was checked against
+# (scripts/check_citations.py, tests/test_citations.py).
+!tests/citation_records.json
 # Measured values the algorithm documents cite, and the lines still awaiting
 # verification (scripts/check_doc_numbers.py, tests/test_doc_numbers.py).
 !tests/doc_measurements.json
@@ -112,7 +115,7 @@ testdata_Bruker_txt/*
 *.npy
 # cli.py "export" writes one .npz archive per bundle by default.
 *.npz
-# Leftovers from interrupted atomic writes (lib/pipeline.py, lib/blosc2_io.py).
+# Leftovers from interrupted atomic writes (afm_nanofiber_analyzer/pipeline.py, afm_nanofiber_analyzer/blosc2_io.py).
 *.tmp
 # Per-file CSV exports from GUI02/GUI03/GUI04 and cli.py measure/heights.
 *_fibers.csv

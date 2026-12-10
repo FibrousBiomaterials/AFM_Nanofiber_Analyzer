@@ -9,31 +9,43 @@ changes::
 
     .venv\\Scripts\\python.exe scripts\\make_doc_figures.py
 
-Two figures (``kink_point_angles`` and ``kink_real_fiber``) instead show the
-kink rule on a fiber of a bundled scan, analyzed with the default settings
-into the kink reference's cache; they check the statements the text makes
-about that fiber and fail to build when they no longer hold.
+Four figures (``kink_point_angles``, ``kink_real_fiber``,
+``pipeline_overview`` and ``track_preparation``) instead show a bundled scan, analyzed with the default
+settings into the kink reference's cache; they check the statements the text
+makes about it and fail to build when they no longer hold.
 
 The PNG files are written to ``docs/images/`` and are shared by
 ``docs/algorithms.md`` and ``docs/algorithms.ja.md``; their labels are fixed
-English, as for every plot in this project. The exceptions are the three
-figures explaining the kink rule that carry several sentences of reading
-instructions and are drawn once in each language (``kink_point_angles``,
-``kink_heading`` and ``kink_real_fiber``, with ``.ja.png`` for Japanese);
-the Japanese ones need a Japanese font.
+English, as for every plot in this project. The exceptions are the figures
+explaining the kink rules, the background methods, the skeleton cleanup
+passes, the stages in one view, the gradient marks, binarization and the
+centerline, which carry several sentences of reading instructions and are
+drawn once in each language (``kink_point_angles``, ``kink_heading``,
+``kink_real_fiber``, ``polyline_steps``, ``polyline_angles``,
+``trendfill_fill``, ``spline1d_fill``, ``tophat_profile``,
+``tophat_top_view``, ``tophat_tilt``, the ``skeleton_*`` figures,
+``pipeline_overview``, ``bg_gradient_marks``, ``binarize_thresholds``,
+``binarize_linearity``, ``binarize_closing``, ``centerline_placement`` and
+``track_preparation``, with ``.ja.png`` for
+Japanese); the Japanese ones need a Japanese font.
 各図は、文書が説明するコードに合成の高さ画像や線を通して描くため、そのコードが
 変わったときはいつでも作り直せる。
 
-2 つの図（``kink_point_angles`` と ``kink_real_fiber``）だけは、既定の設定で解析した
-同梱スキャンの繊維にキンク規則を当てはめて描く。解析結果はキンク基準のキャッシュに
-置く。これらの図は、本文がその繊維について述べることを確かめ、成り立たなくなれば
-作れない。
+4 つの図（``kink_point_angles``・``kink_real_fiber``・``pipeline_overview``・
+``track_preparation``）だけは、
+既定の設定で解析した同梱スキャンを描く。解析結果はキンク基準のキャッシュに置く。
+これらの図は、本文がそれについて述べることを確かめ、成り立たなくなれば作れない。
 
 PNG は ``docs/images/`` に書き出し、英語版と日本語版の両方が共有する。図中の
-文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンク規則を
-説明する 3 つの図で、読み方の文をいくつも含むため言語ごとに描く
-（``kink_point_angles``・``kink_heading``・``kink_real_fiber``。日本語版は ``.ja.png``）。
-日本語版には日本語フォントが要る。
+文字は、このプロジェクトの他の図と同じく英語で固定する。例外はキンクの規則、
+背景補正の方式、細線化の掃除の処理、全段階の一覧、勾配の印、二値化、中心線を
+説明する図で、読み方の文をいくつも含むため言語ごとに描く（``kink_point_angles``・
+``kink_heading``・``kink_real_fiber``・``polyline_steps``・``polyline_angles``・
+``trendfill_fill``・``spline1d_fill``・``tophat_profile``・``tophat_top_view``・
+``tophat_tilt``・``skeleton_*`` の図・``pipeline_overview``・``bg_gradient_marks``・
+``binarize_thresholds``・``binarize_linearity``・``binarize_closing``・``centerline_placement``・
+``track_preparation``。日本語版は
+``.ja.png``）。日本語版には日本語フォントが要る。
 """
 
 # ===== Standard library =====
@@ -55,8 +67,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
 # ===== Project libraries =====
-from lib import kink_detector as kd  # noqa: E402
-from lib.skeletonizer import (  # noqa: E402
+from afm_nanofiber_analyzer import imp_tools  # noqa: E402
+from afm_nanofiber_analyzer import kink_detector as kd  # noqa: E402
+from afm_nanofiber_analyzer.skeletonizer import (  # noqa: E402
     DEFAULT_BORDER_PAD,
     prune_terminal_hooks,
     thin_ignoring_image_border,
@@ -239,6 +252,25 @@ def _draw_padding(height, mask, rows, cols, path, note):
     plt.close(fig)
 
 
+def _hook_scene():
+    """
+    Build the synthetic fiber whose tip skirt makes a hook, and thin it.
+    先端の裾がフックを作る合成の繊維を作り、細線化する。
+
+    Returns the height, the mask cut low enough to include the skirt, and the
+    real `thin_ignoring_image_border` skeleton.
+    高さ、裾まで含むよう低く切ったマスク、実際の `thin_ignoring_image_border` の
+    スケルトンを返す。
+    """
+    shape = (40, 60)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    fiber = _ridge(shape, (20, -10), (20, 38), sigma=1.6)
+    skirt = 0.5 * np.exp(-((rr - 12) ** 2 / (2 * 7.0 ** 2) + (cc - 40) ** 2 / (2 * 5.0 ** 2)))
+    height = np.maximum(fiber, skirt)
+    mask = height > 0.3
+    return height, mask, thin_ignoring_image_border(mask.astype(np.uint8))
+
+
 def _draw_hook(path):
     """
     Draw how a low skirt at a fiber tip makes a hook and how it is trimmed.
@@ -254,13 +286,7 @@ def _draw_hook(path):
     状況である。スケルトンは実際の `thin_ignoring_image_border` の出力、切除後は
     実際の `prune_terminal_hooks` の出力である。
     """
-    shape = (40, 60)
-    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
-    fiber = _ridge(shape, (20, -10), (20, 38), sigma=1.6)
-    skirt = 0.5 * np.exp(-((rr - 12) ** 2 / (2 * 7.0 ** 2) + (cc - 40) ** 2 / (2 * 5.0 ** 2)))
-    height = np.maximum(fiber, skirt)
-    mask = height > 0.3
-    skeleton = thin_ignoring_image_border(mask.astype(np.uint8))
+    height, mask, skeleton = _hook_scene()
     trimmed = prune_terminal_hooks(skeleton.copy(), height)
     if trimmed.sum() >= skeleton.sum():
         raise RuntimeError("the synthetic hook is no longer trimmed by prune_terminal_hooks")
@@ -1443,7 +1469,7 @@ def _real_fiber(scan, point):
 
     import bundle_cache
     import kink_reference_score as krs
-    from lib.pipeline import ProcParams
+    from afm_nanofiber_analyzer.pipeline import ProcParams
 
     cache = str(bundle_cache.cache_root(Path(PROJECT_ROOT) / ".tmp" / "kink_reference_cache"))
     image, fibers = krs.prepare_scan(scan, cache, ProcParams())
@@ -1767,6 +1793,4005 @@ def _draw_point_angles(path, lang):
         plt.close(fig)
 
 
+def _font_context(lang):
+    """
+    Matplotlib settings that give a Japanese figure a Japanese font.
+    日本語の図に日本語フォントを与える Matplotlib の設定。
+    """
+    if lang != "ja":
+        return {}
+    from matplotlib import font_manager
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    family = next((name for name in _JAPANESE_FONTS if name in available), None)
+    if family is None:
+        raise RuntimeError("no Japanese font found for the Japanese figure")
+    return {"font.family": family}
+
+
+def _polyline_rule_track():
+    """
+    Trace a synthetic skeleton and judge it by the polyline rule.
+    合成のスケルトンをたどり、折れ線規則で判定する。
+
+    The skeleton is thinned from a band drawn along a hand-made path: a short
+    hook at one end, a straight run, an arc of radius 18 px, a straight run, a
+    corner and a straight run. It is traced with the `imp_tools` steps that
+    precede the rule and judged by `KinkDetector.kinks_and_decomposed_from_track`
+    with the detector's default thresholds.
+    スケルトンは、手で決めた経路に沿った帯を細線化して作る。経路は、一方の端の
+    短い折れ返し、直線、半径 18 px の円弧、直線、角、直線である。規則の前に
+    行う `imp_tools` の手順でたどり、検出器の既定のしきい値で
+    `KinkDetector.kinks_and_decomposed_from_track` が判定する。
+
+    Returns
+    -------
+    dict
+        ``x`` / ``y`` (the track), ``kinks`` and ``decomposed`` (indices into
+        the track), ``detector``, and ``arc`` (points of the arc, used to check
+        that a vertex lies on it).
+        ``x`` / ``y``（トラック）、``kinks`` と ``decomposed``（トラックの
+        インデックス）、``detector``、``arc``（円弧の点。頂点が円弧の上に
+        あることの確認に使う）。
+    """
+    corner = np.array([6.0, 66.0])
+    p1 = np.array([56.0, 57.0])
+    h0 = np.deg2rad(-75.0)
+    p2 = p1 + 30.0 * np.array([np.cos(h0), np.sin(h0)])
+    h1 = np.deg2rad(-5.0)
+    hs = np.linspace(h0, h1, 300)
+    step = 18.0 * (h1 - h0) / (hs.size - 1)
+    arc = p2 + np.cumsum(step * np.stack([np.cos(hs), np.sin(hs)], axis=1), axis=0)
+    tail_end = arc[-1] + 26.0 * np.array([np.cos(h1), np.sin(h1)])
+    h2 = h1 + np.deg2rad(60.0)
+    hook_end = tail_end + 6.0 * np.array([np.cos(h2), np.sin(h2)])
+    path = np.concatenate([np.linspace(corner, p1, 300), np.linspace(p1, p2, 200), arc,
+                           np.linspace(arc[-1], tail_end, 150),
+                           np.linspace(tail_end, hook_end, 80)])
+    yy, xx = np.mgrid[0:80, 0:124]
+    d2 = (xx[..., None] - path[:, 0]) ** 2 + (yy[..., None] - path[:, 1]) ** 2
+    skeleton = thin(d2.min(axis=2) < 2.3 ** 2).astype(np.uint8)
+    traceable = imp_tools.remove_Lcorner(imp_tools.remove_bp(skeleton))
+    if cv2.connectedComponents(traceable)[0] != 2:
+        raise RuntimeError("the polyline figure's skeleton is no longer one line")
+    x, y = imp_tools.tracking(traceable)
+    detector = kd.KinkDetector()
+    kinks, _, decomposed = detector.kinks_and_decomposed_from_track(x, y)
+    return dict(x=np.asarray(x, float), y=np.asarray(y, float), kinks=kinks,
+                decomposed=decomposed, detector=detector, arc=arc)
+
+
+def _polyline_steps(x, y, distance, decomposed):
+    """
+    Record each vertex `KinkDetector._binary_decompose_simple` inserts.
+    `KinkDetector._binary_decompose_simple` が加える頂点を 1 つずつ記録する。
+
+    Notes
+    -----
+    The function returns only the final vertices, so its loop is repeated here
+    with the steps kept, and the result is checked against the vertices the
+    function returned, so the figure cannot drift from the code.
+    関数は最終的な頂点しか返さないため、ここで同じループを手順を残して繰り返し、
+    結果を関数が返した頂点と照合して、図がコードからずれないようにする。
+
+    Returns
+    -------
+    tuple
+        ``(steps, final)``: for each insertion the vertices before it, the
+        chord tested and the farthest point with its distance; and for the
+        final polyline each chord with its farthest point and distance.
+        ``(steps, final)``。各挿入について、その前の頂点、調べた弦、いちばん遠い
+        点とその距離。最終の折れ線について、各弦といちばん遠い点とその距離。
+    """
+    vertices = [0, x.size - 1]
+    steps = []
+    while True:
+        chords = []
+        inserted = False
+        for n, (i, j) in enumerate(zip(vertices[:-1], vertices[1:])):
+            if j - i < 2:
+                continue
+            ab = np.array([x[j] - x[i], y[j] - y[i]])
+            length = float(np.hypot(*ab))
+            if length == 0.0:
+                continue
+            dist = np.abs(ab[0] * (y[i + 1:j] - y[i]) - ab[1] * (x[i + 1:j] - x[i])) / length
+            k = int(dist.argmax())
+            if dist[k] == 0:
+                continue
+            if dist[k] >= distance:
+                steps.append(dict(before=list(vertices), chord=(i, j), far=k + i + 1,
+                                  distance=float(dist[k])))
+                vertices = vertices[:n + 1] + [k + i + 1] + vertices[n + 1:]
+                inserted = True
+                break
+            chords.append((i, j, k + i + 1, float(dist[k])))
+        if not inserted:
+            break
+    if not np.array_equal(np.array(sorted(vertices)), decomposed):
+        raise RuntimeError("figure no longer matches KinkDetector._binary_decompose_simple")
+    return steps, chords
+
+
+_POLYLINE_TEXT = {
+    "en": dict(
+        step="Step %d: the pixel farthest from the thick chord (indices %d–%d) lies %.1f px away;\n"
+             "that is %g px or more, so index %d becomes a vertex",
+        done="Done: on every chord the farthest pixel lies less than %g px away;\n"
+             "%d vertices (indices %s)",
+        index="index %d", far="max %.1f px",
+        steps_key="grey: skeleton track   blue: polyline and its vertices   "
+                  "orange: the farthest pixel of a chord and its distance to the chord",
+        angles_title="At each interior vertex: the interior angle φ between the edges to its "
+                     "neighbouring vertices",
+        vertex="index %d:  φ = %.0f°\n180° − φ = %.0f°,  2d/A = %.0f°",
+        kink="→ kink", by_angle="→ not a kink: φ > %g°",
+        by_error="→ not a kink: 180° − φ ≤ 2d/A",
+        end=" (end; no angle is measured)",
+        angles_key="A kink needs both φ ≤ %g° (kinkangle_deg) and 180° − φ > 2d/A.  Red: kink\n"
+                   "d = %g px (kink_decompose_px);  A: the shorter of the two edges at the "
+                   "vertex"),
+    "ja": dict(
+        step="手順 %d：太い弦（番号 %d–%d）からいちばん遠い画素は %.1f px\n"
+             "%g px 以上なので、番号 %d を頂点に加える",
+        done="終了：どの弦でも、いちばん遠い画素が %g px 未満\n頂点は %d 個（番号 %s）",
+        index="番号 %d", far="最大 %.1f px",
+        steps_key="灰：スケルトントラック   青：折れ線とその頂点   "
+                  "橙：弦からいちばん遠い画素と、弦までの距離",
+        angles_title="内側の各頂点で、両隣の頂点へ向かう 2 本の辺のなす内角 φ を測る",
+        vertex="番号 %d：φ = %.0f°\n180° − φ = %.0f°、2d/A = %.0f°",
+        kink="→ キンク", by_angle="→ キンクでない（φ が %g° より大きい）",
+        by_error="→ キンクでない（180° − φ が 2d/A 以下）",
+        end="（端。角度は測らない）",
+        angles_key="キンクとするのは、φ ≤ %g°（kinkangle_deg）と 180° − φ > 2d/A の両方を満たす頂点。"
+                   "赤：キンク\n"
+                   "d = %g px（kink_decompose_px）、A：頂点の前後の辺のうち短いほうの長さ"),
+}
+
+# One colour, one meaning, in both polyline figures.
+# 2 つの折れ線の図で、1 つの色は 1 つの意味だけを持つ。
+_TRACK_COLOUR = "#c9c9c9"
+_POLY_COLOUR = "#1f5fbf"
+_FAR_COLOUR = "#e07b00"
+_POLY_KINK_COLOUR = "#d1001f"
+
+
+def _draw_track_pixels(ax, x, y):
+    """
+    Draw the track's pixels as grey squares.
+    トラックの画素を灰色の正方形で描く。
+    """
+    image = np.zeros((int(y.max()) + 1, int(x.max()) + 1))
+    image[y.astype(int), x.astype(int)] = 1.0
+    ax.imshow(np.ma.masked_where(image == 0, image), interpolation="nearest",
+              cmap=matplotlib.colors.ListedColormap([_TRACK_COLOUR]), zorder=1)
+
+
+def _label_track_ends(ax, x, y, label, outline):
+    """
+    Write ``label % index`` beyond each end of the track, along its direction.
+    トラックの両端の先に、トラックの向きに沿って ``label % index`` を書く。
+    """
+    for i, inner in ((0, min(5, x.size - 1)), (x.size - 1, max(x.size - 6, 0))):
+        out = np.array([x[i] - x[inner], y[i] - y[inner]])
+        out = out / max(float(np.hypot(*out)), 1e-9)
+        t = np.array([x[i], y[i]]) + 3.0 * out
+        ax.text(t[0], t[1], label % i, color=_POLY_COLOUR, fontsize=13,
+                ha="left" if out[0] > 0.3 else "right" if out[0] < -0.3 else "center",
+                va="top" if out[1] > 0.3 else "bottom" if out[1] < -0.3 else "center",
+                path_effects=outline, zorder=10)
+
+
+def _foot(a, b, p):
+    """
+    Foot of the perpendicular from ``p`` on the line through ``a`` and ``b``.
+    ``p`` から ``a`` と ``b`` を通る直線へ下ろした垂線の足。
+    """
+    t = np.dot(p - a, b - a) / np.dot(b - a, b - a)
+    return a + t * (b - a)
+
+
+def _draw_polyline_steps(path, lang):
+    """
+    Draw how the polyline rule simplifies a skeleton track, one inserted vertex per panel.
+    折れ線規則がスケルトントラックを単純化する様子を、加える頂点 1 つごとに 1 枚で描く。
+
+    Notes
+    -----
+    The steps come from `_polyline_steps`, which checks them against
+    `KinkDetector._binary_decompose_simple`.
+    手順は `_polyline_steps` が作り、`KinkDetector._binary_decompose_simple` と照合する。
+    """
+    import matplotlib.patheffects as pe
+
+    text = _POLYLINE_TEXT[lang]
+    rule = _polyline_rule_track()
+    x, y = rule["x"], rule["y"]
+    d = rule["detector"].threshold_distance
+    steps, final = _polyline_steps(x, y, d, rule["decomposed"])
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+
+    with plt.rc_context(_font_context(lang)):
+        panels = steps + [None]
+        ncol = 2
+        nrow = int(np.ceil(len(panels) / ncol))
+        fig, axes = plt.subplots(nrow, ncol, figsize=(9.0 * ncol, 6.2 * nrow))
+        axes = np.atleast_1d(axes).ravel()
+        for ax in axes[len(panels):]:
+            ax.axis("off")
+        for n, (ax, step) in enumerate(zip(axes, panels)):
+            _draw_track_pixels(ax, x, y)
+            vertices = step["before"] if step else list(rule["decomposed"])
+            ax.plot(x[vertices], y[vertices], "-o", color=_POLY_COLOUR, lw=2.2, ms=9, zorder=4)
+            _label_track_ends(ax, x, y, text["index"], outline)
+            if step:
+                i, j = step["chord"]
+                k = step["far"]
+                a, b, p = (np.array([x[q], y[q]]) for q in (i, j, k))
+                f = _foot(a, b, p)
+                ax.plot([a[0], b[0]], [a[1], b[1]], color=_POLY_COLOUR, lw=5.5, zorder=5,
+                        solid_capstyle="round")
+                ax.plot([p[0], f[0]], [p[1], f[1]], color=_FAR_COLOUR, lw=3.5, zorder=7)
+                ax.plot(p[0], p[1], "o", color=_FAR_COLOUR, ms=13, mec="white", mew=1.5,
+                        zorder=8)
+                away = (p - f) / np.hypot(*(p - f))
+                t = p + 5.0 * away
+                ax.text(t[0], t[1], (text["index"] % k) + "\n" + "%.1f px" % step["distance"],
+                        color=_FAR_COLOUR, fontsize=14, ha="right" if away[0] < 0 else "left",
+                        va="center", path_effects=outline, zorder=10)
+                ax.set_title(text["step"] % (n + 1, i, j, step["distance"], d, k), fontsize=14)
+            else:
+                for i, j, k, dist in final:
+                    a, b, p = (np.array([x[q], y[q]]) for q in (i, j, k))
+                    f = _foot(a, b, p)
+                    ax.plot([p[0], f[0]], [p[1], f[1]], color=_FAR_COLOUR, lw=3.5, zorder=7)
+                    normal = np.array([-(b - a)[1], (b - a)[0]]) / np.hypot(*(b - a))
+                    # Distances right of (or below) each chord, vertex numbers left of it.
+                    # 距離は弦の右（または下）に、頂点の番号は左に置く。
+                    if normal[0] < 0 or (abs(normal[0]) < 0.35 and normal[1] < 0):
+                        normal = -normal
+                    t = (a + b) / 2 + 8.0 * normal
+                    ax.text(t[0], t[1], text["far"] % dist, color=_FAR_COLOUR, fontsize=14,
+                            ha="center", va="center", path_effects=outline, zorder=10)
+                for v in vertices[1:-1]:
+                    ax.text(x[v] - 2.5, y[v] - 2.5, text["index"] % v, color=_POLY_COLOUR,
+                            fontsize=13, ha="right", va="bottom", path_effects=outline,
+                            zorder=10)
+                ax.set_title(text["done"] % (d, len(vertices),
+                                             ", ".join(str(v) for v in vertices)), fontsize=14)
+            ax.set_xlim(x.min() - 12, x.max() + 16)
+            ax.set_ylim(y.max() + 10, y.min() - 9)
+            ax.set_aspect("equal")
+            ax.set_xticks([])
+            ax.set_yticks([])
+        fig.tight_layout(rect=(0, 0.03, 1, 1), h_pad=3.0)
+        fig.text(0.5, 0.01, text["steps_key"], ha="center", va="bottom", fontsize=13)
+        fig.savefig(path, dpi=75, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_polyline_angles(path, lang):
+    """
+    Draw the angle test of the polyline rule at each interior vertex.
+    折れ線規則の角度の判定を、内側の各頂点で描く。
+
+    Notes
+    -----
+    The text says that on this track the arc carries two vertices, one reported
+    as a kink and one dropped because its angle is above the threshold, and
+    that the vertex of the short hook at the end is dropped by the error
+    condition alone; the figure fails to build when any of these no longer
+    holds, or when its verdicts differ from
+    `KinkDetector.kinks_and_decomposed_from_track`.
+    本文は、このトラックで円弧の上に頂点が 2 つでき、1 つはキンクとされ、1 つは
+    角度がしきい値より大きいために落ちること、端の短い折れ返しの頂点が誤差の
+    条件だけで落ちることを述べる。どれかが成り立たなくなるか、判定が
+    `KinkDetector.kinks_and_decomposed_from_track` と食い違えば図は作れない。
+    """
+    import matplotlib.patheffects as pe
+
+    text = _POLYLINE_TEXT[lang]
+    rule = _polyline_rule_track()
+    x, y = rule["x"], rule["y"]
+    detector = rule["detector"]
+    d = detector.threshold_distance
+    limit = float(detector.threshold_angle_from_decomposed_indices)
+    vertices = rule["decomposed"]
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+
+    judged = []
+    for m in range(1, vertices.size - 1):
+        a, v, b = vertices[m - 1], vertices[m], vertices[m + 1]
+        pv = np.array([x[v], y[v]])
+        v1 = np.array([x[a], y[a]]) - pv
+        v2 = np.array([x[b], y[b]]) - pv
+        n1, n2 = float(np.hypot(*v1)), float(np.hypot(*v2))
+        phi = float(np.arccos(np.dot(v1, v2) / (n1 * n2)))
+        error = 2.0 * d / min(n1, n2)
+        reason = ("kink" if phi <= limit and np.pi - phi > error
+                  else "by_angle" if phi > limit else "by_error")
+        on_arc = float(np.min(np.hypot(*(rule["arc"] - pv).T))) <= 1.5
+        judged.append(dict(v=int(v), pv=pv, v1=v1, v2=v2, n1=n1, n2=n2, phi=phi, error=error,
+                           reason=reason, on_arc=on_arc))
+    if sorted(j["v"] for j in judged if j["reason"] == "kink") != sorted(rule["kinks"].tolist()):
+        raise RuntimeError("figure no longer matches KinkDetector.kinks_and_decomposed_from_track")
+    on_arc = sorted(j["reason"] for j in judged if j["on_arc"])
+    hook = judged[0] if judged[0]["v"] < judged[-1]["v"] else judged[-1]
+    hook_end = min(hook["v"], x.size - 1 - hook["v"])
+    if (on_arc != ["by_angle", "kink"]
+            or hook["reason"] != "by_error" or hook["phi"] > limit or hook_end > 10):
+        raise RuntimeError("the text on the polyline figure no longer matches the track")
+
+    with plt.rc_context(_font_context(lang)):
+        fig, (ax, listing) = plt.subplots(1, 2, figsize=(19.0, 8.2),
+                                          gridspec_kw=dict(width_ratios=(2.5, 1.0)))
+        _draw_track_pixels(ax, x, y)
+        ax.plot(x[vertices], y[vertices], "-o", color=_POLY_COLOUR, lw=2.4, ms=10, zorder=4)
+        # Each vertex carries only its index; what was measured there is
+        # listed beside the drawing, in the same colour.
+        # 各頂点には番号だけを書き、そこで測った値は図の横に同じ色で並べる。
+        listing.axis("off")
+        row = 0.98
+        for j in judged:
+            colour = _POLY_KINK_COLOUR if j["reason"] == "kink" else _POLY_COLOUR
+            t1 = np.arctan2(j["v1"][1], j["v1"][0])
+            t2 = np.arctan2(j["v2"][1], j["v2"][0])
+            ts = t1 + np.linspace(0.0, (t2 - t1 + np.pi) % (2.0 * np.pi) - np.pi, 60)
+            r = min(6.0, 0.45 * min(j["n1"], j["n2"]))
+            ax.plot(j["pv"][0] + r * np.cos(ts), j["pv"][1] + r * np.sin(ts), color=colour,
+                    lw=3, zorder=7)
+            if j["reason"] == "kink":
+                ax.plot(*j["pv"], "o", ms=24, mfc="none", mec=_POLY_KINK_COLOUR, mew=3.5,
+                        zorder=8)
+            verdict = text[j["reason"]] % ((np.degrees(limit),) if j["reason"] == "by_angle"
+                                           else ())
+            label = (text["vertex"] % (j["v"], np.degrees(j["phi"]), np.degrees(np.pi - j["phi"]),
+                                       np.degrees(j["error"])) + "\n" + verdict)
+            # The index goes on the outer side of the bend.
+            # 番号は折れの外側に置く。
+            out = -(j["v1"] / j["n1"] + j["v2"] / j["n2"])
+            out = out / np.hypot(*out)
+            t = j["pv"] + 4.0 * out
+            ax.text(t[0], t[1], text["index"] % j["v"], color=colour, fontsize=15,
+                    fontweight="bold", path_effects=outline, zorder=10,
+                    ha="left" if out[0] > 0.3 else "right" if out[0] < -0.3 else "center",
+                    va="top" if out[1] > 0.3 else "bottom" if out[1] < -0.3 else "center")
+            listing.text(0.0, row, label, color=colour, fontsize=15, ha="left", va="top",
+                         transform=listing.transAxes)
+            row -= 0.25
+        _label_track_ends(ax, x, y, text["index"] + text["end"], outline)
+        ax.set_xlim(x.min() - 4, x.max() + 26)
+        ax.set_ylim(y.max() + 8, y.min() - 7)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        fig.suptitle(text["angles_title"], fontsize=16)
+        fig.tight_layout(rect=(0, 0.07, 1, 1))
+        fig.text(0.5, 0.01, text["angles_key"] % (np.degrees(limit), d), ha="center",
+                 va="bottom", fontsize=13)
+        fig.savefig(path, dpi=75, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _tophat_element():
+    """
+    Return the structuring element `BGCalibrator._call_tophat` builds by default.
+    `BGCalibrator._call_tophat` が既定で作る構造要素を返す。
+
+    Notes
+    -----
+    The element is built with the same call as the code, at the default
+    `ProcParams.tophat_se_size`, so the figures follow a change of either.
+    コードと同じ呼び出しで、既定の `ProcParams.tophat_se_size` の大きさに作る。
+    どちらが変わっても図が追従する。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    size = ProcParams().tophat_se_size
+    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    return se, size
+
+
+def _tophat_open(height, se):
+    """
+    Open a height image with the call `BGCalibrator._call_tophat` makes.
+    `BGCalibrator._call_tophat` と同じ呼び出しで高さ画像をオープニングする。
+    """
+    return cv2.morphologyEx(height.astype(np.float32), cv2.MORPH_OPEN, se).astype(np.float64)
+
+
+def _band(xx, centre, half, edge, height):
+    """
+    Height of a flat-topped band with soft edges (a wide aggregate).
+    縁がなだらかな平らな帯（幅の広い凝集体）の高さ。
+    """
+    return height / (1.0 + np.exp((np.abs(xx - centre) - half) / edge))
+
+
+_TOPHAT_BG_COLOUR = "#1f5fbf"
+_TOPHAT_RAW_COLOUR = "#d95f02"
+
+# Height images of the background figures are drawn in afmhot, as AFM images
+# usually are. Anything drawn over them is a cool colour, never warm or white,
+# so it stays visible on every part of the scale: cyan for a mask or the disk,
+# green for the row or column a cross-section is taken along. A figure that
+# uses a row and a column draws no mask, and gives the column the cyan.
+# 背景補正の図の高さ画像は、AFM 像で一般的な afmhot で描く。その上に重ねるものは
+# 寒色にし、暖色や白は使わない。どの明るさの上でも見えるようにするためである。
+# マスクや円盤は水色、断面を取る行や列は緑にする。緑は、白地の断面図でも同じ色で
+# 使えるよう濃いめにする。行と列の両方を使う図はマスクを描かず、列を水色にする。
+_HEIGHT_CMAP = "afmhot"
+_MASK_COLOUR = "#00c8ff"
+_SECTION_COLOUR = "#1fa84f"
+_COLUMN_COLOUR = _MASK_COLOUR
+
+
+def _section_style(colour=_SECTION_COLOUR):
+    """
+    Line style of the row or column a cross-section is taken along.
+    断面を取る行や列の線の書式。
+
+    A dark edge keeps the line visible over the bright end of afmhot.
+    暗い縁取りで、afmhot の明るい部分の上でも線が見えるようにする。
+    """
+    import matplotlib.patheffects as pe
+    return dict(color=colour, lw=2.0,
+                path_effects=[pe.withStroke(linewidth=4.0, foreground="black")])
+
+_TOPHAT_TEXT = {
+    "en": dict(
+        a="a  The disk (diameter %d px) pushed up from below, as far as it fits",
+        b="b  The highest level the disk reaches = opening = background",
+        c="c  Original − opening: what remains as the fibers",
+        height="height (nm)", xlabel="position across the fibers (px)",
+        thin="narrow fiber", medium="fiber nearly as wide\nas the disk",
+        wide="aggregate wider\nthan the disk",
+        stuck="cannot enter:\nstays at the substrate", base="enters the base only",
+        inside="fits inside", original="original height", opening="opening (background)",
+        kept="kept", lower="kept, but lower", removed="removed with the background",
+        top_title=("Seen from above: the circles are the disk at the same scale "
+                   "(diameter %d px)"),
+        top_a="a  Original height", top_b="b  Opening (background)",
+        top_c="c  Original − opening",
+        fits_bg="fits on the substrate", fits_blob="fits inside the aggregate",
+        no_fit="wider than the fiber:\ncannot fit inside it",
+        tilt_title="Opening a tilted image as it is: fibers come out lower, "
+                   "and a band is left along the uphill edge",
+        tilt_a="a  Opened as it is\n(original − opening)",
+        tilt_b="b  Trend removed first, as the code does\n(original − background)",
+        tilt_c="c  Opened as it is, along the dashed row: around a fiber",
+        tilt_d="d  The same row at the uphill edge",
+        tilt_e="e  Height left after subtraction, along the dashed row",
+        uphill="uphill →", band="band", no_detrend="opened as it is",
+        edge_zone="within the disk's\nradius of the edge", lower_fiber="fibers come out lower",
+        detrend="trend removed first",
+        residual="height left (nm)",
+        slope_bar="on the slope: stops\nwhere its downhill end\ntouches",
+        fiber_bar="under the fiber: stops above\nthe substrate below it",
+        substrate="substrate continued", image_edge="image edge",
+        edge_bar="centre at the edge: the outer\nhalf is outside the image",
+        gap="gap = band"),
+    "ja": dict(
+        a="a  円盤（直径 %d 画素）を下から、入るところまで押し上げる",
+        b="b  円盤が届くいちばん高い位置 ＝ オープニング ＝ 背景",
+        c="c  元の高さ − オープニング：繊維として残る部分",
+        height="高さ（nm）", xlabel="繊維を横切る方向の位置（画素）",
+        thin="細い繊維", medium="円盤に近い\n太さの繊維", wide="円盤より太い\n凝集体",
+        stuck="入れない：\n基板の高さにとどまる", base="根元にだけ入る",
+        inside="中に入る", original="元の高さ", opening="オープニング（背景）",
+        kept="残る", lower="残るが低くなる", removed="背景として引かれて消える",
+        top_title="上から見た図：円は同じ縮尺の円盤（直径 %d 画素）",
+        top_a="a  元の高さ", top_b="b  オープニング（背景）",
+        top_c="c  元の高さ − オープニング",
+        fits_bg="基板の上には入る", fits_blob="凝集体の中に入る",
+        no_fit="繊維より太いので\n繊維の中には入らない",
+        tilt_title="傾いたままオープニングすると：繊維が低く出て、上り側の縁に帯が残る",
+        tilt_a="a  傾いたままオープニングした場合\n（元の高さ − オープニング）",
+        tilt_b="b  先にトレンドを引いた場合（コードの処理）\n（元の高さ − 背景）",
+        tilt_c="c  傾いたままの破線の行の断面：繊維のまわり",
+        tilt_d="d  同じ行の上り側の縁",
+        tilt_e="e  破線の行で、引いた後に残る高さ",
+        uphill="上り →", band="帯", no_detrend="傾いたままオープニング",
+        edge_zone="縁から円盤の\n半径までの範囲", lower_fiber="繊維も低く出る",
+        detrend="先にトレンドを引く",
+        residual="残る高さ（nm）",
+        slope_bar="坂の上：下側の端が\n当たって止まる",
+        fiber_bar="繊維の下：真下の基板より\n高い位置で止まる",
+        substrate="基板の延長", image_edge="画像の端",
+        edge_bar="中心が縁にある円盤：\n外側の半分は画像の外",
+        gap="すき間 ＝ 帯"),
+}
+
+_FILL_COLOUR = "#d95f02"
+
+_FILL_TEXT = {
+    "en": dict(
+        c_title="trendfill: each step as an image (left) and along its dashed row (right)",
+        c_a="a  Original height; between the cyan\nlines: the fiber mask (holes)",
+        c_b="b  Trend: a smooth quadratic\nsurface fitted to the background",
+        c_c="c  Original − trend, each hole filled\nwith the nearest background value",
+        c_d="d  c smoothed along X (Savitzky–Golay\nfilter, %d px window)",
+        c_e="e  Background: d with the\ntrend added back",
+        c_f="f  Original − background",
+        c_a_plot="Along the dashed row",
+        c_b_plot="Along the dashed row (grey: the original height of a)",
+        c_c_plot="Along the dashed row: the background pixels and the filled holes",
+        c_d_plot="Along the dashed row (grey: c)",
+        c_e_plot="Along the dashed row (grey: the original height of a)",
+        c_f_plot="Along the dashed row",
+        original_a="original height of a", filled_c="c (holes filled)",
+        trend_note=("trend = the gentle tilt and bow of the whole image,\n"
+                    "fitted as a quadratic surface to the background pixels only"),
+        original="original height", trend="trend",
+        samples="background pixels", nearest="filled from the nearest background pixel",
+        smoothed="smoothed along X", background="background", hole="hole",
+        halves="left half: the left edge's value\nright half: the right edge's value",
+        height="height (nm)", xlabel="position along the row (px)",
+        d_title="spline1d and trendfill fill the same holes differently",
+        d_a="a  Height image, tilt removed for display;\neach scan line has its own offset",
+        d_b="b  trendfill: original − background",
+        d_c="c  spline1d: original − background",
+        d_d="d  Along the green dashed row, trend removed: how each method fills the holes",
+        d_e="e  Down the cyan column, under the aggregate: each method's background "
+            "(trend removed), scan line by scan line",
+        tf_fill="trendfill: nearest background pixel",
+        sp_fill="spline1d: spline of this line",
+        end_window="the %d background values\naveraged for the end",
+        truth="true background in this column (known: the image is synthetic)",
+        tf_bg="trendfill", sp_bg="spline1d",
+        other_line="values of edge pixels\nof other lines",
+        row="scan line (row) number", level="background − trend (nm)"),
+    "ja": dict(
+        c_title="trendfill：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
+        c_a="a  元の高さ。\n水色の線の間が繊維のマスク（穴）",
+        c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
+        c_c="c  元の高さ − トレンド。穴は\nいちばん近い背景の値で埋める",
+        c_d="d  c を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）",
+        c_e="e  背景：d にトレンドを\n戻したもの",
+        c_f="f  元の高さ − 背景",
+        c_a_plot="破線の行に沿って",
+        c_b_plot="破線の行に沿って（灰色は a の元の高さ）",
+        c_c_plot="破線の行に沿って：背景の画素と、埋めた穴",
+        c_d_plot="破線の行に沿って（灰色は c）",
+        c_e_plot="破線の行に沿って（灰色は a の元の高さ）",
+        c_f_plot="破線の行に沿って",
+        original_a="a の元の高さ", filled_c="c（穴を埋めたもの）",
+        trend_note=("トレンド ＝ 画像全体のゆるやかな傾きやたわみ。\n"
+                    "背景の画素だけに 2 次曲面を当てはめて求める"),
+        original="元の高さ", trend="トレンド",
+        samples="背景の画素", nearest="いちばん近い背景の画素の値で埋めたもの",
+        smoothed="X 方向になめらかにしたもの", background="背景", hole="穴",
+        halves="左半分：左の縁の値\n右半分：右の縁の値",
+        height="高さ（nm）", xlabel="行に沿った位置（画素）",
+        d_title="spline1d と trendfill は同じ穴を違う方法で埋める",
+        d_a="a  高さ画像（表示のため傾きを除く）。\n走査ラインごとに高さがずれている",
+        d_b="b  trendfill：元の高さ − 背景",
+        d_c="c  spline1d：元の高さ − 背景",
+        d_d="d  緑の破線の行に沿って（トレンドを引いた後）：各方式の穴の埋め方",
+        d_e="e  水色の線の列（凝集体の下）で、各方式が作った背景（トレンドを引いた値）を走査ラインごとに並べる",
+        tf_fill="trendfill：いちばん近い背景の画素",
+        sp_fill="spline1d：このラインのスプライン",
+        end_window="端の高さに平均する\n背景の値 %d 個",
+        truth="この列の正しい背景（作った画像なので分かる）",
+        tf_bg="trendfill", sp_bg="spline1d",
+        other_line="別のラインの\n縁の画素の値",
+        row="走査ライン（行）の番号", level="背景 − トレンド（nm）"),
+}
+
+
+def _masked_background(height, mask, method):
+    """
+    Run the real `BGCalibrator` with a given fiber mask.
+    与えた繊維マスクで、実際の `BGCalibrator` を実行する。
+
+    Notes
+    -----
+    `BGCalibrator.calibrate_with_mask` replaces the detected mask with the
+    given one and runs the rest of the method unchanged, so the figures of the
+    filling step do not depend on what the mask detection picks up in the
+    synthetic noise.
+    `BGCalibrator.calibrate_with_mask` は検出したマスクを与えたマスクに置き換え、
+    方式の残りをそのまま実行する。そのため穴埋めの図は、合成ノイズの中でマスク検出が
+    何を拾うかに左右されない。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    calibrator = build_stages(ProcParams(bg_method=method)).bg_calibrator
+    image = ProcessedImage(original_AFM=height, name=method)
+    calibrator.calibrate_with_mask(image, mask)
+    return calibrator, image.calibrated_image
+
+
+def _nearest_fill(calibrator, crop, mask):
+    """
+    Repeat the nearest-background fill of `BGCalibrator._bg_generate`.
+    `BGCalibrator._bg_generate` の最近傍の背景による穴埋めを繰り返す。
+
+    Returns the trend, the filled detrended image and the row each pixel took
+    its value from, and checks that they give the background the calibrator
+    stored, so the figure shows the code's own intermediate values.
+    トレンド、埋めたトレンド除去後の画像、各画素が値を取った行を返す。それらが
+    calibrator の保存した背景を与えることを確かめるので、図はコード自身の途中の値を
+    示す。
+    """
+    from scipy import signal
+    from scipy.ndimage import distance_transform_edt
+    trend = calibrator._fit_trend_surface(crop, ~mask)
+    detrended = crop - trend
+    nearest = distance_transform_edt(mask, return_distances=False, return_indices=True)
+    filled = detrended[tuple(nearest)]
+    background = signal.savgol_filter(filled, calibrator.savgol_window,
+                                      calibrator.savgol_polyorder) + trend
+    if not np.array_equal(background, calibrator.bg_sm):
+        raise RuntimeError("figure no longer matches BGCalibrator._bg_generate")
+    return trend, filled, nearest[0]
+
+
+def _runs(flags):
+    """
+    Return the ``(start, stop)`` index pairs of the True runs of a 1D array.
+    1 次元配列の True が続く区間の ``(開始, 終了)`` の組を返す。
+    """
+    edges = np.flatnonzero(np.diff(np.r_[0, flags.astype(int), 0]))
+    return list(zip(edges[0::2], edges[1::2]))
+
+
+def _draw_trendfill_fill(path, lang):
+    """
+    Draw how `trendfill` fills the fiber holes and builds the background.
+    `trendfill` が繊維の穴を埋めて背景を作る様子を描く。
+
+    Notes
+    -----
+    The fibers run exactly along Y, so the nearest background pixel of a hole
+    pixel lies on its own row and each half of a hole takes the value of the
+    edge beside it; the figure checks this on the row it draws.
+    繊維は Y 方向にまっすぐなので、穴の画素にいちばん近い背景の画素は同じ行にあり、
+    穴の左右の半分はそれぞれ隣の縁の値になる。図は描く行でこれを確かめる。
+    """
+    from scipy import signal
+    text = _FILL_TEXT[lang]
+    rng = np.random.default_rng(0)
+    shape = (160, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    substrate = 0.03 * cc + 0.02 * rr + 1.5 * ((cc - 150.0) / 150.0) ** 2
+    fibers = (2.0 * np.exp(-(cc - 100.0) ** 2 / (2 * 3.0 ** 2))
+              + 2.0 * np.exp(-(cc - 205.0) ** 2 / (2 * 4.5 ** 2)))
+    height = substrate + fibers + rng.normal(0.0, 0.05, shape)
+    mask = (fibers > 0.02)[1:, 1:]
+    calibrator, calibrated = _masked_background(height, mask, "trendfill")
+    crop = height[1:, 1:]
+    trend, filled, _ = _nearest_fill(calibrator, crop, mask)
+    row = shape[0] // 2
+    x = np.arange(crop.shape[1])
+    holes = _runs(mask[row])
+    detrended = crop[row] - trend[row]
+    for start, stop in holes:
+        values = filled[row, start:stop]
+        left, right = detrended[start - 1], detrended[stop]
+        if not np.all((values == left) | (values == right)):
+            raise RuntimeError("the trendfill figure no longer matches its labels")
+    smoothed_image = signal.savgol_filter(filled, calibrator.savgol_window,
+                                          calibrator.savgol_polyorder)
+    if not np.allclose(smoothed_image + trend, calibrator.bg_sm):
+        raise RuntimeError("the trendfill figure no longer matches its labels")
+    smoothed = smoothed_image[row]
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(16.0, 21.5))
+        grid = fig.add_gridspec(6, 2, width_ratios=(1.0, 2.4), wspace=0.12, hspace=0.45,
+                                left=0.03, right=0.99, top=0.94, bottom=0.035)
+        # One row per step: the image on the left, and on the right that image
+        # read along its dashed row, in the green of the row. Grey is the
+        # previous image drawn for comparison, and orange marks the filled
+        # holes. The original, the trend and the background share one colour
+        # scale, so the trend is seen to be the shading of the original
+        # without the fibers; c and d, a tenth of a nanometre high, get a
+        # narrow scale of their own.
+        # 1 行が 1 工程で、左が画像、右がその画像を破線の行に沿って読んだもので、行と
+        # 同じ緑で描く。灰色は比べるために重ねた前の画像、オレンジは埋めた穴である。
+        # 元の高さ・トレンド・背景は同じ色の目盛りで描き、トレンドが繊維を除いた
+        # 元の高さの濃淡であることが見えるようにする。高さが 0.1 nm 程度の c と d には
+        # 狭い目盛りを使う。
+        shading = dict(cmap=_HEIGHT_CMAP, vmin=float(crop.min()), vmax=float(crop.max()))
+        residual = dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)
+        flat = dict(cmap=_HEIGHT_CMAP, vmin=-0.2, vmax=0.5)
+        steps = (
+            (crop, shading, "c_a"), (trend, shading, "c_b"), (filled, flat, "c_c"),
+            (smoothed_image, flat, "c_d"), (calibrator.bg_sm, shading, "c_e"),
+            (calibrated, residual, "c_f"),
+        )
+        plots = []
+        for i, (image_, kind, key) in enumerate(steps):
+            ax = fig.add_subplot(grid[i, 0])
+            ax.imshow(image_, aspect="auto", **kind)
+            ax.contour(mask, levels=[0.5], colors=_MASK_COLOUR, linewidths=1.6)
+            ax.axhline(row, ls="--", color=_SECTION_COLOUR, lw=2.0)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            title = text[key] % calibrator.savgol_window if key == "c_d" else text[key]
+            ax.set_title(title, fontsize=12, loc="left")
+            ax = fig.add_subplot(grid[i, 1], sharex=plots[0] if plots else None)
+            for start, stop in holes:
+                ax.axvspan(start - 0.5, stop - 0.5, color=_MASK_COLOUR, alpha=0.15, lw=0)
+            ax.set_title(text[key + "_plot"], fontsize=12, loc="left")
+            ax.set_ylabel(text["height"], fontsize=12)
+            plots.append(ax)
+        ax = plots[0]
+        ax.plot(x, crop[row], color=_SECTION_COLOUR, lw=1.5, label=text["original"])
+        for start, stop in holes:
+            ax.text((start + stop) / 2.0, 3.0, text["hole"], color="#0086b3", fontsize=11,
+                    ha="center", va="bottom")
+        ax.set_ylim(2.8, 12.8)
+        ax.legend(fontsize=11, loc="upper left")
+        ax = plots[1]
+        ax.plot(x, crop[row], color="0.65", lw=1.2, label=text["original_a"])
+        ax.plot(x, trend[row], color=_SECTION_COLOUR, lw=2.2, label=text["trend"])
+        ax.set_ylim(2.8, 12.8)
+        ax.legend(fontsize=11, loc="upper left")
+        ax.text(0.5, 0.95, text["trend_note"], transform=ax.transAxes, fontsize=11,
+                ha="center", va="top", multialignment="left",
+                bbox=dict(boxstyle="round", fc="white", ec="0.5"))
+        ax = plots[2]
+        ax.plot(x, np.where(mask[row], np.nan, detrended), color=_SECTION_COLOUR, lw=1.2,
+                label=text["samples"])
+        ax.plot(x, np.where(mask[row], filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
+                label=text["nearest"])
+        start, stop = holes[0]
+        ax.annotate(text["halves"], xy=((start + stop) / 2.0, filled[row, start] + 0.02),
+                    xytext=(start - 60, 0.45), fontsize=11, color=_FILL_COLOUR,
+                    arrowprops=dict(arrowstyle="-|>", color=_FILL_COLOUR, lw=1.8))
+        ax.set_ylim(-0.4, 0.7)
+        ax.legend(fontsize=11, loc="upper right")
+        ax = plots[3]
+        ax.plot(x, filled[row], color="0.65", lw=1.2, label=text["filled_c"])
+        ax.plot(x, smoothed, color=_SECTION_COLOUR, lw=2.2, label=text["smoothed"])
+        ax.set_ylim(-0.4, 0.7)
+        ax.legend(fontsize=11, loc="upper right")
+        ax = plots[4]
+        ax.plot(x, crop[row], color="0.65", lw=1.2, label=text["original_a"])
+        ax.plot(x, calibrator.bg_sm[row], color=_SECTION_COLOUR, lw=2.2,
+                label=text["background"])
+        ax.set_ylim(2.8, 12.8)
+        ax.legend(fontsize=11, loc="upper left")
+        ax = plots[5]
+        ax.plot(x, calibrated[row], color=_SECTION_COLOUR, lw=1.5)
+        ax.axhline(0.0, color="0.6", lw=1.0)
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_xlim(0, x[-1])
+        fig.suptitle(text["c_title"], fontsize=14, y=0.985)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_spline1d_fill(path, lang):
+    """
+    Draw how `spline1d` and `trendfill` fill the same holes.
+    `spline1d` と `trendfill` が同じ穴をどう埋めるかを描く。
+
+    Notes
+    -----
+    The image has a constant height offset per scan line and an object that
+    runs off the left end of every line. Both methods are given the same mask,
+    so they share the trend and differ only in the filling. `trendfill`
+    copies the edge pixel of the end run along the line; `spline1d` holds the
+    mean of the line's nearest ``savgol_window`` background values.
+    画像には走査ラインごとに一定の高さのずれがあり、どのラインでも左端まで続く物体が
+    ある。両方式に同じマスクを与えるので、トレンドは共通で、違いは穴埋めだけである。
+    `trendfill` は端の区間に縁の画素を写し、`spline1d` はそのラインの端に近い
+    ``savgol_window`` 個の背景の値の平均を置く。
+    """
+    text = _FILL_TEXT[lang]
+    rng = np.random.default_rng(2)
+    shape = (160, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    offsets = rng.normal(0.0, 0.1, shape[0])[:, None]
+    aggregate = 2.0 / (1.0 + np.exp((cc - (15.0 + 0.2 * rr)) / 1.5))
+    fiber = 2.0 * np.exp(-(cc - 170.0) ** 2 / (2 * 4.0 ** 2))
+    objects = np.maximum(aggregate, fiber)
+    height = 0.03 * cc + 0.02 * rr + offsets + objects + rng.normal(0.0, 0.05, shape)
+    mask = (objects > 0.02)[1:, 1:]
+    crop = height[1:, 1:]
+    tf, tf_image = _masked_background(height, mask, "trendfill")
+    sp, sp_image = _masked_background(height, mask, "spline1d")
+    trend, tf_filled, source_row = _nearest_fill(tf, crop, mask)
+    if not np.array_equal(trend, sp._fit_trend_surface(crop, ~mask)):
+        raise RuntimeError("the two methods no longer share the trend")
+    sp_filled = sp.bg_spline1d - trend
+    detrended = np.where(mask, np.nan, crop - trend)
+    row = 70
+    column = 10
+    window = sp.savgol_window
+    first = int(np.flatnonzero(~mask[row])[0])
+    end_level = np.mean(detrended[row, first:first + window])
+    # The image is synthetic, so the true background under the aggregate is
+    # known: the tilt plus the line's offset, without the noise.
+    # 作った画像なので、凝集体の下の正しい背景が分かる。傾きとそのラインのずれの和で、
+    # ノイズを含まない。
+    truth = (0.03 * cc + 0.02 * rr + offsets)[1:, 1:][:, column] - trend[:, column]
+    tf_error = np.std(tf.bg_sm[:, column] - trend[:, column] - truth)
+    sp_error = np.std(sp.bg_sm[:, column] - trend[:, column] - truth)
+    # The labels say spline1d holds the mean of the line's nearest values at
+    # the end and follows each line's level there, while trendfill copies
+    # pixels of other lines into the end run and does not.
+    # 図の文は、spline1d が端にそのラインの端に近い値の平均を置き、そこで各ラインの
+    # 水準に従うこと、trendfill は端の区間に別のラインの画素を写し、そうならない
+    # ことを述べる。
+    if not (np.allclose(sp_filled[row, :first], end_level)
+            and mask[:, column].all()
+            and sp_error < 0.5 * tf_error
+            and np.any(source_row[row, :first] != row)):
+        raise RuntimeError("the spline1d figure no longer matches its labels")
+
+    x = np.arange(crop.shape[1])
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(16.0, 13.0))
+        grid = fig.add_gridspec(3, 3, height_ratios=(1.0, 1.0, 0.9))
+        for col, (image_, title) in enumerate(((height - 0.03 * cc - 0.02 * rr, "d_a"),
+                                               (tf_image, "d_b"), (sp_image, "d_c"))):
+            ax = fig.add_subplot(grid[0, col])
+            ax.imshow(image_, cmap=_HEIGHT_CMAP, vmin=-0.5, vmax=3.5)
+            # Panel a is the uncropped height; b and c lack its first row and
+            # column, as every corrected image does.
+            # パネル a は切り落とす前の高さ。b と c は、補正後の画像と同じく最初の行と
+            # 列が無い。
+            shift = 1 if col == 0 else 0
+            # No dark edge here: on these thin lines it hides the colour that
+            # names the row and the column.
+            # ここでは暗い縁を付けない。細い線では、行と列を見分ける色が隠れるため。
+            ax.axhline(row + shift, ls="--", color=_SECTION_COLOUR, lw=2.0)
+            ax.axvline(column + shift, color=_COLUMN_COLOUR, lw=2.0)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(text[title], fontsize=12, loc="left")
+        ax = fig.add_subplot(grid[1, :])
+        for start, stop in _runs(mask[row]):
+            ax.axvspan(start - 0.5, stop - 0.5, color=_FILL_COLOUR, alpha=0.12, lw=0)
+        # The row's own pixels take the colour of its dashed line in the images.
+        # この行の画素は、画像の上の破線と同じ色で描く。
+        ax.plot(x, detrended[row], color=_SECTION_COLOUR, lw=1.3, label=text["samples"])
+        ax.plot(x, np.where(mask[row], tf_filled[row], np.nan), color=_FILL_COLOUR, lw=3.0,
+                label=text["tf_fill"])
+        ax.plot(x, np.where(mask[row], sp_filled[row], np.nan), color=_TOPHAT_BG_COLOUR,
+                lw=3.0, label=text["sp_fill"])
+        ax.plot([first, first + window - 1], [end_level - 0.25] * 2, color=_TOPHAT_BG_COLOUR,
+                lw=2.0, marker="|", ms=12)
+        ax.text(first + window / 2.0, end_level - 0.3, text["end_window"] % window,
+                color=_TOPHAT_BG_COLOUR, fontsize=11, ha="center", va="top")
+        ax.annotate(text["other_line"], xy=(first / 2.0, tf_filled[row, first // 2]),
+                    xytext=(first + window + 25, 0.35), fontsize=11, color=_FILL_COLOUR,
+                    arrowprops=dict(arrowstyle="-|>", color=_FILL_COLOUR, lw=1.8))
+        ax.set_xlim(0, x[-1])
+        ax.set_ylim(-0.75, 0.55)
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["level"], fontsize=12)
+        ax.set_title(text["d_d"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper right")
+        ax = fig.add_subplot(grid[2, :])
+        rows = np.arange(crop.shape[0])
+        # The true background is dots in the colour of the column's dashed line,
+        # and the methods are lines, so a method that finds it is seen as a line
+        # through the dots.
+        # 正しい背景は列の破線と同じ色の点、方式は線で描き、正しい背景を求められた方式は
+        # 点を通る線として見える。
+        ax.plot(rows, tf.bg_sm[:, column] - trend[:, column], color=_FILL_COLOUR, lw=2.0,
+                label=text["tf_bg"])
+        ax.plot(rows, sp.bg_sm[:, column] - trend[:, column], color=_TOPHAT_BG_COLOUR, lw=2.0,
+                label=text["sp_bg"])
+        ax.plot(rows, truth, "o", color=_COLUMN_COLOUR, ms=6,
+                label=text["truth"], zorder=5)
+        ax.set_xlim(0, rows[-1])
+        ax.set_ylim(-0.35, 0.45)
+        ax.set_xlabel(text["row"], fontsize=12)
+        ax.set_ylabel(text["level"], fontsize=12)
+        ax.set_title(text["d_e"], fontsize=13, loc="left")
+        ax.legend(fontsize=11, loc="upper right", ncol=3)
+        fig.suptitle(text["d_title"], fontsize=14)
+        fig.tight_layout(rect=(0, 0, 1, 0.98))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_tophat_profile(path, lang):
+    """
+    Draw the opening of `tophat` as a flat disk pushed up under a cross-section.
+    `tophat` のオープニングを、断面の下から押し上げる平らな円盤として描く。
+
+    Notes
+    -----
+    The image is constant along Y, so the opening of the 2D image by the disk
+    equals, on every row away from the top and bottom edges, the opening of the
+    row by a flat segment of the disk's diameter. Both the opening and the
+    height each bar reaches (the erosion) are taken from OpenCV with the
+    element `_call_tophat` uses. The trend removal and the smoothing of
+    `_call_tophat` are not drawn: the figure shows the opening alone.
+    画像は Y 方向に一定なので、上下の縁から離れた行では、円盤による 2 次元の
+    オープニングは、円盤の直径の長さの平らな線分による行のオープニングに等しい。
+    オープニングも各棒が届く高さ（収縮）も、`_call_tophat` と同じ構造要素で OpenCV
+    から取る。`_call_tophat` のトレンドの除去と平滑化は描かず、オープニングだけを示す。
+    """
+    import matplotlib.patheffects as pe
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    radius = size // 2
+    rows, cols = 81, 320
+    xx = np.tile(np.arange(cols, dtype=float), (rows, 1))
+    centres = (60, 145, 245)
+    height = (2.0 * np.exp(-(xx - centres[0]) ** 2 / (2 * 3.0 ** 2))
+              + 2.0 * np.exp(-(xx - centres[1]) ** 2 / (2 * 7.0 ** 2))
+              + _band(xx, centres[2], 30.0, 2.0, 3.0))
+    row = rows // 2
+    z = height[row]
+    opening = _tophat_open(height, se)[row]
+    erosion = cv2.erode(height.astype(np.float32), se).astype(np.float64)[row]
+    residual = z - opening
+    # The labels of panel c state these outcomes; stop if they no longer hold.
+    # パネル c の文はこれらの結果を述べる。成り立たなくなれば止める。
+    kept = residual[centres[0]] / z[centres[0]]
+    lower = residual[centres[1]] / z[centres[1]]
+    removed = residual[centres[2]] / z[centres[2]]
+    if not (kept > 0.95 and 0.3 < lower < 0.9 and removed < 0.05):
+        raise RuntimeError("the tophat profile figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    x = np.arange(cols)
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(3, 1, figsize=(12.0, 10.5), sharex=True)
+        ax = axes[0]
+        ax.fill_between(x, -0.4, z, color="0.85")
+        ax.plot(x, z, color="black", lw=2.0)
+        bars = ((20, None), (centres[0], "stuck"), (centres[1], "base"),
+                (centres[2], "inside"))
+        for c, key in bars:
+            level = erosion[c]
+            ax.plot([c - radius, c + radius], [level, level], color=_TOPHAT_BG_COLOUR,
+                    lw=7, solid_capstyle="butt", zorder=5)
+            ax.annotate("", xy=(c, level - 0.05), xytext=(c, level - 0.75),
+                        arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_BG_COLOUR, lw=2.2))
+            if key is not None:
+                ax.text(c + radius + 4, level + 0.15, text[key], color=_TOPHAT_BG_COLOUR,
+                        fontsize=12, ha="left", va="bottom", path_effects=outline, zorder=6)
+        for c, key, y in ((centres[0], "thin", 2.25), (centres[1], "medium", 2.25),
+                          (centres[2], "wide", 3.55)):
+            ax.text(c, y, text[key], fontsize=12, ha="center", va="bottom")
+        ax.set_title(text["a"] % size, fontsize=14, loc="left")
+
+        ax = axes[1]
+        ax.fill_between(x, -0.4, z, color="0.85")
+        ax.plot(x, z, color="black", lw=2.0, label=text["original"])
+        ax.plot(x, opening, color=_TOPHAT_BG_COLOUR, lw=3.0, label=text["opening"])
+        ax.legend(fontsize=12, loc="upper left")
+        ax.set_title(text["b"], fontsize=14, loc="left")
+
+        ax = axes[2]
+        ax.fill_between(x, -0.4, residual, color="0.85")
+        ax.plot(x, residual, color="black", lw=2.0)
+        for c, key in zip(centres, ("kept", "lower", "removed")):
+            ax.text(c, residual[c] + 0.25, text[key], fontsize=12, ha="center", va="bottom",
+                    fontweight="bold")
+        ax.set_title(text["c"], fontsize=14, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        for ax in axes:
+            ax.set_ylim(-0.4, 4.6)
+            ax.set_xlim(0, cols - 1)
+            ax.set_ylabel(text["height"], fontsize=12)
+        fig.tight_layout()
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_tophat_top_view(path, lang):
+    """
+    Draw the opening of `tophat` seen from above, with the disk at scale.
+    `tophat` のオープニングを上から見た図を、同じ縮尺の円盤とともに描く。
+
+    Notes
+    -----
+    The height image is synthetic: two narrow curved fibers, one straight
+    fiber, and a flat aggregate wider than the disk. The opening is the
+    OpenCV call `_call_tophat` makes, without its trend removal and smoothing.
+    高さ画像は合成で、曲がった細い繊維 2 本、まっすぐな繊維 1 本、円盤より広い平らな
+    凝集体からなる。オープニングは `_call_tophat` と同じ OpenCV の呼び出しで、
+    トレンドの除去と平滑化は省く。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.patches import Circle
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    shape = (200, 300)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    # A narrow fiber along a circular arc, as distance from the arc.
+    # 円弧に沿った細い繊維。円弧からの距離で作る。
+    arc = np.abs(np.hypot(rr - 260.0, cc - 70.0) - 200.0)
+    straight = _ridge(shape, (-10, 150), (210, 120), sigma=3.0)
+    height = np.maximum(2.0 * np.exp(-arc ** 2 / (2 * 2.5 ** 2)), straight)
+    blob = np.hypot((rr - 55.0) / 32.0, (cc - 235.0) / 45.0)
+    height = np.maximum(height, 3.0 / (1.0 + np.exp((blob - 1.0) * 12.0)))
+    opening = _tophat_open(height, se)
+    residual = height - opening
+    # The labels say the aggregate goes into the background and a narrow fiber
+    # stays; the arc is checked away from where it crosses the straight fiber.
+    # 図の文は、凝集体が背景に入り、細い繊維が残ると述べる。円弧は、まっすぐな
+    # 繊維と交わる所を除いて確かめる。
+    arc_alone = (arc < 0.5) & (straight < 0.01)
+    if not (residual[blob < 0.7].max() < 0.15 and residual[arc_alone].min() > 1.8):
+        raise RuntimeError("the tophat top-view figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    circles = (((40, 150), "fits_bg", "right"), ((70, 60), "no_fit", "center"),
+               ((235, 55), "fits_blob", "center"))
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.8))
+        for ax, image, title in zip(axes, (height, opening, residual),
+                                    ("top_a", "top_b", "top_c")):
+            ax.imshow(image, cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=3.3)
+            ax.set_title(text[title], fontsize=13, loc="left")
+            ax.set_xticks([])
+            ax.set_yticks([])
+        ax = axes[0]
+        for (cx, cy), key, side in circles:
+            ax.add_patch(Circle((cx, cy), size / 2.0, fill=False, ec=_MASK_COLOUR, lw=2.5))
+            dx = {"right": size / 2.0 + 3, "left": -(size / 2.0 + 3), "center": 0}[side]
+            dy = size / 2.0 + 3 if side == "center" else 0
+            ax.text(cx + dx, cy + dy, text[key], color="black", fontsize=12,
+                    ha={"right": "left", "left": "right", "center": "center"}[side],
+                    va="top" if side == "center" else "center", path_effects=outline)
+        fig.suptitle(text["top_title"] % size, fontsize=14)
+        fig.tight_layout()
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_tophat_tilt(path, lang):
+    """
+    Draw what opening a tilted image as it is does to fibers and the uphill edge.
+    傾いた画像をそのままオープニングしたとき、繊維と上り側の縁に起きることを描く。
+
+    Notes
+    -----
+    Panel a opens the tilted image as it is; panel b is the real
+    `BGCalibrator` with ``bg_method='tophat'``, which removes the trend before
+    opening. Both subtract the opened background before smoothing
+    (`BGCalibrator.bg_open`), so the panels differ only in the trend removal.
+    The image is constant along Y, so on the dashed row each disk is a flat
+    bar of its diameter, at the height of the OpenCV erosion at its centre;
+    the bars drawn in panels c and d are the ones that set the opening there.
+    パネル a は傾いた画像をそのままオープニングし、パネル b は ``bg_method='tophat'``
+    の実際の `BGCalibrator` で、オープニングの前にトレンドを引く。どちらも平滑化の前の
+    背景（`BGCalibrator.bg_open`）を引くので、違いはトレンドの除去だけである。
+    画像は Y 方向に一定なので、破線の行では各円盤は直径の長さの平らな板になり、
+    その高さは中心での OpenCV の収縮の値である。パネル c と d に描く板は、その位置の
+    オープニングを決める板である。
+    """
+    import matplotlib.patheffects as pe
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    text = _TOPHAT_TEXT[lang]
+    se, size = _tophat_element()
+    radius = size // 2
+    shape = (160, 256)
+    slope = 0.1
+    fiber_x = (85, 165)
+    xx = np.tile(np.arange(shape[1], dtype=float), (shape[0], 1))
+    height = slope * xx
+    for c in fiber_x:
+        height = height + 2.0 * np.exp(-(xx - c) ** 2 / (2 * 3.0 ** 2))
+    as_is = height - _tophat_open(height, se)
+    image = ProcessedImage(original_AFM=height, name="tilt")
+    calibrator = build_stages(ProcParams(bg_method="tophat")).bg_calibrator
+    calibrator(image)
+    code = height - calibrator.bg_open
+    row = shape[0] // 2
+    z = height[row]
+    opening = _tophat_open(height, se)[row]
+    erosion = cv2.erode(height.astype(np.float32), se).astype(np.float64)[row]
+    end = shape[1] - 1
+    x0 = fiber_x[0]
+    # The bar that sets the opening at the fiber's top: the highest of the bars
+    # covering it.
+    # 繊維の頂上でオープニングを決める板。そこを覆う板のうちいちばん高いもの。
+    covering = np.arange(x0 - radius, x0 + radius + 1)
+    fiber_bar = int(covering[np.argmax(erosion[covering])])
+    # The figure states: the opening reproduces the slope away from fibers and
+    # edges; under a fiber it stops above the substrate below it; at the uphill
+    # edge the highest bar is centred on the edge and sits at the slope's height
+    # one radius inside, so a band is left there; removing the trend first, as
+    # the code does, leaves neither the band nor the lower fibers.
+    # 図が述べること：繊維と縁から離れた所ではオープニングは坂を再現する。繊維の
+    # 下では真下の基板より高い位置で止まる。上り側の縁では、いちばん高い板は中心が
+    # 縁にあり、縁から半径だけ内側の坂の高さにあるので、そこに帯が残る。コードの
+    # ように先にトレンドを引けば、帯も繊維が低く出ることも無い。
+    edge = slice(end - radius + 1, end + 1)
+    peaks = slice(60, 190)
+    if not (np.abs(opening[20:60] - slope * np.arange(20, 60)).max() < 1e-3
+            and opening[x0] == erosion[fiber_bar] and opening[x0] > slope * x0 + 0.5
+            and abs(opening[end] - erosion[end]) < 1e-6
+            and abs(opening[end] - slope * (end - radius)) < 1e-3
+            and as_is[row, edge].max() > 0.8 and np.abs(code[row, edge]).max() < 0.1
+            and as_is[row, peaks].max() < 0.8 * code[row, peaks].max()):
+        raise RuntimeError("the tophat tilt figure no longer matches its labels")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    x = np.arange(shape[1])
+
+    def bar(ax, centre, label, xy_text, ha):
+        level = erosion[centre]
+        lo, hi = centre - radius, centre + radius
+        inside_hi = min(hi, end)
+        ax.plot([lo, inside_hi], [level, level], color=_TOPHAT_BG_COLOUR, lw=7,
+                solid_capstyle="butt", zorder=5)
+        if hi > end:
+            ax.plot([end, hi], [level, level], color=_TOPHAT_BG_COLOUR, lw=3, ls=(0, (3, 2)),
+                    zorder=5)
+        ax.annotate("", xy=(centre, level - 0.05), xytext=(centre, level - 0.9),
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_BG_COLOUR, lw=2.2))
+        ax.text(*xy_text, label, color=_TOPHAT_BG_COLOUR, fontsize=12, ha=ha, va="center",
+                path_effects=outline, zorder=6)
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(15.0, 14.0))
+        grid = fig.add_gridspec(3, 2, height_ratios=(1.0, 1.0, 0.8))
+        for col, (image_, title) in enumerate(((as_is, "tilt_a"), (code, "tilt_b"))):
+            ax = fig.add_subplot(grid[0, col])
+            ax.imshow(image_, cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=2.3)
+            ax.axhline(row, ls="--", **_section_style())
+            ax.set_title(text[title], fontsize=13, loc="left")
+            ax.text(shape[1] - 4, 8, text["uphill"], color="black", fontsize=12, ha="right",
+                    va="top", path_effects=outline)
+            ax.set_xticks([])
+            ax.set_yticks([])
+        fig.axes[0].annotate(text["band"], xy=(end - radius / 2.0, row + 30),
+                             xytext=(end - size * 1.6, row + 55), fontsize=13,
+                             color="black", fontweight="bold", path_effects=outline,
+                             arrowprops=dict(arrowstyle="-|>", color=_MASK_COLOUR, lw=2.4))
+
+        # c: around the first fiber.
+        # c: 1 本目の繊維のまわり。
+        ax = fig.add_subplot(grid[1, 0])
+        window = slice(48, 126)
+        bottom = slope * window.start - 1.2
+        ax.fill_between(x[window], bottom, z[window], color="0.85")
+        ax.plot(x[window], z[window], color="black", lw=2.0, label=text["original"])
+        ax.plot(x[window], slope * x[window], color="0.45", lw=1.5, ls=":",
+                label=text["substrate"])
+        ax.plot(x[window], opening[window], color=_TOPHAT_BG_COLOUR, lw=2.5,
+                label=text["opening"])
+        bar(ax, 62, text["slope_bar"], (50, slope * 62 + 1.6), "left")
+        bar(ax, fiber_bar, text["fiber_bar"], (fiber_bar + radius + 2, erosion[fiber_bar] - 0.6),
+            "left")
+        ax.set_xlim(window.start, window.stop - 1)
+        ax.set_ylim(bottom, slope * window.stop + 2.6)
+        ax.set_title(text["tilt_c"], fontsize=13, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["height"], fontsize=12)
+        ax.legend(fontsize=11, loc="upper left")
+
+        # d: the uphill edge; the disk centred on the edge reaches outside.
+        # d: 上り側の縁。中心が縁にある円盤は画像の外へはみ出す。
+        ax = fig.add_subplot(grid[1, 1])
+        lo = end - 2 * size
+        window = slice(lo, end + 1)
+        bottom = slope * lo - 1.2
+        ax.fill_between(x[window], bottom, z[window], color="0.85")
+        ax.plot(x[window], z[window], color="black", lw=2.0)
+        ax.plot(x[window], opening[window], color=_TOPHAT_BG_COLOUR, lw=2.5)
+        ax.fill_between(x[edge], opening[edge], z[edge], color=_TOPHAT_RAW_COLOUR, alpha=0.35,
+                        lw=0)
+        ax.axvline(end + 0.5, color="black", lw=1.5, ls="--")
+        ax.text(end + 1.5, slope * lo + 0.2, text["image_edge"], fontsize=12, ha="left",
+                va="bottom")
+        bar(ax, end, text["edge_bar"], (end - radius - 2, erosion[end] - 2.2), "right")
+        ax.annotate(text["gap"], xy=(end - 3, (opening[end] + z[end]) / 2.0),
+                    xytext=(end - size - 6, z[end] + 1.2), fontsize=12,
+                    color=_TOPHAT_RAW_COLOUR, fontweight="bold", path_effects=outline,
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR, lw=2.0))
+        ax.set_xlim(lo, end + radius + 14)
+        ax.set_ylim(bottom, slope * end + 2.6)
+        ax.set_title(text["tilt_d"], fontsize=13, loc="left")
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+
+        # e: what is left after subtraction, both ways.
+        # e: 引いた後に残る高さを両方の場合で。
+        ax = fig.add_subplot(grid[2, :])
+        ax.plot(x, as_is[row], color=_TOPHAT_RAW_COLOUR, lw=2.5, label=text["no_detrend"])
+        ax.plot(x, code[row], color=_TOPHAT_BG_COLOUR, lw=2.5, ls="--", label=text["detrend"])
+        ax.axvspan(end - radius + 0.5, end, color="0.88", zorder=0)
+        ax.text(end - radius - 3, 1.6, text["edge_zone"], fontsize=11, ha="right",
+                va="center")
+        peak = int(np.argmax(as_is[row, peaks])) + peaks.start
+        ax.annotate(text["lower_fiber"], xy=(peak + 2, as_is[row, peak]),
+                    xytext=(peak + 18, 1.05), fontsize=12, color=_TOPHAT_RAW_COLOUR,
+                    fontweight="bold",
+                    arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_RAW_COLOUR, lw=2.0))
+        ax.set_xlim(0, end)
+        ax.set_xlabel(text["xlabel"], fontsize=12)
+        ax.set_ylabel(text["residual"], fontsize=12)
+        ax.set_title(text["tilt_e"], fontsize=13, loc="left")
+        ax.legend(fontsize=12, loc="upper left")
+        fig.suptitle(text["tilt_title"], fontsize=14)
+        fig.tight_layout(rect=(0, 0, 1, 0.97))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+# Colours of the skeleton-cleanup figures (§3.3-§3.8). Each keeps one meaning
+# within a figure: blue a skeleton pixel, magenta a pixel the step removes,
+# cyan a region the skeleton encloses. The height images under them are grey,
+# so no overlay colour has to compete with a warm colour scale.
+# 細線化の掃除の図（§3.3〜§3.8）の色。1 つの図の中では 1 つの意味だけを持たせる。
+# 青はスケルトンの画素、マゼンタはその処理が取り除く画素、水色はスケルトンが
+# 囲む領域。下に敷く高さ画像は灰色なので、重ねる色が暖色の目盛りと競合しない。
+_SKEL_COLOUR = "#1f5fbf"
+_CUT_COLOUR = "#d81b60"
+_LOW_BP_COLOUR = "#e07b00"
+_HIGH_BP_COLOUR = "#1fa84f"
+_ENCLOSED_COLOUR = "#00c8ff"
+_RING_COLOUR = "#ffd400"
+_END_COLOUR = "#e07b00"
+_BRANCH_COLOUR = "#1fa84f"
+
+_SKELETON_TEXT = {
+    "en": dict(
+        br_title="Branch pruning decided by branch-point height (§3.3)",
+        br_a="a  Branch points split by height\n(bp_height = %g nm)",
+        br_b="b  From each endpoint inside a range,\nwalk at most %d steps",
+        br_c="c  Branches removed, then thinned again",
+        low_bp="low branch point\n%.1f nm < %g nm", high_bp="high branch point\n%.1f nm ≥ %g nm",
+        box="endpoints are searched for only\ninside this range (about %d px\naround the low branch point)",
+        reach_low="reaches the low\nbranch point\n→ removed",
+        dead_end="dead end before any\nbranch point → removed",
+        touch_high="touches the high\nbranch point\n→ kept",
+        crossing="crossing of\n2 fibers\n(heights\nadd up)",
+        legend_skel="skeleton", legend_cut="removed",
+        sl_title="Why loops are collapsed (§3.4): a loop splits one fiber into several "
+                 "(part of %s)",
+        sl_height="Height after background correction\n(nothing drawn)",
+        sl_mask="Mask from binarization (white: fiber)\nwith a hole inside the fiber",
+        sl_a="a  Skeleton with the loop kept\n(max_loop_area = 0): %d branch points",
+        sl_b="b  a cut at the branch points and\ntraced (§4.1): %d separate fibers",
+        sl_c="c  Loop collapsed (default settings):\none line, %d fiber",
+        sl_piece="fiber %d",
+        sl_legend="green line: mask edge\nblue: skeleton\nblack box: branch point\n"
+                  "magenta: pixels removed when cutting\n"
+                  "other colours: pieces traced as\nseparate fibers (one colour each)\n\n"
+                  "a–c are drawn over the height in grey",
+        cn_title="Finding the hole a skeleton loop encloses (§3.4): "
+                 "why the background is joined only up, down, left and right",
+        cn_a="a  Up/down/left/right only (4-connected, what the code does):\n"
+             "the inside is a region of its own and is found as a hole",
+        cn_b="b  If diagonals were joined too (8-connected):\n"
+             "the inside joins the outside and no hole is found",
+        inside="inside", outside="outside",
+        inside_joined="inside\n(same region\nas the outside)",
+        leak="the two boxed background\npixels (one inside, one\noutside) touch at a corner\n"
+             "between two blue pixels:\nhere the inside joins\nthe outside",
+        cn_legend="blue: skeleton (one loop of diagonal steps)   "
+                  "cyan: background region not touching the image edge (a hole)   "
+                  "grey: background region touching the image edge",
+        lp_title="Collapsing false loops (§3.4): the loop is filled only when its inside is "
+                 "not far below the ridge",
+        lp_a="A  A hole in the mask\ninside one fiber",
+        lp_b="B  Two thin fibers crossing twice;\nthe enclosed inside is low",
+        lp_c="C  Two fibers that touch twice\nwith a narrow gap between them",
+        lp_before="before", lp_after="after",
+        lp_ratio="inside median %.2f nm\nridge median %.2f nm\nratio %.2f %s %g\n→ %s",
+        lp_fill="filled, thinned again", lp_keep="left as it is",
+        lp_one="one line", lp_merged="the two fibers become one line\ndown the gap",
+        lp_unchanged="unchanged",
+        lp_legend="green: mask edge   blue: skeleton   cyan: enclosed region "
+                  "(%d px or less)   yellow: the ridge around it",
+        sp_title="Pruning short spurs (§3.5): decided by length only, heights are not used",
+        sp_a="a  Walk from each endpoint to a junction",
+        sp_b="b  After pruning",
+        sp_short="%d px to a junction\n→ removed",
+        sp_long="more than %d px\nwithout a junction\n→ kept",
+        sp_border="endpoint within %d px\nof the image edge\n→ not walked, kept",
+        sp_legend="grey: mask   blue: skeleton   magenta: removed   "
+                  "the frame is the image edge",
+        sm_title="Removing small components and rings (§3.7)",
+        sm_a="a  Before", sm_b="b  After",
+        sm_line="has endpoints,\n%d px → kept",
+        sm_small="%d px < min_area = %d\n→ removed",
+        sm_ring="no endpoint (closed ring)\n→ removed",
+        sm_tail="a ring with a tail\nhas an endpoint → kept",
+        sm_legend="blue: skeleton   orange: endpoint   magenta: removed",
+        pt_title="Finding endpoints and branch points (§3.8): 3×3 templates",
+        pt_end="Endpoint templates", pt_branch="Branch-point templates",
+        pt_rot="×4: also turned by 90°, 180° and 270°",
+        pt_key_1="skeleton pixel (1)", pt_key_0="background (0)", pt_key_2="either (2)",
+        pt_key_c="the pixel being classified (centre)",
+        pt_names=dict(endpoint1="continues straight down", endpoint2="continues diagonally",
+                      endpoint_single="isolated pixel", vh_ybranch="Y shape",
+                      diagonal_ybranch="Y shape, diagonal", vh_tbranch="T shape",
+                      diagonal_tbranch="T shape, diagonal", vh_xbranch="cross",
+                      diagonal_xbranch="cross, diagonal", square_branch="2×2 block"),
+        pt_example="Applied to a skeleton (imp_tools.endPoints and imp_tools.branchedPoints)",
+        pt_ep="endpoint", pt_bp="branch point"),
+    "ja": dict(
+        br_title="分岐点の高さで決める枝刈り（§3.3）",
+        br_a="a  分岐点を高さで分ける\n（bp_height = %g nm）",
+        br_b="b  範囲の中の端点から、\n最大 %d 歩たどる",
+        br_c="c  刈った枝を引き、細線化し直した結果",
+        low_bp="低い分岐点\n%.1f nm < %g nm", high_bp="高い分岐点\n%.1f nm ≥ %g nm",
+        box="端点はこの範囲の中だけで\n探す（低い分岐点の\nまわり約 %d 画素）",
+        reach_low="低い分岐点に\n着いた → 刈る",
+        dead_end="分岐点に着く前に\n行き止まり → 刈る",
+        touch_high="高い分岐点に触れた\n→ 残す",
+        crossing="2 本の繊維の交差\n（高さが足される）",
+        legend_skel="スケルトン", legend_cut="刈った画素",
+        sl_title="輪をつぶす理由（§3.4）：輪があると 1 本の繊維がいくつにも分かれる"
+                 "（%s の一部）",
+        sl_height="背景補正後の高さ\n（何も描いていない）",
+        sl_mask="二値化のマスク（白が繊維）\n繊維の中に穴がある",
+        sl_a="a  輪を残したとき（max_loop_area = 0）の\nスケルトン：分岐点 %d 個",
+        sl_b="b  a を分岐点で切ってたどると（§4.1）：\n別々の繊維 %d 本",
+        sl_c="c  輪をつぶしたとき（既定の設定）：\n1 本の線、繊維 %d 本",
+        sl_piece="繊維 %d",
+        sl_legend="緑の線：マスクの縁\n青：スケルトン\n黒枠：分岐点\nマゼンタ：切ったときに消えた画素\n"
+                  "ほかの色：別々の繊維として\nたどられる断片（1 色が 1 本）\n\n"
+                  "a〜c は灰色の高さの上に描く",
+        cn_title="スケルトンの輪が囲む穴の見つけ方（§3.4）：背景を上下左右だけでつなぐ理由",
+        cn_a="a  上下左右だけでつなぐ（4 連結。コードの分け方）：\n"
+             "内側が別のかたまりになり、穴として見つかる",
+        cn_b="b  斜めもつないだとすると（8 連結）：\n"
+             "内側が外側と同じかたまりになり、穴が見つからない",
+        inside="内側", outside="外側",
+        inside_joined="内側\n（外側と\n同じかたまり）",
+        leak="黒枠の背景の 2 画素\n（内側と外側）が、\n青の 2 画素の間で\n"
+             "角どうし触れる。\nここで内側と外側が\nつながる",
+        cn_legend="青：スケルトン（斜めの段でつながった 1 本の輪）　"
+                  "水色：画像の端に触れない背景のかたまり（穴）　"
+                  "灰色：画像の端に触れる背景のかたまり",
+        lp_title="偽物の輪をつぶす（§3.4）：内側が尾根より十分低くなければ塗りつぶす",
+        lp_a="A  1 本の繊維の中の\nマスクの穴",
+        lp_b="B  2 か所で交差する細い 2 本の繊維。\n囲まれた内側は低い",
+        lp_c="C  2 か所で触れる 2 本の繊維。\n間に細い隙間がある",
+        lp_before="前", lp_after="後",
+        lp_ratio="内側の中央値 %.2f nm\n尾根の中央値 %.2f nm\n比 %.2f %s %g\n→ %s",
+        lp_fill="塗りつぶして細線化し直す", lp_keep="そのまま残す",
+        lp_one="1 本の線に戻る", lp_merged="2 本の繊維が、隙間の中を通る\n1 本の線にまとめられる",
+        lp_unchanged="変わらない",
+        lp_legend="緑：マスクの縁　青：スケルトン　水色：囲まれた領域（%d 画素以下）　"
+                  "黄：そのまわりの尾根",
+        sp_title="短いとげを刈る（§3.5）：長さだけで決め、高さは使わない",
+        sp_a="a  端点から合流点までたどる",
+        sp_b="b  刈った後",
+        sp_short="%d 画素で合流点に着く\n→ 刈る",
+        sp_long="%d 画素を超えても\n合流点に着かない\n→ 残す",
+        sp_border="端点が画像の端から\n%d 画素以内\n→ たどらずに残す",
+        sp_legend="灰色：マスク　青：スケルトン　マゼンタ：刈った画素　枠が画像の端",
+        sm_title="小さなかたまりと輪を取り除く（§3.7）",
+        sm_a="a  前", sm_b="b  後",
+        sm_line="端点があり %d 画素\n→ 残る",
+        sm_small="%d 画素 < min_area = %d\n→ 取り除く",
+        sm_ring="端点が無い（閉じた輪）\n→ 取り除く",
+        sm_tail="尾の付いた輪には\n端点がある → 残る",
+        sm_legend="青：スケルトン　オレンジ：端点　マゼンタ：取り除いた画素",
+        pt_title="端点と分岐点を見つける（§3.8）：3×3 のひな形",
+        pt_end="端点のひな形", pt_branch="分岐点のひな形",
+        pt_rot="×4：90 度・180 度・270 度回したものも使う",
+        pt_key_1="スケルトンの画素（1）", pt_key_0="背景（0）", pt_key_2="どちらでもよい（2）",
+        pt_key_c="調べる画素（中央）",
+        pt_names=dict(endpoint1="真下に続く", endpoint2="斜めに続く",
+                      endpoint_single="孤立した画素", vh_ybranch="Y 字形",
+                      diagonal_ybranch="Y 字形（斜め）", vh_tbranch="T 字形",
+                      diagonal_tbranch="T 字形（斜め）", vh_xbranch="十字形",
+                      diagonal_xbranch="十字形（斜め）", square_branch="2×2 のかたまり"),
+        pt_example="スケルトンに当てはめた例（imp_tools.endPoints と imp_tools.branchedPoints）",
+        pt_ep="端点", pt_bp="分岐点"),
+}
+
+
+def _outline():
+    """
+    Path effect that keeps a label readable over any pixel.
+    どの画素の上でも文字が読めるようにする縁取り。
+    """
+    import matplotlib.patheffects as pe
+    return [pe.withStroke(linewidth=4, foreground="white")]
+
+
+def _pixels(ax, pixels, colour, alpha=1.0):
+    """
+    Paint the nonzero pixels of an image in one colour.
+    画像の非ゼロの画素を 1 色で塗る。
+    """
+    from matplotlib.colors import to_rgba
+    layer = np.zeros(pixels.shape + (4,))
+    layer[np.asarray(pixels) > 0] = to_rgba(colour, alpha)
+    ax.imshow(layer, interpolation="nearest")
+
+
+def _pixel_boxes(ax, pixels, colour, lw=2.0):
+    """
+    Outline the nonzero pixels of an image as squares.
+    画像の非ゼロの画素を四角の枠で囲む。
+    """
+    from matplotlib.patches import Rectangle
+    for r, c in np.argwhere(np.asarray(pixels) > 0):
+        ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1.0, 1.0, fill=False, ec=colour, lw=lw))
+
+
+def _pixel_panel(ax, shape, title, grid_colour="0.6"):
+    """
+    Frame a panel that shows an image pixel by pixel, with a faint pixel grid.
+    画像を画素ごとに見せるパネルを、薄い画素の格子とともに整える。
+    """
+    rows, cols = shape
+    ax.vlines(np.arange(-0.5, cols), -0.5, rows - 0.5, color=grid_colour, lw=0.3, alpha=0.5)
+    ax.hlines(np.arange(-0.5, rows), -0.5, cols - 0.5, color=grid_colour, lw=0.3, alpha=0.5)
+    ax.set_xlim(-0.5, cols - 0.5)
+    ax.set_ylim(rows - 0.5, -0.5)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_title(title, fontsize=13, loc="left")
+
+
+def _label(ax, xy, text, colour="black", ha="left", va="center", fontsize=12):
+    """
+    Write an outlined label at a data position.
+    データ座標の位置に縁取りした文字を書く。
+    """
+    ax.text(xy[0], xy[1], text, color=colour, fontsize=fontsize, ha=ha, va=va,
+            path_effects=_outline(), zorder=8)
+
+
+def _arrow(ax, start, stop, colour="black"):
+    """
+    Draw an outlined arrow between two ``(col, row)`` positions.
+    2 つの ``(列, 行)`` の位置の間に縁取りした矢印を描く。
+    """
+    import matplotlib.patheffects as pe
+    ax.annotate("", xy=stop, xytext=start, zorder=7,
+                arrowprops=dict(arrowstyle="-|>", color=colour, lw=2.4, mutation_scale=18,
+                                path_effects=[pe.withStroke(linewidth=5, foreground="white")]))
+
+
+def _run_skeletonizer(height, mask):
+    """
+    Run the real `Skeletonizer` at the default settings on a synthetic mask.
+    合成のマスクに、既定の設定の実際の `Skeletonizer` をかける。
+
+    The calibrated image is the synthetic height itself, so the heights the
+    stage compares are the ones drawn.
+    背景補正後の画像は合成の高さそのものなので、この処理が比べる高さは図に描く
+    高さと同じである。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    skeletonizer = build_stages(ProcParams()).skeletonizer
+    image = ProcessedImage(original_AFM=height, name="figure")
+    image.calibrated_image = height
+    image.binarized_image = mask.astype(np.uint8)
+    skeletonizer(image)
+    return skeletonizer, image
+
+
+def _branch_walks(skeletonizer):
+    """
+    Repeat the walks of `Skeletonizer.track_branches`, keeping each walk's end.
+    `Skeletonizer.track_branches` の探索を繰り返し、各探索の終わり方も残す。
+
+    Returns one ``(rows, cols, outcome)`` per walked endpoint, with outcome
+    ``"dead"``, ``"low"``, ``"high"`` or ``"long"``, and checks that the
+    pruned walks give exactly the pixels the method returns.
+    たどった端点ごとに ``(行, 列, 終わり方)`` を返す。終わり方は ``"dead"``・
+    ``"low"``・``"high"``・``"long"`` のどれか。刈る探索の画素が、メソッドの返す
+    画素とちょうど一致することを確かめる。
+    """
+    skeleton = skeletonizer._init_skeleton_image
+    height, width = skeleton.shape
+    low = np.zeros(skeleton.shape, dtype=bool)
+    low[skeletonizer._coor_low_bps] = True
+    high = np.zeros(skeleton.shape, dtype=bool)
+    high[skeletonizer._coor_high_bps] = True
+    bl = skeletonizer.branch_length
+
+    def touches(mask, row, col):
+        return bool(mask[max(0, row - 1): row + 2, max(0, col - 1): col + 2].any())
+
+    walks = []
+    for start_x, start_y in zip(*skeletonizer._coor_close_eps):
+        if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
+            continue
+        x, y = int(start_x), int(start_y)
+        xtrack, ytrack, visited = [x], [y], {(x, y)}
+        outcome = "long"
+        for _ in range(bl):
+            next_pixels = [
+                (x + dx, y + dy)
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                if (dx, dy) != (0, 0)
+                and 0 <= x + dx < height and 0 <= y + dy < width
+                and skeleton[x + dx, y + dy]
+                and (x + dx, y + dy) not in visited
+            ]
+            if not next_pixels:
+                outcome = "dead"
+                break
+            if touches(low, x, y):
+                outcome = "low"
+                break
+            if touches(high, x, y):
+                outcome = "high"
+                break
+            x, y = next_pixels[0]
+            visited.add((x, y))
+            xtrack.append(x)
+            ytrack.append(y)
+        walks.append((np.array(xtrack), np.array(ytrack), outcome))
+    pruned = {(r, c) for xs, ys, how in walks if how in ("dead", "low") for r, c in zip(xs, ys)}
+    returned = set(zip(*(a.tolist() for a in skeletonizer.track_branches())))
+    if pruned != returned:
+        raise RuntimeError("figure no longer matches Skeletonizer.track_branches")
+    return walks
+
+
+def _draw_branch_pruning(path, lang):
+    """
+    Draw how `Skeletonizer.track_branches` prunes branches by branch-point height.
+    `Skeletonizer.track_branches` が分岐点の高さで枝を刈る様子を描く。
+
+    Notes
+    -----
+    Two 6 nm fibers cross, so the crossing is higher than ``bp_height``; a low
+    side ridge leaves a short branch at a low branch point, and a short
+    isolated fragment lies near it. The stage is the real `Skeletonizer` at
+    the default settings; the walks are repeated only to draw where each one
+    ends (`_branch_walks`).
+    高さ 6 nm の 2 本の繊維が交差するので、交差は ``bp_height`` より高い。低い
+    わきの尾根が低い分岐点に短い枝を残し、その近くに短い切れ端がある。処理は既定の
+    設定の実際の `Skeletonizer` で、探索は各探索の終わる所を描くためだけに繰り返す
+    （`_branch_walks`）。
+    """
+    from matplotlib.patches import Rectangle
+    from scipy.ndimage import maximum_filter
+    text = _SKELETON_TEXT[lang]
+    shape = (64, 72)
+    height = (3.0 * _ridge(shape, (34, -10), (34, 82), 1.8)
+              + 3.0 * _ridge(shape, (-10, 33), (42, 39), 1.8)
+              + _ridge(shape, (34, 46), (26, 46), 1.2)
+              + 3.0 * _ridge(shape, (43, 50), (43, 55), 1.2))
+    mask = height > 1.0
+    skeletonizer, _ = _run_skeletonizer(height, mask)
+    init = skeletonizer._init_skeleton_image
+    after = skeletonizer._nobranch_skeleton_image
+    walks = _branch_walks(skeletonizer)
+    outcomes = sorted(how for _, _, how in walks)
+    low = list(zip(*skeletonizer._coor_low_bps))
+    high = list(zip(*skeletonizer._coor_high_bps))
+    # The labels name one low branch point, a crossing of high branch points,
+    # one walk of each outcome drawn, and the dead-end fragment walked from
+    # both of its ends.
+    # 図の文は、低い分岐点 1 つ、高い分岐点からなる交差、描く各終わり方の探索、
+    # 両端からたどられる行き止まりの切れ端を述べる。
+    if not (len(low) == 1 and high and outcomes == ["dead", "dead", "high", "low"]):
+        raise RuntimeError("the branch-pruning figure no longer matches its labels")
+    k = skeletonizer.branch_length
+    low_image = np.zeros(shape)
+    low_image[skeletonizer._coor_low_bps] = 1.0
+    reach = np.argwhere(maximum_filter(low_image, size=2 * k, mode="constant", cval=0) > 0)
+    (r0, c0), (r1, c1) = reach.min(axis=0), reach.max(axis=0)
+    removed = (init > 0) & (after == 0)
+
+    rows, cols = slice(12, 52), slice(22, 66)
+    view = (rows.stop - rows.start, cols.stop - cols.start)
+    dr, dc = rows.start, cols.start
+    shown = dict(cmap="gray", vmin=0.0, vmax=1.1 * float(height.max()), interpolation="nearest")
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 3, figsize=(18.0, 6.6))
+        for ax, title in zip(axes, (text["br_a"] % skeletonizer.bp_height, text["br_b"] % k,
+                                    text["br_c"])):
+            ax.imshow(height[rows, cols], **shown)
+            _pixel_panel(ax, view, title)
+
+        ax = axes[0]
+        _pixels(ax, init[rows, cols], _SKEL_COLOUR)
+        for (r, c), colour in [(p, _LOW_BP_COLOUR) for p in low] + [(p, _HIGH_BP_COLOUR)
+                                                                    for p in high]:
+            ax.add_patch(Rectangle((c - dc - 0.5, r - dr - 0.5), 1, 1, color=colour, zorder=5))
+        ax.add_patch(Rectangle((c0 - dc - 0.5, r0 - dr - 0.5), c1 - c0 + 1, r1 - r0 + 1,
+                               fill=False, ec=_LOW_BP_COLOUR, lw=2.2, ls="--", zorder=6))
+        (lr, lc), (hr, hc) = low[0], high[0]
+        _label(ax, (lc - dc + 1.5, lr - dr - 2.5),
+               text["low_bp"] % (height[lr, lc], skeletonizer.bp_height), _LOW_BP_COLOUR,
+               va="bottom")
+        _label(ax, (hc - dc - 2.0, hr - dr + 3.0),
+               text["high_bp"] % (height[hr, hc], skeletonizer.bp_height), _HIGH_BP_COLOUR,
+               ha="right", va="top")
+        _label(ax, (hc - dc - 2.0, hr - dr - 6.0), text["crossing"], ha="right")
+        _label(ax, (c1 - dc + 0.5, r0 - dr - 1.0), text["box"] % k, _LOW_BP_COLOUR,
+               ha="right", va="bottom", fontsize=11)
+
+        ax = axes[1]
+        _pixels(ax, init[rows, cols] & ~removed[rows, cols], _SKEL_COLOUR)
+        _pixels(ax, removed[rows, cols], _CUT_COLOUR)
+        ax.add_patch(Rectangle((c0 - dc - 0.5, r0 - dr - 0.5), c1 - c0 + 1, r1 - r0 + 1,
+                               fill=False, ec=_LOW_BP_COLOUR, lw=2.2, ls="--", zorder=6))
+        labelled = set()
+        for xs, ys, how in walks:
+            if how in labelled:
+                continue
+            labelled.add(how)
+            start = (ys[0] - dc, xs[0] - dr)
+            stop = (ys[-1] - dc, xs[-1] - dr)
+            _arrow(ax, start, stop)
+            if how == "dead":
+                _label(ax, (min(start[0], stop[0]) - 0.5, start[1] + 2.0), text["dead_end"],
+                       _CUT_COLOUR, va="top")
+            elif how == "low":
+                _label(ax, (start[0] + 1.5, start[1] - 0.5), text["reach_low"], _CUT_COLOUR,
+                       va="top")
+            else:
+                _label(ax, (start[0] - 1.5, start[1] + 1.0), text["touch_high"],
+                       _SKEL_COLOUR, ha="right", va="top")
+
+        ax = axes[2]
+        _pixels(ax, after[rows, cols], _SKEL_COLOUR)
+        _pixel_boxes(ax, removed[rows, cols], _CUT_COLOUR)
+        handles = [Rectangle((0, 0), 1, 1, color=_SKEL_COLOUR),
+                   Rectangle((0, 0), 1, 1, fill=False, ec=_CUT_COLOUR, lw=2.0)]
+        ax.legend(handles, [text["legend_skel"], text["legend_cut"]], fontsize=11,
+                  loc="lower left")
+        fig.suptitle(text["br_title"], fontsize=15)
+        fig.tight_layout(rect=(0, 0, 1, 0.96))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+# One colour per traced piece in the loop-split figure; none of them is the
+# blue, green, magenta or cyan the other skeleton figures give a meaning.
+# 輪で分かれる図の、たどった断片ごとの色。どれも、ほかの細線化の図が意味を
+# 持たせる青・緑・マゼンタ・水色ではない。
+_PIECE_COLOURS = ("#e07b00", "#7b3fbf", "#009e8f", "#8c5a2b")
+
+# The loop of the loop-split figure: one fiber of the bundled Bruker scan whose
+# mask has a hole, listed as "fiber" in LOOP_LABELS of scripts/measure_docs.py,
+# drawn as the window ``(x0, x1, y0, y1)`` of the analysis image.
+# 輪で分かれる図の輪。マスクに穴のある、同梱の Bruker スキャンの繊維 1 本で、
+# scripts/measure_docs.py の LOOP_LABELS に "fiber" として載っている。解析画像の
+# ``(x0, x1, y0, y1)`` の範囲を描く。
+LOOP_SPLIT_SCAN = "NDTOC"
+LOOP_SPLIT_WINDOW = (739, 783, 334, 378)
+
+
+def _traced_pieces(skeleton, window):
+    """
+    Cut a skeleton at its branch points and trace the pieces in a window, as GUI04 and kink detection do.
+    GUI04 とキンク検出と同じく、スケルトンを分岐点で切り、範囲の中の断片をたどる。
+
+    Returns the image `imp_tools.remove_bp` and `imp_tools.remove_Lcorner`
+    leave, and one boolean image per piece that reaches into the window,
+    ordered by the column of its first pixel there. Each piece is traced
+    inside its bounding box, as `FiberTrackingImage` traces it; a piece
+    `imp_tools.tracking` refuses raises, because the figure would then no
+    longer show what its labels say.
+    `imp_tools.remove_bp` と `imp_tools.remove_Lcorner` が残す画像と、範囲の中に
+    入る断片ごとの真偽値画像を返す。断片は範囲の中の最初の画素の列の順に並べる。
+    各断片は `FiberTrackingImage` と同じく外接矩形の中でたどる。たどれない断片が
+    あれば、図が文のとおりでなくなるので例外にする。
+    """
+    x0, x1, y0, y1 = window
+    cut = imp_tools.remove_Lcorner(imp_tools.remove_bp(skeleton.astype(np.uint8)))
+    _n, labels, stats, _centres = cv2.connectedComponentsWithStats(cut)
+    inside = labels[y0:y1, x0:x1]
+    pieces = []
+    for i in np.unique(inside[inside > 0]):
+        x, y, w, h, _area = stats[i]
+        box = (slice(max(y - 1, 0), y + h + 1), slice(max(x - 1, 0), x + w + 1))
+        imp_tools.tracking((labels[box] == i).astype(np.uint8))
+        pieces.append(labels == i)
+    pieces.sort(key=lambda p: np.argwhere(p[y0:y1, x0:x1])[:, 1].min())
+    return cut, pieces
+
+
+def _draw_loop_split(path, lang):
+    """
+    Draw how a skeleton loop splits one fiber of a bundled scan into several traced fibers.
+    スケルトンの輪が、同梱スキャンの繊維 1 本を、たどられる何本もの繊維に分ける様子を描く。
+
+    Notes
+    -----
+    The scan is calibrated and binarized with the defaults, and the mask is
+    thinned twice by the real `Skeletonizer`: with ``max_loop_area`` = 0,
+    which keeps every loop, and at the default settings. The first skeleton
+    is then cut at its branch points and traced as `FiberTrackingImage`
+    traces a bundle's skeleton. The height and the mask are drawn first with
+    nothing over them, so the hole can be seen where the loop forms.
+    スキャンを既定の設定で背景補正・二値化し、そのマスクを実際の `Skeletonizer` で
+    2 回細線化する。すべての輪を残す ``max_loop_area`` = 0 と、既定の設定である。
+    最初のスケルトンを、`FiberTrackingImage` がバンドルのスケルトンをたどるのと同じく、
+    分岐点で切ってたどる。輪のできる所に穴があることが見えるように、高さとマスクを
+    まず何も重ねずに描く。
+    """
+    import kink_reference_score as krs
+    from afm_nanofiber_analyzer.afm_io import load_afm_image
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+
+    text = _SKELETON_TEXT[lang]
+    raw = np.asarray(load_afm_image(os.path.join(PROJECT_ROOT, krs.SCANS[LOOP_SPLIT_SCAN])),
+                     dtype=float)
+    stages = build_stages(ProcParams())
+    image = ProcessedImage(raw, LOOP_SPLIT_SCAN)
+    stages.bg_calibrator(image)
+    stages.segmenter(image)
+    height = np.asarray(image.calibrated_image, dtype=float)
+    mask = np.asarray(image.binarized_image) > 0
+
+    def skeleton(params):
+        thinned = ProcessedImage(raw, LOOP_SPLIT_SCAN)
+        thinned.calibrated_image = image.calibrated_image
+        thinned.binarized_image = image.binarized_image
+        build_stages(params).skeletonizer(thinned)
+        return np.asarray(thinned.skeleton_image) > 0
+
+    looped = skeleton(ProcParams(max_loop_area=0))
+    collapsed = skeleton(ProcParams())
+    x0, x1, y0, y1 = LOOP_SPLIT_WINDOW
+    crop = (slice(y0, y1), slice(x0, x1))
+    branch = imp_tools.branchedPoints(looped.astype(np.uint8)) > 0
+    cut, pieces = _traced_pieces(looped, LOOP_SPLIT_WINDOW)
+    _cut_c, pieces_c = _traced_pieces(collapsed, LOOP_SPLIT_WINDOW)
+    # In the window the loop gives two branch points and four fibers;
+    # collapsed, the same fiber is one line without branch points.
+    # 範囲の中では、輪があると分岐点 2 つと繊維 4 本、つぶすと分岐点の無い 1 本の
+    # 線になる。
+    if (int(branch[crop].sum()) != 2 or len(pieces) != 4 or len(pieces_c) != 1
+            or (imp_tools.branchedPoints(collapsed.astype(np.uint8))[crop] > 0).any()):
+        raise RuntimeError("the loop-split figure no longer matches its labels")
+    part = height[crop]
+    scale = dict(vmin=float(np.percentile(part, 1)), vmax=float(np.percentile(part, 99.5)))
+    shape = part.shape
+
+    def grey(ax):
+        ax.imshow(part, cmap="gray", interpolation="nearest", **scale)
+        ax.contour(mask[crop].astype(float), levels=[0.5], colors="#4fd06a", linewidths=1.2)
+
+    def piece_labels(ax, traced):
+        # The fiber rises to the right, so a label above and left of a piece's
+        # middle pixel stays off the line.
+        # 繊維は右上がりなので、断片の真ん中の画素の左上に置いた文字は線に重ならない。
+        for number, piece in enumerate(traced, start=1):
+            rows, cols = np.nonzero(piece[crop])
+            k = np.argsort(cols, kind="stable")[len(cols) // 2]
+            _label(ax, (cols[k] - 1.0, rows[k] - 1.0), text["sl_piece"] % number,
+                   ha="right", va="bottom", fontsize=13)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(17.0, 12.4), layout="constrained")
+        fig.get_layout_engine().set(w_pad=0.25, h_pad=0.12)
+        axes = axes.ravel()
+        shown = axes[0].imshow(part, cmap="afmhot", interpolation="nearest", **scale)
+        _pixel_panel(axes[0], shape, text["sl_height"], grid_colour="none")
+        # The colour bar sits outside the panel, so all panels keep one size.
+        # カラーバーは枠の外に置き、どのパネルも同じ大きさに保つ。
+        bar = fig.colorbar(shown, cax=axes[0].inset_axes([1.03, 0.0, 0.045, 1.0]))
+        bar.set_label("height (nm)")
+        axes[1].imshow(mask[crop], cmap="gray", interpolation="nearest", vmin=0, vmax=1)
+        _pixel_panel(axes[1], shape, text["sl_mask"], grid_colour="none")
+        ax = axes[2]
+        grey(ax)
+        _pixels(ax, looped[crop], _SKEL_COLOUR)
+        _pixel_boxes(ax, branch[crop], "black", lw=2.5)
+        _pixel_panel(ax, shape, text["sl_a"] % int(branch[crop].sum()))
+        ax = axes[3]
+        grey(ax)
+        _pixels(ax, (looped & (cut == 0))[crop], _CUT_COLOUR)
+        for piece, colour in zip(pieces, _PIECE_COLOURS):
+            _pixels(ax, piece[crop], colour)
+        _pixel_boxes(ax, branch[crop], "black", lw=2.5)
+        piece_labels(ax, pieces)
+        _pixel_panel(ax, shape, text["sl_b"] % len(pieces))
+        ax = axes[4]
+        grey(ax)
+        for piece, colour in zip(pieces_c, _PIECE_COLOURS):
+            _pixels(ax, piece[crop], colour)
+        piece_labels(ax, pieces_c)
+        _pixel_panel(ax, shape, text["sl_c"] % len(pieces_c))
+        axes[5].axis("off")
+        axes[5].text(0.0, 0.5, text["sl_legend"], ha="left", va="center", fontsize=13,
+                     transform=axes[5].transAxes)
+        fig.suptitle(text["sl_title"] % krs.SCANS[LOOP_SPLIT_SCAN].replace(os.sep, "/"),
+                     fontsize=15)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_loop_connectivity(path, lang):
+    """
+    Draw why `collapse_skeleton_loops` labels the background with 4-connectivity.
+    `collapse_skeleton_loops` が背景を 4 連結で分ける理由を描く。
+
+    Notes
+    -----
+    The loop is a diamond of diagonal steps, the shape in which an 8-connected
+    background passes between two skeleton pixels that touch at a corner. Both
+    labelings are the OpenCV call the function makes, with the connectivity
+    changed.
+    輪は斜めの段からなるひし形で、8 連結の背景が角で触れる 2 つのスケルトンの画素の
+    間を通り抜ける形である。どちらのラベル付けも関数と同じ OpenCV の呼び出しで、
+    連結の仕方だけを変える。
+    """
+    text = _SKELETON_TEXT[lang]
+    size, centre, radius = 13, 6, 4
+    rr, cc = np.mgrid[0:size, 0:size]
+    skel = (np.abs(rr - centre) + np.abs(cc - centre) == radius).astype(np.uint8)
+    inv = (skel == 0).astype(np.uint8)
+    n4, labels4 = cv2.connectedComponents(inv, connectivity=4)
+    n8, labels8 = cv2.connectedComponents(inv, connectivity=8)
+    # 4-connected: the skeleton, the outside and the inside; 8-connected: the
+    # inside has joined the outside.
+    # 4 連結ではスケルトン・外側・内側の 3 つ、8 連結では内側が外側に加わる。
+    if not (n4 == 3 and labels4[centre, centre] != labels4[0, 0]
+            and n8 == 2 and labels8[centre, centre] == labels8[0, 0]):
+        raise RuntimeError("the connectivity figure no longer matches its labels")
+    # A corner where an inside pixel and an outside pixel touch diagonally
+    # between two skeleton pixels.
+    # 内側の画素と外側の画素が、2 つのスケルトンの画素の間で斜めに触れる角。
+    inner = (centre, centre + radius - 1)
+    outer = (centre - 1, centre + radius)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(15.0, 6.4))
+        for ax, labels, title in ((axes[0], labels4, text["cn_a"]),
+                                  (axes[1], labels8, text["cn_b"])):
+            outside = (labels == labels[0, 0]) & (skel == 0)
+            ax.imshow(np.ones((size, size)), cmap="gray", vmin=0, vmax=1)
+            _pixels(ax, outside, "0.8")
+            _pixels(ax, (skel == 0) & ~outside, _ENCLOSED_COLOUR, 0.6)
+            _pixels(ax, skel, _SKEL_COLOUR)
+            _pixel_panel(ax, (size, size), title, grid_colour="0.3")
+            _label(ax, (0.0, 0.0), text["outside"], fontsize=13, va="top")
+        _label(axes[0], (centre, centre), text["inside"], fontsize=13, ha="center")
+        ax = axes[1]
+        _label(ax, (centre, centre), text["inside_joined"], fontsize=13, ha="center")
+        pair = np.zeros((size, size), dtype=bool)
+        pair[inner] = pair[outer] = True
+        _pixel_boxes(ax, pair, "black", lw=3.0)
+        ax.plot([inner[1], outer[1]], [inner[0], outer[0]], color="black", lw=2.5, zorder=7)
+        mid = ((inner[1] + outer[1]) / 2.0, (inner[0] + outer[0]) / 2.0)
+        # The note sits right of the panel: inside it, any place wide enough
+        # for it covers part of the loop.
+        # 説明は枠の右の外に置く。枠の中では、収まる幅のどこに置いても輪の一部を隠す。
+        ax.annotate(text["leak"], xy=mid, xytext=(size + 0.6, mid[1]), fontsize=12, ha="left",
+                    va="center", annotation_clip=False, zorder=8,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=2.0))
+        fig.suptitle(text["cn_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["cn_legend"], ha="center", va="top", fontsize=12)
+        fig.tight_layout(rect=(0, 0, 1, 0.95))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _loop_enclosures(skel, height, max_loop_area):
+    """
+    Return the enclosed regions `collapse_skeleton_loops` examines, with their heights.
+    `collapse_skeleton_loops` が調べる囲まれた領域を、その高さとともに返す。
+
+    Each entry is ``(region, ring, inside median, ridge median)``, found with
+    the same calls as the function.
+    各要素は ``(領域, 尾根, 内側の中央値, 尾根の中央値)`` で、関数と同じ呼び出しで
+    求める。
+    """
+    inv = (skel == 0).astype(np.uint8)
+    n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    rows, cols = skel.shape
+    found = []
+    for i in range(1, n_labels):
+        x, y, cw, ch, area = stats[i]
+        if not (area <= max_loop_area and x > 0 and y > 0 and x + cw < cols and y + ch < rows):
+            continue
+        region = labels == i
+        dilated = cv2.dilate(region.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        ring = dilated & ~region & (skel > 0)
+        found.append((region, ring, float(np.median(height[region])),
+                      float(np.median(height[ring]))))
+    return found
+
+
+def _draw_loop_collapse(path, lang):
+    """
+    Draw how `collapse_skeleton_loops` fills an enclosure, or leaves it, by height.
+    `collapse_skeleton_loops` が囲みを高さで塗りつぶす、または残す様子を描く。
+
+    Notes
+    -----
+    Three synthetic cases go through the real `Skeletonizer` at the default
+    settings: a hole in the mask inside one fiber, an enclosure between two
+    thin fibers that cross twice, and the narrow gap between two fibers that
+    touch twice, the case §3.4 says the height check does not stop. The
+    "before" skeleton is the one the function receives, and "after" its
+    output.
+    合成の 3 つの場合を、既定の設定の実際の `Skeletonizer` に通す。1 本の繊維の中の
+    マスクの穴、2 か所で交差する細い 2 本の繊維の間の囲み、2 か所で触れる 2 本の
+    繊維の間の細い隙間（§3.4 が高さのチェックでは止まらないと述べる場合）である。
+    「前」は関数が受け取るスケルトン、「後」はその出力である。
+    """
+    from afm_nanofiber_analyzer.skeletonizer import (
+        DEFAULT_LOOP_HEIGHT_RATIO,
+        collapse_skeleton_loops,
+    )
+    text = _SKELETON_TEXT[lang]
+    shape = (40, 60)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+
+    wide = 2.0 * _ridge(shape, (20, -10), (20, 70), 3.0)
+    hole = ((rr - 20) / 1.6) ** 2 + ((cc - 30) / 4.0) ** 2 <= 1
+    line = 4.0 * np.exp(-(rr - 28.0) ** 2 / (2 * 0.8 ** 2))
+    arc = np.abs(np.hypot(rr - 44.0, cc - 30.0) - 22.0)
+    crossing = line + 4.0 * np.exp(-arc ** 2 / (2 * 0.8 ** 2))
+    gap = 3.0
+    lens = np.zeros(shape)
+    for side in (-1.0, 1.0):
+        points = [(20, -10), (20, 18), (20 + side * gap, 26), (20 + side * gap, 34), (20, 42),
+                  (20, 70)]
+        for p0, p1 in zip(points[:-1], points[1:]):
+            lens = np.maximum(lens, 2.0 * _ridge(shape, p0, p1, 1.5))
+    cases = (("lp_a", wide, (wide > 1.0) & ~hole, True),
+             ("lp_b", crossing, crossing > 1.0, False),
+             ("lp_c", lens, lens > 1.0, True))
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(18.0, 10.6))
+        for col, (key, height, mask, fills) in enumerate(cases):
+            skeletonizer, _ = _run_skeletonizer(height, mask)
+            before = skeletonizer._nobranch_skeleton_image
+            after = collapse_skeleton_loops(before, skeletonizer.max_loop_area, height)
+            found = _loop_enclosures(before, height, skeletonizer.max_loop_area)
+            # Each case has one enclosure, filled exactly when the labels say
+            # so; a filled case ends as one line without branch points.
+            # どの場合も囲みは 1 つで、図の文のとおりのときだけ塗りつぶされる。
+            # 塗りつぶした場合は、分岐点の無い 1 本の線になる。
+            if len(found) != 1:
+                raise RuntimeError("the loop figure no longer matches its labels")
+            region, ring, inside, ridge = found[0]
+            ratio = inside / ridge
+            changed = not np.array_equal(after, before)
+            if (changed != fills or (ratio >= DEFAULT_LOOP_HEIGHT_RATIO) != fills
+                    or (fills and imp_tools.branchedPoints(after).any())):
+                raise RuntimeError("the loop figure no longer matches its labels")
+            shown = dict(cmap="gray", vmin=0.0, vmax=1.1 * float(height.max()),
+                         interpolation="nearest")
+            ax = axes[0, col]
+            ax.imshow(height, **shown)
+            ax.contour(mask.astype(float), levels=[0.5], colors="#4fd06a", linewidths=1.2)
+            _pixels(ax, region, _ENCLOSED_COLOUR, 0.7)
+            _pixels(ax, before & ~ring, _SKEL_COLOUR)
+            _pixels(ax, ring, _RING_COLOUR)
+            _pixel_panel(ax, shape, text[key] + "  — " + text["lp_before"])
+            sign = "≥" if fills else "<"
+            verdict = text["lp_fill"] if fills else text["lp_keep"]
+            ax.text(0.5, 0.03, text["lp_ratio"] % (inside, ridge, ratio, sign,
+                                                    DEFAULT_LOOP_HEIGHT_RATIO, verdict),
+                    transform=ax.transAxes, ha="center", va="bottom", fontsize=11,
+                    bbox=dict(boxstyle="round", fc="white", ec="0.5"), zorder=9)
+            ax = axes[1, col]
+            ax.imshow(height, **shown)
+            _pixels(ax, after, _SKEL_COLOUR)
+            _pixel_panel(ax, shape, text[key].split()[0] + "  — " + text["lp_after"])
+            note = {"lp_a": "lp_one", "lp_b": "lp_unchanged", "lp_c": "lp_merged"}[key]
+            ax.text(0.5, 0.03, text[note], transform=ax.transAxes, ha="center", va="bottom",
+                    fontsize=12, bbox=dict(boxstyle="round", fc="white", ec="0.5"), zorder=9)
+        fig.suptitle(text["lp_title"], fontsize=15)
+        fig.text(0.5, 0.005, text["lp_legend"] % skeletonizer.max_loop_area, ha="center",
+                 va="bottom", fontsize=12)
+        fig.tight_layout(rect=(0, 0.03, 1, 0.95))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _spur_walks(skel, max_length, border_margin):
+    """
+    Repeat the first pass of `prune_short_spurs`, keeping each walk's end.
+    `prune_short_spurs` の最初の 1 回を繰り返し、各探索の終わり方も残す。
+
+    Returns one ``(path, outcome)`` per endpoint, with outcome ``"border"``
+    (not walked), ``"junction"`` (removed), ``"long"`` or ``"split"``.
+    端点ごとに ``(経路, 終わり方)`` を返す。終わり方は ``"border"``（たどらない）・
+    ``"junction"``（刈る）・``"long"``・``"split"`` のどれか。
+    """
+    from afm_nanofiber_analyzer.skeletonizer import _junction_degree
+    height, width = skel.shape
+    bp = imp_tools.branchedPoints(skel).astype(bool)
+    ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
+    walks = []
+    for sy, sx in zip(*np.where(ep_mask)):
+        path = [(int(sy), int(sx))]
+        if (sy < border_margin or sx < border_margin or sy >= height - border_margin
+                or sx >= width - border_margin):
+            walks.append((path, "border"))
+            continue
+        cy, cx = int(sy), int(sx)
+        outcome = "long"
+        while len(path) <= max_length:
+            candidates = []
+            hit_junction = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    ny, nx = cy + dy, cx + dx
+                    if not (0 <= ny < height and 0 <= nx < width):
+                        continue
+                    if not skel[ny, nx] or (ny, nx) in path:
+                        continue
+                    if bp[ny, nx] and _junction_degree(skel, ny, nx) >= 3:
+                        hit_junction = True
+                    else:
+                        candidates.append((ny, nx))
+            if hit_junction:
+                outcome = "junction"
+                break
+            if len(candidates) != 1:
+                outcome = "split"
+                break
+            cy, cx = candidates[0]
+            path.append((cy, cx))
+        walks.append((path, outcome))
+    return walks
+
+
+def _draw_spur_pruning(path, lang):
+    """
+    Draw how `prune_short_spurs` removes short spurs by length alone.
+    `prune_short_spurs` が長さだけで短いとげを刈る様子を描く。
+
+    Notes
+    -----
+    The mask is a fiber running across the whole image with three arms: a
+    short spur, a long arm, and a short arm reaching the bottom edge. The
+    skeleton is the real `thin_ignoring_image_border` output and the pruned
+    one the real `prune_short_spurs` output at the default length; the walks
+    are repeated only to draw where each ends (`_spur_walks`).
+    マスクは画像全体を横切る繊維で、短いとげ、長い腕、下端に届く短い腕の 3 本の腕を
+    持つ。スケルトンは実際の `thin_ignoring_image_border` の出力、刈った後は既定の
+    長さでの実際の `prune_short_spurs` の出力である。探索は各探索の終わる所を描く
+    ためだけに繰り返す（`_spur_walks`）。
+    """
+    import inspect
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    from afm_nanofiber_analyzer.skeletonizer import prune_short_spurs
+    text = _SKELETON_TEXT[lang]
+    shape = (34, 64)
+    mask = np.zeros(shape, dtype=np.uint8)
+    mask[27:30, :] = 1
+    mask[21:27, 11:14] = 1
+    mask[6:27, 33:36] = 1
+    mask[30:, 51:54] = 1
+    skel = thin_ignoring_image_border(mask)
+    max_length = ProcParams().spur_length
+    margin = inspect.signature(prune_short_spurs).parameters["border_margin"].default
+    pruned = prune_short_spurs(skel, max_length)
+    walks = _spur_walks(skel, max_length, margin)
+    removed = (skel > 0) & (pruned == 0)
+    cut = {p for steps, how in walks if how == "junction" for p in steps}
+    outcomes = sorted(how for _, how in walks)
+    # The labels name one removed spur, one long arm and three endpoints at
+    # the edge (both ends of the fiber and the short arm), and nothing else
+    # is removed.
+    # 図の文は、刈られるとげ 1 本、長い腕 1 本、端にある端点 3 つ（繊維の両端と
+    # 短い腕）を述べ、ほかに刈られる画素は無い。
+    if not (outcomes == ["border", "border", "border", "junction", "long"]
+            and cut == set(map(tuple, np.argwhere(removed)))):
+        raise RuntimeError("the spur figure no longer matches its labels")
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(17.0, 5.6))
+        for ax, title in zip(axes, (text["sp_a"], text["sp_b"])):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixels(ax, mask, "0.82")
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+            for side in ("top", "bottom", "left", "right"):
+                ax.spines[side].set_linewidth(2.5)
+        ax = axes[0]
+        _pixels(ax, skel & ~removed, _SKEL_COLOUR)
+        _pixels(ax, removed, _CUT_COLOUR)
+        for steps, how in walks:
+            (r0, c0), (r1, c1) = steps[0], steps[-1]
+            if how == "junction":
+                _arrow(ax, (c0, r0), (c1, r1))
+                _label(ax, (c0 + 2.0, r0), text["sp_short"] % len(steps), _CUT_COLOUR,
+                       va="top")
+            elif how == "long":
+                _arrow(ax, (c0, r0), (c1, r1))
+                _label(ax, (c0 + 2.0, r0), text["sp_long"] % max_length, _SKEL_COLOUR,
+                       va="top")
+            elif r0 >= shape[0] - margin:
+                ax.annotate(text["sp_border"] % margin, xy=(c0 + 0.6, r0), xytext=(c0 + 3.0, 17.0),
+                            fontsize=12, color=_SKEL_COLOUR, va="bottom",
+                            path_effects=_outline(), zorder=8,
+                            arrowprops=dict(arrowstyle="-|>", color=_SKEL_COLOUR, lw=2.0))
+        ax = axes[1]
+        _pixels(ax, pruned, _SKEL_COLOUR)
+        _pixel_boxes(ax, removed, _CUT_COLOUR)
+        fig.suptitle(text["sp_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["sp_legend"], ha="center", va="top", fontsize=12)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _draw_small_and_ring(path, lang):
+    """
+    Draw what `Skeletonizer.remove_small_and_ring` removes.
+    `Skeletonizer.remove_small_and_ring` が取り除くものを描く。
+
+    Notes
+    -----
+    Four synthetic components are thinned with `thin_ignoring_image_border`
+    and given to the real method at the default ``min_area``: a line, a piece
+    smaller than ``min_area``, a closed ring, and a ring with a tail.
+    合成の 4 つのかたまりを `thin_ignoring_image_border` で細線化し、既定の
+    ``min_area`` の実際のメソッドに渡す。線、``min_area`` より小さい切れ端、閉じた
+    輪、尾の付いた輪である。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    text = _SKELETON_TEXT[lang]
+    skeletonizer = build_stages(ProcParams()).skeletonizer
+    shape = (30, 64)
+    rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    mask = np.zeros(shape, dtype=bool)
+    mask[4:7, 4:30] = True
+    mask[20:23, 6:12] = True
+    ring = np.hypot(rr - 18.0, cc - 30.0)
+    mask |= (ring >= 4.0) & (ring <= 6.5)
+    tailed = np.hypot(rr - 15.0, cc - 49.0)
+    mask |= (tailed >= 4.0) & (tailed <= 6.5)
+    mask[14:17, 54:61] = True
+    skel = thin_ignoring_image_border(mask.astype(np.uint8))
+    kept = skeletonizer.remove_small_and_ring(skel)
+    ends = imp_tools.endPoints(skel) > 0
+    n, labels = cv2.connectedComponents(skel)
+    parts = {name: labels[point] for name, point in
+             (("line", (5, 10)), ("small", (21, 8)), ("ring", (18, 25)), ("tail", (15, 59)))}
+    sizes = {name: int((labels == label).sum()) for name, label in parts.items()}
+    stays = {name: bool(kept[labels == label].any()) for name, label in parts.items()}
+    # The labels say: the line and the tailed ring stay, the small piece goes
+    # for its size and the closed ring for having no endpoint.
+    # 図の文：線と尾の付いた輪は残り、小さな切れ端は大きさで、閉じた輪は端点が
+    # 無いことで取り除かれる。
+    if not (n == 5 and len(set(parts.values())) == 4 and 0 not in parts.values()
+            and stays == dict(line=True, small=False, ring=False, tail=True)
+            and sizes["small"] < skeletonizer.min_area <= sizes["ring"]
+            and not ends[labels == parts["ring"]].any()
+            and ends[labels == parts["tail"]].any()):
+        raise RuntimeError("the small-and-ring figure no longer matches its labels")
+    removed = (skel > 0) & (kept == 0)
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 2, figsize=(17.0, 5.0))
+        for ax, title in zip(axes, (text["sm_a"], text["sm_b"])):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+        ax = axes[0]
+        _pixels(ax, skel, _SKEL_COLOUR)
+        _pixel_boxes(ax, ends, _END_COLOUR, lw=3.0)
+        _label(ax, (31.0, 5.0), text["sm_line"] % sizes["line"])
+        _label(ax, (6.0, 24.5), text["sm_small"] % (sizes["small"], skeletonizer.min_area),
+               va="top")
+        _label(ax, (30.0, 24.5), text["sm_ring"], ha="center", va="top")
+        _label(ax, (49.0, 21.5), text["sm_tail"], ha="center", va="top")
+        ax = axes[1]
+        _pixels(ax, kept, _SKEL_COLOUR)
+        _pixel_boxes(ax, removed, _CUT_COLOUR)
+        fig.suptitle(text["sm_title"], fontsize=15)
+        fig.text(0.5, 0.0, text["sm_legend"], ha="center", va="top", fontsize=12)
+        fig.tight_layout(rect=(0, 0, 1, 0.93))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _pattern_from_kernel(kernel):
+    """
+    Turn an OpenCV hit-or-miss kernel back into the 0/1/2 table it was built from.
+    OpenCV の hit-or-miss カーネルを、元の 0/1/2 の表に戻す。
+
+    Inverts `imp_tools._to_cv2_hitmiss_kernel` (1 stays 1, -1 is 0, 0 is 2),
+    so the drawn templates are the ones the code matches.
+    `imp_tools._to_cv2_hitmiss_kernel` の逆（1 は 1、-1 は 0、0 は 2）なので、
+    描くひな形はコードが照らし合わせるものそのものである。
+    """
+    table = np.where(kernel == 1, 1, np.where(kernel == -1, 0, 2))
+    if not np.array_equal(imp_tools._to_cv2_hitmiss_kernel(table), kernel):
+        raise RuntimeError("figure no longer matches imp_tools._to_cv2_hitmiss_kernel")
+    return table
+
+
+def _draw_point_patterns(path, lang):
+    """
+    Draw the 3×3 templates of `imp_tools.endPoints` and `imp_tools.branchedPoints`.
+    `imp_tools.endPoints` と `imp_tools.branchedPoints` の 3×3 のひな形を描く。
+
+    Notes
+    -----
+    The templates are read back from the kernels the module builds
+    (`imp_tools._END_PATTERNS`, `imp_tools._BRANCH_PATTERNS`); the rotated
+    copies are represented by their first rotation, after checking that the
+    lists hold the four rotations in the order `_build_end_patterns` and
+    `_build_branch_patterns` add them. The example skeleton is a thinned
+    synthetic mask classified by the two real functions.
+    ひな形は、モジュールが作るカーネル（`imp_tools._END_PATTERNS`、
+    `imp_tools._BRANCH_PATTERNS`）から読み戻す。回したものは最初の向きで代表させ、
+    リストが `_build_end_patterns` と `_build_branch_patterns` の加える順に 4 つの
+    向きを持つことを先に確かめる。例のスケルトンは、合成のマスクを細線化し、
+    実際の 2 つの関数で分類したものである。
+    """
+    from matplotlib.patches import Rectangle
+    text = _SKELETON_TEXT[lang]
+    end_names = ("endpoint1", "endpoint2")
+    branch_names = ("vh_ybranch", "diagonal_ybranch", "vh_tbranch", "diagonal_tbranch")
+    ends = [_pattern_from_kernel(k) for k in imp_tools._END_PATTERNS]
+    branches = [_pattern_from_kernel(k) for k in imp_tools._BRANCH_PATTERNS]
+    for tables, names, fixed in ((ends, end_names, 1), (branches, branch_names, 3)):
+        n = len(names)
+        if len(tables) != 4 * n + fixed:
+            raise RuntimeError("figure no longer matches the imp_tools template lists")
+        for rot in range(4):
+            for i in range(n):
+                if not np.array_equal(tables[rot * n + i], np.rot90(tables[i], k=rot)):
+                    raise RuntimeError("figure no longer matches the imp_tools template lists")
+    end_rows = [(name, ends[i], True) for i, name in enumerate(end_names)]
+    end_rows.append(("endpoint_single", ends[-1], False))
+    branch_rows = [(name, branches[i], True) for i, name in enumerate(branch_names)]
+    branch_rows += [(name, branches[-3 + i], False)
+                    for i, name in enumerate(("vh_xbranch", "diagonal_xbranch", "square_branch"))]
+
+    shape = (24, 52)
+    mask = np.zeros(shape, dtype=bool)
+    mask[10:13, 3:48] = True
+    height = np.maximum(_ridge(shape, (2, 12), (21, 26), 1.3), _ridge(shape, (11, 36), (21, 44),
+                                                                       1.3))
+    mask |= height > RIDGE_HEIGHT_NM / 2
+    skel = thin_ignoring_image_border(mask.astype(np.uint8))
+    ep = imp_tools.endPoints(skel) > 0
+    bp = imp_tools.branchedPoints(skel) > 0
+    # The caption says the crossing on the left is found as two branch points
+    # and the junction on the right as one.
+    # 説明文は、左の交差が 2 つの分岐点として、右の合流が 1 つとして見つかると述べる。
+    crossing = bp[:, :28].sum()
+    if not (ep.sum() == 5 and crossing == 2 and bp[:, 28:].sum() == 1):
+        raise RuntimeError("the template figure no longer matches its example")
+
+    def draw_table(ax, table, x0, y0, cell):
+        for r in range(3):
+            for c in range(3):
+                value = table[r, c]
+                face = {1: _SKEL_COLOUR, 0: "white", 2: "0.88"}[value]
+                ax.add_patch(Rectangle((x0 + c * cell, y0 + r * cell), cell, cell, fc=face,
+                                       ec="0.35", lw=1.0, hatch="//" if value == 2 else None))
+        ax.add_patch(Rectangle((x0 + cell, y0 + cell), cell, cell, fill=False, ec="black",
+                               lw=3.0))
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(16.0, 15.0))
+        grid = fig.add_gridspec(2, 1, height_ratios=(6.6, 7.4), hspace=0.08, top=0.94,
+                                bottom=0.02, left=0.02, right=0.98)
+        ax = fig.add_subplot(grid[0])
+        cell, step = 1.0, 5.6
+        for row, (title, entries) in enumerate(((text["pt_end"], end_rows),
+                                                (text["pt_branch"], branch_rows))):
+            top = row * 6.4
+            ax.text(0.0, top, title, fontsize=14, fontweight="bold", va="bottom")
+            for i, (name, table, rotated) in enumerate(entries):
+                x0 = i * step
+                draw_table(ax, table, x0, top + 0.4, cell)
+                caption = (name + "\n" + text["pt_names"][name]
+                           + ("  ×4" if rotated else ""))
+                ax.text(x0 + 1.5 * cell, top + 0.4 + 3 * cell + 0.25, caption, fontsize=11,
+                        ha="center", va="top")
+        legend_y = 13.0
+        for i, (face, key, hatch) in enumerate(((_SKEL_COLOUR, "pt_key_1", None),
+                                                ("white", "pt_key_0", None),
+                                                ("0.88", "pt_key_2", "//"))):
+            x0 = i * 9.0
+            ax.add_patch(Rectangle((x0, legend_y), 0.8, 0.8, fc=face, ec="0.35", hatch=hatch))
+            ax.text(x0 + 1.1, legend_y + 0.4, text[key], fontsize=12, va="center")
+        ax.add_patch(Rectangle((27.0, legend_y), 0.8, 0.8, fill=False, ec="black", lw=3.0))
+        ax.text(28.1, legend_y + 0.4, text["pt_key_c"], fontsize=12, va="center")
+        ax.text(0.0, legend_y + 1.8, text["pt_rot"], fontsize=12, va="center")
+        ax.set_xlim(-0.3, 7 * step - 1.4)
+        ax.set_ylim(legend_y + 2.5, -0.9)
+        ax.set_aspect("equal")
+        ax.axis("off")
+
+        ax = fig.add_subplot(grid[1])
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixels(ax, skel, _SKEL_COLOUR)
+        _pixel_boxes(ax, ep, _END_COLOUR, lw=3.5)
+        _pixel_boxes(ax, bp, _BRANCH_COLOUR, lw=3.5)
+        _pixel_panel(ax, shape, text["pt_example"], grid_colour="0.4")
+        handles = [Rectangle((0, 0), 1, 1, fill=False, ec=_END_COLOUR, lw=3.0),
+                   Rectangle((0, 0), 1, 1, fill=False, ec=_BRANCH_COLOUR, lw=3.0)]
+        ax.legend(handles, [text["pt_ep"], text["pt_bp"]], fontsize=12, loc="upper right")
+        fig.suptitle(text["pt_title"], fontsize=15, y=0.985)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+# ===== Figures of the overview, the background mask, binarization and the centerline =====
+# 全体図、背景のマスク、二値化、中心線の図。
+
+_RISE_COLOUR = "#d95f02"
+_FALL_COLOUR = "#1f78b4"
+_MARK_COLOUR = "#7b3294"
+_KEPT_COLOUR = "#1fa84f"
+_DROPPED_COLOUR = "#d81b60"
+_ROW_COLOUR = "#ffd400"
+
+_GRADIENT_TEXT = {
+    "en": dict(
+        a="a  Raw height (synthetic)",
+        b="b  Histogram of the row differences Δx",
+        c="c  The row marked in a: height, ternary value and marks",
+        d="d  Ternary map of the rows",
+        e="e  Marks from the rows",
+        f="f  Marks from the columns",
+        g="g  Union of the two",
+        row="row read in c", fiber="fiber", narrow="narrow fiber\nalong the rows",
+        particle="particle",
+        counts="pixel pairs", diff="Δx (nm)", fit="Gaussian + line fitted",
+        band="μ ± κσ: 0", rise="+1 (rise)", fall="−1 (fall)",
+        height="height (nm)", column="column (px)", ternary="ternary",
+        mark="marked", p1="pattern 1\n[+1, 0, −1]", p2="pattern 2\n[+1, −1]",
+        short_kept="short, kept\n(lined up)", short_dropped="short, dropped",
+        marks="marks", union="marked in either"),
+    "ja": dict(
+        a="a  生の高さ（合成）",
+        b="b  行方向の差 Δx のヒストグラム",
+        c="c  a で示した行：高さ、3 値、印",
+        d="d  行方向の 3 値の地図",
+        e="e  行ごとの走査でついた印",
+        f="f  列ごとの走査でついた印",
+        g="g  両者の和集合",
+        row="c で読む行", fiber="繊維", narrow="行に沿った\n細い繊維",
+        particle="粒子",
+        counts="画素の組の数", diff="Δx（nm）", fit="当てはめたガウス関数＋直線",
+        band="μ ± κσ の内側：0", rise="+1（上り）", fall="−1（下り）",
+        height="高さ（nm）", column="列（画素）", ternary="3 値",
+        mark="印", p1="パターン 1\n[+1, 0, −1]", p2="パターン 2\n[+1, −1]",
+        short_kept="短い印、残す\n（並んでいる）", short_dropped="短い印、捨てる",
+        marks="印", union="どちらかで印がついた画素"),
+}
+
+
+def _segment_distance(shape, p0, p1):
+    """
+    Distance of every pixel from a segment given by two ``(row, col)`` points.
+    2 つの ``(行, 列)`` の点で決まる線分から各画素までの距離。
+    """
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    d = np.subtract(p1, p0).astype(float)
+    length = float(np.hypot(*d))
+    u = d / max(length, 1e-9)
+    t = np.clip((yy - p0[0]) * u[0] + (xx - p0[1]) * u[1], 0.0, length)
+    return np.hypot(yy - (p0[0] + t * u[0]), xx - (p0[1] + t * u[1]))
+
+
+def _gradient_scene():
+    """
+    A tilted, noisy synthetic scan with a fiber, a narrow fiber along the rows and a particle.
+    傾いた雑音のある合成スキャン。繊維、行に沿った細い繊維、粒子を含む。
+    """
+    shape = (72, 96)
+    rng = np.random.default_rng(3)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    height = 0.004 * xx + 0.003 * yy + rng.normal(0.0, 0.06, shape)
+    height += 2.0 * np.exp(-_segment_distance(shape, (70, 4), (4, 58)) ** 2 / (2 * 2.0 ** 2))
+    # The narrow fiber's crest lies on pixel row 50, so a column crossing it
+    # rises and falls with no flat run between: pattern 2 with a short span.
+    # 細い繊維の頂は画素の行 50 にあるので、それを横切る列は平らな区間なしに上って
+    # 下る。スパンの短いパターン 2 になる。
+    height += 1.2 * np.exp(-_segment_distance(shape, (50, 56), (50, 92)) ** 2 / (2 * 0.9 ** 2))
+    height += 1.0 * np.exp(-_segment_distance(shape, (18, 80), (18, 80)) ** 2 / (2 * 1.2 ** 2))
+    return height
+
+
+def _row_runs(row, fiber_detect_factor, noise_detect_factor):
+    """
+    Repeat the run-length tests of `BGCalibrator._extract_fiber` on one row.
+    `BGCalibrator._extract_fiber` の連長の判定を 1 行について繰り返す。
+
+    Returns ``(start, stop, pattern, accepted)`` for every match, with the same
+    half-open range the code marks.
+    一致ごとに ``(始まり, 終わり, パターン, 採用か)`` を返す。範囲はコードが印を
+    つけるのと同じ半開区間。
+    """
+    change = np.where(np.diff(row) != 0)[0]
+    values = np.concatenate([[row[0]], row[change + 1]])
+    starts = np.concatenate([[0], change + 1])
+    runs = []
+    n = len(values)
+    for vi in range(n - 3):
+        if (values[vi], values[vi + 1], values[vi + 2]) == (1, 0, -1):
+            ok = starts[vi + 2] - starts[vi + 1] < fiber_detect_factor
+            if ok:
+                runs.append((int(starts[vi]), int(starts[vi + 3] - 1), 1, True))
+    for vi in range(n - 2):
+        if (values[vi], values[vi + 1]) == (1, -1):
+            ok = starts[vi + 2] - starts[vi] > noise_detect_factor
+            runs.append((int(starts[vi]), int(starts[vi + 2] - 1), 2, bool(ok)))
+    return runs
+
+
+def _draw_gradient_marks(path, lang):
+    """
+    Draw how `BGCalibrator._detect_fiber_mask` marks fiber pixels from gradient statistics.
+    `BGCalibrator._detect_fiber_mask` が勾配の統計から繊維画素に印をつける様子を描く。
+
+    Notes
+    -----
+    The scene runs through the real `BGCalibrator` at the default settings;
+    the short marks are read by wrapping `BGCalibrator._lined_up_marks`, and
+    the marks of the row drawn in c are repeated by `_row_runs` and compared
+    with the code's. The figure fails to build when the statements of the
+    caption no longer hold.
+    場面は既定の設定の実際の `BGCalibrator` に通す。短い印は
+    `BGCalibrator._lined_up_marks` を包んで読み、c に描く行の印は `_row_runs` で
+    繰り返してコードの印と比べる。キャプションの記述が成り立たなくなれば図は作れない。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.colors import ListedColormap
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+
+    text = _GRADIENT_TEXT[lang]
+    params = ProcParams()
+    height = _gradient_scene()
+    calibrator = build_stages(params).bg_calibrator
+    captured = []
+    lined_up = calibrator._lined_up_marks
+
+    def spy(fill, short):
+        keep = lined_up(fill, short)
+        captured.append((short.copy(), keep.copy()))
+        return keep
+
+    calibrator._lined_up_marks = spy
+    calibrator._detect_fiber_mask(height)
+    (short_x, kept_x), (short_y, kept_y) = captured
+    # Everything is drawn on the grid of the analysis image, the raw scan with
+    # its first row and column cut off, as `_bg_generate` aligns the two maps.
+    # すべて解析画像の格子（生のスキャンの最初の行と列を除いたもの）で描く。
+    # `_bg_generate` が 2 つのマップを揃えるのと同じ揃え方である。
+    shown = height[1:, 1:]
+    tri_x = calibrator.tri_difx[1:, :]
+    fill_x = calibrator.tri_difx_fill[1:, :] > 0
+    fill_y = calibrator.tri_dify_fill[:, 1:] > 0
+    short_x, kept_x = short_x[1:, :], kept_x[1:, :]
+    short_y, kept_y = short_y[:, 1:], kept_y[:, 1:]
+    union = fill_x | fill_y
+    row = 17
+
+    # The caption's statements: the narrow fiber along the rows is marked by
+    # the columns only, through short marks kept because they line up; the
+    # row read in c holds a pattern-1 mark on the fiber and the code's marks on
+    # it are the ones `_row_runs` finds.
+    # キャプションの記述：行に沿った細い繊維には列の走査だけが印をつけ、それは
+    # 並んでいるために残る短い印である。c で読む行は繊維の上にパターン 1 の印を持ち、
+    # コードがその行につける印は `_row_runs` が見つけるものと同じである。
+    narrow = (slice(48, 50), slice(58, 90))
+    if fill_x[narrow].any() or not kept_y[narrow].any(axis=0).all():
+        raise RuntimeError("the narrow fiber is no longer marked as the caption says")
+    runs = _row_runs(calibrator.tri_difx[row + 1, :], params.fiber_detect_factor,
+                     params.noise_detect_factor)
+    marked = np.zeros(tri_x.shape[1], dtype=bool)
+    for start, stop, _, ok in runs:
+        if ok:
+            marked[start:stop] = True
+    if not np.array_equal(marked | kept_x[row], fill_x[row]):
+        raise RuntimeError("_row_runs no longer repeats BGCalibrator._extract_fiber")
+    if not any(p == 1 and ok and 35 <= start <= 55 for start, _, p, ok in runs):
+        raise RuntimeError("the row read in c no longer crosses the fiber with pattern 1")
+    if not (short_x.any() and (short_x & ~kept_x).any() and (short_y & ~kept_y).any()):
+        raise RuntimeError("the figure no longer shows dropped short marks")
+    # The caption says the short mark dropped on the row read in c is the particle's.
+    # キャプションは、c で読む行で捨てる短い印が粒子のものだと述べる。
+    dropped = [(start, stop) for start, stop, p, ok in runs
+               if not ok and not kept_x[row, start:stop].any()]
+    if not any(start <= 79 < stop for start, stop in dropped):
+        raise RuntimeError("the row read in c no longer drops a short mark on the particle")
+
+    outline = [pe.withStroke(linewidth=4, foreground="white")]
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(20.0, 9.2))
+        grid = fig.add_gridspec(2, 4, height_ratios=(1.0, 1.0), hspace=0.28, wspace=0.2)
+
+        def image_panel(ax, title):
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_xlim(-0.5, shown.shape[1] - 0.5)
+            ax.set_ylim(shown.shape[0] - 0.5, -0.5)
+            ax.set_title(title, fontsize=13, loc="left")
+
+        def grey(ax, alpha=1.0):
+            ax.imshow(shown, cmap="gray", interpolation="nearest", alpha=alpha,
+                      vmin=np.percentile(shown, 1), vmax=np.percentile(shown, 99.8))
+
+        ax = fig.add_subplot(grid[0, 0])
+        grey(ax)
+        ax.axhline(row, color=_ROW_COLOUR, lw=2.0, ls="--")
+        _label(ax, (2, row + 2.5), text["row"], colour="#7a5c00", va="top", fontsize=12)
+        _label(ax, (40, 40), text["fiber"], fontsize=12)
+        _label(ax, (74, 42), text["narrow"], ha="center", va="bottom", fontsize=12)
+        _label(ax, (79, 12), text["particle"], ha="center", va="bottom", fontsize=12)
+        image_panel(ax, text["a"])
+
+        ax = fig.add_subplot(grid[0, 1])
+        counts, edges = calibrator.histx[0], calibrator.histx[1]
+        centres = (edges[1:] + edges[:-1]) / 2
+        best = calibrator.outx.best_values
+        mu, sigma = best["pv1_center"], best["pv1_sigma"]
+        lo, hi = mu - params.threshold_factor * sigma, mu + params.threshold_factor * sigma
+        colours = np.where(centres > hi, _RISE_COLOUR, np.where(centres < lo, _FALL_COLOUR, "0.75"))
+        ax.bar(centres, counts, width=edges[1] - edges[0], color=colours, lw=0)
+        fine = np.linspace(edges[0], edges[-1], 400)
+        ax.plot(fine, calibrator.outx.eval(x=fine), color="black", lw=2.0, label=text["fit"])
+        for v in (lo, hi):
+            ax.axvline(v, color="0.25", ls=":", lw=1.6)
+        handles, labels = ax.get_legend_handles_labels()
+        for colour, key in (("0.75", "band"), (_RISE_COLOUR, "rise"), (_FALL_COLOUR, "fall")):
+            handles.append(plt.Rectangle((0, 0), 1, 1, color=colour))
+            labels.append(text[key])
+        ax.set_xlim(edges[0], edges[-1])
+        ax.set_xlabel(text["diff"], fontsize=12)
+        ax.set_ylabel(text["counts"], fontsize=12)
+        ax.legend(handles, labels, fontsize=10, loc="upper right", framealpha=0.9)
+        ax.set_title(text["b"], fontsize=13, loc="left")
+
+        inner = grid[0, 2:].subgridspec(2, 1, height_ratios=(2.2, 1.0), hspace=0.08)
+        ax = fig.add_subplot(inner[0])
+        cols = np.arange(shown.shape[1])
+        ax.plot(cols, shown[row], color="black", lw=1.8, marker="o", ms=3)
+        top = float(shown[row].max())
+        ax.set_ylim(float(shown[row].min()) - 0.1, top * 1.45)
+        for start, stop, pattern, ok in runs:
+            if ok:
+                colour = _MARK_COLOUR
+            elif kept_x[row, start:stop].any():
+                colour = _KEPT_COLOUR
+            else:
+                colour = _DROPPED_COLOUR
+            ax.axvspan(start - 0.5, stop - 0.5, color=colour, alpha=0.25, lw=0)
+            ax.text((start + stop - 1) / 2, top * 1.42, text["p%d" % pattern],
+                    ha="center", va="top", fontsize=11, color=colour, path_effects=outline)
+        ax.set_xlim(-0.5, shown.shape[1] - 0.5)
+        ax.set_ylabel(text["height"], fontsize=12)
+        ax.tick_params(labelbottom=False)
+        ax.set_title(text["c"], fontsize=13, loc="left")
+        ax = fig.add_subplot(inner[1])
+        strip = tri_x[row][None, :] + 1
+        ax.imshow(strip, cmap=ListedColormap([_FALL_COLOUR, "white", _RISE_COLOUR]),
+                  vmin=0, vmax=2, aspect="auto", interpolation="nearest",
+                  extent=(-0.5, shown.shape[1] - 0.5, 0.5, -0.5))
+        ax.vlines(np.arange(-0.5, shown.shape[1]), -0.5, 0.5, color="0.7", lw=0.4)
+        ax.set_yticks([0])
+        ax.set_yticklabels([text["ternary"]], fontsize=11)
+        ax.set_xlabel(text["column"], fontsize=12)
+
+        ax = fig.add_subplot(grid[1, 0])
+        _pixels(ax, np.ones_like(tri_x), "white")
+        _pixels(ax, tri_x > 0, _RISE_COLOUR)
+        _pixels(ax, tri_x < 0, _FALL_COLOUR)
+        ax.axhline(row, color="0.3", lw=1.2, ls="--")
+        image_panel(ax, text["d"])
+
+        def marks(ax, fill, short, kept, title):
+            _pixels(ax, np.ones_like(fill), "white")
+            _pixels(ax, fill & ~kept, _MARK_COLOUR)
+            _pixels(ax, kept, _KEPT_COLOUR)
+            _pixels(ax, short & ~kept, _DROPPED_COLOUR)
+            image_panel(ax, title)
+
+        ax = fig.add_subplot(grid[1, 1])
+        marks(ax, fill_x, short_x, kept_x, text["e"])
+        ax.axhline(row, color="0.3", lw=1.2, ls="--")
+        ax = fig.add_subplot(grid[1, 2])
+        marks(ax, fill_y, short_y, kept_y, text["f"])
+        ax = fig.add_subplot(grid[1, 3])
+        grey(ax)
+        _pixels(ax, union, _MASK_COLOUR, alpha=0.7)
+        image_panel(ax, text["g"])
+
+        handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in
+                   (_MARK_COLOUR, _KEPT_COLOUR, _DROPPED_COLOUR, _MASK_COLOUR)]
+        fig.legend(handles, [text["marks"], text["short_kept"].replace("\n", " "),
+                             text["short_dropped"], text["union"]],
+                   loc="lower center", ncol=4, fontsize=12, frameon=False,
+                   bbox_to_anchor=(0.5, 0.0))
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
+        plt.close(fig)
+
+
+# The part of the bundled tunicate scan drawn in the overview, as
+# ``(x0, x1, y0, y1)`` of the analysis image, and the part enlarged in its last
+# panel.
+# 全体図に描く同梱 tunicate スキャンの部分（解析画像の ``(x0, x1, y0, y1)``）と、
+# 最後のパネルで拡大する部分。
+OVERVIEW_SCAN = "tunicate"
+OVERVIEW_CROP = (96, 352, 608, 864)
+OVERVIEW_ZOOM = (136, 200, 650, 714)
+
+_CENTERLINE_COLOUR = "#6a3d9a"
+_KINK_MARK_COLOUR = "#d81b60"
+
+_OVERVIEW_TEXT = {
+    "en": dict(
+        a="a  Raw height (original_image)",
+        b="b  1. Background correction: calibrated_image",
+        c="c  2. Binarization: binarized_image (the mask)",
+        d="d  3. Skeletonization: skeleton_image, ep, bp",
+        e="e  4. Kink detection: centerline and kinks",
+        f="f  Part of d and e enlarged",
+        mask="mask", skeleton="skeleton", end="endpoint (ep)", branch="branch point (bp)",
+        centerline="centerline", kink="kink", zoom="f"),
+    "ja": dict(
+        a="a  生の高さ（original_image）",
+        b="b  1. 背景補正：calibrated_image",
+        c="c  2. 二値化：binarized_image（マスク）",
+        d="d  3. 細線化：skeleton_image、ep、bp",
+        e="e  4. キンク検出：中心線とキンク",
+        f="f  d と e の一部を拡大",
+        mask="マスク", skeleton="スケルトン", end="端点（ep）", branch="分岐点（bp）",
+        centerline="中心線", kink="キンク", zoom="f"),
+}
+
+
+def _bundled_scan(scan):
+    """
+    Analyze a bundled scan with the defaults (cached) and return its bundle path and fibers.
+    同梱スキャンを既定の設定で解析し（キャッシュ）、バンドルのパスと繊維を返す。
+    """
+    from pathlib import Path
+
+    import bundle_cache
+    import kink_reference_score as krs
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+
+    cache = str(bundle_cache.cache_root(Path(PROJECT_ROOT) / ".tmp" / "kink_reference_cache"))
+    _image, fibers = krs.prepare_scan(scan, cache, ProcParams())
+    stem = os.path.splitext(os.path.basename(krs.SCANS[scan]))[0]
+    return os.path.join(cache, stem + ".b2z"), os.path.join(PROJECT_ROOT, krs.SCANS[scan]), fibers
+
+
+def _draw_pipeline_overview(path, lang):
+    """
+    Draw what each of the four stages writes, on one part of a bundled scan.
+    同梱スキャンの一部について、4 つの段階がそれぞれ書き出すものを描く。
+
+    Notes
+    -----
+    The arrays are those the default analysis stores in the bundle; the raw
+    height is the input file with its first row and column cut off, on the grid
+    of the analysis image. The figure fails to build when the part drawn no
+    longer holds an endpoint, a branch point and a kink, which its legends name.
+    配列は既定の解析がバンドルに保存したもの。生の高さは入力ファイルから最初の行と
+    列を除いたもので、解析画像の格子に合う。描く部分に端点・分岐点・キンクが
+    なくなれば（凡例がそれらを挙げている）図は作れない。
+    """
+    from matplotlib.colors import to_rgba
+
+    from afm_nanofiber_analyzer.afm_io import load_afm_image
+    from afm_nanofiber_analyzer.blosc2_io import load_bundle
+
+    text = _OVERVIEW_TEXT[lang]
+    bundle_path, input_path, fibers = _bundled_scan(OVERVIEW_SCAN)
+    bundle = load_bundle(bundle_path)
+    raw = np.asarray(load_afm_image(input_path), dtype=float)[1:, 1:]
+    x0, x1, y0, y1 = OVERVIEW_CROP
+    crop = (slice(y0, y1), slice(x0, x1))
+    calibrated = np.asarray(bundle["calibrated"], dtype=float)
+    kx, ky = np.asarray(bundle["kp"], dtype=float)
+    inside = (kx >= x0) & (kx < x1) & (ky >= y0) & (ky < y1)
+    ends = np.argwhere(np.asarray(bundle["ep"])[crop] > 0)
+    branches = np.argwhere(np.asarray(bundle["bp"])[crop] > 0)
+    zx0, zx1, zy0, zy1 = OVERVIEW_ZOOM
+    in_zoom = (kx >= zx0) & (kx < zx1) & (ky >= zy0) & (ky < zy1)
+    if not (inside.any() and len(ends) and len(branches) and in_zoom.any()):
+        raise RuntimeError("the part of the scan drawn in the overview no longer holds "
+                           "an endpoint, a branch point and a kink")
+    lines = [(np.asarray(f.xtrack, float) + float(f.data[0]),
+              np.asarray(f.ytrack, float) + float(f.data[1])) for f in fibers]
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(19.5, 13.6))
+        axes = axes.ravel()
+
+        def show(ax, image, window, alpha=1.0, scale=None):
+            a0, a1, b0, b1 = window
+            part = image[b0:b1, a0:a1]
+            lo, hi = scale if scale else (np.percentile(part, 1), np.percentile(part, 99.5))
+            ax.imshow(part, cmap="gray", interpolation="nearest", alpha=alpha, vmin=lo, vmax=hi,
+                      extent=(a0 - 0.5, a1 - 0.5, b1 - 0.5, b0 - 0.5))
+            ax.set_xlim(a0 - 0.5, a1 - 0.5)
+            ax.set_ylim(b1 - 0.5, b0 - 0.5)
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+        part = calibrated[crop]
+        scale = (np.percentile(part, 1), np.percentile(part, 99.5))
+        show(axes[0], raw, OVERVIEW_CROP)
+        axes[0].set_title(text["a"], fontsize=14, loc="left")
+        show(axes[1], calibrated, OVERVIEW_CROP, scale=scale)
+        axes[1].set_title(text["b"], fontsize=14, loc="left")
+        show(axes[2], calibrated, OVERVIEW_CROP, scale=scale)
+        layer = np.zeros(part.shape + (4,))
+        layer[np.asarray(bundle["binarized"])[crop] > 0] = to_rgba(_MASK_COLOUR, 0.6)
+        axes[2].imshow(layer, interpolation="nearest",
+                       extent=(x0 - 0.5, x1 - 0.5, y1 - 0.5, y0 - 0.5))
+        axes[2].set_title(text["c"], fontsize=14, loc="left")
+
+        def skeleton(ax, window):
+            a0, a1, b0, b1 = window
+            layer = np.zeros((b1 - b0, a1 - a0, 4))
+            layer[np.asarray(bundle["skeletonized"])[b0:b1, a0:a1] > 0] = to_rgba(_SKEL_COLOUR)
+            ax.imshow(layer, interpolation="nearest",
+                      extent=(a0 - 0.5, a1 - 0.5, b1 - 0.5, b0 - 0.5))
+
+        def points(ax, key, window, colour, size, width):
+            a0, a1, b0, b1 = window
+            found = np.argwhere(np.asarray(bundle[key])[b0:b1, a0:a1] > 0)
+            ax.plot(found[:, 1] + a0, found[:, 0] + b0, "o", ms=size, mfc="none", mec=colour,
+                    mew=width)
+
+        def centerlines(ax, lw):
+            for x, y in lines:
+                ax.plot(x, y, color=_CENTERLINE_COLOUR, lw=lw)
+
+        show(axes[3], calibrated, OVERVIEW_CROP, alpha=0.55, scale=scale)
+        skeleton(axes[3], OVERVIEW_CROP)
+        points(axes[3], "ep", OVERVIEW_CROP, _END_COLOUR, 13, 3)
+        points(axes[3], "bp", OVERVIEW_CROP, _BRANCH_COLOUR, 13, 3)
+        axes[3].set_title(text["d"], fontsize=14, loc="left")
+
+        show(axes[4], calibrated, OVERVIEW_CROP, alpha=0.55, scale=scale)
+        centerlines(axes[4], 1.8)
+        axes[4].plot(kx[inside], ky[inside], "o", ms=14, mfc="none", mec=_KINK_MARK_COLOUR,
+                     mew=2.8)
+        for ax in axes[3:5]:
+            ax.add_patch(plt.Rectangle((zx0 - 0.5, zy0 - 0.5), zx1 - zx0, zy1 - zy0, fill=False,
+                                       ec="black", lw=1.8, ls="--"))
+            _label(ax, (zx1 + 1, zy0), text["zoom"], va="top", fontsize=16)
+        axes[4].set_title(text["e"], fontsize=14, loc="left")
+
+        show(axes[5], calibrated, OVERVIEW_ZOOM, alpha=0.55, scale=scale)
+        skeleton(axes[5], OVERVIEW_ZOOM)
+        centerlines(axes[5], 3.0)
+        points(axes[5], "ep", OVERVIEW_ZOOM, _END_COLOUR, 26, 3.5)
+        points(axes[5], "bp", OVERVIEW_ZOOM, _BRANCH_COLOUR, 26, 3.5)
+        axes[5].plot(kx[in_zoom], ky[in_zoom], "o", ms=30, mfc="none", mec=_KINK_MARK_COLOUR,
+                     mew=3.5)
+        axes[5].set_title(text["f"], fontsize=14, loc="left")
+
+        handles = [plt.Rectangle((0, 0), 1, 1, color=_MASK_COLOUR, alpha=0.6),
+                   plt.Rectangle((0, 0), 1, 1, color=_SKEL_COLOUR),
+                   plt.Line2D([], [], ls="none", marker="o", ms=13, mfc="none", mec=_END_COLOUR,
+                              mew=3),
+                   plt.Line2D([], [], ls="none", marker="o", ms=13, mfc="none",
+                              mec=_BRANCH_COLOUR, mew=3),
+                   plt.Line2D([], [], color=_CENTERLINE_COLOUR, lw=3),
+                   plt.Line2D([], [], ls="none", marker="o", ms=14, mfc="none",
+                              mec=_KINK_MARK_COLOUR, mew=3)]
+        names = [text[k] for k in ("mask", "skeleton", "end", "branch", "centerline", "kink")]
+        fig.tight_layout(rect=(0, 0.04, 1, 1), h_pad=2.5)
+        fig.legend(handles, names, loc="lower center", ncol=6, fontsize=14, frameon=False)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_GLOBAL_COLOUR = "#e07b00"
+_LOCAL_COLOUR = "#7b3294"
+
+_THRESHOLD_TEXT = {
+    "en": dict(
+        a="a  Height (synthetic) and the row read in b",
+        b="b  The row: height and the two thresholds",
+        c="c  Global test alone:  h > global_threshold",
+        d="d  Local test alone:  h > local threshold",
+        e="e  Both (the mask of §2.1)",
+        row="row read in b", pair="two fibers\nclose together", lone="single fiber",
+        empty="empty substrate",
+        height="height", global_t="global_threshold", local_t="local threshold",
+        column="column (px)", ylabel="height (nm)",
+        s_global="h > global", s_local="h > local", s_both="both",
+        joined="joined", apart="kept apart", noise="noise marked"),
+    "ja": dict(
+        a="a  高さ（合成）と b で読む行",
+        b="b  その行：高さと 2 つのしきい値",
+        c="c  全体のしきい値だけ：h > global_threshold",
+        d="d  局所のしきい値だけ：h > 局所しきい値",
+        e="e  両方（§2.1 のマスク）",
+        row="b で読む行", pair="近接した\n2 本の繊維", lone="1 本の繊維",
+        empty="何もない基板",
+        height="高さ", global_t="global_threshold", local_t="局所しきい値",
+        column="列（画素）", ylabel="高さ（nm）",
+        s_global="h > 全体", s_local="h > 局所", s_both="両方",
+        joined="つながる", apart="分かれる", noise="雑音に印"),
+}
+
+
+def _threshold_scene():
+    """
+    A corrected synthetic scan: two fibers close together, a single fiber and empty substrate.
+    補正後の合成スキャン。近接した 2 本の繊維、1 本の繊維、何もない基板を含む。
+    """
+    shape = (60, 100)
+    rng = np.random.default_rng(5)
+    height = rng.normal(0.0, 0.06, shape)
+    for (c0, c1), amp in (((26, 29), 2.0), ((34, 37), 1.6), ((60, 63), 1.8)):
+        height += amp * np.exp(-_segment_distance(shape, (-5, c0), (65, c1)) ** 2 / (2 * 2.0 ** 2))
+    return height
+
+
+def _draw_two_thresholds(path, lang):
+    """
+    Draw the global and the local height test of `Segmenter._binaryzation`, and their AND.
+    `Segmenter._binaryzation` の全体と局所の高さの判定と、その AND を描く。
+
+    Notes
+    -----
+    The two tests are repeated with the code's arguments and their AND is
+    compared with `Segmenter._binaryzation` itself. The figure fails to build
+    when the global test alone no longer joins the two close fibers, the AND no
+    longer keeps them apart, or the local test alone no longer marks the empty
+    substrate that the AND leaves empty.
+    2 つの判定はコードと同じ引数で繰り返し、その AND を `Segmenter._binaryzation`
+    自体の出力と比べる。全体の判定だけでは近接した 2 本がつながる、AND では分かれる、
+    局所の判定だけでは何もない基板に印がつき AND では空のまま、のいずれかが
+    成り立たなくなれば図は作れない。
+    """
+    from skimage.filters import threshold_local
+
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    from afm_nanofiber_analyzer.segmenter import Segmenter
+
+    text = _THRESHOLD_TEXT[lang]
+    params = ProcParams()
+    height = _threshold_scene()
+    local = threshold_local(height, params.wsize_localbin)
+    above_global = height > params.global_threshold
+    above_local = height > local
+    both = Segmenter._binaryzation(height, params.global_threshold, params.wsize_localbin)
+    if not np.array_equal(both, above_global & above_local):
+        raise RuntimeError("the figure no longer repeats Segmenter._binaryzation")
+    row = 30
+    pair = (slice(None), slice(18, 46))
+    n_global = cv2.connectedComponents(above_global[pair].astype(np.uint8), connectivity=8)[0] - 1
+    n_both = cv2.connectedComponents(both[pair].astype(np.uint8), connectivity=8)[0] - 1
+    empty = (slice(None), slice(76, 100))
+    if n_global != 1 or n_both != 2:
+        raise RuntimeError("the two close fibers are no longer joined by the global test "
+                           "alone and kept apart by both")
+    if not above_local[empty].any() or both[empty].any() or above_global[empty].any():
+        raise RuntimeError("the empty substrate is no longer marked by the local test alone only")
+    # The caption says the mask of the single fiber is narrower than the
+    # global test alone makes it, in every row.
+    # キャプションは、1 本の繊維のマスクが、どの行でも全体の判定だけのものより細いと述べる。
+    lone = (slice(None), slice(46, 76))
+    if not np.all(both[lone].sum(1) < above_global[lone].sum(1)):
+        raise RuntimeError("the mask of the single fiber is no longer narrower than the "
+                           "global test alone makes it")
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(19.0, 9.0))
+        grid = fig.add_gridspec(2, 3, height_ratios=(1.0, 1.0), hspace=0.22, wspace=0.22)
+
+        def image_panel(ax, title):
+            ax.imshow(height, cmap="gray", interpolation="nearest",
+                      vmin=np.percentile(height, 1), vmax=np.percentile(height, 99.8))
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(title, fontsize=13, loc="left")
+
+        ax = fig.add_subplot(grid[0, 0])
+        image_panel(ax, text["a"])
+        ax.axhline(row, color=_ROW_COLOUR, lw=2.0, ls="--")
+        _label(ax, (97, row - 2), text["row"], colour="#7a5c00", ha="right", va="bottom",
+               fontsize=12)
+        _label(ax, (31.5, 8), text["pair"], ha="center", fontsize=12)
+        _label(ax, (61, 52), text["lone"], ha="center", fontsize=12)
+        _label(ax, (84, 44), text["empty"], ha="center", fontsize=12)
+
+        inner = grid[0, 1:].subgridspec(2, 1, height_ratios=(2.6, 1.0), hspace=0.06)
+        ax = fig.add_subplot(inner[0])
+        cols = np.arange(height.shape[1])
+        ax.plot(cols, height[row], color="black", lw=2.0, marker="o", ms=3, label=text["height"])
+        ax.axhline(params.global_threshold, color=_GLOBAL_COLOUR, lw=2.2, ls="--",
+                   label=text["global_t"])
+        ax.plot(cols, local[row], color=_LOCAL_COLOUR, lw=2.2, label=text["local_t"])
+        ax.set_xlim(-0.5, height.shape[1] - 0.5)
+        ax.set_ylabel(text["ylabel"], fontsize=12)
+        ax.tick_params(labelbottom=False)
+        ax.legend(fontsize=11, loc="upper right", framealpha=0.9)
+        ax.set_title(text["b"], fontsize=13, loc="left")
+        ax = fig.add_subplot(inner[1])
+        strips = np.stack([above_global[row], above_local[row], both[row]])
+        from matplotlib.colors import to_rgba
+        layer = np.ones(strips.shape + (4,))
+        for k, colour in enumerate((_GLOBAL_COLOUR, _LOCAL_COLOUR, _MASK_COLOUR)):
+            layer[k, strips[k]] = to_rgba(colour)
+        ax.imshow(layer, aspect="auto", interpolation="nearest",
+                  extent=(-0.5, height.shape[1] - 0.5, 2.5, -0.5))
+        ax.vlines(np.arange(-0.5, height.shape[1]), -0.5, 2.5, color="0.75", lw=0.4)
+        ax.hlines([0.5, 1.5], -0.5, height.shape[1] - 0.5, color="0.4", lw=0.8)
+        ax.set_yticks([0, 1, 2])
+        ax.set_yticklabels([text["s_global"], text["s_local"], text["s_both"]], fontsize=11)
+        ax.set_xlabel(text["column"], fontsize=12)
+
+        for k, (mask, colour, key) in enumerate(((above_global, _GLOBAL_COLOUR, "c"),
+                                                  (above_local, _LOCAL_COLOUR, "d"),
+                                                  (both, _MASK_COLOUR, "e"))):
+            ax = fig.add_subplot(grid[1, k])
+            image_panel(ax, text[key])
+            _pixels(ax, mask, colour, alpha=0.75)
+            ax.axhline(row, color="0.2", lw=1.0, ls=":")
+        axes = fig.axes
+        _label(axes[-3], (31.5, 6), text["joined"], ha="center", fontsize=13)
+        _label(axes[-1], (31.5, 6), text["apart"], ha="center", fontsize=13)
+        _label(axes[-2], (88, 6), text["noise"], ha="center", fontsize=13)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
+        plt.close(fig)
+
+
+_EDGE_COLOUR = "#1f5fbf"
+_HOUGH_COLOUR = "#e07b00"
+_KEEP_COLOUR = "#1fa84f"
+_REMOVE_COLOUR = "#d81b60"
+
+_LINEARITY_TEXT = {
+    "en": dict(
+        rod="a  Straight piece", diagonal="b  Short diagonal piece",
+        short="c  Short piece along a row", blob="d  Blob", bent="e  Tightly bent piece",
+        gentle="f  Gently bent piece",
+        extent="largest extent %.1f px", bbox="box %d × %d px",
+        too_short="< h_length %d px: removed without the line test",
+        tested="> h_length %d px: tested",
+        ratio="s_ratio = %d / %d = %.2f", none="no line longer than h_length",
+        kept="kept (≥ h_sratio %.1f)", removed="removed (< h_sratio %.1f)",
+        pixels="component pixels", edges="outline pixels (Canny)",
+        lines="lines taken (longer than h_length)", feret="largest extent",
+        box="bounding box"),
+    "ja": dict(
+        rod="a  まっすぐな断片", diagonal="b  斜めの短い断片",
+        short="c  行に沿った短い断片", blob="d  塊", bent="e  急に曲がった断片",
+        gentle="f  緩やかに曲がった断片",
+        extent="最大の差し渡し %.1f px", bbox="囲む長方形 %d × %d px",
+        too_short="< h_length %d px：直線の判定をせずに除く",
+        tested="> h_length %d px：判定する",
+        ratio="s_ratio = %d / %d = %.2f", none="h_length より長い直線なし",
+        kept="残す（h_sratio %.1f 以上）", removed="除く（h_sratio %.1f 未満）",
+        pixels="かたまりの画素", edges="輪郭の画素（Canny）",
+        lines="採用した直線（h_length より長い）", feret="最大の差し渡し",
+        box="囲む長方形"),
+}
+
+
+def _thick_polyline(shape, points, width):
+    """
+    A binary image of a polyline of ``(col, row)`` points drawn ``width`` pixels thick.
+    ``(列, 行)`` の点を結ぶ折れ線を太さ ``width`` 画素で描いた二値画像。
+    """
+    image = np.zeros(shape, np.uint8)
+    cv2.polylines(image, [np.asarray(points, np.int32)], False, 1, thickness=width)
+    return image.astype(bool)
+
+
+def _linearity_tiles():
+    """
+    The six components of the linearity figure, each on a tile of its own.
+    直線性の図の 6 つの成分。それぞれ別のタイルに置く。
+    """
+    tile = (64, 64)
+    yy, xx = np.mgrid[0:tile[0], 0:tile[1]].astype(float)
+    radius = np.hypot(yy - 24, xx - 30)
+    angle = np.arctan2(yy - 24, xx - 30)
+    return [
+        ("rod", _thick_polyline(tile, [(8, 54), (54, 12)], 5)),
+        ("diagonal", _thick_polyline(tile, [(22, 22), (36, 36)], 4)),
+        ("short", _thick_polyline(tile, [(26, 32), (38, 32)], 5)),
+        ("blob", (yy - 32) ** 2 + (xx - 32) ** 2 <= 12 ** 2),
+        ("bent", (np.abs(np.hypot(yy - 32, xx - 26) - 14) <= 2.0)
+         & (np.abs(np.arctan2(yy - 32, xx - 26)) < np.pi / 2)),
+        ("gentle", (np.abs(radius - 20) <= 2.5) & (angle > -0.1 * np.pi) & (angle < 0.9 * np.pi)),
+    ]
+
+
+def _hough_lines_taken(target, h_length, linegap=1):
+    """
+    Repeat the edge map and the Hough lines of `Segmenter._remove_nonlinear_objects`.
+    `Segmenter._remove_nonlinear_objects` の輪郭と Hough 直線を繰り返す。
+
+    Returns the edge map of the padded crop, the ``(votes, angle, distance)`` of
+    every line taken, and `s_ratio`.
+    余白をつけた切り出しの輪郭、採用した各直線の ``(票, 角度, 距離)``、`s_ratio` を返す。
+    """
+    from skimage.feature import canny
+    from skimage.transform import hough_line, hough_line_peaks
+
+    from afm_nanofiber_analyzer.segmenter import _DENOM_EPS
+
+    edge = canny(np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1)
+    h, theta, d = hough_line(edge)
+    accums, angles, dists = hough_line_peaks(h, theta, d, min_distance=max(1, linegap),
+                                             min_angle=1, threshold=h_length / np.sqrt(2))
+    pixels_per_length = np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
+    long_enough = accums > h_length * pixels_per_length
+    taken = list(zip(accums[long_enough], angles[long_enough], dists[long_enough]))
+    s_ratio = float(np.sum(accums[long_enough])) / (np.sum(edge) + _DENOM_EPS)
+    return edge, taken, s_ratio
+
+
+def _draw_linearity(path, lang):
+    """
+    Draw the largest extent and the Hough score of `Segmenter._remove_nonlinear_objects`.
+    `Segmenter._remove_nonlinear_objects` の最大の長さと Hough のスコアを描く。
+
+    Notes
+    -----
+    The six tiles are joined into one mask and run through the real method at
+    the default settings; each tile's verdict is read from its output, and the
+    edge map, the lines taken and `s_ratio` are repeated by
+    `_hough_lines_taken` and compared with the scores the method records. The
+    figure fails to build when a verdict or a box size stated in the panels no
+    longer holds.
+    6 つのタイルを 1 つのマスクにつなぎ、既定の設定の実際のメソッドに通す。各タイルの
+    判定はその出力から読み、輪郭・採用した直線・`s_ratio` は `_hough_lines_taken` で
+    繰り返して、メソッドが記録するスコアと比べる。パネルに書く判定や矩形の大きさが
+    成り立たなくなれば図は作れない。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.segmenter import _max_extent_px
+
+    text = _LINEARITY_TEXT[lang]
+    params = ProcParams()
+    tiles = _linearity_tiles()
+    scene = np.concatenate([t for _, t in tiles], axis=1)
+    segmenter = build_stages(params).segmenter
+    kept_scene = segmenter._remove_nonlinear_objects(scene, params.h_length, params.h_sratio)
+    width = tiles[0][1].shape[1]
+    expected = dict(rod=True, diagonal=True, short=False, blob=False, bent=False, gentle=True)
+    results = []
+    for k, (name, target) in enumerate(tiles):
+        kept = bool(kept_scene[:, k * width:(k + 1) * width].any())
+        ys, xs = np.nonzero(target)
+        top, left = ys.min(), xs.min()
+        crop = target[top:ys.max() + 1, left:xs.max() + 1]
+        extent = _max_extent_px(crop)
+        edge, taken, s_ratio = (None, [], None)
+        if extent >= params.h_length:
+            edge, taken, s_ratio = _hough_lines_taken(crop, params.h_length)
+        results.append((name, target, kept, (left, top), crop, extent, edge, taken, s_ratio))
+        if kept != expected[name]:
+            raise RuntimeError("the verdict on the %s piece no longer matches the figure" % name)
+    # The method records a score for every component it tests, in label order,
+    # which follows the rows, not the tiles; the scores are compared as sets.
+    # メソッドは判定した成分ごとにスコアを記録する。順はラベル順で、タイルの順ではなく
+    # 行の順に従うので、スコアは集合として比べる。
+    scores = sorted(r[8] for r in results if r[8] is not None)
+    if not np.allclose(scores, sorted(segmenter.h_sratio_list)):
+        raise RuntimeError("_hough_lines_taken no longer repeats the scores of the method")
+    diagonal = results[1][4]
+    if max(diagonal.shape) >= params.h_length or results[1][5] <= params.h_length:
+        raise RuntimeError("the diagonal piece no longer has a box shorter than h_length "
+                           "and an extent longer than it")
+    if results[2][5] >= params.h_length:
+        raise RuntimeError("the short piece is no longer shorter than h_length")
+    # The caption says s_ratio exceeds 1 on the straight and the diagonal piece
+    # and that no line on the blob is long enough.
+    # キャプションは、まっすぐな断片と斜めの断片で s_ratio が 1 を超え、塊には十分に
+    # 長い直線がないと述べる。
+    if not (results[0][8] > 1.0 and results[1][8] > 1.0 and not results[3][7]):
+        raise RuntimeError("the scores no longer match the caption of the linearity figure")
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(16.5, 15.5))
+        fig.subplots_adjust(left=0.02, right=0.98, top=0.96, bottom=0.14, wspace=0.08,
+                            hspace=0.42)
+        for ax, (name, target, kept, (left, top), crop, extent, edge, taken, s_ratio) in zip(
+                axes.ravel(), results):
+            _pixel_panel(ax, target.shape, text[name])
+            _pixels(ax, target, "#c8c8c8")
+            ys, xs = np.nonzero(target)
+            if edge is not None:
+                # The edge map is of the crop padded by one pixel.
+                # 輪郭は 1 画素の余白をつけた切り出しのもの。
+                er, ec = np.nonzero(edge)
+                ax.plot(ec - 1 + left, er - 1 + top, "s", ms=4.2, color=_EDGE_COLOUR, mew=0)
+                x0, x1 = left - 1.5, left + crop.shape[1] + 0.5
+                y0, y1 = top - 1.5, top + crop.shape[0] + 0.5
+                clip = plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, lw=0)
+                ax.add_patch(clip)
+                for _, theta, dist in taken:
+                    c, s = np.cos(theta), np.sin(theta)
+                    if abs(s) > abs(c):
+                        px = np.array([x0, x1])
+                        py = (dist - (px - left + 1) * c) / s + top - 1
+                    else:
+                        py = np.array([y0, y1])
+                        px = (dist - (py - top + 1) * s) / c + left - 1
+                    line, = ax.plot(px, py, color=_HOUGH_COLOUR, lw=1.6, alpha=0.85)
+                    line.set_clip_path(clip)
+            # The largest extent joins the two farthest pixel corners.
+            # 最大の長さは、最も離れた 2 つの画素の角を結ぶ。
+            corners = np.concatenate([np.column_stack((xs + dx, ys + dy))
+                                      for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)])
+            hull = cv2.convexHull(corners.astype(np.float32)).reshape(-1, 2)
+            gaps = np.hypot(*(hull[:, None, :] - hull[None, :, :]).transpose(2, 0, 1))
+            i, j = np.unravel_index(int(np.argmax(gaps)), gaps.shape)
+            ax.plot(hull[[i, j], 0], hull[[i, j], 1], color="black", lw=2.2, ls="--")
+            lines = [text["extent"] % extent]
+            if name == "diagonal":
+                ax.add_patch(plt.Rectangle((left - 0.5, top - 0.5), crop.shape[1], crop.shape[0],
+                                           fill=False, ec="0.35", lw=1.6, ls=":"))
+                lines.insert(0, text["bbox"] % (crop.shape[1], crop.shape[0]))
+            if extent < params.h_length:
+                lines.append(text["too_short"] % params.h_length)
+            else:
+                lines.append(text["tested"] % params.h_length)
+                votes = int(sum(v for v, _, _ in taken))
+                lines.append(text["ratio"] % (votes, int(edge.sum()), s_ratio)
+                             if taken else text["none"] + ": s_ratio = 0")
+                lines.append((text["kept"] if kept else text["removed"]) % params.h_sratio)
+            ax.text(0.0, -0.03, "\n".join(lines), transform=ax.transAxes, fontsize=13,
+                    va="top", ha="left", color="black",
+                    bbox=dict(boxstyle="round", fc="white", ec=_KEEP_COLOUR if kept
+                              else _REMOVE_COLOUR, lw=2.5))
+            for spine in ax.spines.values():
+                spine.set_color(_KEEP_COLOUR if kept else _REMOVE_COLOUR)
+                spine.set_linewidth(3.0)
+        handles = [plt.Rectangle((0, 0), 1, 1, color="#c8c8c8"),
+                   plt.Rectangle((0, 0), 1, 1, color=_EDGE_COLOUR),
+                   plt.Line2D([], [], color=_HOUGH_COLOUR, lw=2),
+                   plt.Line2D([], [], color="black", lw=2.2, ls="--"),
+                   plt.Line2D([], [], color="0.35", lw=1.6, ls=":")]
+        names = [text[k] for k in ("pixels", "edges", "lines", "feret", "box")]
+        fig.legend(handles, names, loc="lower center", ncol=5, fontsize=13, frameon=False)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_MASK_GREY = "#8c8c8c"
+_DILATED_COLOUR = "#e07b00"
+_FILLED_COLOUR = "#1f5fbf"
+
+_CLOSING_TEXT = {
+    "en": dict(
+        title="A closing: a dilation, then an erosion of its result (window: the pixel and its "
+              "neighbours above, below, left and right)",
+        a="a  The mask: a band with a narrow crack and a small hole",
+        b="b  After the dilation",
+        c="c  After the erosion = the closing",
+        d="d  A break in a line 1 px thick",
+        e="e  After the dilation",
+        f="f  After the erosion = the closing",
+        made="fiber beside it in the window\n→ made fiber",
+        stays="window all fiber\n→ stays fiber",
+        edge="background in the window\n→ removed",
+        notch="background in the window\n→ removed: a notch remains",
+        broken="background above and below\n→ removed",
+        filled="filled", open="still open",
+        legend="grey: pixels of the mask   orange: pixels the dilation added   "
+               "blue: pixels the closing filled\n"
+               "outline: the window at one pixel (green: the pixel becomes or stays fiber, "
+               "magenta: it is removed)"),
+    "ja": dict(
+        title="クロージング：膨張し、その結果を収縮する（窓は、画素とその上下左右）",
+        a="a  元のマスク：細い割れ目と小さな穴のある帯",
+        b="b  膨張の後",
+        c="c  収縮の後 ＝ クロージングの結果",
+        d="d  太さ 1 画素の線の切れ目",
+        e="e  膨張の後",
+        f="f  収縮の後 ＝ クロージングの結果",
+        made="窓に繊維がある\n→ 繊維にする",
+        stays="窓がすべて繊維\n→ 繊維のまま残る",
+        edge="窓に背景がある\n→ 消える",
+        notch="窓に背景がある\n→ 消える：欠けが残る",
+        broken="窓の上下が背景\n→ 消える",
+        filled="埋まった", open="開いたまま",
+        legend="灰：元のマスクの画素　　橙：膨張で増えた画素　　青：クロージングで埋まった画素\n"
+               "枠：ある画素での窓（緑：その画素は繊維になる・繊維のまま残る、マゼンタ：消える）"),
+}
+
+
+def _cross_window(ax, row, col, colour):
+    """
+    Outline the 3 x 3 cross window centred on one pixel, and mark its centre.
+    1 つの画素を中心とする 3×3 の十字形の窓を枠で囲み、中心に印を付ける。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.patches import Polygon
+    x, y = col, row
+    corners = [(x - 0.5, y - 1.5), (x + 0.5, y - 1.5), (x + 0.5, y - 0.5), (x + 1.5, y - 0.5),
+               (x + 1.5, y + 0.5), (x + 0.5, y + 0.5), (x + 0.5, y + 1.5), (x - 0.5, y + 1.5),
+               (x - 0.5, y + 0.5), (x - 1.5, y + 0.5), (x - 1.5, y - 0.5), (x - 0.5, y - 0.5)]
+    ax.add_patch(Polygon(corners, closed=True, fill=False, ec=colour, lw=2.6, zorder=6,
+                         path_effects=[pe.withStroke(linewidth=4.5, foreground="white")]))
+    ax.plot([x], [y], "o", color=colour, ms=6, mec="white", mew=1.2, zorder=7)
+
+
+def _closing_scenes():
+    """
+    The two synthetic masks of the closing figure.
+    クロージングの図の 2 つの合成マスク。
+
+    Returns ``(band, line)``. ``band`` is a band five pixels thick with a
+    one-pixel crack across it and a one-pixel hole; ``line`` is a line one pixel
+    thick with a one-pixel break. Both stay away from the image border, where
+    `skimage.morphology.closing` behaves differently.
+    ``(band, line)`` を返す。``band`` は太さ 5 画素の帯で、幅 1 画素の割れ目が横切り、
+    1 画素の穴がある。``line`` は太さ 1 画素の線で、1 画素の切れ目がある。どちらも、
+    `skimage.morphology.closing` のふるまいが変わる画像の縁から離して置く。
+    """
+    band = np.zeros((14, 26), dtype=bool)
+    band[5:10, 2:24] = True
+    band[5:10, 11] = False
+    band[7, 18] = False
+    line = np.zeros((9, 26), dtype=bool)
+    line[4, 2:24] = True
+    line[4, 11] = False
+    return band, line
+
+
+def _draw_closing(path, lang):
+    """
+    Draw why a closing fills narrow gaps, with the window of the dilation and the erosion.
+    クロージングが細い隙間を埋める理由を、膨張と収縮の窓とともに描く。
+
+    Notes
+    -----
+    The two masks of `_closing_scenes` are closed with
+    `skimage.morphology.closing`, the call `Segmenter.__call__` makes, and with
+    its dilation and erosion run one after the other; the figure is built only
+    when the two agree and every outcome its labels state holds.
+    `_closing_scenes` の 2 つのマスクを、`Segmenter.__call__` と同じ
+    `skimage.morphology.closing` と、その膨張と収縮を続けてかけたものとで閉じる。
+    両者が一致し、図の文が述べる結果がすべて成り立つときだけ図を作る。
+    """
+    from skimage.morphology import closing, dilation, erosion
+    text = _CLOSING_TEXT[lang]
+    band, line = _closing_scenes()
+    crack, inside, hole, top_mouth = (7, 11), (8, 11), (7, 18), (5, 11)
+    outer_edge, gap = (4, 5), (4, 11)
+    results = []
+    for mask in (band, line):
+        dilated = dilation(mask)
+        closed = closing(mask)
+        if not np.array_equal(closed, erosion(dilated)):
+            raise RuntimeError("closing is no longer the erosion of the dilation")
+        results.append((mask, dilated, closed))
+    (_, band_dilated, band_closed), (_, line_dilated, line_closed) = results
+    filled = band_closed & ~band
+    expected = np.zeros_like(band)
+    expected[6:9, 11] = True
+    expected[hole] = True
+
+    def window(image, centre):
+        r, c = centre
+        return [image[r, c], image[r - 1, c], image[r + 1, c], image[r, c - 1], image[r, c + 1]]
+
+    # The labels say: a crack pixel has fiber beside it in its window and is
+    # made fiber; inside the crack the window is all fiber after the dilation
+    # and the pixel stays; at the crack's mouth and at the outer edge the
+    # dilation added, the window holds background and the pixel is removed, so
+    # the crack is filled inside and notched at both mouths, and the hole is
+    # filled; the break in the thin line is closed by the dilation and, with
+    # background above and below it, opened again.
+    # 図の文：割れ目の画素は窓に繊維があるので繊維になる。割れ目の内側では膨張の後の
+    # 窓がすべて繊維で、その画素は残る。割れ目の口と、膨張で増えた外側の縁では窓に
+    # 背景があり、その画素は消える。そのため割れ目は内側が埋まって両端の口に欠けが
+    # 残り、穴は埋まる。細い線の切れ目は膨張でふさがり、上下が背景なので再び開く。
+    if not (np.array_equal(filled, expected)
+            and not band[crack] and any(window(band, crack)) and band_dilated[crack]
+            and all(window(band_dilated, inside)) and band_closed[inside]
+            and band_dilated[top_mouth] and not all(window(band_dilated, top_mouth))
+            and not band_closed[top_mouth]
+            and band_dilated[outer_edge] and not band[outer_edge]
+            and not all(window(band_dilated, outer_edge)) and not band_closed[outer_edge]
+            and line_dilated[gap] and not line_dilated[gap[0] - 1, gap[1]]
+            and not line_dilated[gap[0] + 1, gap[1]] and not line_closed[gap]
+            and np.array_equal(line_closed, line)):
+        raise RuntimeError("the closing figure no longer matches its labels")
+    # The text of §2.7 also says: at the image border the closing reads the
+    # outside as the image mirrored at the border, so it is the closing of the
+    # mirror-extended image; a fiber with one row of background between it and
+    # the border is extended to the border except at both ends of that row,
+    # and one with two rows is unchanged.
+    # §2.7 の本文はさらに次を述べる：画像の縁では、クロージングは画像の外を縁で鏡に
+    # 映した画像として読むので、鏡に映して広げた画像のクロージングと同じになる。
+    # 縁との間に背景が 1 列しかない繊維は、その列の両端を除いて縁まで伸び、2 列ある
+    # 繊維は変わらない。
+    for mask in (band, line):
+        if not np.array_equal(closing(mask), closing(np.pad(mask, 4, mode="symmetric"))[4:-4, 4:-4]):
+            raise RuntimeError("the closing no longer reads the outside as the mirrored image")
+    for rows_between in (1, 2):
+        near = np.zeros((8, 16), dtype=bool)
+        near[rows_between:rows_between + 3, 3:13] = True
+        grown = closing(near) & ~near
+        expected = np.zeros_like(near)
+        if rows_between == 1:
+            expected[0, 4:12] = True
+        if not np.array_equal(grown, expected):
+            raise RuntimeError("the closing at the image border no longer matches §2.7")
+
+    rows = (band.shape[0], line.shape[0])
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(2, 3, figsize=(24.0, 8.4),
+                                 gridspec_kw=dict(height_ratios=rows, hspace=0.25, wspace=0.05))
+        for row_axes, (mask, dilated, closed), titles in zip(
+                axes, results, (("a", "b", "c"), ("d", "e", "f"))):
+            for ax, title in zip(row_axes, titles):
+                ax.imshow(np.ones(mask.shape), cmap="gray", vmin=0, vmax=1)
+                _pixel_panel(ax, mask.shape, text[title], grid_colour="0.4")
+            _pixels(row_axes[0], mask, _MASK_GREY)
+            _pixels(row_axes[1], mask, _MASK_GREY)
+            _pixels(row_axes[1], dilated & ~mask, _DILATED_COLOUR)
+            _pixels(row_axes[2], mask, _MASK_GREY)
+            _pixels(row_axes[2], closed & ~mask, _FILLED_COLOUR)
+
+        ax_a, ax_b, ax_c = axes[0]
+        _cross_window(ax_a, *crack, _KEEP_COLOUR)
+        _label(ax_a, (crack[1] + 2.0, 2.4), text["made"], fontsize=14)
+        _arrow(ax_a, (crack[1] + 1.8, 3.0), (crack[1] + 0.6, 5.3))
+        _cross_window(ax_b, *inside, _KEEP_COLOUR)
+        _label(ax_b, (inside[1] + 2.6, 12.0), text["stays"], fontsize=14)
+        _arrow(ax_b, (inside[1] + 2.4, 11.6), (inside[1] + 0.6, 9.7))
+        _cross_window(ax_b, *top_mouth, _REMOVE_COLOUR)
+        _label(ax_b, (top_mouth[1] + 2.0, 1.6), text["notch"], fontsize=14)
+        _arrow(ax_b, (top_mouth[1] + 1.8, 2.2), (top_mouth[1] + 0.6, 3.4))
+        _cross_window(ax_b, *outer_edge, _REMOVE_COLOUR)
+        _label(ax_b, (0.0, 1.4), text["edge"], fontsize=14)
+        _arrow(ax_b, (outer_edge[1] - 3.0, 2.4), (outer_edge[1] - 1.4, 3.7))
+        _label(ax_c, (crack[1] + 1.8, 12.2), text["filled"], fontsize=14)
+        _arrow(ax_c, (crack[1] + 1.6, 11.8), (crack[1] + 0.3, 8.7))
+        _label(ax_c, (hole[1] + 1.8, 12.2), text["filled"], fontsize=14)
+        _arrow(ax_c, (hole[1] + 1.6, 11.8), (hole[1] + 0.2, 7.6))
+
+        ax_d, ax_e, ax_f = axes[1]
+        _cross_window(ax_d, *gap, _KEEP_COLOUR)
+        _label(ax_d, (gap[1] + 2.0, 1.2), text["made"], fontsize=14)
+        _cross_window(ax_e, *gap, _REMOVE_COLOUR)
+        _label(ax_e, (gap[1] + 1.6, 1.2), text["broken"], fontsize=14)
+        _label(ax_f, (gap[1] + 1.8, 7.2), text["open"], fontsize=14)
+        _arrow(ax_f, (gap[1] + 1.6, 6.9), (gap[1] + 0.2, 4.6))
+
+        fig.suptitle(text["title"], fontsize=17)
+        fig.text(0.5, 0.06, text["legend"], ha="center", va="top", fontsize=14)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_CREST_COLOUR = "#e07b00"
+_HALF_COLOUR = "#1fa84f"
+_REFERENCE_STYLE = (0, (5, 3))
+
+_CENTERLINE_TEXT = {
+    "en": dict(
+        a="a  Skeleton track, reference line and centerline (W = %.1f px)",
+        b="b  Section b: the point is placed at the half-maximum midpoint",
+        c="c  Section c: no half-maximum crossing on one side, so the section is not used",
+        d="d  Lateral offset along the track (step 3 measures it, step 4 joins it)",
+        track="skeleton track", reference="reference line", centerline="centerline",
+        section="sections b, c", neighbour="taller fiber nearby", fiber="this fiber",
+        s="position across the fiber, along the normal (px)", height="height (nm)",
+        ref_point="reference-line point (s = 0)", climb="climb to the first crest",
+        crest="crest", base="base", half="half maximum", crossing="half-maximum crossings",
+        midpoint="midpoint: the centerline point",
+        missing="no crossing within\n1.5 W of the crest",
+        taller="crest of the taller fiber:\nnot climbed to",
+        window="within 1.5 W of the crest",
+        index="track point", offset="lateral offset (px)", measured="measured (step 3)",
+        unused="section not used (interpolated)", joined="after Whittaker smoothing (step 4)",
+        clip="± 0.75 W"),
+    "ja": dict(
+        a="a  スケルトントラック・基準線・中心線（W = %.1f px）",
+        b="b  断面 b：点を半値の中点に置く",
+        c="c  断面 c：片側に半値の交点がないので、この断面は使わない",
+        d="d  トラックに沿ったオフセット（手順 3 で測り、手順 4 でつなぐ）",
+        track="スケルトントラック", reference="基準線", centerline="中心線",
+        section="断面 b・c", neighbour="近くの高い繊維", fiber="この繊維",
+        s="繊維を横切る位置（法線方向、画素）", height="高さ（nm）",
+        ref_point="基準線の点（s = 0）", climb="最初の頂点へ登る",
+        crest="頂点", base="ふもと", half="半値", crossing="半値の交点",
+        midpoint="中点：中心線の点",
+        missing="頂点から 1.5 W 以内に\n交点がない",
+        taller="高い繊維の頂点：\nここへは登らない",
+        window="頂点から 1.5 W 以内",
+        index="トラックの点", offset="オフセット（画素）", measured="測った値（手順 3）",
+        unused="使わない断面（補間する）", joined="Whittaker 平滑化の後（手順 4）",
+        clip="± 0.75 W"),
+}
+
+
+def _centerline_scene():
+    """
+    A fiber with a taller one nearby, and a skeleton track pulled toward the taller one.
+    近くに高い繊維がある繊維と、高い繊維の側へ引き寄せられたスケルトントラック。
+
+    The track is the fiber's crest shifted toward the taller fiber where the two
+    come close, as a skeleton is where the mask of the two widens on that side.
+    トラックは、2 本が近づく所で繊維の頂の線を高い繊維の側へずらしたもの。2 本の
+    マスクがその側に広がると、スケルトンはそのように動く。
+    """
+    from scipy.spatial import cKDTree
+
+    shape = (64, 120)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    along = np.linspace(-5.0, 125.0, 2000)
+    crest = 26.0 + 5.0 * np.sin(along / 120.0 * np.pi * 1.4)
+    other = crest + 18.0 - 11.0 * np.exp(-((along - 60.0) / 22.0) ** 2)
+
+    def ridge(cy, amplitude):
+        d, _ = cKDTree(np.column_stack((along, cy))).query(
+            np.column_stack((xx.ravel(), yy.ravel())))
+        return amplitude * np.exp(-d.reshape(shape) ** 2 / (2 * 2.2 ** 2))
+
+    rng = np.random.default_rng(1)
+    height = ridge(crest, 2.0) + ridge(other, 2.8) + rng.normal(0.0, 0.04, shape)
+    tx = along[(along >= 3.0) & (along <= 116.0)]
+    ty = 26.0 + 5.0 * np.sin(tx / 120.0 * np.pi * 1.4) + 2.6 * np.exp(-((tx - 60.0) / 16.0) ** 2)
+    px, py = np.round(tx).astype(int), np.round(ty).astype(int)
+    keep = np.concatenate([[True], (np.diff(px) != 0) | (np.diff(py) != 0)])
+    return height, px[keep], py[keep]
+
+
+def _centerline_sections(height, x, y, width):
+    """
+    Repeat the cross-sections of `centerline._refine` for the default centerline.
+    既定の中心線について `centerline._refine` の断面を繰り返す。
+
+    Returns a dict of the per-point arrays the figure draws: the reference line
+    and its normals, the samples ``s`` and sections, the crest index, base,
+    half level, crossings, measured offset, whether each section was used, and
+    the joined lateral offset.
+    図が描く点ごとの配列の辞書を返す。基準線とその法線、標本 ``s`` と断面、頂上の
+    添字、裾、半値、交点、測った横ずれ、各断面を使ったか、つないだ横ずれ。
+    """
+    from afm_nanofiber_analyzer import centerline as cl
+
+    x = np.asarray(x, float)
+    y = np.asarray(y, float)
+    mean_step = max(float(np.hypot(np.diff(x), np.diff(y)).mean()), 1e-9)
+    sigma = cl._FRAME_SIGMA_WIDTHS * width / mean_step
+    fx, fy = cl._smooth_extrapolated(x, sigma), cl._smooth_extrapolated(y, sigma)
+    tx, ty = np.gradient(fx), np.gradient(fy)
+    norm = np.hypot(tx, ty)
+    nx, ny = -ty / norm, tx / norm
+    reach = cl._CREST_REACH_WIDTHS * width
+    half_reach = cl._HALF_MAX_REACH_WIDTHS * width
+    half_grid = np.arange(0.0, reach + half_reach + 1e-9, cl._WIDTH_STEP_PX)
+    s = np.concatenate((-half_grid[:0:-1], half_grid))
+    prof = cl._bilinear(height, fy[:, None] + ny[:, None] * s[None, :],
+                        fx[:, None] + nx[:, None] * s[None, :])
+    n, ns = prof.shape
+    rows = np.arange(n)
+    col = np.arange(ns)[None, :]
+    k = cl._climb_to_maximum(prof, int(np.argmin(np.abs(s))), True)
+    peak = prof[rows, k]
+    within_reach = np.abs(s[k]) < reach - 0.5 * cl._WIDTH_STEP_PX
+    window = np.abs(s[None, :] - s[k][:, None]) <= half_reach
+    left = window & (col < k[:, None])
+    right = window & (col > k[:, None])
+    left_min = np.where(left, prof, np.inf).min(1)
+    right_min = np.where(right, prof, np.inf).min(1)
+    base = np.minimum(np.where(np.isfinite(left_min), left_min, peak),
+                      np.where(np.isfinite(right_min), right_min, peak))
+    level = base + 0.5 * (peak - base)
+    xl, xr, ok = cl._level_crossings(prof, s, left, right, level)
+    below = prof < level[:, None]
+    has_left = (left & below).any(1)
+    has_right = (right & below).any(1)
+    resolved = within_reach & ok & (peak > base)
+    offset = np.where(resolved, 0.5 * (xl + xr), s[k])
+    resolved &= (xl <= 0.0) & (xr >= 0.0) & ((xr - xl) <= cl._MAX_SECTION_WIDTHS * width)
+    amplitude = peak - base
+    typical = float(np.median(amplitude[resolved]))
+    used = resolved & (amplitude >= cl._MIN_CREST_AMPLITUDE_FRAC * typical)
+    lam = (cl._OFFSET_SMOOTH_WIDTHS * width / mean_step) ** 2
+    lateral = np.clip(cl._whittaker_first_order(offset, used.astype(float), lam), -reach, reach)
+    return dict(fx=fx, fy=fy, nx=nx, ny=ny, s=s, prof=prof, k=k, peak=peak, base=base,
+                level=level, xl=xl, xr=xr, has_left=has_left, has_right=has_right,
+                offset=offset, used=used, lateral=lateral,
+                reach=reach, half_reach=half_reach)
+
+
+def _draw_centerline(path, lang):
+    """
+    Draw how `centerline.place_centerline` places the default centerline.
+    `centerline.place_centerline` が既定の中心線を置く様子を描く。
+
+    Notes
+    -----
+    The centerline drawn is the one `place_centerline` returns; the sections,
+    crossings and offsets are repeated by `_centerline_sections`, which must
+    give the same centerline, and the figure fails to build when it does not,
+    or when section b is no longer used and section c no longer left out for
+    a half-maximum run wider than 1.5 W.
+    描く中心線は `place_centerline` が返すもの。断面・交点・横ずれは
+    `_centerline_sections` で繰り返し、それが同じ中心線を与えなければ図は作れない。
+    断面 b が使われなくなったとき、断面 c が 1.5 W より広い半値の区間のために
+    外されなくなったときも図は作れない。
+    """
+    from afm_nanofiber_analyzer import centerline as cl
+
+    text = _CENTERLINE_TEXT[lang]
+    height, x, y = _centerline_scene()
+    placed = cl.place_centerline(height, x, y)
+    width = placed.width_px
+    sec = _centerline_sections(height, x, y, width)
+    line_x = sec["fx"] + sec["nx"] * sec["lateral"]
+    line_y = sec["fy"] + sec["ny"] * sec["lateral"]
+    if not (np.allclose(line_x, placed.x) and np.allclose(line_y, placed.y)
+            and np.array_equal(sec["used"], placed.reliable)):
+        raise RuntimeError("_centerline_sections no longer repeats place_centerline")
+    ib = int(np.argmin(np.abs(x - 47)))
+    ic = int(np.argmin(np.abs(x - 58)))
+    s = sec["s"]
+    # Section c is left out because its half-maximum crossing on the taller
+    # fiber's side is missing within 1.5 W of the crest.
+    # 断面 c は、頂上から 1.5 W 以内で高い繊維の側の半値の交点がないために外される。
+    if not (sec["used"][ib] and not sec["used"][ic]
+            and sec["has_left"][ic] and not sec["has_right"][ic]):
+        raise RuntimeError("sections b and c no longer show what the caption says")
+    # Section b climbs from the reference point to a crest that is lower than
+    # the taller fiber's, which the section also reaches.
+    # 断面 b は基準点から頂上へ登り、その頂上は断面が届く高い繊維の頂上より低い。
+    if not sec["prof"][ib].max() > sec["peak"][ib] + 0.3:
+        raise RuntimeError("section b no longer reaches the taller fiber")
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(19.0, 15.0))
+        grid = fig.add_gridspec(3, 2, height_ratios=(1.1, 1.0, 0.85), hspace=0.32, wspace=0.16,
+                                right=0.78)
+
+        ax = fig.add_subplot(grid[0, :])
+        ax.imshow(height, cmap="gray", interpolation="nearest", alpha=0.75)
+        _pixels(ax, np.isin(np.arange(height.size).reshape(height.shape),
+                            np.ravel_multi_index((y, x), height.shape)), _SKEL_COLOUR, alpha=0.9)
+        ax.plot(sec["fx"], sec["fy"], color="black", lw=1.6, ls=_REFERENCE_STYLE)
+        ax.plot(placed.x, placed.y, color=_CENTERLINE_COLOUR, lw=2.6)
+        for i, key in ((ib, "b"), (ic, "c")):
+            ends = np.array([s[0], s[-1]])
+            ax.plot(sec["fx"][i] + sec["nx"][i] * ends, sec["fy"][i] + sec["ny"][i] * ends,
+                    color=_ROW_COLOUR, lw=2.6)
+            _label(ax, (sec["fx"][i] + sec["nx"][i] * s[0], sec["fy"][i] + sec["ny"][i] * s[0] - 0.8),
+                   key, ha="center", va="bottom", fontsize=15)
+        _label(ax, (100, 17), text["fiber"], fontsize=13)
+        _label(ax, (100, 47), text["neighbour"], fontsize=13)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_ylim(56.5, 9.5)
+        ax.set_title(text["a"] % width, fontsize=14, loc="left")
+        ax.legend([plt.Rectangle((0, 0), 1, 1, color=_SKEL_COLOUR),
+                   plt.Line2D([], [], color="black", lw=1.6, ls=_REFERENCE_STYLE),
+                   plt.Line2D([], [], color=_CENTERLINE_COLOUR, lw=2.6),
+                   plt.Line2D([], [], color=_ROW_COLOUR, lw=2.6)],
+                  [text["track"], text["reference"], text["centerline"], text["section"]],
+                  loc="upper left", fontsize=12, framealpha=0.95, bbox_to_anchor=(1.01, 1.0))
+
+        def section(ax, i, title, used):
+            prof = sec["prof"][i]
+            k = sec["k"][i]
+            ax.plot(s, prof, color="black", lw=2.0)
+            ax.axvspan(s[k] - sec["half_reach"], s[k] + sec["half_reach"], color="0.92", lw=0,
+                       label=text["window"])
+            ax.axvline(0.0, color="black", lw=1.4, ls=_REFERENCE_STYLE, label=text["ref_point"])
+            ax.annotate("", xy=(s[k], sec["peak"][i]), xytext=(0.0, prof[np.argmin(np.abs(s))]),
+                        arrowprops=dict(arrowstyle="-|>", color=_CREST_COLOUR, lw=2.4,
+                                        mutation_scale=18))
+            ax.plot(s[k], sec["peak"][i], "o", ms=11, color=_CREST_COLOUR, label=text["crest"])
+            ax.plot([], [], color=_CREST_COLOUR, lw=2.4, label=text["climb"])
+            ax.axhline(sec["base"][i], color="0.45", lw=1.4, label=text["base"])
+            ax.axhline(sec["level"][i], color=_HALF_COLOUR, lw=1.8, ls="--", label=text["half"])
+            found = [v for v, has in ((sec["xl"][i], sec["has_left"][i]),
+                                      (sec["xr"][i], sec["has_right"][i])) if has]
+            ax.plot(found, [sec["level"][i]] * len(found), "o", ms=9,
+                    mfc="white", mec=_HALF_COLOUR, mew=2.4, label=text["crossing"])
+            if used:
+                mid = 0.5 * (sec["xl"][i] + sec["xr"][i])
+                ax.plot(mid, sec["level"][i], "D", ms=12, color=_CENTERLINE_COLOUR,
+                        label=text["midpoint"])
+                far = int(np.argmax(sec["prof"][i]))
+                _label(ax, (s[far] - 0.8, prof[far]), text["taller"], ha="right",
+                       va="center", fontsize=12)
+            else:
+                edge = s[k] + sec["half_reach"]
+                ax.annotate("", xy=(edge, sec["level"][i]), xytext=(s[k], sec["level"][i]),
+                            arrowprops=dict(arrowstyle="-|>", color=_REMOVE_COLOUR, lw=2.2,
+                                            mutation_scale=16))
+                _label(ax, (edge - 0.2, sec["level"][i] - 0.12), text["missing"],
+                       colour=_REMOVE_COLOUR, ha="right", va="top", fontsize=12)
+            ax.set_xlim(s[0], s[-1])
+            ax.set_xlabel(text["s"], fontsize=12)
+            ax.set_ylabel(text["height"], fontsize=12)
+            ax.set_title(title, fontsize=13, loc="left")
+
+        ax = fig.add_subplot(grid[1, 0])
+        section(ax, ib, text["b"], True)
+        handles, labels = ax.get_legend_handles_labels()
+        ax = fig.add_subplot(grid[1, 1])
+        section(ax, ic, text["c"], False)
+        ax.legend(handles, labels, fontsize=11.5, loc="upper left", framealpha=0.95,
+                  bbox_to_anchor=(1.02, 1.0))
+
+        ax = fig.add_subplot(grid[2, :])
+        idx = np.arange(x.size)
+        used = sec["used"]
+        for start, stop in _runs(~used):
+            ax.axvspan(start - 0.5, stop - 0.5, color="0.88", lw=0)
+        ax.axhspan(-sec["reach"], sec["reach"], color=_CENTERLINE_COLOUR, alpha=0.06, lw=0)
+        ax.axhline(sec["reach"], color="0.5", lw=1.0, ls=":")
+        ax.axhline(-sec["reach"], color="0.5", lw=1.0, ls=":")
+        ax.plot(idx[used], sec["offset"][used], "o", ms=4.5, color="black", label=text["measured"])
+        ax.plot(sec["lateral"], color=_CENTERLINE_COLOUR, lw=2.6, label=text["joined"])
+        ax.axvspan(0, 0, color="0.88", label=text["unused"])
+        for i, key in ((ib, "b"), (ic, "c")):
+            ax.axvline(i, color=_ROW_COLOUR, lw=2.4)
+            _label(ax, (i, sec["reach"] * 1.05), key, ha="center", va="bottom", fontsize=14)
+        ax.text(x.size - 1, sec["reach"], text["clip"], ha="right", va="bottom", fontsize=11,
+                color="0.35")
+        ax.set_xlim(-0.5, x.size - 0.5)
+        ax.set_ylim(-sec["reach"] * 1.15, sec["reach"] * 1.45)
+        ax.set_xlabel(text["index"], fontsize=12)
+        ax.set_ylabel(text["offset"], fontsize=12)
+        ax.legend(fontsize=11, loc="lower left", framealpha=0.92, ncol=3)
+        ax.set_title(text["d"], fontsize=13, loc="left")
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.08)
+        plt.close(fig)
+
+
+_BODY_COLOUR = "#1fa84f"
+
+_HOOK_APEX_TEXT = {
+    "en": dict(
+        title="How prune_terminal_hooks finds the apex of a hook and how far it trims (§3.6)",
+        a="a  The path walked from the endpoint\n(the tip of the previous figure, enlarged)",
+        b="b  Interior angle at each step j",
+        c="c  Height of each pixel on the path",
+        endpoint="endpoint (step 0)",
+        apex="apex (step %d)",
+        angle="interior angle\n%.0f° < %.0f°",
+        to_body="to step %d\n(%d steps on)",
+        body="body pixels\n(steps %d–%d)",
+        j_axis="step j from the endpoint", angle_axis="interior angle (degrees)",
+        limit="limit %.0f°",
+        deepest="apex: the deepest step\nbelow the limit (j = %d)",
+        step_axis="step from the endpoint", height_axis="height after background correction (nm)",
+        median="body height (median) %.1f nm",
+        threshold="trimming limit %.1f nm\n(%.1f × body height)",
+        stop="first pixel above the limit:\ntrimming stops (steps %d–%d removed)",
+        legend="grey: height   blue: skeleton   magenta box: removed   "
+               "green box: body pixels   black box: apex"),
+    "ja": dict(
+        title="prune_terminal_hooks がフックの折り返し点を見つけ、どこまで切るかを決める（§3.6）",
+        a="a  端点からたどった道\n（前の図の先端を拡大）",
+        b="b  各歩 j での内角",
+        c="c  道の各画素の高さ",
+        endpoint="端点（0 歩目）",
+        apex="折り返し点（%d 歩目）",
+        angle="内角\n%.0f° < %.0f°",
+        to_body="%d 歩目へ\n（%d 歩先）",
+        body="本体の画素\n（%d〜%d 歩目）",
+        j_axis="端点からの歩数 j", angle_axis="内角（度）",
+        limit="上限 %.0f°",
+        deepest="折り返し点：上限より小さい\nうちいちばん奥（j = %d）",
+        step_axis="端点からの歩数", height_axis="背景補正後の高さ (nm)",
+        median="本体の高さ（中央値）%.1f nm",
+        threshold="切る高さの上限 %.1f nm\n（本体の高さの %.1f 倍）",
+        stop="上限を超える最初の画素で\n切るのを止める（%d〜%d 歩目を除去）",
+        legend="灰色：高さ　青：スケルトン　マゼンタの枠：取り除いた画素　"
+               "緑の枠：本体の画素　黒の枠：折り返し点"),
+}
+
+
+def _draw_hook_apex(path, lang):
+    """
+    Draw the steps of `prune_terminal_hooks` on the hook of `_hook_scene`.
+    `_hook_scene` のフックに対する `prune_terminal_hooks` の手順を描く。
+
+    Notes
+    -----
+    The walk, the interior angles, the apex, the body median and the trimmed
+    run are recomputed with the function's own helper and constants, and the
+    figure is refused when the trimmed pixels differ from those the real
+    function removes.
+    道、内角、折り返し点、本体の中央値、切る範囲は、関数自身の補助関数と定数で
+    計算し直す。取り除く画素が実際の関数のものと違えば、図は作らない。
+    """
+    from matplotlib.patches import Arc, Rectangle
+
+    from afm_nanofiber_analyzer import skeletonizer as skl
+    text = _HOOK_APEX_TEXT[lang]
+    height, _mask, skel = _hook_scene()
+    trimmed = prune_terminal_hooks(skel.copy(), height)
+    window = skl._HOOK_DIRECTION_WINDOW
+    body_window = skl._HOOK_BODY_WINDOW
+    limit = skl.DEFAULT_HOOK_APEX_ANGLE_DEG
+    ratio = skl.DEFAULT_HOOK_HEIGHT_RATIO
+    ends = [tuple(int(v) for v in p) for p in np.argwhere(imp_tools.endPoints(skel) > 0)]
+    inner = [p for p in ends if min(p[0], p[1], skel.shape[0] - 1 - p[0],
+                                    skel.shape[1] - 1 - p[1]) >= 2]
+    if len(inner) != 1:
+        raise RuntimeError("the hook figure expects one endpoint away from the image edge")
+    cap = skl.DEFAULT_HOOK_LENGTH + window + body_window
+    walk = skl._walk_from_endpoint(skel, inner[0][0], inner[0][1], cap)
+    py = np.array([p[0] for p in walk], dtype=float)
+    px = np.array([p[1] for p in walk], dtype=float)
+    steps, angles = [], []
+    for j in range(1, min(skl.DEFAULT_HOOK_LENGTH, len(walk) - window - 1) + 1):
+        body = np.array([py[j + window] - py[j], px[j + window] - px[j]])
+        back = np.array([py[0] - py[j], px[0] - px[j]])
+        cos = body @ back / (np.hypot(*body) * np.hypot(*back))
+        steps.append(j)
+        angles.append(float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))))
+    below = [j for j, a in zip(steps, angles) if a < limit]
+    apex = max(below)
+    body_px = walk[apex + 1: apex + 1 + body_window]
+    body_median = float(np.median([height[p] for p in body_px]))
+    threshold = ratio * body_median
+    heights = np.array([height[p] for p in walk])
+    run = 0
+    while run < apex and heights[run] < threshold:
+        run += 1
+    removed = {tuple(int(v) for v in p) for p in np.argwhere((skel > 0) & (trimmed == 0))}
+    # The labels say: some steps before the apex are above the limit, the
+    # apex is the deepest step below it, and trimming stops before the apex.
+    # 図の文：折り返し点より手前に上限以上の歩があり、折り返し点は上限より小さい
+    # うちいちばん奥で、切るのは折り返し点の手前で止まる。
+    if not (removed == set(walk[:run]) and 0 < run < apex
+            and any(a >= limit for a in angles) and heights[run] >= threshold):
+        raise RuntimeError("the hook-apex figure no longer matches prune_terminal_hooks")
+    apex_angle = angles[steps.index(apex)]
+
+    r0, r1, c0, c1 = 6, 26, 20, 46
+    crop = (slice(r0, r1), slice(c0, c1))
+    shape = (r1 - r0, c1 - c0)
+
+    def local(p):
+        return p[1] - c0, p[0] - r0
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(20.0, 7.0))
+        grid = fig.add_gridspec(1, 3, width_ratios=(1.35, 1.0, 1.1), wspace=0.25)
+        ax = fig.add_subplot(grid[0])
+        ax.imshow(height[crop], cmap="gray", vmin=0.0, vmax=2.4)
+        _pixel_panel(ax, shape, text["a"], grid_colour="0.4")
+        _pixels(ax, skel[crop], _SKEL_COLOUR)
+        _pixel_boxes(ax, ((skel > 0) & (trimmed == 0))[crop], _CUT_COLOUR, lw=2.5)
+        for p in body_px:
+            x, y = local(p)
+            ax.add_patch(Rectangle((x - 0.5, y - 0.5), 1.0, 1.0, fill=False,
+                                   ec=_BODY_COLOUR, lw=2.5))
+        ax_x, ax_y = local(walk[apex])
+        ax.add_patch(Rectangle((ax_x - 0.5, ax_y - 0.5), 1.0, 1.0, fill=False, ec="black", lw=3.5))
+        target = walk[apex + window]
+        _arrow(ax, (ax_x, ax_y), local(target))
+        _arrow(ax, (ax_x, ax_y), local(walk[0]))
+        t_body = np.degrees(np.arctan2(target[0] - walk[apex][0], target[1] - walk[apex][1]))
+        t_end = np.degrees(np.arctan2(walk[0][0] - walk[apex][0], walk[0][1] - walk[apex][1]))
+        t1, t2 = (t_body, t_end) if (t_end - t_body) % 360 < 180 else (t_end, t_body)
+        ax.add_patch(Arc((ax_x, ax_y), 5.0, 5.0, theta1=t1, theta2=t2, color="black", lw=2.0,
+                         zorder=7))
+        ex, ey = local(walk[0])
+        _label(ax, (ex + 1.0, ey), text["endpoint"])
+        _label(ax, (ax_x + 0.8, ax_y + 1.0), text["apex"] % apex, va="top")
+        _label(ax, (ax_x - 2.0, ax_y - 4.2), text["angle"] % (apex_angle, limit), ha="center",
+               va="bottom")
+        tx, ty = local(target)
+        _label(ax, (tx, ty - 1.0), text["to_body"] % (apex + window, window), ha="center",
+               va="bottom")
+        first_x, _fy = local(body_px[0])
+        last_x, _ly = local(body_px[-1])
+        _label(ax, ((first_x + last_x) / 2.0, ty + 1.0),
+               text["body"] % (apex + 1, apex + len(body_px)), colour=_BODY_COLOUR,
+               ha="center", va="top")
+
+        ax = fig.add_subplot(grid[1])
+        ax.plot(steps, angles, "o-", color="black", lw=1.6, ms=6)
+        ax.axhline(limit, color="0.4", ls="--", lw=1.4)
+        ax.text(steps[0], limit - 2.0, text["limit"] % limit, color="0.3", fontsize=12, va="top")
+        ax.plot([apex], [apex_angle], "s", ms=14, mfc="none", mec="black", mew=2.5)
+        ax.annotate(text["deepest"] % apex, xy=(apex, apex_angle),
+                    xytext=(apex + 0.3, apex_angle + 52.0), ha="right", fontsize=12,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=1.4))
+        ax.set_xlabel(text["j_axis"], fontsize=12)
+        ax.set_ylabel(text["angle_axis"], fontsize=12)
+        ax.set_xticks(steps)
+        ax.set_title(text["b"], fontsize=13, loc="left")
+
+        ax = fig.add_subplot(grid[2])
+        idx = np.arange(len(walk))
+        ax.axvspan(apex + 0.5, apex + len(body_px) + 0.5, color=_BODY_COLOUR, alpha=0.15, lw=0)
+        kept_idx = idx[run:]
+        ax.plot(kept_idx, heights[run:], "o", color=_SKEL_COLOUR, ms=6)
+        ax.plot(idx[:run], heights[:run], "o", color=_CUT_COLOUR, ms=7)
+        ax.plot([apex], [heights[apex]], "s", ms=14, mfc="none", mec="black", mew=2.5)
+        ax.axhline(body_median, color=_BODY_COLOUR, lw=1.8)
+        ax.axhline(threshold, color="black", ls="--", lw=1.4)
+        ax.text(len(walk) - 0.5, body_median - 0.06, text["median"] % body_median,
+                color=_BODY_COLOUR, fontsize=12, ha="right", va="top")
+        ax.text(len(walk) - 0.5, threshold - 0.06, text["threshold"] % (threshold, ratio),
+                fontsize=12, ha="right", va="top")
+        ax.annotate(text["stop"] % (0, run - 1), xy=(run, heights[run]),
+                    xytext=(run - 9.5, heights[run] + 0.45), fontsize=12,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=1.4))
+        ax.set_xlabel(text["step_axis"], fontsize=12)
+        ax.set_ylabel(text["height_axis"], fontsize=12)
+        ax.set_ylim(0.0, body_median * 1.35)
+        ax.set_title(text["c"], fontsize=13, loc="left")
+
+        fig.suptitle(text["title"], fontsize=15)
+        fig.text(0.5, 0.0, text["legend"], ha="center", va="top", fontsize=12)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_TRACK_PREP_TEXT = {
+    "en": dict(
+        title="Preparing traceable lines (§4.1), on the bundled scan %s",
+        a="a  remove_bp: erase the 3×3 square\naround each branch point",
+        b="b  remove_Lcorner: remove the corner\npixel of an L",
+        c="c  tracking: walk each component\nfrom one endpoint to the other",
+        bp="branch point",
+        erased="erased (%d px)",
+        small="piece of %d px < min_area = %d\n→ dropped",
+        corner="L corner: neighbours\nonly up and left\n→ removed",
+        edge="image edge",
+        start="start", end="end",
+        zoom="area of a and b",
+        legend="grey: height after background correction   blue: skeleton   "
+               "magenta box: erased around a branch point   orange box: small piece dropped\n"
+               "green box: L corner   black box: branch point   "
+               "numbers in c: pixels walked from the start "
+               "(pieces running out of c are not marked)"),
+    "ja": dict(
+        title="たどれる線を用意する（§4.1）：同梱スキャン %s",
+        a="a  remove_bp：各分岐点のまわりの\n3×3 の正方形を消す",
+        b="b  remove_Lcorner：L 字の角の画素を\n取り除く",
+        c="c  tracking：かたまりごとに、一方の\n端点からもう一方までたどる",
+        bp="分岐点",
+        erased="消した画素（%d 画素）",
+        small="%d 画素 < min_area = %d の\n切れ端 → 捨てる",
+        corner="L 字の角：隣の画素が\n上と左にだけある\n→ 取り除く",
+        edge="画像の端",
+        start="始点", end="終点",
+        zoom="a・b の範囲",
+        legend="灰色：背景補正後の高さ　青：スケルトン　マゼンタの枠：分岐点のまわりで消した画素　"
+               "オレンジの枠：捨てた小さな切れ端\n緑の枠：L 字の角　黒の枠：分岐点　"
+               "c の数字：始点からたどった画素の数（c の範囲からはみ出すかたまりには印を付けない）"),
+}
+
+
+def _draw_track_preparation(path, lang):
+    """
+    Draw the three steps of §4.1 on the part of a bundled scan where they all act.
+    §4.1 の 3 つの処理を、どれもが働く同梱スキャンの一部で描く。
+
+    Notes
+    -----
+    The bundled NDTOC scan is analyzed with the defaults; the figure looks for
+    an L corner that `imp_tools.remove_Lcorner` removes next to a branch point
+    and a piece `imp_tools.remove_bp` drops for its size, and is refused when
+    there is none. The tracks are the real `imp_tools.tracking` output on each
+    component's bounding box, as `KinkDetector.__call__` calls it.
+    同梱の NDTOC スキャンを既定の設定で解析する。分岐点のそばで
+    `imp_tools.remove_Lcorner` が取り除く L 字の角と、`imp_tools.remove_bp` が
+    大きさで捨てる切れ端を探し、無ければ図は作らない。トラックは、
+    `KinkDetector.__call__` と同じく、各かたまりの外接矩形に実際の
+    `imp_tools.tracking` をかけたものである。
+    """
+    from matplotlib.patches import Rectangle
+
+    from afm_nanofiber_analyzer.blosc2_io import load_bundle
+    text = _TRACK_PREP_TEXT[lang]
+    bundle_path, input_path, _fibers = _bundled_scan("NDTOC")
+    bundle = load_bundle(bundle_path)
+    skel = (np.asarray(bundle["skeletonized"]) > 0).astype(np.uint8)
+    calibrated = np.asarray(bundle["calibrated"], dtype=float)
+    rows, cols = skel.shape
+    bp = imp_tools.branchedPoints(skel) > 0
+    no_bp_all = imp_tools.remove_bp(skel, min_area=0)
+    no_bp = imp_tools.remove_bp(skel)
+    no_corner = imp_tools.remove_Lcorner(no_bp)
+    erased = (skel > 0) & (no_bp_all == 0)
+    small = (no_bp_all > 0) & (no_bp == 0)
+    corners = (no_bp > 0) & (no_corner == 0)
+
+    zoom = None
+    for r, c in np.argwhere(corners):
+        z = (max(r - 17, 0), min(r + 10, rows), max(c - 22, 0), min(c + 15, cols))
+        win = (slice(z[0], z[1]), slice(z[2], z[3]))
+        if bp[win].sum() == 1 and small[win].any():
+            zoom = z
+            break
+    if zoom is None:
+        raise RuntimeError("no L corner beside a branch point and a dropped piece was found")
+    zwin = (slice(zoom[0], zoom[1]), slice(zoom[2], zoom[3]))
+
+    n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(no_corner)
+    near = sorted(set(np.unique(labels[zwin])) - {0})
+    lo_r = min(stats[k, cv2.CC_STAT_TOP] for k in near)
+    hi_r = max(stats[k, cv2.CC_STAT_TOP] + stats[k, cv2.CC_STAT_HEIGHT] for k in near)
+    lo_c = min(stats[k, cv2.CC_STAT_LEFT] for k in near)
+    hi_c = max(stats[k, cv2.CC_STAT_LEFT] + stats[k, cv2.CC_STAT_WIDTH] for k in near)
+    big = (max(lo_r - 3, 0), min(hi_r + 3, rows), max(lo_c - 3, 0), min(hi_c + 3, cols))
+    bwin = (slice(big[0], big[1]), slice(big[2], big[3]))
+    tracks = []
+    for k in near:
+        x, y, w, h, _area = stats[k]
+        ty, tx = imp_tools.tracking((labels[y:y + h, x:x + w] == k).astype(np.uint8))[::-1]
+        ends = np.argwhere(imp_tools.endPoints((labels == k).astype(np.uint8)) > 0)
+        start = (int(ty[0]) + y, int(tx[0]) + x)
+        # The text says the walk starts at the endpoint met first reading the
+        # image row by row from the top left.
+        # 本文：たどり始めるのは、画像を左上から行ごとに読んで先に来る端点である。
+        if len(ends) != 2 or start != tuple(int(v) for v in ends[0]):
+            raise RuntimeError("tracking no longer starts at the first endpoint in raster order")
+        tracks.append((np.asarray(ty) + y, np.asarray(tx) + x))
+    import inspect
+    min_area = inspect.signature(imp_tools.remove_bp).parameters["min_area"].default
+    n_small = int(small[zwin].sum())
+    if not 0 < n_small < min_area:
+        raise RuntimeError("the dropped piece no longer matches its label")
+    n_erased = int(erased[zwin].sum())
+
+    def show(ax, window, title):
+        r0, c0 = window[0].start, window[1].start
+        part = calibrated[window]
+        lo, hi = np.percentile(calibrated[bwin], (1, 99.5))
+        ax.imshow(part, cmap="gray", vmin=lo, vmax=hi)
+        _pixel_panel(ax, part.shape, title, grid_colour="0.4")
+        if window[1].stop == cols:
+            ax.axvline(part.shape[1] - 0.5, color="black", lw=3.0)
+        return r0, c0
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(17.0, 13.0))
+        grid = fig.add_gridspec(2, 2, width_ratios=(1.0, 1.25), hspace=0.18, wspace=0.08)
+
+        ax = fig.add_subplot(grid[0, 0])
+        r0, c0 = show(ax, zwin, text["a"])
+        _pixels(ax, skel[zwin], _SKEL_COLOUR)
+        _pixel_boxes(ax, erased[zwin], _CUT_COLOUR, lw=2.5)
+        _pixel_boxes(ax, small[zwin], _LOW_BP_COLOUR, lw=2.5)
+        for r, c in np.argwhere(bp[zwin]):
+            ax.add_patch(Rectangle((c - 1.5, r - 1.5), 3.0, 3.0, fill=False, ec="black",
+                                   lw=1.6, ls="--"))
+            ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1.0, 1.0, fill=False, ec="black", lw=3.5))
+            _label(ax, (c - 2.0, r - 2.2), text["bp"], ha="right", va="bottom")
+            _label(ax, (c - 2.0, r + 1.0), text["erased"] % n_erased, colour=_CUT_COLOUR,
+                   ha="right", va="top")
+        sr, sc = np.argwhere(small[zwin]).mean(axis=0)
+        _label(ax, (sc - 1.0, sr + 2.5), text["small"] % (n_small, min_area), colour="black",
+               ha="center", va="top")
+        _label(ax, (zwin[1].stop - c0 - 1.0, 1.0), text["edge"], ha="right", va="top")
+
+        ax = fig.add_subplot(grid[1, 0])
+        show(ax, zwin, text["b"])
+        _pixels(ax, no_bp[zwin], _SKEL_COLOUR)
+        _pixel_boxes(ax, corners[zwin], _BODY_COLOUR, lw=3.5)
+        cr, cc = np.argwhere(corners[zwin])[0]
+        _label(ax, (cc + 1.5, cr + 2.0), text["corner"], va="top")
+
+        ax = fig.add_subplot(grid[:, 1])
+        r0, c0 = show(ax, bwin, text["c"])
+        _pixels(ax, no_corner[bwin], _SKEL_COLOUR)
+        ax.add_patch(Rectangle((zwin[1].start - c0 - 0.5, zwin[0].start - r0 - 0.5),
+                               zwin[1].stop - zwin[1].start, zwin[0].stop - zwin[0].start,
+                               fill=False, ec="black", lw=1.8, ls="--"))
+        _label(ax, (zwin[1].start - c0 - 1.0, zwin[0].start - r0 - 1.0), text["zoom"],
+               ha="right", va="bottom")
+        for ty, tx in tracks:
+            ax.plot(tx[0] - c0, ty[0] - r0, "o", ms=13, mfc="black", mec="white", mew=2.0,
+                    zorder=9)
+            ax.plot(tx[-1] - c0, ty[-1] - r0, "s", ms=13, mfc="white", mec="black", mew=2.5,
+                    zorder=9)
+            _label(ax, (tx[0] - c0 + 1.5, ty[0] - r0), text["start"], fontsize=13)
+            _label(ax, (tx[-1] - c0 - 1.5, ty[-1] - r0), text["end"], ha="right", fontsize=13)
+            for i in range(10, len(tx) - 5, 10):
+                _label(ax, (tx[i] - c0 - 1.2, ty[i] - r0), str(i), ha="right", fontsize=11)
+        fig.suptitle(text["title"] % os.path.basename(input_path), fontsize=15)
+        fig.text(0.5, 0.07, text["legend"], ha="center", va="top", fontsize=12)
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     note = ("blue line: image edge   green: mask edge (half maximum)   "
@@ -1800,6 +5825,25 @@ def main() -> None:
 
     _draw_hook(os.path.join(OUT_DIR, "terminal_hook.png"))
 
+    # The skeleton cleanup passes of §3.3-§3.8, each on a synthetic image run
+    # through the real code.
+    # §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに通した合成画像で示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        for name, draw in (("skeleton_hook_apex", _draw_hook_apex),
+                           ("skeleton_branch_pruning", _draw_branch_pruning),
+                           ("skeleton_loop_split", _draw_loop_split),
+                           ("skeleton_loop_connectivity", _draw_loop_connectivity),
+                           ("skeleton_loop_collapse", _draw_loop_collapse),
+                           ("skeleton_spur_pruning", _draw_spur_pruning),
+                           ("skeleton_small_and_ring", _draw_small_and_ring),
+                           ("skeleton_point_patterns", _draw_point_patterns)):
+            draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
+
+    # The preparation of traceable lines (§4.1), on part of a bundled scan.
+    # たどれる線の用意（§4.1）を、同梱スキャンの一部で示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_track_preparation(os.path.join(OUT_DIR, "track_preparation%s.png" % suffix), lang)
+
     # Kink figures work on synthetic centerlines given directly to the
     # detector, with an apparent width of 8 px.
     # キンクの図は、検出器に直接渡す合成の中心線で描く。見かけの幅は 8 px。
@@ -1818,6 +5862,37 @@ def main() -> None:
     _draw_real_fiber(os.path.join(OUT_DIR, "kink_real_fiber.ja.png"), "ja")
     _draw_point_angles(os.path.join(OUT_DIR, "kink_point_angles.png"), "en")
     _draw_point_angles(os.path.join(OUT_DIR, "kink_point_angles.ja.png"), "ja")
+
+    # The polyline rule of format 1.0 bundles, on a synthetic skeleton track.
+    # 形式 1.0 のバンドルの折れ線規則を、合成のスケルトントラックで示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_polyline_steps(os.path.join(OUT_DIR, "polyline_steps%s.png" % suffix), lang)
+        _draw_polyline_angles(os.path.join(OUT_DIR, "polyline_angles%s.png" % suffix), lang)
+
+    # How trendfill and spline1d fill the fiber holes, and the opening of the
+    # tophat background, on synthetic heights.
+    # trendfill と spline1d の穴の埋め方と、tophat の背景のオープニングを、合成の
+    # 高さで示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        _draw_trendfill_fill(os.path.join(OUT_DIR, "trendfill_fill%s.png" % suffix), lang)
+        _draw_spline1d_fill(os.path.join(OUT_DIR, "spline1d_fill%s.png" % suffix), lang)
+        _draw_tophat_profile(os.path.join(OUT_DIR, "tophat_profile%s.png" % suffix), lang)
+        _draw_tophat_top_view(os.path.join(OUT_DIR, "tophat_top_view%s.png" % suffix), lang)
+        _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
+
+    # What each stage writes, on part of a bundled scan; the gradient marks of
+    # trendfill, the two thresholds, the linearity filter and the closing of
+    # binarization, and the placing of the centerline, on synthetic images.
+    # 同梱スキャンの一部で各段階が書き出すもの。trendfill の勾配の印、二値化の
+    # 2 つのしきい値と直線性フィルタとクロージング、中心線の置き方を合成画像で示す。
+    for suffix, lang in (("", "en"), (".ja", "ja")):
+        for name, draw in (("pipeline_overview", _draw_pipeline_overview),
+                           ("bg_gradient_marks", _draw_gradient_marks),
+                           ("binarize_thresholds", _draw_two_thresholds),
+                           ("binarize_linearity", _draw_linearity),
+                           ("binarize_closing", _draw_closing),
+                           ("centerline_placement", _draw_centerline)):
+            draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
 
 
 if __name__ == "__main__":

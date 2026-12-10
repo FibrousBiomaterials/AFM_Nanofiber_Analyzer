@@ -10,13 +10,15 @@
 #   4. GUI04 measurement docs — docs/gui04_measurements.md quotes the code that
 #      places GUI04's centerline and computes its displayed values. A change to
 #      what a quoted symbol computes, or an excerpt that no longer matches the
-#      code, blocks the commit until the document is updated.
+#      code, blocks the commit until the document is updated. The same check
+#      covers docs/gui03_statistics.md, which quotes the code of GUI03's
+#      statistics (scripts/check_gui03_docs.py).
 #   5. Numbers in the algorithm and evaluation docs — every number in
 #      docs/algorithms*.md and docs/validation*.md must carry a source marker that still matches what it cites, and the
 #      pending list of unverified lines may only shrink
 #      (scripts/check_doc_numbers.py).
 #   6. Versions — the package version must be later than the last release tag
-#      and the same in pyproject.toml and lib/__init__.py; a bundle-format bump
+#      and the same in pyproject.toml and afm_nanofiber_analyzer/__init__.py; a bundle-format bump
 #      must be listed in SUPPORTED_BUNDLE_VERSIONS, CHANGELOG.md [Unreleased]
 #      and both READMEs, with at least a MINOR version step; removing a
 #      ProcParams field needs a MAJOR step (scripts/check_versions.py).
@@ -25,6 +27,10 @@
 #      an unverified sentence (scripts/check_paper_claims.py).
 #   8. Changelog translation — CHANGELOG.ja.md must follow CHANGELOG.md entry by
 #      entry (scripts/check_changelog_ja.py).
+#   9. Citations — every literature citation in docs/ and in the package's
+#      comments must have a record in tests/citation_records.json for its
+#      current text, and no commit may add an unverified one
+#      (scripts/check_citations.py).
 # A finding in any check blocks the commit.
 # The pre-push hook remains the final net for check 1: it also covers commit
 # messages and merge commits, which this hook cannot see.
@@ -38,12 +44,14 @@
 #   4. GUI04 計測解説 — docs/gui04_measurements.md は GUI04 の中心線と表示値を
 #      計算するコードを引用している。引用シンボルの計算内容が変わった場合や、
 #      引用がコードと一致しなくなった場合は、文書を更新するまでコミットを中止する。
+#      GUI03 の統計のコードを引用する docs/gui03_statistics.md も同じ検査を受ける
+#      (scripts/check_gui03_docs.py)。
 #   5. アルゴリズム解説と評価文書の数値 — docs/algorithms*.md と docs/validation*.md の
 #      すべての数値に、今も引用先と
 #      一致する出典の印が要る。未検証の行の一覧は減る方向にしか変えられない
 #      (scripts/check_doc_numbers.py)。
 #   6. バージョン — パッケージの版は最新のリリースタグより後で、pyproject.toml と
-#      lib/__init__.py で一致していなければならない。バンドル形式を上げたら
+#      afm_nanofiber_analyzer/__init__.py で一致していなければならない。バンドル形式を上げたら
 #      SUPPORTED_BUNDLE_VERSIONS・CHANGELOG.md の [Unreleased]・両 README に記載し、
 #      版を少なくとも MINOR 上げる。ProcParams のフィールド削除には MAJOR が要る
 #      (scripts/check_versions.py)。
@@ -52,6 +60,9 @@
 #      (scripts/check_paper_claims.py)。
 #   8. CHANGELOG の和訳 — CHANGELOG.ja.md は項目ごとに CHANGELOG.md に追随しなければ
 #      ならない(scripts/check_changelog_ja.py)。
+#   9. 引用 — docs/ とパッケージのコメントにある文献の引用はすべて、今の文に対する
+#      記録を tests/citation_records.json に持たなければならず、未確認の引用を
+#      増やすコミットは認めない(scripts/check_citations.py)。
 # いずれかで検出された場合はコミットを中止する。
 # 1 についてはコミットメッセージとマージコミットをこのフックでは検査できない
 # ため、pre-push フックが最終防衛線として引き続き検査する。
@@ -71,15 +82,17 @@ checker="$repo_root/scripts/check_sensitive.py"
 changelog_checker="$repo_root/scripts/check_changelog.py"
 algorithm_doc_checker="$repo_root/scripts/check_algorithm_docs.py"
 gui04_doc_checker="$repo_root/scripts/check_gui04_docs.py"
+gui03_doc_checker="$repo_root/scripts/check_gui03_docs.py"
 doc_number_checker="$repo_root/scripts/check_doc_numbers.py"
 version_checker="$repo_root/scripts/check_versions.py"
 paper_claim_checker="$repo_root/scripts/check_paper_claims.py"
 changelog_ja_checker="$repo_root/scripts/check_changelog_ja.py"
 visual_review_checker="$repo_root/scripts/check_visual_review.py"
+citation_checker="$repo_root/scripts/check_citations.py"
 
 # Fail closed: a missing checker script also blocks the commit.
 # フェイルクローズ方針: 検査スクリプトが無い場合もコミットを中止する。
-for script in "$checker" "$changelog_checker" "$algorithm_doc_checker" "$gui04_doc_checker" "$doc_number_checker" "$version_checker" "$paper_claim_checker" "$changelog_ja_checker" "$visual_review_checker"; do
+for script in "$checker" "$changelog_checker" "$algorithm_doc_checker" "$gui04_doc_checker" "$gui03_doc_checker" "$doc_number_checker" "$version_checker" "$paper_claim_checker" "$changelog_ja_checker" "$visual_review_checker" "$citation_checker"; do
     if [ ! -f "$script" ]; then
         echo "pre-commit: $script not found; blocking commit (fail-closed)." >&2
         exit 1
@@ -113,11 +126,15 @@ $py "$algorithm_doc_checker" --staged || exit $?
 
 $py "$gui04_doc_checker" --staged || exit $?
 
+$py "$gui03_doc_checker" --staged || exit $?
+
 $py "$doc_number_checker" --staged || exit $?
 
 $py "$paper_claim_checker" --staged || exit $?
 
 $py "$changelog_ja_checker" --staged || exit $?
+
+$py "$citation_checker" --staged || exit $?
 
 # A change to what the GUI01 analysis stages compute needs a visual review a
 # person approved (AGENTS.md §8.18).

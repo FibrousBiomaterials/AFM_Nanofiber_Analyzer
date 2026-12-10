@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Tests for hand-painted mask corrections reaching training in lib/ml_dataset.py.
-手描きのマスク修正が lib/ml_dataset.py で学習まで届くことのテスト。
+Tests for hand-painted mask corrections reaching training in afm_nanofiber_analyzer/ml_dataset.py.
+手描きのマスク修正が afm_nanofiber_analyzer/ml_dataset.py で学習まで届くことのテスト。
 
 These run the real pipeline once to obtain a bundle, then write a correction
 sidecar beside it. The point of interest is not that corrections load -- that is
@@ -19,9 +19,9 @@ import os
 import numpy as np
 import pytest
 
-from lib import ml_dataset as md
-from lib.blosc2_io import load_bundle
-from lib.ml_mask_labels import (
+from afm_nanofiber_analyzer import ml_dataset as md
+from afm_nanofiber_analyzer.blosc2_io import load_bundle
+from afm_nanofiber_analyzer.ml_mask_labels import (
     BASE_BUNDLE_BINARIZED,
     BASE_SEGMENTER_INTERMEDIATE,
     EDIT_BACKGROUND,
@@ -32,7 +32,7 @@ from lib.ml_mask_labels import (
     new_edit_layer,
     save_mask_labels,
 )
-from lib.pipeline import ProcParams, process_file
+from afm_nanofiber_analyzer.pipeline import ProcParams, process_file
 from tests.conftest import write_synthetic_fiber_txt
 
 # tophat is the fastest background method and is enough for the binarize task,
@@ -239,8 +239,8 @@ def test_segmenter_component_filters_reproduce_the_segmenter():
     therefore reproduce the pipeline's final binarized mask exactly.
     """
     import cv2
-    from lib.processed_image import ProcessedImage
-    from lib.segmenter import Segmenter
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    from afm_nanofiber_analyzer.segmenter import Segmenter
 
     rng = np.random.default_rng(0)
     calib = np.zeros((80, 80), np.float32)
