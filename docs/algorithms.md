@@ -72,21 +72,24 @@ record is required by the project's development rules (`AGENTS.md`).
 | Array indexing (for code readers) | `image[row, column]`, i.e. `[y, x]` | Several helpers return `np.where` output, where the first array is the row index. |
 
 **The analysis image is one pixel smaller than the raw scan on each axis, and
-its pixel indices are shifted by one.** Background correction (§1) has three
-methods (`trendfill`, `tophat`, `spline1d`), and each subtracts the background
-from `original[1:, 1:]`, the raw scan with its first row and first column cut
-off. `trendfill` and `spline1d` find the fiber pixels from differences between
-neighbouring pixels (§1.3). Each difference is taken as "right (lower) pixel
-minus left (upper) pixel" and placed at the right (lower) pixel, so only the
-first row and column have no difference. `tophat` crops to the same shape so
-that the later stages receive the same array size. Every later stage works on
-that cropped array, so pixel $(r, c)$ of the analysis is pixel $(r+1, c+1)$ of
-the raw scan. Point coordinates stored in the bundle (the `.b2z` file holding
-the analysis results; see "Parameters" below), such as kink positions, are
-coordinates of this cropped array. The per-fiber measurement CSV holds no pixel
-coordinates, and lengths take the pixel size from the raw scan's pixel count
-(the bundle image size plus 1<!--n:definition-->), so cutting off one row and one column does not
-affect a length (`measure.measure_bundle`).
+its pixel indices are shifted by one.**
+
+- **What happens**: background correction (§1) has three methods (`trendfill`,
+  `tophat`, `spline1d`), and each subtracts the background from
+  `original[1:, 1:]`, the raw scan with its first row and first column cut off.
+  Every later stage works on that cropped array, so pixel $(r, c)$ of the
+  analysis is pixel $(r+1, c+1)$ of the raw scan.
+- **Why**: `trendfill` and `spline1d` find the fiber pixels from differences
+  between neighbouring pixels (§1.3). Each difference is taken as "right (lower)
+  pixel minus left (upper) pixel" and placed at the right (lower) pixel, so only
+  the first row and column have no difference. `tophat` crops to the same shape
+  so that the later stages receive the same array size.
+- **What it affects**: point coordinates stored in the bundle (the `.b2z` file
+  holding the analysis results; see "Parameters" below), such as kink positions,
+  are coordinates of this cropped array. The per-fiber measurement CSV holds no
+  pixel coordinates, and lengths take the pixel size from the raw scan's pixel
+  count (the bundle image size plus 1<!--n:definition-->), so cutting off one row and one column
+  does not affect a length (`measure.measure_bundle`).
 
 **Parameters.** Every user-settable value below is a field of
 `pipeline.ProcParams`, saved beside each bundle (the `.b2z` file holding the
@@ -97,7 +100,10 @@ needs the software version (§6), because internal constants such as the hook
 apex angle (§3.6) are not fields and are fixed by the version. Values quoted
 as "default" are the `ProcParams` defaults, which are what the GUI and CLI
 start from — not the constructor defaults of the stage classes, which differ in
-places and apply only when a class is built directly in a script.
+places and apply only when a class is built directly in a script (for example
+`noise_detect_factor` is 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)--> in `BGCalibrator` and `h_length` is 12<!--c:afm_nanofiber_analyzer/segmenter.py::Segmenter.__init__(h_length)--> in `Segmenter`).
+Stages built by passing a `ProcParams` to `pipeline.build_stages` use the
+defaults given on this page.
 
 ## The pipeline in one view
 
@@ -318,8 +324,11 @@ background candidates. This marked image is called the **background-correction m
 (`fiber_mask` in the code). It is not the mask built by binarization in §2: it
 is used only to estimate the background.
 
-`_call_trendfill` makes these calls; the comments name the step that explains
-each line:
+The method has three steps: Step 1<!--n:label--> finds the fiber pixels, Step 2<!--n:label--> cleans and
+dilates their marks (the background-correction mask), and Step 3<!--n:label--> fills the holes
+to build the background and subtracts it from the original. The headings below
+take the steps in turn. `_call_trendfill` makes these calls; the comments in
+the excerpt say which step each line belongs to:
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
@@ -327,7 +336,7 @@ each line:
 self._detect_fiber_mask(image.original_image)
 # Step 2 and the first part of Step 3: clean and dilate the mask, fill the holes, build the background
 self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
-# Omitted: clear the other methods' intermediates (the reason is at the end of §1.4)
+# Omitted: set the other methods' intermediates to None, so that which method ran can be told
 ...
 # The end of Step 3: subtract the background from the original
 calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
@@ -614,13 +623,18 @@ return keep
 
 The bounding box decides most components without the Feret diameter: a box
 whose diagonal is not longer than the limit cannot hold a longer extent, so its
-marks are dropped.
+marks are dropped. The background-correction code imports this function from
+`segmenter`, the same one the linearity filter of binarization uses (§2.3),
+which is why the excerpt calls it without a prefix.
 
 ![How the first step of trendfill marks fiber pixels](images/bg_gradient_marks.png)
 
 Figure 2<!--n:label-->: Step 1<!--n:label--> on a synthetic height image, tilted and with noise, that
-holds a fiber, a narrow fiber along the rows and a particle, shown on the grid
-of the analysis image. a: the height; the dashed line is the row read in c.
+holds a fiber, a narrow fiber along the rows and a particle. The image panels
+(a, d–g) and c are drawn on the pixels of the analysis image, the raw image
+with its first row and column cut off (see the conventions). a: the height;
+the dashed line is the row read in c, and the grey dashed lines in d and e are
+the same row.
 b: the histogram of the row differences $\Delta_x$ and the Gaussian plus line
 fitted to it. The dotted lines are $\mu \pm \kappa\sigma$ (`threshold_factor`,
 default 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->); differences beyond them become +1<!--n:label--> (orange, a rise) and −1<!--n:label--> (blue,
@@ -729,7 +743,8 @@ if self._given_fiber_mask is not None:
 
 #### Step 3 — Fill, smooth, subtract
 
-The holes are filled from their **nearest background pixel**, found with
+The holes are filled from their **nearest background pixel** (nearest in the
+plane of the image, not only within the same row), found with
 `scipy.ndimage.distance_transform_edt`. Because a background pixel's nearest
 background pixel is itself, background pixels keep their values.
 
@@ -840,8 +855,11 @@ the opening is drawn; the trend removal and the smoothing of `_call_tophat` are
 left out. (a) Along a row, the disk is a flat bar as long as its diameter.
 Pushed up from below as far as it fits, it stays at the substrate under the
 narrow fiber, enters only the base of the fiber nearly as wide as the disk, and
-fits inside the aggregate wider than the disk. (b) The highest level the disk
-reaches at each position is the opening, which is taken as the background.
+fits inside the aggregate wider than the disk. The height a bar reaches is the
+value of the minimum filter (erosion). (b) The highest level the disk reaches
+at each position is the opening, which is taken as the background: the highest
+of the bars covering that position, which is the maximum filter (dilation)
+applied to the heights the bars reach.
 (c) The original minus the opening keeps the narrow fiber at nearly its full
 height and removes the aggregate. The fiber nearly as wide as the disk is kept
 but comes out lower, because the disk enters its base. (Drawn by
@@ -905,8 +923,8 @@ Removing the tilt first removes what this departure comes from (Figure 6<!--n:la
 
 Figure 6<!--n:label-->: a synthetic tilted image with two narrow fibers, opened as it is (a)
 and with the trend removed first, as `_call_tophat` does (b). Both panels show
-the original minus the opening, before the smoothing (`bg_open` of the code in
-b). The tilt is exaggerated for the drawing. (c) The dashed row of a around a
+the original minus the opening, before the smoothing (the opening subtracted
+in b is `bg_open` of the code). The tilt is exaggerated for the drawing. (c) The dashed row of a around a
 fiber. On the slope the flat disk stops where its downhill end touches, so away
 from the fibers the opening follows the slope. Under the fiber it is held up by
 the fiber and stops above the substrate below it, so the background is raised
@@ -927,11 +945,6 @@ depth. Subtracting the image median brings it back to 0<!--n:definition--> nm, w
 `global_threshold`, `low_threshold`, and `bp_height` mean the same thing here
 as under the interpolating methods, which pass through the middle of the noise.
 The median is robust while fibers cover less than about half the image.
-
-This method computes no background-correction mask, so it computes none of the ridge-detection
-intermediates. If the same object ran another method before, those attributes
-still hold its values; they are set to `None` so a stale read fails loudly
-instead of returning the wrong image.
 
 ### 1.5 `spline1d` — for line-noise-dominated scans
 
@@ -1150,6 +1163,14 @@ the mask of the step before. The final **closing** thickens the mask (dilation)
 and then thins the result by the same amount (erosion). This fills narrow gaps
 and small holes in and between fibers (Figure 10<!--n:label--> in §2.7 shows how).
 
+`nm_per_px` (the X pixel size) is computed by the caller from the scan size and
+the number of columns of the calibrated image, and passed in. The callers are
+`pipeline.process_file` and, when GUI06 runs binarization again,
+`BundleEditor.compute`. `pixel_aspect` (the pixel aspect ratio) is also derived
+from the scan size. The 2<!--n:count--> values are read only by ridge recovery
+(§2.6). When the scan size is unknown, `nm_per_px` is `None` and ridge recovery
+is not run.
+
 ### 2.1 Two thresholds, ANDed
 
 `_binaryzation` requires a pixel to pass **both** tests:
@@ -1267,8 +1288,10 @@ out_binary_image[mask_remove] = 0
 
 Components are 8<!--n:literal in the quoted code-->-connected (the last argument of
 `cv2.connectedComponentsWithStats`). Label 0<!--n:library convention (cv2 background label)--> stands for all unmarked pixels (the
-background). The background label can be among those selected, but its pixels
-are false already, so this changes nothing.
+background). The code does not leave the background label out, so when the
+background has `area_min` pixels or fewer (when most of the image is marked),
+the background is among the labels selected. Its pixels are false already, so
+this changes nothing.
 
 Then a median filter is applied and the result turned back into true and false:
 
@@ -1303,30 +1326,32 @@ Fibers do; contamination particles and tip artefacts do not.
   sides of the bounding box because a bounding box is axis-aligned: for a
   component lying diagonally its sides are up to $\sqrt{2}$ times shorter than
   the component, so the same shape would pass or fail depending on its angle.
-- Otherwise the component's bounding box, with a one-pixel margin added, is
-  Canny-edged (Canny's method extracts an image's edges;
-  Canny, 1986<!--n:citation-->, *IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->)
-  and run through a Hough line transform. The Hough transform describes a
-  straight line by two numbers (the parametrization of Duda and Hart, 1972<!--n:citation-->,
-  *Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->), its distance from the origin and the angle of
-  its normal (the perpendicular dropped onto it from the origin), and counts, for every candidate straight line, the edge points
-  lying on it; that count is the line's "votes", and a line with many votes (a
-  Hough peak) has many of the outline's points on it. Lines longer than
-  `h_length` are taken (how votes are read as a length is explained below, and
-  how lines too close to each other are handled at the end of this section),
-  and their votes are summed. The score is
+- Otherwise the component is examined as follows.
+  - **Outline**: the component's bounding box, with a one-pixel margin added, is
+    Canny-edged (Canny's method extracts an image's edges;
+    Canny, 1986<!--n:citation-->, *IEEE Trans. Pattern Anal. Mach. Intell.* 8<!--n:citation-->(6<!--n:citation-->), 679–698<!--n:citation-->).
+  - **Finding lines**: the outline is run through a Hough line transform. The Hough transform describes a
+    straight line by two numbers (the parametrization of Duda and Hart, 1972<!--n:citation-->,
+    *Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->), its distance from the origin and the angle of
+    its normal (the perpendicular dropped onto it from the origin), and counts, for every candidate straight line, the edge points
+    lying on it; that count is the line's "votes", and a line with many votes (a
+    Hough peak) has many of the outline's points on it. Lines longer than
+    `h_length` are taken (how votes are read as a length is explained below, and
+    how lines too close to each other are handled in the explanation of
+    min_distance and min_angle below), and their votes are summed.
+  - **Score and verdict**: the score is
 
-  $$
-  s_{\text{ratio}} = \frac{\sum \text{Hough peak accumulator votes}}{\sum \text{edge pixels}}
-  $$
+    $$
+    s_{\text{ratio}} = \frac{\sum \text{Hough peak accumulator votes}}{\sum \text{edge pixels}}
+    $$
 
-  which grows the more the outline follows long straight lines. It is not a
-  fraction: one outline point votes for many lines at slightly different angles
-  and offsets, so the summed votes can exceed the number of outline pixels and
-  $s_{\text{ratio}} > 1$ can occur. A component is removed when $s_{\text{ratio}} <$ `h_sratio`
-  (default 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->). (The code also requires a pixel count below 1000<!--n:literal in the quoted code-->,
-  but the first item has already set aside components of 1000<!--n:literal in the quoted code--> pixels or more,
-  so this does not change the result.)
+    which grows the more the outline follows long straight lines. It is not a
+    fraction: one outline point votes for many lines at slightly different angles
+    and offsets, so the summed votes can exceed the number of outline pixels and
+    $s_{\text{ratio}} > 1$ can occur. A component is removed when $s_{\text{ratio}} <$ `h_sratio`
+    (default 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->). (The code also requires a pixel count below 1000<!--n:literal in the quoted code-->,
+    but the first item has already set aside components of 1000<!--n:literal in the quoted code--> pixels or more,
+    so this does not change the result.)
 
 ![The largest extent and the Hough score of six components](images/binarize_linearity.png)
 
@@ -1342,7 +1367,10 @@ tested, and kept. c: a piece along a row whose largest extent is shorter than
 `h_length`, removed without the Hough test. d: a blob, on which no line is long
 enough. e, f: a tightly and a gently bent piece; the first scores below
 `h_sratio` and is removed, the second scores above it and is kept. In a and b
-the summed votes exceed the outline pixels, so $s_{\text{ratio}} > 1$. (Drawn
+the summed votes exceed the outline pixels, so $s_{\text{ratio}} > 1$. Several
+orange lines in a cross the piece at an angle because lines tilted slightly
+from the edge lines are also taken as separate peaks when their votes suffice
+(see the explanation of min_distance and min_angle below). (Drawn
 by `scripts/make_doc_figures.py`, which runs the six components through
 `Segmenter._remove_nonlinear_objects` and checks each verdict and each score.)
 
@@ -1382,7 +1410,8 @@ component's verdict could turn on what happened to lie near it.
 ```
 
 The largest extent is the longest distance between two vertices of the convex
-hull of the corners of the component's pixels. The pixel in column $x$ and row
+hull (the smallest convex polygon enclosing all the points) of the corners of
+the component's pixels. The pixel in column $x$ and row
 $y$ covers the square from $x$ to $x+1$ and from $y$ to $y+1$, so with `dx` and
 `dy` each set to 0<!--n:literal in the quoted code--> and 1<!--n:literal in the quoted code--> the code gets the 4<!--n:count--> corners of every pixel. The
 2<!--n:count--> points farthest apart are always hull vertices, so only the vertices need
@@ -1424,11 +1453,15 @@ would be removed although it is straight.
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
-    # Pad with an empty margin, then find the outline (sigma asks for no Gaussian blur first)
+    # Pad with an empty margin, then find the outline; the sigma given means no Gaussian blur before it
     target_edge = canny(
         np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1
     )
 ```
+
+The arguments low_threshold and high_threshold of `skimage.feature.canny` are
+the 2<!--n:count--> thresholds applied to the gradient magnitude (the hysteresis
+thresholds that link edges).
 
 A line's votes are the number of outline pixels on it, and the number of pixels
 a straight line of a given length holds depends on its angle. A digital line
@@ -1569,9 +1602,8 @@ return out_binary_image
 calibrated image is below `low_threshold` (default 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm). A component is kept
 as soon as one of its pixels reaches `low_threshold`, so the test asks how high
 the component rises at its highest point, not how high it is along its length.
-A low strand that lies in the same component as a fiber reaching the threshold,
-or whose component also holds a particle reaching it, is therefore kept with
-that fiber or particle, while a component that stays below `low_threshold` everywhere is removed
+A low strand in the same component as a fiber or particle that reaches the
+threshold is therefore kept with that fiber or particle, while a component that stays below `low_threshold` everywhere is removed
 whatever its shape. What the filter removes from the bundled scans is described
 in [Evaluation on particular data](validation.md) §2.7.
 
@@ -1973,7 +2005,7 @@ if heights is None:
     heights = image.calibrated_image
 # §3.1: thin without letting the image border cut fibers (how thinning works is in §3.2)
 init_skeleton_image = thin_ignoring_image_border(image.binarized_image)
-# Omitted: keep the intermediate result (get_close_eps reads the initial skeleton from it)
+# Omitted: keep the image size and the initial skeleton as attributes (get_close_eps reads the initial skeleton from that attribute)
 ...
 # §3.3: split the branch points by height and prune the short branches from endpoints near low ones
 self.set_low_bp_coor(heights, init_skeleton_image, self.bp_height)
@@ -2033,8 +2065,10 @@ this order:
 3. Find each connected component that has no skeleton in `padded`. Thin those
    components as they are, without padding, call the result `plain`, and give
    only those components the `plain` result. Everything else keeps the
-   `padded` result. Thinning decides each pixel from its 3<!--n:definition-->×3<!--n:definition--> neighbourhood,
-   and two 8<!--n:definition-->-connected components never share one, so these
+   `padded` result. Thinning decides each pixel from its 3<!--n:definition-->×3<!--n:definition--> neighbourhood.
+   The neighbourhood of a component's pixel holds only pixels of the same
+   component and background, never a pixel of another component (one there
+   would make the two the same 8<!--n:definition-->-connected component), so these
    components get the same lines as when the whole mask is thinned without
    padding.
 
@@ -2176,8 +2210,8 @@ Roughly, they count the directions around $P$ that the fiber occupies.
 The end pixel of a line has a single neighbour, so $\min(N_1, N_2) = 1$ and it
 is kept; that is why a line that is already one pixel wide is not shortened.
 The upper bound keeps a pixel whose only background neighbour is a single edge
-neighbour, such as the innermost pixel of a one-pixel-wide groove running into
-the mask from its boundary.
+neighbour, such as a fiber pixel just past the dead end of a one-pixel-wide
+background groove that runs into the mask from its boundary.
 
 **G3 — $P$ lies on the side being peeled.** The first sub-iteration requires
 $\bigl((x_2 \lor x_3 \lor \lnot x_8) \land x_1\bigr) = 0$ and the second
@@ -2548,6 +2582,10 @@ filled = (skel > 0) | np.isin(labels, fill_labels)
 return skeletonize(filled).astype(np.uint8)
 ```
 
+`min_height_ratio` in the code is an argument of `collapse_skeleton_loops`,
+whose default is `DEFAULT_LOOP_HEIGHT_RATIO`. `Skeletonizer.__call__` does not
+pass this argument, so the default is always used.
+
 ### 3.5 Prune short spurs
 
 `prune_short_spurs` removes dead-end arms at most `spur_length` long
@@ -2822,7 +2860,8 @@ Figure 20<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and th
 and magenta outlines the removed pixels. The fragment at the bottom left is
 removed because it is smaller than `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels), and the
 closed ring in the middle because it has no endpoint at all. The ring on the
-right is kept: its ring is closed, but its tail ends in an endpoint. (Drawn by
+right is kept: its ring is closed, but its tail ends in an endpoint. The line
+at the top is kept: it has endpoints and at least `min_area` pixels. (Drawn by
 `scripts/make_doc_figures.py` with the real `thin_ignoring_image_border` and
 `Skeletonizer.remove_small_and_ring`.)
 
@@ -2873,7 +2912,9 @@ may be either (`_to_cv2_hitmiss_kernel` converts the table to OpenCV's form).
 Figure 21<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
 the code below. Blue is 1<!--n:definition--> (a skeleton pixel), white 0<!--n:definition--> (background), hatching
 2<!--n:definition--> (either), and the thick frame the pixel being classified. A template marked
-"×4<!--n:count-->" is used in all 4<!--n:count--> orientations, turned by 90<!--n:definition-->° steps. Bottom,
+"×4<!--n:count-->" is used in all 4<!--n:count--> orientations, turned by 90<!--n:definition-->° steps. diagonal_tbranch is a
+straight diagonal line from the top right to the bottom left with a branch at
+right angles to the top left: a T tilted onto the diagonal. Bottom,
 `imp_tools.endPoints` (orange) and `imp_tools.branchedPoints` (green) applied to a
 thinned synthetic skeleton. The crossing on the left is not found as 1<!--n:count--> cross
 but as 2<!--n:count--> branch points slightly apart. (Drawn by `scripts/make_doc_figures.py`;
@@ -2915,6 +2956,12 @@ for rot_time in range(4):
 patterns.append(_to_cv2_hitmiss_kernel(endpoint_single))
 return patterns
 ```
+
+The table `_hitmiss_table` builds, described below, holds for every
+arrangement of a neighbourhood the result of applying the templates above to a
+pixel, computed in advance. Each entry is
+exactly what `cv2.morphologyEx` returns for that arrangement, so the result is
+the same as applying the templates directly.
 
 Whether a pixel matches depends only on its 3<!--n:definition-->×3<!--n:definition--> neighbourhood, which can be
 arranged in 512<!--x:2 ** 9--> ways. `_hitmiss_table` therefore lays all 512<!--x:2 ** 9--> arrangements
@@ -2967,11 +3014,14 @@ return _hitmiss_union(skel, _END_PATTERNS)
 `KinkDetector.kinks_on_line`, on the centerline placed by `afm_nanofiber_analyzer/centerline.py`
 (§4.2).
 **Reads:** `skeleton_image`, `calibrated_image` and `bp`. **Writes:** the kink
-positions and angles per fiber, the positions of the bends left unjudged next to
-an end (§4.4), and both gathered into one list for the whole image.
+positions and angles per fiber, the positions of the bends (defined in the next
+paragraph) left unjudged next to an end (§4.4), and both gathered into one list for the whole image.
 
 A kink is a **localized sharp bend** in a fiber, as opposed to smooth
-curvature. Detecting one requires deciding what counts as sharp and, less
+curvature. In this chapter a place where the fiber's centerline or skeleton
+changes direction is called a **bend**. A kink is a bend that the rule of §4.3
+accepts; some bends are not judged even when they reach the rule (§4.4).
+Detecting one requires deciding what counts as sharp and, less
 obviously, deciding at what scale to look — a bend that is sharp when a fiber
 is followed pixel by pixel may be a gentle curve at fiber scale.
 Here the scale is the width of the fiber as it appears in the image. The probe
@@ -3167,8 +3217,9 @@ hill: its top is the **crest** and the low ground on either side the
 and in step 3<!--n:label-->, which places the point. How the base height is taken differs between
 them, and each step says how.
 
-With the default method, each skeleton point is moved onto the fiber's height
-in five steps:
+With the default method (other methods can be chosen with `centerline_method`,
+as described under "Choosing another centerline" below), each skeleton point is
+moved onto the fiber's height in five steps:
 
 1. `centerline.measure_apparent_width` measures the fiber's apparent width
    $W$. $W$ is one value per fiber, and every length in the steps that follow is
@@ -3601,6 +3652,13 @@ lx, ly, reliable, crest = _refine(
 return CenterlineResult(lx, ly, float(width), bool(measured), reliable, crest)
 ```
 
+`width_peak`, `width_adaptive` and `symmetric_section` are arguments that choose
+which bundle format's way of reading the apparent width $W$ and the
+cross-sections is used. The preprocessing, `KinkDetector.__call__`, does not
+pass them and uses the defaults (the current format's way). Code that opens a
+bundle passes the way its kinks were judged with (see the paragraph on bundle
+formats below).
+
 **Physical geometry.** The steps above, and the kink rule of §4.3, compute
 directions, normals and distances. On a scan whose X and Y pixel sizes differ,
 doing that in pixel coordinates would give the angles of the pixel grid rather
@@ -3761,9 +3819,10 @@ Besides where the point is placed, they differ as follows:
 
 A fibril with an anisotropic cross-section (one whose shape differs with
 direction) turns the highest part of its cross-section to alternating sides as
-it twists. Twisted cellulose nanofibrils have been imaged by AFM, and in AFM
-amplitude images the twist is observable only where the cross-section has
-distinct corners (Usov et al., 2015<!--n:citation-->,
+it twists. Twisted cellulose nanofibrils have been imaged by AFM. The images
+Usov et al. show (Fig. 2<!--n:citation--> of their paper), however, are amplitude images, not the
+height images this document deals with, and in amplitude images the twist is
+observable only where the cross-section has distinct corners (Usov et al., 2015<!--n:citation-->,
 *Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->). A centerline placed at the crest (`"crest"`) therefore swings from
 side to side of the fiber's axis; that is why the default uses the half-maximum
 midpoint rather than the crest ([Evaluation on particular data](validation.md)
@@ -4048,8 +4107,9 @@ settings.
   draws $|T|$ and $E$ at every position, but the detector judges only the
   candidates.
 - **Compute the turning and the excess at each candidate** (b, c): at the
-  corner of this fiber the left flank turns slightly the other way, so nothing
-  is subtracted, the dashed line in c is level, and $E = T$. A candidate whose
+  corner of this fiber the flank before it (the left blue band in c) turns
+  slightly the other way from the turning in the window, so nothing is
+  subtracted, the dashed line in c is level, and $E = T$. A candidate whose
   $|T|$ or $E$ stays below a fixed search floor is dropped, and of candidates
   closer than 0.75<!--c:afm_nanofiber_analyzer/kink_detector.py::_SUPPRESS_WIDTHS--> $W$ only the one with the larger excess is kept (both
   described below).
@@ -4723,9 +4783,9 @@ measurement be redone without re-analysing an image:
   `afm_nanofiber_analyzer/fiber_connector.py`, and only GUI04 runs the search; other readers apply
   the chains that search recorded.
 - **Manual exclusions** live in `afm_nanofiber_analyzer/fiber_selection.py`.
-- **The pixel size** enters only at measurement time. Every stage above is
-  pixel-based, except ridge recovery (§2.6, off by default, whose settings are
-  in nm and which does not run without a pixel size), which is why a stage
+- **The pixel size** enters only at measurement time, and every stage above is
+  pixel-based (the exception is ridge recovery; see the table under
+  "Conventions used throughout" and §2.6), which is why a stage
   parameter means the same thing regardless of whether the scan size was
   recorded. The other side of that choice is that the same parameter file acts
   at a different physical scale on every scan size — on a scan 1024<!--n:example--> pixels on
@@ -4736,11 +4796,10 @@ measurement be redone without re-analysing an image:
   setting amounted to in nanometres can be computed from it. When images of
   different scan ranges are compared, this is how two bundles can be checked
   for whether their stage settings meant the same physical length.
-  Note also that centerline placement and kink judgement use the ratio of the Y to
-  the X pixel size derived from the recorded scan range ("Physical geometry" in
-  §4.2). Without a recorded scan range the ratio is taken as 1<!--n:definition-->, so on a
-  scan whose X and Y pixel sizes differ, the centerline and the kinks can
-  change with whether the scan range was recorded.
+  Note also that the ratio of the Y to the X pixel size that centerline
+  placement and kink judgement use (same table) is taken as 1<!--n:definition--> when no scan
+  range is recorded, so on a scan whose X and Y pixel sizes differ, the
+  centerline and the kinks can change with whether the scan range was recorded.
 
 ## 6. Reproducing a result
 

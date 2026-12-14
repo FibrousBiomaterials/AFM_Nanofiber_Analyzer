@@ -1147,7 +1147,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "Canny1986",
-   "context": "ding on its angle. - Otherwise the component's bounding box, with a one-pixel margin added, is Canny-edged (Canny's method extracts an image's edges; Canny, 1986, *IEEE Trans. Pattern Anal. Mach. Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers",
+   "context": "ned as follows. - **Outline**: the component's bounding box, with a one-pixel margin added, is Canny-edged (Canny's method extracts an image's edges; Canny, 1986, *IEEE Trans. Pattern Anal. Mach. Intell.* 8(6), 679–698). - **Finding lines**: the outline is run through a Hough line transform. The Hough transform describe",
    "supports": "Canny's edge detector, and hysteresis thresholding",
    "status": "verified",
    "evidence": [
@@ -1193,7 +1193,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "DudaHart1972",
-   "context": "Intell.* 8(6), 679–698) and run through a Hough line transform. The Hough transform describes a straight line by two numbers (the parametrization of Duda and Hart, 1972, *Comm. ACM* 15, 11–15), its distance from the origin and the angle of its normal (the perpendicular dropped onto it from the origin), and counts, for every ca",
+   "context": "ding lines**: the outline is run through a Hough line transform. The Hough transform describes a straight line by two numbers (the parametrization of Duda and Hart, 1972, *Comm. ACM* 15, 11–15), its distance from the origin and the angle of its normal (the perpendicular dropped onto it from the origin), and counts, for every ca",
    "supports": "the parametrization of a line by its distance from the origin and the angle of its normal, which the Hough transform skimage.transform.hough_line uses",
    "status": "verified",
    "evidence": [
@@ -1276,12 +1276,17 @@
   {
    "file": "docs/algorithms.md",
    "key": "Usov2015NatCommun",
-   "context": "cellulose nanofibrils have been imaged by AFM, and in AFM amplitude images the twist is observable only where the cross-section has distinct corners (Usov et al., 2015, *Nat. Commun.* 6, 7564). A centerline placed at the crest (`\"crest\"`) therefore swings from side to side of the fiber's axis; that is why the default uses the",
+   "context": "s, not the height images this document deals with, and in amplitude images the twist is observable only where the cross-section has distinct corners (Usov et al., 2015, *Nat. Commun.* 6, 7564). A centerline placed at the crest (`\"crest\"`) therefore swings from side to side of the fiber's axis; that is why the default uses the",
    "supports": "twisted fibrils imaged by AFM; in amplitude images the twist shows only with corners",
    "status": "verified",
    "evidence": [
     {
      "claim": "twisted cellulose nanofibrils have been imaged by AFM",
+     "source": "Usov et al. (2015), caption of Fig. 2 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
+     "quote": "The images are acquired from the AFM amplitude channel"
+    },
+    {
+     "claim": "the images Usov et al. show (Fig. 2) are AFM amplitude images",
      "source": "Usov et al. (2015), caption of Fig. 2 (https://pmc.ncbi.nlm.nih.gov/articles/PMC4491835/)",
      "quote": "The images are acquired from the AFM amplitude channel"
     },
