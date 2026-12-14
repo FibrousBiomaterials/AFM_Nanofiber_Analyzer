@@ -538,13 +538,13 @@ tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 
 パターン 2<!--n:label--> の長さの判定は尾根を走査ラインに沿って測るので、それが尾根の幅になるのは、
 尾根が走査ラインを直角に横切るときだけである。もう一方の軸に沿って走る
-`noise_detect_factor` 画素より細い繊維は、どの走査ラインにもそのように横切られる。その
+`noise_detect_factor` 画素より細い繊維は、どの走査ラインにも直角に横切られる。その
 てっぺんが 2<!--n:count--> 画素の間ではなく画素の上に来ると、上りと下りの間に平らな区間ができず、
 パターン 1<!--n:label--> にも当たらない。長さの判定だけでは繊維全体に印が付かず、その高さが背景と
 一緒に差し引かれてしまう。軸から数度だけ傾いた繊維も、てっぺんが画素の中心の上を
-通る区間ごとに同じ条件にあたる。そこで `_lined_up_marks` は、各線の長さではなく、
-短い印がなす物体の大きさを測る。短い印は、同じ走査方向のほかの印と合わせた
-8<!--n:literal in the quoted code--> 連結のかたまりの最大の差し渡し（最大フェレ径、`segmenter._max_extent_px`）が
+通る区間ごとに同じ条件にあたる。そこで `_lined_up_marks` は、1<!--n:count--> 本の走査ラインの中での
+印の長さではなく、短い印がなす物体の大きさを測る。短い印は、同じ走査方向のほかの印と
+合わせた、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりの最大の差し渡し（最大フェレ径、`segmenter._max_extent_px`）が
 `noise_detect_factor` を超えるときに残す。細い繊維の印は繊維に沿って続くので、向きに
 よらず残る。ノイズの段差が残すような孤立した短い印は、同じ長さで引き続き捨てられる。
 軸に沿う繊維がどうなるかは[個別データでの評価](validation.ja.md) §1.12 にある。
@@ -607,16 +607,20 @@ e、f: 行ごとの走査と列ごとの走査でついた印。紫はパター�
 反応しうる。ノイズの多い画像や広い範囲を撮った画像では、そうした小さな印が画面
 全体にびっしり散らばる。
 
-この小さな印は、ほとんどがパターン 1<!--n:label--> から来る。1<!--n:count--> 行の中で印が付く長さは、パターン 1<!--n:label-->
-では最短で 2<!--x:1 + 1 + 1 - 1--> 画素（上り・平ら・下りが 1<!--n:definition--> 画素ずつで、最後の 1<!--n:definition--> 画素は印に含めない）、
-長さの判定で採ったパターン 2<!--n:label--> の印では `noise_detect_factor` 画素以上だからである。そうした印は、1<!--n:count--> 行
-だけでも `noise_detect_factor`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->）画素以上つながるので、面積がすでに次に説明する
-`min_mask_component_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> 画素）以上になる。それより短いパターン 2<!--n:label--> の印は、
-`noise_detect_factor` より長い物体の一部としてだけ残るが、その物体が細く斜めに続くと
-面積はこれより小さくなりうる。それを除けば、既定の値どうしでは、面積がこれより
-小さなかたまりはパターン 1<!--n:label--> から来る。2<!--n:count--> つの既定値はどちらも 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> だが、
-別々のパラメータである（`noise_detect_factor` を小さくすると、パターン 2<!--n:label--> も小さなかたまりを作る。
-`BGCalibrator` をプログラムから直接作るときの既定値は 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)--> なので、この場合にあたる）。
+この小さな印は、ほとんどがパターン 1<!--n:label--> から来る。1<!--n:count--> 行の中で印が付く長さを比べると分かる。
+
+- パターン 1<!--n:label--> の印は、最短で 2<!--x:1 + 1 + 1 - 1--> 画素である（上り・平ら・下りが 1<!--n:definition--> 画素ずつで、
+  最後の 1<!--n:definition--> 画素は印に含めない）。
+- 長さの判定で採ったパターン 2<!--n:label--> の印は、1<!--n:count--> 行だけで `noise_detect_factor`（既定
+  10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->）画素以上つながる。そのため面積がすでに、次に説明する
+  `min_mask_component_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> 画素）以上になり、消されない。
+- それより短いパターン 2<!--n:label--> の印は、`noise_detect_factor` より長い物体の一部としてだけ残る。
+  ただし、その物体が細く斜めに続くと、面積が `min_mask_component_area` より小さくなりうる。
+
+この例外を除けば、既定の値どうしでは、面積が `min_mask_component_area` より小さな
+かたまりはパターン 1<!--n:label--> から来る。なお、2<!--n:count--> つの既定値はどちらも 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> だが、別々の
+パラメータである。`noise_detect_factor` を小さくすると、パターン 2<!--n:label--> も小さなかたまりを作る。
+`BGCalibrator` をプログラムから直接作るときの既定値は 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)--> なので、この場合にあたる。
 
 そこで、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりのうち、面積が
 `min_mask_component_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> 画素）より小さいものを消す。これをしないと、
@@ -667,9 +671,9 @@ else:
 ```
 
 マスクそのものを、呼び出し側が与えることもできる。`BGCalibrator.calibrate_with_mask`
-は、与えたマスクで同じ補正を実行する。与えたマスクは、検出して掃除と膨張を済ませた
-マスクに、この時点で取って代わる。その後の手順 3<!--n:label--> は変わらない。与えた
-マスクはそのまま使い、上の掃除と膨張は行わない。バンドル編集ツール
+は、与えたマスクで同じ補正を実行する。このときも、手順 1<!--n:label--> の検出と上の掃除・膨張は
+いつもどおり行うが、できたマスクは使わず、この時点で与えたマスクに置き換える。与えた
+マスクには掃除も膨張もかけず、そのまま使う。その後の手順 3<!--n:label--> は変わらない。バンドル編集ツール
 （`guis/GUI06_Bundle_Editor.py`）は、手で直したマスクで補正をやり直すためにこれを使う。
 解析そのものがマスクを与えることはない。
 
@@ -1402,7 +1406,8 @@ min_distance と min_angle は、直線どうしを別のピークとして区�
 `area_min_connecting`（既定 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.area_min_connecting--> 画素）以下のかたまりを消し、膨張で元の太さに
 戻してからクロージング（§2.7）をかける。ねらいは、幅 1<!--n:intent--> 画素の細い橋でつながった破片を
 切り離すことである。これが実行されるのは `apply_no_connecting` が有効なときだけで、
-既定では**無効**である。
+既定では**無効**である。最後のクロージングが破片をふたたびつなぐのは、橋を消した後の
+破片の間が、十字形の窓の入らないほど狭い（§2.7）ときだけである。
 
 収縮と膨張の窓は、画素とその上下左右の 4<!--n:count--> 画素からなる十字形である
 （`scipy.ndimage.generate_binary_structure` の 2<!--n:literal in the quoted code--> 次元・1<!--n:literal in the quoted code--> 連結）。
@@ -1514,20 +1519,20 @@ return out_binary_image
    すでにある繊維にまったく触れていないかたまりだけを拾うやり方では、そうした
    繊維は丸ごと捨てられてしまう。しかも長い繊維ほど触れやすい。
 4. 残ったかたまりのうち、スケルトンの長さにサンプリング間隔（nm/px）を掛けた値が
-   `ridge_min_length_nm`（既定 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_length_nm--> nm）以上のものだけを採る。各かたまりは、
-   二値マスクと同じく `skimage.morphology.thin` で細線化する（§3.1）。その範囲は、
-   囲む長方形に 1<!--n:definition--> 画素の空の余白を付けたものである。長さ
-   （`_skeleton_path_length_px`）は、そのスケルトンを通る最も長い経路に沿って測る。
-   経路は、8<!--n:definition--> 連結の画素上の 2<!--n:count--> 回の最短経路探索で求める（任意の画素から
-   最も遠い画素へ、そこからさらに最も遠い画素へ）。そのため、幅のある領域を細線化すると
-   端の近くに生え、本数がリッジの向きで変わる横枝は数えない。経路に沿った長さは
-   Vossepoel と Smeulders（1982<!--n:citation-->、*Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->), 347–364<!--n:citation-->）の
-   角数え推定で、縦横の一歩を 0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL-->、斜めの一歩を
-   1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> と数え、一つ前と向きの違う一歩ごとに 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> を引く。この引き算が、軸と対角の
-   間の向きの直線が作る階段を補正する。画素の数で数えると、斜めの区間はおよそ
-   $\sqrt{2}$ 分の 1<!--n:definition--> に短く読まれるが、この長さではそうならない。ただし、画素から
-   求めるどの推定も、全方向をまったく同じ長さには読めない。
-   この既定値は経験的に選んだもので、それを裏付ける評価はない。
+   `ridge_min_length_nm`（既定 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_length_nm--> nm）以上のものだけを採る。この既定値は経験的に
+   選んだもので、それを裏付ける評価はない。長さは次のように測る。
+   - **スケルトン**: 各かたまりは、二値マスクと同じく `skimage.morphology.thin` で細線化する
+     （§3.1）。その範囲は、囲む長方形に 1<!--n:definition--> 画素の空の余白を付けたものである。
+   - **測る経路**: 長さ（`_skeleton_path_length_px`）は、そのスケルトンを通る最も長い経路に
+     沿って測る。経路は、8<!--n:definition--> 連結の画素上の 2<!--n:count--> 回の最短経路探索で求める（任意の画素から
+     最も遠い画素へ、そこからさらに最も遠い画素へ）。そのため、幅のある領域を細線化すると
+     端の近くに生え、本数がリッジの向きで変わる横枝は数えない。
+   - **経路に沿った長さ**: Vossepoel と Smeulders（1982<!--n:citation-->、*Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->),
+     347–364<!--n:citation-->）の推定で求める。この推定は、一歩の数に加えて、向きの変わる所（角）の数も
+     数える。縦横の一歩を 0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL-->、斜めの一歩を 1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> と数え、一つ前と向きの違う一歩
+     ごとに 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> を引く。この引き算が、軸と対角の間の向きの直線が作る階段を補正する。
+     画素の数で数えると、斜めの区間はおよそ $\sqrt{2}$ 分の 1<!--n:definition--> に短く読まれるが、この長さでは
+     そうならない。ただし、画素から求めるどの推定も、全方向をまったく同じ長さには読めない。
 
 Frangi フィルタは等方的で、1<!--n:count--> つのスケールはどの向きでも同じ画素数の幅である。その
 ため X と Y のサンプリング間隔（nm/px）が違う走査では、X に沿う繊維と Y に沿う繊維とで探す実寸の幅が
@@ -3118,8 +3123,9 @@ for i in range(np.sum(imgcopy)):
    ![断面の上に中心線を置く様子](images/centerline_placement.ja.png)
 
    図 23<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
-   スケルトントラックは、2<!--n:count--> 本が近づく所で繊維の頂点の線を高い繊維の側へ引き寄せた
-   ものである。マスクがその側に広がると、スケルトンはそのように動く。a: スケルトン
+   スケルトントラックは解析で求めたものではなく、作図のために作った。2<!--n:count--> 本が近づく所で、
+   繊維の頂点の線を高い繊維の側へずらしてある。マスクがその側に広がると、スケルトンは
+   そのように動く。a: スケルトン
    トラック（青の画素）、手順 2<!--n:label--> の基準線（破線）、手順 5<!--n:label--> で置いた中心線（`centerline.place_centerline`
    が返すもの。紫）。黄色の線は b と c に描く断面である。b: 手順 3<!--n:label-->。基準線の法線に沿った断面。基準線の点
    から最初の頂点（橙）へ登り、断面の先にある高い繊維の頂点へは登らない。ふもとは頂点
@@ -3394,15 +3400,16 @@ return (pixel_size_nm(scan_size_um[1], rows)
   物差しになる。$W$ には繊維そのものの幅だけでなく、探針による広がりも含まれる。
   半値まで下がる区間を測れた断面が、トラックの点の半分に満たないとき、または測った $W$ が
   ゼロか有限の値でないときは、代わりに
-  `centerline.FALLBACK_WIDTH_PX`（8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px）を使う。2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px
-  （`centerline._MIN_WIDTH_PX`）より細く測られた繊維には、代わりに 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px を与える。
-  代わりの値では自身の幅の数倍の尺度でキンクを判定してしまい、測った $W$ のままでは
-  キンク規則の折れの区間（§4.3）が画素の階段の一段ほどの大きさまで縮み、階段や画素のノイズが折れとして読まれる
-  からである。代わりの値は繊維の幅をもとにした値では
+  `centerline.FALLBACK_WIDTH_PX`（8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px）を使う。代わりの値は繊維の幅をもとにした値では
   なく、ただの画素数なので、代わりの値を使ったことを隠さずに知らせる。各繊維は
   自分の $W$（`Fiber.width_px`、`Fiber.width_measured`）を GUI04 の繊維の一覧と CSV に
   渡す。バンドルには、画像全体での $W$ の中央値と、代わりの値を使ったかたまりの数を
   記録する（`bundle_schema.APPARENT_WIDTH_KEY`）。
+
+  2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px（`centerline._MIN_WIDTH_PX`）より細く測られた繊維には、代わりに 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px を
+  与える。理由は 2<!--n:count--> つある。代わりの値に置き換えると、自身の幅の数倍の尺度でキンクを
+  判定してしまう。測った $W$ のままでは、キンク規則の折れの区間（§4.3）が画素の階段の
+  一段ほどの大きさまで縮み、階段や画素のノイズが折れとして読まれる。
 - **どの点の位置を実際に決められたか**: 手順 4<!--n:label--> で補間した点は、基準線を、
   両側の信頼できる点から補間したオフセットだけ動かした位置にある（トラックの端で最後の
   信頼できる点より先は、その点のオフセットを保つ）。補間するのは
@@ -3506,8 +3513,8 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 角を測るいちばん素直な方法は、中心線の各点で、前後の隣の点とを結ぶ 2<!--n:count--> 本の線分がなす
 角度を見ることである。角が一点で折れていれば、この角度は角をそのまま表す。しかし画像の
 上では、角は一点で折れていない。AFM の探針（試料の表面をなぞる針）は、角を両側に見かけの
-幅の半分ほどずつ丸める（保存する角度の腕が飛ばす範囲。後の「キンクとして保存する角度」を
-参照）。そのため角の回転は、中心線の上で幅 $W$ ほどの長さに広がる。中心線の点はスケルトンの
+幅の半分ほどずつ丸める（キンクとして保存する角度を測るとき、腕を折れから $W$ の半分だけ
+離すのはこのためである。後の「キンクとして保存する角度」を参照）。そのため角の回転は、中心線の上で幅 $W$ ほどの長さに広がる。中心線の点はスケルトンの
 画素ごとに 1<!--n:count--> つあり、隣の点までは画素 1<!--n:count--> つ分ほどしかないので、隣の点との線分の角度は、
 広がった回転のうち一部しか表さない。
 
@@ -3517,7 +3524,12 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 ![実際の繊維の角で、隣の点との角度と折れの区間での回転を比べる](images/kink_point_angles.ja.png)
 
 図 24<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
-（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 28<!--n:label--> と同じ繊維である。
+（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 28<!--n:label--> と同じ繊維である。a: 角の
+まわりの背景補正後の高さ（灰色）と、中心線の点（黄）。緑は、角に置いた折れの区間
+（$p \pm c$）である。青は、角から $W$ 以内で隣の点との線分の角度がいちばん大きい点と、その
+両隣の点を結んだ線分である。b: 中心線に沿った各点での、隣の点との線分がなす角度（青）と、
+折れの区間での回転 $|T(p)|$（紫）。点線はしきい値、緑の帯は a と同じ折れの区間、両端の
+灰色の帯は端から $1.5\,W$ 以内で、折れを判定しない範囲（§4.4）である。
 
 **長めの部分の両端で測ると、ゆるやかな曲がりまで拾う**
 
@@ -4100,8 +4112,9 @@ $W$ ではなく画素の数で決まっているのは、次のものである�
 超過回転がしきい値に届いた折れでも、中心線の端から $1.5\,W$ 以内に中心があるものは、
 **判定しない**（キンクとして数えない）。理由は 2<!--n:count--> つある。
 
-- 端に近い折れでは、端の側の腕が短くなる。目視基準（§4.3。[個別データでの評価](validation.ja.md) §4.4）で、
-  折れをはっきりしたキンクと呼ぶのに要した長さに、腕が届かない。
+- 端から $1.5\,W$ 以内では、キンクとして保存する角度の、端の側の腕（折れの
+  0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_GAP_WIDTHS--> $W$ 先から 1.0<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> $W$ の区間。§4.3 の「キンクとして保存する角度」）が、中心線の
+  端で切られて短くなる。
 - トラックの端には、繊維の本当の端のほかに、§4.1 の `imp_tools.remove_bp` が交差の
   ところで切った切り口もある。切り口では、中心線が分岐のところの裾につられて
   曲がることがある。
@@ -4132,8 +4145,11 @@ GUI04 では、繊維を連結したときと、高さによる絞り込みを�
 折れは理由 `UNJUDGED_AT_BRIDGE` の判定しない折れとして返る。判定しなかった各折れの理由は
 `KinkJudgement.unjudged_reasons` にある。橋渡し部で判定しなかった折れ（上のコード片の `bridges` の判定）は、GUI04 がマゼンタの中が空いた菱形で描く。バンドルを書く
 解析は断片を連結しないので、バンドルがこうした折れを持つことはない。橋渡し部が
-あるのは、連結プランから組み立てるフィブリルだけで、それを組み立てるのは GUI04、
-GUI03、およびプランを渡された `afm_nanofiber_analyzer/measure.py` である。どちらの場合も、橋渡し部は
+あるのは、断片をつないで組み立てた繊維だけである。どの断片をどの順につなぐか（連結プラン）は、
+GUI04 の自動連結や手動連結で決まり、GUI04 はそれをもとに繊維を組み立てる。保存すると連結プランは
+`<stem>_connect.json` に記録され、GUI03 と `afm_nanofiber_analyzer/measure.py` は、この記録から
+同じ繊維を、探索をやり直さずに組み立て直す（`measure.curate_fibers`）。橋渡し部の折れを判定するか
+どうかによらず、橋渡し部は
 キンク密度の分母の長さから除く（[GUI04 のファイバー計測](gui04_measurements.ja.md) §3.9）。
 
 ### 4.5 キンクのしきい値も結果と一緒にバンドルに保存する

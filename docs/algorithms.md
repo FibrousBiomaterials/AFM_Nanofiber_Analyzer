@@ -568,14 +568,15 @@ tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 The span test of pattern 2<!--n:label--> measures a ridge along the scan line, and that is
 the ridge's width only when the ridge crosses the line at right angles. A
 fiber narrower than `noise_detect_factor` pixels that runs along the other axis
-is crossed that way by every scan line. When its crest falls on a pixel rather
+is crossed at right angles by every scan line. When its crest falls on a pixel rather
 than between two, no flat run separates the rise from the fall, so pattern 1<!--n:label-->
 does not match either, and the span test alone would leave the whole fiber
 unmarked; its height would then be subtracted with the background. A fiber at
 a few degrees from the axis meets the same condition along every stretch where
 its crest passes over pixel centres. `_lined_up_marks` therefore measures the
-object the short marks form instead of each line's span: a short mark is kept
-when its 8<!--n:literal in the quoted code-->-connected component, taken together with the other marks of the same
+object the short marks form instead of a mark's span within one scan line: a
+short mark is kept when its component, connected through diagonal neighbours
+as well (8<!--n:literal in the quoted code-->-connected), taken together with the other marks of the same
 scan direction, has a largest extent (maximum Feret diameter,
 `segmenter._max_extent_px`) above `noise_detect_factor`. The marks of a narrow
 fiber continue along the fiber and pass, whatever its direction; an isolated
@@ -643,18 +644,26 @@ In `_bg_generate`, two corrections are applied before the mask is used:
 **Removing false detections from noise.** The patterns of Step 1<!--n:label-->
 (+1<!--n:label--> → 0<!--n:label--> → −1<!--n:label--> and +1<!--n:label--> → −1<!--n:label-->) can also fire on noise features a few
 pixels in size, which scatter densely across noisy or wide-field images. Most of
-these small marks come from pattern 1<!--n:label-->. Within one row, pattern 1<!--n:label--> marks at least
-2<!--x:1 + 1 + 1 - 1--> pixels (rise, flat and fall one pixel each, the last pixel left unmarked)
-and a pattern-2<!--n:label--> mark accepted by its span at least
-`noise_detect_factor` pixels. Such a mark therefore runs for at least
-`noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels within a single row, which already
-gives it an area of at least `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> pixels,
-explained next). A shorter pattern-2<!--n:label--> mark is kept only as part of an object
-longer than `noise_detect_factor`, which can still have a smaller area when it
-is a thin diagonal; otherwise, with the two defaults, the components smaller
-than that come from pattern 1<!--n:label-->. The two defaults are both 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters.
-Pattern 2<!--n:label--> makes small components too when `noise_detect_factor` is lowered (the stage-class
-constructor default is 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)-->). Components
+these small marks come from pattern 1<!--n:label-->, as the length a mark covers within one
+row shows:
+
+- A pattern-1<!--n:label--> mark is at least 2<!--x:1 + 1 + 1 - 1--> pixels long (rise, flat and fall one pixel
+  each, the last pixel left unmarked).
+- A pattern-2<!--n:label--> mark accepted by its span runs for at least
+  `noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels within a single row. That already
+  gives it an area of at least `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> pixels,
+  explained next), so it is not dropped.
+- A shorter pattern-2<!--n:label--> mark is kept only as part of an object longer than
+  `noise_detect_factor`, but such an object can still have an area below
+  `min_mask_component_area` when it is a thin diagonal.
+
+Apart from that exception, with the two defaults, the components smaller than
+`min_mask_component_area` come from pattern 1<!--n:label-->. Note that the two defaults are both
+10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, but they are separate parameters. Pattern 2<!--n:label--> makes small components too
+when `noise_detect_factor` is lowered, and the stage-class constructor default
+is 2<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__init__(noise_detect_factor)-->, which is such a case.
+
+Components
 smaller than `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, 8<!--n:literal in the quoted code-->-connected) are dropped.
 Without this, the dilation below expands each false positive into a square
 $2d+1$ pixels on a side ($d$ is the dilation width `mask_dilation`, explained
@@ -704,10 +713,10 @@ else:
 ```
 
 A caller can also supply the mask itself. `BGCalibrator.calibrate_with_mask`
-runs the same correction with a given mask, which takes the place of the
-detected, cleaned and dilated one at this point; Step 3<!--n:label--> then follows
-unchanged. The given mask is used as it is, without the cleanup or the dilation
-above. The bundle editor (`guis/GUI06_Bundle_Editor.py`) uses this to repeat the
+runs the same correction with a given mask. The detection of Step 1<!--n:label--> and the
+cleanup and dilation above still run as usual, but the mask they produce is not
+used: at this point it is replaced by the given mask. The given mask is used as
+it is, without cleanup or dilation. Step 3<!--n:label--> then follows unchanged. The bundle editor (`guis/GUI06_Bundle_Editor.py`) uses this to repeat the
 correction with a mask corrected by hand; the analysis itself never supplies
 one.
 
@@ -1511,7 +1520,9 @@ short fiber pieces should keep this in mind.
 right), drops components at or below
 `area_min_connecting` pixels (default 3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.area_min_connecting-->), dilates back, and applies a closing (§2.7). The intent is
 to break fragments joined by a one-pixel-wide bridge. It runs only when
-`apply_no_connecting` is true, which is **not** the default.
+`apply_no_connecting` is true, which is **not** the default. The closing at the
+end joins fragments again only where, with the bridge removed, the gap between
+them is too narrow for the cross-shaped window to fit (§2.7).
 
 The erosion and the dilation use a cross of the pixel and its 4<!--n:count--> orthogonal
 neighbours (`scipy.ndimage.generate_binary_structure` in 2<!--n:literal in the quoted code--> dimensions with
@@ -1629,22 +1640,26 @@ when the scan size is recorded, for example in the input file.
    components that do not touch the existing mask at all would discard such a
    fiber whole — and the longer a fiber, the more likely it touches.
 4. Surviving components are kept when the length of their skeleton times the
-   pixel size reaches `ridge_min_length_nm` (default 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_length_nm--> nm). Each component
-   is thinned with `skimage.morphology.thin`, as the binarized mask is (§3.1),
-   inside its bounding box with an empty margin of one pixel. The length
-   (`_skeleton_path_length_px`) is taken along the longest path through that
-   skeleton, found by two shortest-path sweeps over its 8<!--n:definition-->-connected pixels
-   (from any pixel to the farthest one, and from there to the farthest again),
-   so the side branches that thinning grows near the ends of a wide region,
-   whose number changes with the ridge's direction, are not counted. Along the
-   path it is the corner-count estimate of Vossepoel and Smeulders (1982<!--n:citation-->,
-   *Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->), 347–364<!--n:citation-->):
-   0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL--> per orthogonal step and 1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> per diagonal step, less 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v--> per
-   step whose direction differs from the one before, which corrects for the
-   staircase a line between the axes and the diagonal forms. A count of its
-   pixels reads a diagonal segment about $\sqrt{2}$ times short; this length does
-   not, though no estimate from the pixels reads every direction exactly the
-   same. The default is an empirical choice that no evaluation supports.
+   pixel size reaches `ridge_min_length_nm` (default 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.ridge_min_length_nm--> nm). This default is an
+   empirical choice that no evaluation supports. The length is measured as
+   follows.
+   - **Skeleton**: each component is thinned with `skimage.morphology.thin`, as
+     the binarized mask is (§3.1), inside its bounding box with an empty margin
+     of one pixel.
+   - **Path**: the length (`_skeleton_path_length_px`) is taken along the
+     longest path through that skeleton, found by two shortest-path sweeps over
+     its 8<!--n:definition-->-connected pixels (from any pixel to the farthest one, and from there
+     to the farthest again), so the side branches that thinning grows near the
+     ends of a wide region, whose number changes with the ridge's direction, are
+     not counted.
+   - **Length along the path**: along the path it is the corner-count estimate
+     of Vossepoel and Smeulders (1982<!--n:citation-->, *Comput. Graph. Image Process.* 20<!--n:citation-->(4<!--n:citation-->),
+     347–364<!--n:citation-->): 0.980<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_ORTHOGONAL--> per orthogonal step and 1.406<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_DIAGONAL--> per diagonal step, less 0.091<!--c:afm_nanofiber_analyzer/segmenter.py::_LENGTH_WEIGHT_CORNER|-v-->
+     per step whose direction differs from the one before, which corrects for
+     the staircase a line between the axes and the diagonal forms. A count of
+     its pixels reads a diagonal segment about $\sqrt{2}$ times short; this
+     length does not, though no estimate from the pixels reads every direction
+     exactly the same.
 
 The Frangi filter is isotropic: one scale is one width in pixels in every
 direction. On a scan whose X and Y pixel sizes differ, it would therefore look
@@ -3368,9 +3383,9 @@ in five steps:
    ![Placing the centerline on the cross-sections](images/centerline_placement.png)
 
    Figure 23<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
-   beside it. The skeleton track is the fiber's crest pulled toward the taller
-   fiber where the two come close, as a skeleton is where the mask widens on that
-   side. a: the skeleton track (blue pixels), the reference line of step 2<!--n:label--> (dashed) and
+   beside it. The skeleton track is not computed by the analysis but made for
+   the figure: the fiber's crest pulled toward the taller fiber where the two
+   come close, as a skeleton is where the mask widens on that side. a: the skeleton track (blue pixels), the reference line of step 2<!--n:label--> (dashed) and
    the centerline placed in step 5<!--n:label--> (purple; what `centerline.place_centerline` returns); the yellow lines are
    the cross-sections drawn in b and c. b: step 3<!--n:label-->, a cross-section along the normal of the
    reference line. From the reference-line point it is climbed to the first crest
@@ -3667,16 +3682,18 @@ the numbers built on it depend on, as a `centerline.CenterlineResult`:
   with. $W$ includes the probe's broadening as well as the fiber's own width.
   When fewer than half of the track points have a cross-section whose
   half-maximum run could be measured, or the measured $W$ is zero or not
-  finite, `centerline.FALLBACK_WIDTH_PX` (8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px) is substituted. A fiber
-  measured narrower than 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px (`centerline._MIN_WIDTH_PX`) is instead given
-  2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px: the fallback would judge its kinks at several times its own width,
-  and its measured $W$ would shrink the rule's window to one step of the pixel
-  staircase, where the staircase and pixel noise read as bends. The fallback is a pixel count,
-  not a multiple of the fiber's width, so the substitution is reported rather
-  than hidden: each fiber carries its $W$ (`Fiber.width_px`,
+  finite, `centerline.FALLBACK_WIDTH_PX` (8<!--c:afm_nanofiber_analyzer/centerline.py::FALLBACK_WIDTH_PX--> px) is substituted. The fallback
+  is a pixel count, not a multiple of the fiber's width, so the substitution is
+  reported rather than hidden: each fiber carries its $W$ (`Fiber.width_px`,
   `Fiber.width_measured`) into GUI04's fiber table and the CSV, and the bundle
   records the image's median $W$ and how many components used the fallback
   (`bundle_schema.APPARENT_WIDTH_KEY`).
+
+  A fiber measured narrower than 2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px (`centerline._MIN_WIDTH_PX`) is given
+  2<!--c:afm_nanofiber_analyzer/centerline.py::_MIN_WIDTH_PX--> px instead, for two reasons. The fallback would judge its kinks at several
+  times its own width. Its measured $W$ would shrink the rule's window (§4.3) to
+  one step of the pixel staircase, where the staircase and pixel noise read as
+  bends.
 - **Which points were located.** A point interpolated in step 4<!--n:label--> lies on the
   reference line, moved by an offset interpolated from the reliable points on
   either side (beyond the last reliable point at a track end, that point's
@@ -3799,8 +3816,9 @@ The most direct way to measure a corner is the angle, at each point of the
 centerline, between the two segments that join it to its neighbours before and
 after it. If the corner turned at a single point, this angle would be the corner
 itself. In an image it does not: the AFM probe (the tip that traces the sample
-surface) rounds a corner over about half a width on either side (the range the
-arms of the stored angle skip, see *The angle stored for a kink* below), so the
+surface) rounds a corner over about half a width on either side (this is why
+the arms of the stored angle start half a width away from the bend, see *The
+angle stored for a kink* below), so the
 corner's turning is spread over about $W$ of the centerline. The centerline has
 one point per skeleton pixel, so a neighbouring point is only about one pixel
 away, and the angle between the segments to the neighbours shows only part of
@@ -3815,7 +3833,15 @@ shared among several points before and after it (Figure 24<!--n:label-->, blue i
 
 Figure 24<!--n:label-->: a corner of one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
-settings; the same fiber as in Figure 28<!--n:label-->.
+settings; the same fiber as in Figure 28<!--n:label-->. a: the background-corrected height
+around the corner (grey) with the centerline's points (yellow). Green is the
+window placed on the corner ($p \pm c$). Blue joins the point that, within $W$ of
+the corner, has the largest angle between the segments to its neighbours, to
+those two neighbours. b: along the centerline, the angle between the segments
+to the neighbouring points at each point (blue) and the turning across the
+window $|T(p)|$ (purple). The dotted line is the threshold, the green band the
+window of a, and the grey bands at both ends the stretches within $1.5\,W$ of an
+end, where bends are not judged (§4.4).
 
 **Measuring across a longer piece picks up gentle curving too**
 
@@ -4457,9 +4483,9 @@ Even when its excess turning reaches the threshold, a bend whose centre lies
 within $1.5\,W$ of an end of the centerline is **not judged** (not counted as a
 kink), for two reasons:
 
-- Near an end, the arm on the end's side is short: shorter than the length the
-  visual reference (§4.3; [Evaluation on particular data](validation.md) §4.4) needed
-  before it called a bend a clear kink.
+- Within $1.5\,W$ of an end, the end-side arm of the stored angle (the stretch
+  1.0<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> $W$ long starting 0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_GAP_WIDTHS--> $W$ beyond the bend; *The angle stored for a
+  kink* in §4.3) is cut short by the end of the centerline.
 - A track end is either a real fiber end or a cut that `imp_tools.remove_bp`
   made at a crossing (§4.1), and at a cut the centerline can bend with the
   junction's skirt.
@@ -4495,8 +4521,12 @@ reason `UNJUDGED_AT_BRIDGE`; the reason of each unjudged bend is in
 `KinkJudgement.unjudged_reasons`. GUI04 draws a bend left unjudged at a bridge
 (the `bridges` test in the excerpt above) as a magenta hollow diamond. A bundle never
 holds such a bend, because the analysis that writes it does not connect
-fragments; bridges exist only in fibrils built from a connection plan, which
-GUI04, GUI03 and `afm_nanofiber_analyzer/measure.py` given a plan do. Either way the
+fragments. Bridges exist only in fibers built by joining fragments. Which
+fragments are joined, and in what order (the connection plan), is decided by
+GUI04's automatic or manual connection, and GUI04 builds the fibers from it.
+Saving writes the plan to `<stem>_connect.json`, from which GUI03 and
+`afm_nanofiber_analyzer/measure.py` rebuild the same fibers without searching again
+(`measure.curate_fibers`). Whether or not bridge bends are judged, the
 bridges are left out of the length a kink density divides by
 ([GUI04 fiber measurements](gui04_measurements.md) §3.9).
 

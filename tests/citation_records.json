@@ -1295,7 +1295,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "VossepoelSmeulders1982",
-   "context": "s near the ends of a wide region, whose number changes with the ridge's direction, are not counted. Along the path it is the corner-count estimate of Vossepoel and Smeulders (1982, *Comput. Graph. Image Process.* 20(4), 347–364): 0.980 per orthogonal step and 1.406 per diagonal step, less 0.091 per step whose direction differs from the o",
+   "context": "ion, whose number changes with the ridge's direction, are not counted. - **Length along the path**: along the path it is the corner-count estimate of Vossepoel and Smeulders (1982, *Comput. Graph. Image Process.* 20(4), 347–364): 0.980 per orthogonal step and 1.406 per diagonal step, less 0.091 per step whose direction differs from the o",
    "supports": "the corner-count length weights 0.980, 1.406 and -0.091",
    "status": "verified",
    "evidence": [

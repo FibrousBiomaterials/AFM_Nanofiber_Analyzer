@@ -3085,6 +3085,7 @@ _SKELETON_TEXT = {
         sl_title="Why loops are collapsed (§3.4): a loop splits one fiber into several "
                  "(part of %s)",
         sl_height="Height after background correction\n(nothing drawn)",
+        sl_colorbar="height (nm)",
         sl_mask="Mask from binarization (white: fiber)\nwith a hole inside the fiber",
         sl_a="a  Skeleton with the loop kept\n(max_loop_area = 0): %d branch points",
         sl_b="b  a cut at the branch points and\ntraced (§4.1): %d separate fibers",
@@ -3161,6 +3162,7 @@ _SKELETON_TEXT = {
         sl_title="輪をつぶす理由（§3.4）：輪があると 1 本の繊維がいくつにも分かれる"
                  "（%s の一部）",
         sl_height="背景補正後の高さ\n（何も描いていない）",
+        sl_colorbar="高さ（nm）",
         sl_mask="二値化のマスク（白が繊維）\n繊維の中に穴がある",
         sl_a="a  輪を残したとき（max_loop_area = 0）の\nスケルトン：分岐点 %d 個",
         sl_b="b  a を分岐点で切ってたどると（§4.1）：\n別々の繊維 %d 本",
@@ -3606,7 +3608,7 @@ def _draw_loop_split(path, lang):
         # The colour bar sits outside the panel, so all panels keep one size.
         # カラーバーは枠の外に置き、どのパネルも同じ大きさに保つ。
         bar = fig.colorbar(shown, cax=axes[0].inset_axes([1.03, 0.0, 0.045, 1.0]))
-        bar.set_label("height (nm)")
+        bar.set_label(text["sl_colorbar"])
         axes[1].imshow(mask[crop], cmap="gray", interpolation="nearest", vmin=0, vmax=1)
         _pixel_panel(axes[1], shape, text["sl_mask"], grid_colour="none")
         ax = axes[2]

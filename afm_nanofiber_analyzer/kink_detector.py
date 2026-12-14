@@ -103,14 +103,11 @@ _FLANK_WIDTHS = 1.0
 _HEADING_SIGMA_WIDTHS = 0.25
 
 # A bend whose centre lies closer than this to an end of the line is not
-# judged. One of its arms is then shorter than the visual reference required
-# before it called a bend clear, and many track ends are not fiber ends but
-# cuts at a crossing, where the line bends with the junction's skirt. Such
+# judged. Many track ends are not fiber ends but cuts at a crossing, where the line bends with the junction's skirt. Such
 # bends are returned separately so they can be shown as not judged, rather
 # than hidden. The alternatives 1.0 W and 2.0 W are compared in
 # docs/validation.md §4.9.
-# 線の端からこれより近くに中心がある折れは判定しない。そのとき片方の腕は、目視
-# 基準が折れを明瞭と呼ぶのに要した長さに満たない。またトラック端の多くは繊維の
+# 線の端からこれより近くに中心がある折れは判定しない。トラック端の多くは繊維の
 # 終端ではなく交差での切断であり、そこでは線が分岐部の裾とともに曲がる。こうした
 # 折れは隠さず、判定しなかったものとして示せるよう別に返す。代替値 1.0 W と 2.0 W
 # との比較は docs/validation.ja.md §4.9 にある。
