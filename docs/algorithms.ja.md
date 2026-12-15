@@ -277,7 +277,7 @@ $$
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
 y_grid, x_grid = np.mgrid[0:h, 0:w]
-# 座標を、画像の端から端までが式の x_n、y_n の範囲になるように直す
+# 座標を、最初の画素が -1、最後の画素が 1 になるように直す（x、y それぞれ）
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
 ones = np.ones_like(x_n)

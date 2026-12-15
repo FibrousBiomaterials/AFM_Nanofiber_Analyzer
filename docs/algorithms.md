@@ -292,7 +292,7 @@ code; which pixels count as background differs by method, §1.3–§1.5):
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
 y_grid, x_grid = np.mgrid[0:h, 0:w]
-# Normalise the coordinates so that the image spans the range of x_n and y_n in the formula
+# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each)
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
 ones = np.ones_like(x_n)
