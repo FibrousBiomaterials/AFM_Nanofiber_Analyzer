@@ -291,23 +291,29 @@ code; which pixels count as background differs by method, §1.3–§1.5):
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
+# Arrays of the image's shape holding each pixel's row number (y_grid) and column number (x_grid)
 y_grid, x_grid = np.mgrid[0:h, 0:w]
-# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each)
+# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each): these are x_n and y_n of the formula
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
+# The term the constant g of the formula multiplies: 1 at every pixel
 ones = np.ones_like(x_n)
-# Only the heights of the background pixels are fitted
+# Only the heights of the background pixels are fitted: T of the formula is matched to these z
 z = image[valid_mask]
 # Try the quadratic surface (the six terms of the formula) first, then the plane
 for terms in (
+    # Terms of the quadratic surface, multiplied by the coefficients a, b, c, d, e, g of the formula in this order
     (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
+    # Terms of the plane: the formula without its quadratic terms in x_n and y_n
     (x_n, y_n, ones),
 ):
-    # Least-squares coefficients
+    # The table design: one row per background pixel and one column per term of the formula, holding the term's value at that pixel
     design = np.column_stack([t[valid_mask] for t in terms])
+    # Least-squares coefficients: those for which design times the coefficients best matches the background heights z (smallest sum of squared differences); coef holds them in the order of terms (a, b, c, d, e, g for the quadratic surface)
     coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
     # Return the surface only when its coefficients are uniquely determined
     if rank == design.shape[1]:
+        # The sum of each coefficient times its term is T of the formula; terms are whole-image arrays, so the surface fitted to the background pixels is evaluated at every pixel, fiber pixels included
         return sum(c * t for c, t in zip(coef, terms))
 # When neither is, return a flat surface at the mean background height
 return np.full(image.shape, float(np.mean(z)), dtype=np.float64)

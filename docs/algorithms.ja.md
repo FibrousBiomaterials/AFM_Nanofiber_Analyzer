@@ -276,23 +276,29 @@ $$
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
+# 画像と同じ形の配列に、各画素の行番号（y_grid）と列番号（x_grid）を入れる
 y_grid, x_grid = np.mgrid[0:h, 0:w]
-# 座標を、最初の画素が -1、最後の画素が 1 になるように直す（x、y それぞれ）
+# 座標を、最初の画素が -1、最後の画素が 1 になるように直す（x、y それぞれ）。これが式の x_n と y_n
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
+# 式の定数項 g に掛かる項。全部の画素で 1
 ones = np.ones_like(x_n)
-# 当てはめに使うのは背景の画素の高さだけ
+# 当てはめに使うのは背景の画素の高さだけ。式の T をこの z に合わせる
 z = image[valid_mask]
 # まず二次曲面（式の六つの項）、だめなら平面の項で試す
 for terms in (
+    # 二次曲面の項。式の係数 a、b、c、d、e、g が、この順に掛かる
     (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
+    # 平面の項。式から x_n と y_n の二次の項を除いたもの
     (x_n, y_n, ones),
 ):
-    # 最小二乗法で係数を求める
+    # 表 design を作る。各行が背景の画素一つ、各列が式の項一つで、その画素での項の値が入る
     design = np.column_stack([t[valid_mask] for t in terms])
+    # 最小二乗法で係数を求める。design に係数を掛けたものが背景の高さ z に最もよく合う（差の二乗の和が最小になる）係数である。coef には terms と同じ順に係数が入る（二次曲面なら a、b、c、d、e、g）
     coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
     # 係数が一通りに決まったときだけ、その曲面を返す
     if rank == design.shape[1]:
+        # 係数と項を掛けて足したものが式の T。terms は画像全体の配列なので、背景の画素だけで決めた曲面を、繊維の画素も含む全部の画素で計算する
         return sum(c * t for c, t in zip(coef, terms))
 # どちらも決まらなければ、背景の平均の高さの平らな面を返す
 return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
