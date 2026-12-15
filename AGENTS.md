@@ -1256,8 +1256,11 @@ is the document's prose: it is not compared with the code, it is left out when
 the two languages are compared, and it says what the lines below do in the
 terms of the explanation (the step, the section, the meaning of a value). It
 holds no number other than a step or section label (`手順 3`, `step 3`,
-`§2.6`), because numbers inside code blocks escape the check of §8.15; a
-threshold, a default or a result goes in the prose with its marker.
+`§2.6`) or a literal written in the code lines of the same excerpt, because
+numbers inside code blocks escape the check of §8.15; a threshold, a default
+or a result goes in the prose with its marker. A literal of the excerpt is
+exempt because the excerpt itself is compared with the source, so a changed
+value stops it matching; it counts only as written (`1.4826`, not `1.48`).
 `scripts/doc_excerpts.py` rejects any other number in such a comment. When a change alters a quoted line,
 update the excerpt and the prose around it in both documents. Never paste code
 any other way: an unverified excerpt is exactly the stale explanation this rule

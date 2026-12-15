@@ -22,13 +22,14 @@ on both sides, so a method body is quoted dedented and without its comments.
 A line of its own starting with ``#`` in an excerpt is the document's own
 explanation of the code below it: it is not compared with the code, it is left
 out when the two languages of a pair are compared, and it may hold no number
-other than a step or section label.
+other than a step or section label or a literal of the excerpt's own code.
 ヘッダはファイルと、関数・メソッド（``Class.method``）・モジュール定数を指す。
 1 ファイルの複数の定数をカンマ区切りで並べてもよい。``...`` だけの行は省略を表す。
 ソース側は docstring とコメントを除いてから照合し、空行と字下げは両側で無視するため、
 メソッド本体は字下げを外し、コメントを省いて引用する。コード片の中で ``#`` から
 始まる行は、その下のコードについての文書側の説明である。コードとは照合せず、
-対の 2 言語を比べるときも除き、手順と節の番号以外の数を書いてはならない。
+対の 2 言語を比べるときも除き、手順と節の番号と、そのコード片自身のコードにある
+リテラル以外の数を書いてはならない。
 
 `scripts/check_gui04_docs.py`, `scripts/check_algorithm_docs.py` and
 `tests/test_algorithm_docs.py` all use this module, so the two document pairs
@@ -757,26 +758,52 @@ def _block_without_comments(block: Sequence[str]) -> List[str]:
                               if not line.strip().startswith("#")]
 
 
-# A number a comment in an excerpt may hold: a step or a section label. Any
-# other number belongs in the prose, where `check_doc_numbers.py` checks it;
-# numbers inside code blocks are not checked there.
-# コード片のコメントに書いてよい数：手順と節の番号。それ以外の数は本文に書く。
-# 本文の数は `check_doc_numbers.py` が検査するが、コードブロックの中の数は検査しない。
+# A number a comment in an excerpt may hold: a step or a section label, or a
+# literal written in the code lines of the same excerpt. Any other number
+# belongs in the prose, where `check_doc_numbers.py` checks it; numbers inside
+# code blocks are not checked there. A literal of the excerpt needs no such
+# check, because the excerpt itself is compared with the source: when the code
+# changes the value, the excerpt stops matching.
+# コード片のコメントに書いてよい数：手順と節の番号と、同じコード片のコード行に
+# 書かれたリテラル。それ以外の数は本文に書く。本文の数は `check_doc_numbers.py`
+# が検査するが、コードブロックの中の数は検査しない。コード片のリテラルにその検査は
+# 要らない。コード片自体がソースと照合されるので、コードが値を変えればコード片が
+# 一致しなくなる。
 _COMMENT_LABEL = re.compile(r"§\d+(?:\.\d+)*|手順\s*\d+|\b[Ss]teps?\s+\d+")
+# A decimal number not inside an identifier (``pv1_sigma``) or a longer number.
+# 識別子（``pv1_sigma``）や、より長い数の一部ではない 10 進数。
+_NUMBER_TOKEN = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:\.\d+)?(?![A-Za-z0-9_]|\.\d)")
 
 
 def excerpt_comment_problems(lines: Sequence[str]) -> List[str]:
     """
-    Report the comments of an excerpt that hold a number other than a label.
-    コード片のコメントのうち、番号以外の数を含むものを報告する。
+    Report the comments of an excerpt that hold a number other than a label or a literal of its code.
+    コード片のコメントのうち、番号とそのコードのリテラル以外の数を含むものを報告する。
+
+    A literal counts only as written in the code, character for character:
+    ``0.5`` does not admit ``.5`` or ``0.50``.
+    リテラルはコードに書かれたとおりの文字列だけを数える。``0.5`` があっても
+    ``.5`` や ``0.50`` は認めない。
     """
+    literals = {
+        token
+        for line in lines
+        if not line.strip().startswith("#")
+        for token in _NUMBER_TOKEN.findall(line)
+    }
     problems = []
     for line in lines:
         text = line.strip()
-        if text.startswith("#") and re.search(r"\d", _COMMENT_LABEL.sub("", text)):
+        if not text.startswith("#"):
+            continue
+        rest = _COMMENT_LABEL.sub("", text)
+        rest = _NUMBER_TOKEN.sub(
+            lambda m: "" if m.group(0) in literals else m.group(0), rest,
+        )
+        if re.search(r"\d", rest):
             problems.append(
-                f"comment holds a number that is not a step or section label "
-                f"(write it in the prose): {text!r}"
+                f"comment holds a number that is neither a step or section label "
+                f"nor a literal of the quoted code (write it in the prose): {text!r}"
             )
     return problems
 

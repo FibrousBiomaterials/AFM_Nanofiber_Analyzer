@@ -404,12 +404,30 @@ def test_excerpt_comments_may_differ_by_language(comment_en, comment_ja):
 
 def test_number_in_an_excerpt_comment_is_rejected():
     """
-    A number other than a step or section label belongs in the checked prose.
-    手順・節の番号以外の数は、検査される本文に書く。
+    A number other than a step or section label or a literal of the quoted code belongs in the checked prose.
+    手順・節の番号と引用コードのリテラル以外の数は、検査される本文に書く。
     """
     problems = _comment_problems(_comment_doc("# add 0.3 nm"), _comment_doc("# 0.3 nm を足す"))
     assert len(problems) == 2, problems
     assert all("comment holds a number" in p for p in problems), problems
+
+
+def test_literal_of_the_quoted_code_may_appear_in_a_comment():
+    """
+    A comment may name a literal of its own excerpt, which the source comparison checks.
+    コメントは自分のコード片のリテラルを書ける。その値はソースとの照合で検査される。
+    """
+    assert _comment_problems(_comment_doc("# add 1 to x"), _comment_doc("# x に1を足す")) == []
+
+
+@pytest.mark.parametrize("comment", ["# add 10", "# add 1.0", "# add x1 and 2"])
+def test_number_that_only_resembles_a_literal_is_rejected(comment):
+    """
+    Only the literal as written counts, not a longer number or a different spelling.
+    書かれたとおりのリテラルだけを数え、それを含む長い数や別の表記は数えない。
+    """
+    problems = _comment_problems(_comment_doc(comment), _comment_doc(comment))
+    assert len(problems) == 2, problems
 
 
 def test_trailing_comment_and_different_code_are_rejected():
