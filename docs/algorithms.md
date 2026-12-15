@@ -66,8 +66,8 @@ record is required by the project's development rules (`AGENTS.md`).
 
 | Quantity | Unit | Notes |
 |---|---|---|
-| Height | nanometres (nm) | The loader converts to nm; every height threshold below that is set in nm (`global_threshold`, `low_threshold`, `bp_height` and others) is an absolute nm value on the **background-corrected** image, where the substrate sits at 0<!--n:definition--> nm. The height conditions of loop collapse (§3.4) and terminal-hook trimming (§3.6) are not nm values but ratios to a fiber height (that of the ridge around the loop, or of the fiber body beyond the hook). |
-| In-plane distance | pixels (px) in the stages, physical lengths (nm or µm) in the results | The stages are deliberately pixel-based, and the pixel size enters only at measurement time. The exception is ridge recovery (recovering missed fibers, §2.6, off by default), whose settings are in nm. Centerline placement and kink judgement (§4.2, §4.3) also use the ratio of the Y to the X pixel size, derived from the recorded scan range ("Physical geometry" in §4.2); they use only the ratio, and measure lengths in X pixels. The same pixel setting is a different physical length at a different scan size (worked example in §5). |
+| Height | nanometres (nm) | The loader converts to nm. Height thresholds set in nm (`global_threshold` (§2.1), `low_threshold` (§2.5), `bp_height` (§3.3) and others) are values on the **background-corrected** image and assume that the substrate sits at 0<!--n:definition--> nm. Some conditions are set not in nm but as a ratio to a fiber height (§3.4, §3.6). |
+| In-plane distance | pixels (px) within the stages, nm or µm in the measured results | The stages' settings and computations are deliberately in pixels; lengths are converted to nm with the pixel size (nm/px) at measurement (§5). There are two exceptions. Ridge recovery (recovering missed fibers, §2.6, off by default) takes its settings in nm. Centerline placement and kink judgement (§4.2, §4.3) stretch the Y coordinates by the ratio of the Y to the X pixel size before computing directions and distances, but keep lengths in numbers of X pixels ("Physical geometry" in §4.2). |
 | Angles | radians inside kink detection, degrees in the parameter file | `pipeline.build_stages` converts `kinkangle_deg` to radians when it constructs `KinkDetector`. |
 | Array indexing (for code readers) | `image[row, column]`, i.e. `[y, x]` | Several helpers return `np.where` output, where the first array is the row index. |
 
@@ -2313,10 +2313,17 @@ crossings included, is low, and the split does nothing. Also, the spur pruning
 of §3.5 removes spurs up to `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) whatever their
 height, and the arms this step looks at are also at most `branch_length`
 (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px) long, so an arm kept here because it meets a high branch
-point can still be removed in §3.5. On the bundled scans the final skeleton
-therefore changes little whether this step runs or not
-([Evaluation on particular data](validation.md) §3.2; with the spur pruning
-switched off, this step does make a difference).
+point can still be removed in §3.5. On the three bundled scans, at the default
+settings, treating every branch point as low leaves the final skeleton
+unchanged: the split by height does not show in the result
+([Evaluation on particular data](validation.md) §3.2).
+
+What changes the final skeleton at the default settings is the pruning of short
+arms near low branch points. Without this step, lines run on past a fiber's end
+onto ground lower than the fiber, ends curl into hooks, and short arms remain at
+branch points. Most of the arms this step removes are removed again by the spur
+pruning of §3.5, so skipping it changes few pixels (Evaluation §3.2; with the
+spur pruning switched off, this step makes a larger difference).
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.set_low_bp_coor
@@ -4077,7 +4084,10 @@ not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window 
 corner. Colours and lines mean the same as in Figure 25<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
-detector finds on each line against `KinkDetector.judge_line`.
+detector finds on each line against `KinkDetector.judge_line`. The two outer
+corners (×) are judged kinks: the outer flank of each is straight, so the
+smaller flank rate is almost 0<!--n:approximate zero, no measured value--> and almost nothing is subtracted. Only the
+middle corner is not a kink.
 
 **Assuming nothing about the shape of the fiber**
 
@@ -4149,13 +4159,18 @@ and `excess_profile` evaluates $T$ and $E$ at any position. Near an end the
 flank interval is cut short but still divided by $f$, so the
 flank rate reads low there and less is subtracted. The flank is cut not at the
 end of the centerline itself but at the first and last points where the heading
-was computed ($s_0$ and $s_1$ in "How the arm angle is computed" below), which
-lie $\delta$ inside the ends ($0.25 \le \delta < 0.75$ px). The distance from the
+was computed ($s_0$ and $s_1$ in "How the arm angle is computed" below). The
+heading is the direction between neighbouring points taken every
+0.5<!--c:afm_nanofiber_analyzer/kink_detector.py::_HEADING_STEP_PX--> px along the centerline, placed at their midpoint, so the first point lies
+0.25<!--x:0.5 / 2--> px inside the start and the last 0.25–0.75<!--x:[0.5 / 2, 0.5 * 1.5]--> px inside the far end. Call
+this distance from the end $\delta$ ($0.25 \le \delta < 0.75$ px). The distance from the
 bend's centre to the outer end of a flank is $c + f = 1.75\,W$, and bends within $1.5\,W$ of an end are not judged
 (§4.4), so of the judged bends only those $1.5\,W$ to $1.75\,W + \delta$ from an end are
-affected. A flank is cut by at most $0.25\,W + \delta$, and what is subtracted is
-smaller by that length's fraction of $f$ ($= W$); when $W$ is much larger than
-$\delta$, the fraction is about $1/4$.
+affected. A flank is cut by at most $0.25\,W + \delta$, and the cut flank's rate reads
+low by that length's fraction of $f$ ($= W$). The fraction is at most
+$(0.25\,W + \delta)/W = 1/4 + \delta/W$, about $1/4$ when $W$ is much larger than
+$\delta$. Subtracting less makes $E$ larger by as much, so a bend in this range can
+be judged a kink more readily than a bend of the same shape far from the end.
 
 Bends are searched for not at the threshold but down to a fixed **search
 floor** $F$ of excess turning: `_SEARCH_FLOOR_DEG` = 10<!--c:afm_nanofiber_analyzer/kink_detector.py::_SEARCH_FLOOR_DEG-->°, or the
@@ -4423,9 +4438,8 @@ same way as the bend, and blunter by as much where it curves the opposite way
 (`FiberStats.kink_angles_deg`), which is what the fiber CSV holds. The kinks
 along a fiber are distinct defect events, not repeated measurements of one
 fiber property, so no per-fiber value is formed from their angles. GUI03 (the
-window that pools fiber values from many images and compares groups)
-histograms, by aggregation unit, every kink's angle as it is (kink), or the
-median of all kink angles in each image (image):
+window that pools fiber values from many images and compares groups) does not
+compare kink angles.
 
 ```python
 # source: afm_nanofiber_analyzer/kink_detector.py::_ARM_GAP_WIDTHS, _ARM_LENGTH_WIDTHS, _ARM_MIN_WIDTHS

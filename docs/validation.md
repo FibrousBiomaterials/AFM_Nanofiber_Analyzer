@@ -578,13 +578,25 @@ junctions as well, for instance of the thinner fibers in the tangle at the
 bottom of the scan, so on this scan a low branch point is not a sign of a
 spurious branch.
 
-The height-gated pruning changes little in the final skeleton. Skipping it
+The height-gated pruning changes the final skeleton only a little. Skipping it
 changes 1<!--m:branch_pruning.tunicate.skipped.final_changed_pixels--> of 8077<!--m:branch_pruning.tunicate.final_pixels--> skeleton pixels on the tunicate scan,
-10<!--m:branch_pruning.hplantTOC.skipped.final_changed_pixels--> of 1908<!--m:branch_pruning.hplantTOC.final_pixels--> on the higher-plant scan and 194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> of 9195<!--m:branch_pruning.NDTOC.final_pixels--> on the Bruker scan; treating every branch point as low changes
-0<!--m:branch_pruning.tunicate.all_low.final_changed_pixels--> pixels on the tunicate scan. The short arms it removes are removed again
-by the spur pruning of [Analysis algorithms](algorithms.md) §3.5, which judges by
-length alone: with the spur pruning switched off, skipping the height-gated
-pruning changes 133<!--m:branch_pruning.tunicate.spurs_off.skipped.final_changed_pixels-->, 154<!--m:branch_pruning.hplantTOC.spurs_off.skipped.final_changed_pixels--> and 966<!--m:branch_pruning.NDTOC.spurs_off.skipped.final_changed_pixels--> pixels on the same three scans.
+10<!--m:branch_pruning.hplantTOC.skipped.final_changed_pixels--> of 1908<!--m:branch_pruning.hplantTOC.final_pixels--> on the higher-plant scan and 194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> of 9195<!--m:branch_pruning.NDTOC.final_pixels--> on the Bruker scan. Most of
+the short arms it removes are removed again by the spur pruning of
+[Analysis algorithms](algorithms.md) §3.5, which judges by length alone: with
+the spur pruning switched off, skipping the height-gated pruning changes
+133<!--m:branch_pruning.tunicate.spurs_off.skipped.final_changed_pixels-->, 154<!--m:branch_pruning.hplantTOC.spurs_off.skipped.final_changed_pixels--> and 966<!--m:branch_pruning.NDTOC.spurs_off.skipped.final_changed_pixels--> pixels on the same three scans.
+
+Rendered on the calibrated height image, the pixels that skipping the step adds
+were of three kinds: one-pixel steps at a corner of a line; lines running on
+past a fiber's end onto ground lower than the fiber, or ends curling into hooks;
+and short arms growing from a branch point. The short arms lead to faint streaks
+or small bumps, which the image does not show to be fibers or not.
+
+Treating every branch point as low changes 0<!--m:branch_pruning.tunicate.all_low.final_changed_pixels-->, 0<!--m:branch_pruning.hplantTOC.all_low.final_changed_pixels--> and 0<!--m:branch_pruning.NDTOC.all_low.final_changed_pixels--> pixels of the final
+skeleton on the three scans. Only the tunicate scan has high branch points, and
+the arms kept there by height do not remain in the final skeleton either. At the
+default settings, then, what shows in the result is the pruning around low
+branch points, not the split by height.
 
 ### 3.3 Loop enclosures
 

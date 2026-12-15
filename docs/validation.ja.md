@@ -527,14 +527,24 @@ length_floor_completeness）。
 スキャンの下部の絡まりにある、細い繊維どうしの交差である。そのため、このスキャン
 では、分岐点が低いことは偽の枝であることの印にならない。
 
-高さで決める枝刈りは、最終的なスケルトンをほとんど変えない。この処理を外すと、
+高さで決める枝刈りは、最終的なスケルトンを少ししか変えない。この処理を外すと、
 変わるスケルトンの画素は、チュニケートのスキャンで 8077<!--m:branch_pruning.tunicate.final_pixels--> 画素のうち 1<!--m:branch_pruning.tunicate.skipped.final_changed_pixels--> 画素、
 高等植物のスキャンで 1908<!--m:branch_pruning.hplantTOC.final_pixels--> 画素のうち 10<!--m:branch_pruning.hplantTOC.skipped.final_changed_pixels--> 画素、Bruker のスキャンで 9195<!--m:branch_pruning.NDTOC.final_pixels--> 画素のうち
-194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> 画素である。すべての分岐点を「低い」として扱っても、
-チュニケートのスキャンで変わる画素は 0<!--m:branch_pruning.tunicate.all_low.final_changed_pixels--> である。この処理が刈る短い腕は、
-[解析アルゴリズム](algorithms.ja.md) §3.5 のとげ刈りが、長さだけで判断してもう一度
-刈るからである。とげ刈りを止めると、この処理を外したときに変わる画素は、同じ 3<!--n:count--> 枚の
-スキャンでそれぞれ 133<!--m:branch_pruning.tunicate.spurs_off.skipped.final_changed_pixels-->、154<!--m:branch_pruning.hplantTOC.spurs_off.skipped.final_changed_pixels-->、966<!--m:branch_pruning.NDTOC.spurs_off.skipped.final_changed_pixels--> 画素になる。
+194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> 画素である。この処理が刈る短い腕の多くは、[解析アルゴリズム](algorithms.ja.md)
+§3.5 のとげ刈りが、長さだけで判断して刈り直す。とげ刈りを止めると、この処理を外した
+ときに変わる画素は、同じ 3<!--n:count--> 枚のスキャンでそれぞれ 133<!--m:branch_pruning.tunicate.spurs_off.skipped.final_changed_pixels-->、154<!--m:branch_pruning.hplantTOC.spurs_off.skipped.final_changed_pixels-->、966<!--m:branch_pruning.NDTOC.spurs_off.skipped.final_changed_pixels--> 画素
+になる。
+
+変わる画素を補正後の高さ画像に重ねて描くと、この処理を外したときに増える画素は、次の
+3<!--n:count--> 種類であった。線の角の 1<!--n:definition--> 画素の段差、繊維の端から先の繊維より低い所へ延びる線や
+端の釣り針形の曲がり、そして分岐点から伸びる短い腕である。短い腕の行き先は、かすかな
+筋や小さな盛り上がりで、繊維かどうかは画像からは見分けられない。
+
+すべての分岐点を「低い」として扱うと、最終的なスケルトンが変わる画素は、3<!--n:count--> 枚の
+スキャンでそれぞれ 0<!--m:branch_pruning.tunicate.all_low.final_changed_pixels-->、0<!--m:branch_pruning.hplantTOC.all_low.final_changed_pixels-->、0<!--m:branch_pruning.NDTOC.all_low.final_changed_pixels--> である。高い分岐点があるのはチュニケートの
+スキャンだけで、そこで高さによって残された腕も、最終的なスケルトンには残らない。つまり
+既定の設定では、この処理のうち結果に表れているのは低い分岐点のまわりの刈り取りで、
+高さによる区別は表れていない。
 
 ### 3.3 ループの囲み
 
