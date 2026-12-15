@@ -198,6 +198,7 @@ FIBER_CSV_COLUMNS = (
     "unjudged_bridge_count", "bridge_excluded_nm",
     "frame_end_count",
     "scale_x_um", "scale_y_um", "scale_source",
+    "kink_density_per_um", "curvature_rad_per_um", "curvature_window_nm",
 )
 
 # Values of the `scale_source` column and of `MeasureResult.scale_source`: the
@@ -266,6 +267,17 @@ FIBER_CSV_COLUMNS_V5 = FIBER_CSV_COLUMNS[:18]
 # スケールの列を追加する前の列構成。これで書かれた CSV はこれまでどおり読める。
 # スケールは `FiberStats` の項目ではないため、未定義になる項目は無い。
 FIBER_CSV_COLUMNS_V6 = FIBER_CSV_COLUMNS[:19]
+
+# The column set before the kink-density and curvature columns, which hold the
+# values of GUI04's fiber table that the file did not carry. A CSV with it
+# reads with the curvature undefined; the kink density is not read from a
+# file, because `fiber_kink_density` computes it from the columns every set
+# has.
+# キンク密度と曲率の列を追加する前の列構成。この 2 つは、GUI04 のファイバー一覧に
+# あってファイルに無かった値である。これで書かれた CSV は曲率を未定義として読む。
+# キンク密度はファイルから読まない。どの列構成にもある列から `fiber_kink_density`
+# が計算するためである。
+FIBER_CSV_COLUMNS_V7 = FIBER_CSV_COLUMNS[:22]
 
 
 @dataclass(frozen=True)
@@ -398,6 +410,18 @@ class FiberStats:
         ファイバーは終わるのではなく走査範囲の外へ出ていく（`_frame_end_count`）。
         `cut_end_count` とは重ならないため、``2 - cut_end_count - frame_end_count``
         個の端がファイバー自身の端である。記録が無い場合は ``None``。
+    curvature_rad_per_um
+        Mean curvature in radians per micrometer over a window of
+        `curvature_window_nm` (`fiber_mean_curvature`), the value of GUI04's
+        curvature column. NaN without a pixel size, for a fiber the window
+        cannot span, or from a CSV written before the column existed.
+        窓 `curvature_window_nm` での平均曲率 (rad/µm)（`fiber_mean_curvature`）。
+        GUI04 の曲率の列の値。サンプリング間隔（nm/px）が無い場合、窓が収まらない
+        ファイバー、または列の追加前に書かれた CSV では NaN。
+    curvature_window_nm
+        Window in nanometers `curvature_rad_per_um` was measured over. NaN
+        when not recorded.
+        `curvature_rad_per_um` を計測した窓 (nm)。記録が無い場合は NaN。
 
     Examples
     --------
@@ -439,6 +463,8 @@ class FiberStats:
     unjudged_bridge_count: int = 0
     bridge_excluded_nm: float = 0.0
     frame_end_count: Optional[int] = None
+    curvature_rad_per_um: float = float("nan")
+    curvature_window_nm: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -1475,11 +1501,12 @@ def compute_fiber_stats(
         `FiberTrackingImage` が生成したファイバー列。
     x_size_per_pixel
         Physical X pixel size in nanometers. Straightness needs it to measure
-        the chord in the same units as the contour length; without it that
-        one field is NaN and every other statistic is unaffected.
-        X 方向のサンプリング間隔（nm/px）。直線度は弦を輪郭長と同じ単位で測るため
-        これを必要とする。与えない場合はその項目のみ NaN となり、他の統計値は
-        影響を受けない。
+        the chord in the same units as the contour length, and the curvature
+        to place its window in nanometers; without it those two fields are
+        NaN and every other statistic is unaffected.
+        X 方向のサンプリング間隔（nm/px）。直線度は弦を輪郭長と同じ単位で測るため、
+        曲率は窓を nm で置くため、これを必要とする。与えない場合はその 2 項目のみ
+        NaN となり、他の統計値は影響を受けない。
     y_size_per_pixel
         Physical Y pixel size in nanometers; ``None`` reuses the X size.
         Y 方向のサンプリング間隔（nm/px）。``None`` のときは X の値を流用する。
@@ -1575,6 +1602,14 @@ def compute_fiber_stats(
                 else (0.0 if bridge_px == 0.0 else float("nan"))
             ),
             frame_end_count=_frame_end_count(f, frame_shape),
+            curvature_rad_per_um=(
+                float("nan") if x_size_per_pixel is None
+                else fiber_mean_curvature(
+                    f, x_size_per_pixel, y_size_per_pixel,
+                    window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+                )
+            ),
+            curvature_window_nm=DEFAULT_CURVATURE_WINDOW_NM,
         ))
     return stats
 
@@ -3184,9 +3219,9 @@ def read_fiber_csv(path: str) -> List[FiberStats]:
         # from any release reads with its missing fields left undefined.
         # 以前の列構成はすべて現在の接頭辞なので、どのリリースのファイルも、無い
         # 項目を未定義のままにして読める。
-        known = (FIBER_CSV_COLUMNS, FIBER_CSV_COLUMNS_V6, FIBER_CSV_COLUMNS_V5,
-                 FIBER_CSV_COLUMNS_V4, FIBER_CSV_COLUMNS_V3, FIBER_CSV_COLUMNS_V2,
-                 FIBER_CSV_COLUMNS_V1)
+        known = (FIBER_CSV_COLUMNS, FIBER_CSV_COLUMNS_V7, FIBER_CSV_COLUMNS_V6,
+                 FIBER_CSV_COLUMNS_V5, FIBER_CSV_COLUMNS_V4, FIBER_CSV_COLUMNS_V3,
+                 FIBER_CSV_COLUMNS_V2, FIBER_CSV_COLUMNS_V1)
         expected = next((c for c in known if columns == list(c)), None)
         if expected is None:
             raise ValueError(
@@ -3264,6 +3299,10 @@ def read_fiber_csv(path: str) -> List[FiberStats]:
                         else optional_float(row, "bridge_excluded_nm")
                     ),
                     frame_end_count=recorded_int(row, "frame_end_count"),
+                    curvature_rad_per_um=optional_float(
+                        row, "curvature_rad_per_um"),
+                    curvature_window_nm=optional_float(
+                        row, "curvature_window_nm"),
                 ))
             except ValueError as e:
                 raise ValueError(f"{path} line {row_number}: {e}") from e
@@ -3362,9 +3401,9 @@ def write_fiber_csv(
     >>> header.split(",") == list(FIBER_CSV_COLUMNS)
     True
     >>> line
-    '0,812.3,2.500,3.100,2,1,121.0,,,,0,,0,,,,0,0.00,,,,'
+    '0,812.3,2.500,3.100,2,1,121.0,,,,0,,0,,,,0,0.00,,,,,1.2310,,'
 
-    The scale columns close every row when the caller passes the scale:
+    The scale columns fill every row when the caller passes the scale:
 
     >>> with tempfile.TemporaryDirectory() as folder:
     ...     path = os.path.join(folder, "fibers.csv")
@@ -3372,8 +3411,16 @@ def write_fiber_csv(
     ...                     scale_source="entered")
     ...     with open(path, encoding="utf-8-sig") as f:
     ...         header, line = f.read().splitlines()
-    >>> line.split(",")[-3:]
+    >>> line.split(",")[19:22]
     ['5', '5', 'entered']
+
+    The last three columns are the kink density, computed here by
+    `fiber_kink_density` (this row records no width, so its whole contour is
+    the divisor), and `FiberStats.curvature_rad_per_um` with its window, which
+    a row built by hand leaves undefined:
+
+    >>> line.split(",")[22:]
+    ['1.2310', '', '']
     """
     scale_cells = [
         "" if scale_um is None else f"{scale_um:.10g}",
@@ -3412,6 +3459,9 @@ def write_fiber_csv(
                 blank_or(s.bridge_excluded_nm, "{0:.2f}"),
                 "" if s.frame_end_count is None else int(s.frame_end_count),
                 *scale_cells,
+                blank_or(fiber_kink_density(s), "{0:.4f}"),
+                blank_or(s.curvature_rad_per_um, "{0:.4f}"),
+                blank_or(s.curvature_window_nm, "{0:g}"),
             ])
 
 

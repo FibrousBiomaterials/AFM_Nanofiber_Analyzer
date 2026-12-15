@@ -114,7 +114,7 @@ It then applies the saved connection plan to the fragments that remain (§5).
 The fibers it returns are the rows of the fiber table, so the table shows
 the kinks the bundle stores and every fiber.
 
-The fiber CSV ends every row with the scan sizes the lengths were measured at
+The fiber CSV writes on every row the scan sizes the lengths were measured at
 (`scale_x_um`, `scale_y_um`, in µm) and `scale_source`, which `measure_bundle`
 sets to `recorded` when both equal the scan size the bundle records and to
 `entered` otherwise, so a file says whether its lengths can be reproduced from
@@ -876,7 +876,7 @@ by `cli.py measure`, so a value checked here is the value those report.
 | `max (nm)` | `FiberStats.height_max_nm` | no height sample kept (§3.3) |
 | `p90 (nm)` | `FiberStats.height_p90_nm` | no height sample kept (§3.3) |
 | `straightness` | `measure.fiber_straightness` | contour length is 0 |
-| `curvature (rad/µm)` | `measure.fiber_mean_curvature` | fiber shorter than the 100 nm window |
+| `curvature (rad/µm)` | `FiberStats.curvature_rad_per_um` (`measure.fiber_mean_curvature`) | fiber shorter than the 100 nm window |
 | `EP count` | `len(Fiber.ep_indices)` | — |
 | `Kink count` | `len(Fiber.kink_indices)` | — |
 | `kink density (1/µm)` | `measure.fiber_kink_density` | nothing judged |
@@ -895,7 +895,6 @@ fresh = _table_values(
         fibers, x_spp, y_spp,
         frame_shape=np.shape(self.current_image.calibrated_image),
     ),
-    fibers, x_spp, y_spp,
 )
 ...
 self.fiber_tree.insert("", "end", iid=str(i), values=(
@@ -920,14 +919,12 @@ self.fiber_tree.insert("", "end", iid=str(i), values=(
 # source: guis/GUI04_Tracking_fiber.py::_table_values
 return [
     (s.height_median_nm, s.height_max_nm, s.straightness,
-     fiber_mean_curvature(
-         f, x_spp, y_spp, window_nm=DEFAULT_CURVATURE_WINDOW_NM,
-     ),
+     s.curvature_rad_per_um,
      fiber_kink_density(s),
      s.height_p90_nm, s.width_nm, s.width_measured,
      s.line_reliable_fraction, s.unjudged_count,
      length_is_lower_bound(s))
-    for s, f in zip(stats, fibers)
+    for s in stats
 ]
 ```
 
@@ -1239,6 +1236,26 @@ depend on the pixel size. How much, on a synthetic straight fiber, is in
 [Evaluation on particular data](validation.md) §4.13. GUI03 warns when the
 bundles it compares for curvature differ in pixel size.
 
+The column's value is computed once, by `compute_fiber_stats`, at the default
+window, and kept with that window in `FiberStats`:
+
+```python
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
+curvature_rad_per_um=(
+    float("nan") if x_size_per_pixel is None
+    else fiber_mean_curvature(
+        f, x_size_per_pixel, y_size_per_pixel,
+        window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+    )
+),
+curvature_window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+```
+
+The CSV export writes both, as `curvature_rad_per_um` (to four decimals) and
+`curvature_window_nm`, so a file says which window its curvatures were
+measured over. A CSV written before the two columns existed reads with the
+curvature undefined.
+
 ### 3.7 `EP count`
 
 `len(Fiber.ep_indices)`: the number of the fiber's end points that are
@@ -1326,6 +1343,11 @@ bridge, because no bend there was judged. The kink rule computes it
 (`KinkJudgement.bridge_excluded_px`, §5.2) and `compute_fiber_stats` converts
 it to nm with the X pixel size. A CSV written before the `bridge_excluded_nm` column existed reads as 0, the
 divisor it was written with.
+
+The CSV export writes the density as `kink_density_per_um` (to four decimals),
+computed by the same `fiber_kink_density` when the file is written. Reading a
+CSV back does not read that column: the density is computed again from the
+columns it is made of.
 
 ### 3.10 `W (nm)`
 

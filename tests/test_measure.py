@@ -47,12 +47,14 @@ from afm_nanofiber_analyzer.fiber_selection import (
     exclusion_path_for, fiber_anchor, fiber_track_pixels, save_exclusions,
 )
 from afm_nanofiber_analyzer.measure import (
+    DEFAULT_CURVATURE_WINDOW_NM,
     FIBER_CSV_COLUMNS,
     PROFILE_CSV_COLUMNS,
     SCALE_SOURCE_ENTERED,
     SCALE_SOURCE_RECORDED,
     FiberStats,
     FIBER_CSV_COLUMNS_V1,
+    FIBER_CSV_COLUMNS_V7,
     collect_fiber_curvature,
     collect_fiber_stats,
     collect_fiber_stats_from_csv,
@@ -2232,6 +2234,68 @@ def test_the_csv_records_the_scale_and_whether_the_bundle_recorded_it(measured, 
                     scale_y_um=other.scale_y_um, scale_source=other.scale_source)
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.reader(f))
-    assert rows[0][-3:] == ["scale_x_um", "scale_y_um", "scale_source"]
-    assert all(row[-3:] == ["3.84", "3.84", "entered"] for row in rows[1:])
+    scale = slice(len(FIBER_CSV_COLUMNS_V7) - 3, len(FIBER_CSV_COLUMNS_V7))
+    assert rows[0][scale] == ["scale_x_um", "scale_y_um", "scale_source"]
+    assert all(row[scale] == ["3.84", "3.84", "entered"] for row in rows[1:])
     assert len(read_fiber_csv(path)) == len(other.stats)
+
+
+def test_the_csv_holds_the_curvature_and_kink_density_the_fiber_table_shows(
+        measured, tmp_path):
+    """
+    The CSV carries GUI04's curvature and kink density with the curvature window.
+    CSV は GUI04 の曲率とキンク密度を、曲率の窓とともに持つ。
+
+    Both are the values `fiber_mean_curvature` and `fiber_kink_density`
+    give, which GUI04's table shows; the curvature reads back, and a file
+    written before the columns existed reads with the curvature undefined.
+    どちらも `fiber_mean_curvature` と `fiber_kink_density` が返す値で、GUI04 の
+    表が示す値である。曲率は読み戻せ、列の追加前に書かれたファイルは曲率を
+    未定義として読む。
+    """
+    _bundle_path, result = measured
+    x_spp = result.image.size_per_pixel
+    y_spp = result.image.y_size_per_pixel
+    path = os.path.join(tmp_path, "fibers.csv")
+    write_fiber_csv(path, result.stats)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f))
+    col = {name: i for i, name in enumerate(rows[0])}
+    measured_curvatures = 0
+    for fiber, stat, row in zip(result.fibers, result.stats, rows[1:]):
+        curvature = fiber_mean_curvature(fiber, x_spp, y_spp,
+                                         window_nm=DEFAULT_CURVATURE_WINDOW_NM)
+        assert stat.curvature_window_nm == DEFAULT_CURVATURE_WINDOW_NM
+        assert row[col["curvature_window_nm"]] == f"{DEFAULT_CURVATURE_WINDOW_NM:g}"
+        if np.isfinite(curvature):
+            measured_curvatures += 1
+            assert stat.curvature_rad_per_um == curvature
+            assert float(row[col["curvature_rad_per_um"]]) == pytest.approx(
+                curvature, abs=5e-5)
+        else:
+            assert np.isnan(stat.curvature_rad_per_um)
+            assert row[col["curvature_rad_per_um"]] == ""
+        density = fiber_kink_density(stat)
+        cell = row[col["kink_density_per_um"]]
+        assert (cell == "") if not np.isfinite(density) else (
+            float(cell) == pytest.approx(density, abs=5e-5))
+    assert measured_curvatures > 0
+
+    for original, restored in zip(result.stats, read_fiber_csv(path)):
+        assert restored.curvature_window_nm == DEFAULT_CURVATURE_WINDOW_NM
+        if np.isfinite(original.curvature_rad_per_um):
+            assert restored.curvature_rad_per_um == pytest.approx(
+                original.curvature_rad_per_um, abs=5e-5)
+        else:
+            assert np.isnan(restored.curvature_rad_per_um)
+
+    older = os.path.join(tmp_path, "v7_fibers.csv")
+    with open(older, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(list(FIBER_CSV_COLUMNS_V7))
+        for row in rows[1:]:
+            writer.writerow(row[:len(FIBER_CSV_COLUMNS_V7)])
+    restored = read_fiber_csv(older)
+    assert len(restored) == len(result.stats)
+    assert all(np.isnan(s.curvature_rad_per_um) and np.isnan(s.curvature_window_nm)
+               for s in restored)

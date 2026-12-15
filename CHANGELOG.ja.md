@@ -127,12 +127,19 @@ AFM Nanofiber Analyzer の主な変更は、すべてこのファイルに記録
   引かれたときに警告し、ファイバーの幅をまったく測れなかったときはそのことを述べる。後者は、
   ファイバーを取り除いてしまった補正が残す状態である（`docs/validation.md` §1.10）。解析結果は
   変わらない。
-- GUI04 と `cli.py measure` が書き出すファイバー CSV は、各行の末尾に、長さを計測した走査範囲
-  `scale_x_um`、`scale_y_um`（µm）と `scale_source` を書く。最後の列は、それがバンドルに
+- GUI04 と `cli.py measure` が書き出すファイバー CSV は、各行に、長さを計測した走査範囲
+  `scale_x_um`、`scale_y_um`（µm）と `scale_source` を書く。その値は、それがバンドルに
   記録された走査範囲なら `recorded`、ユーザーが別の値やバンドルに記録の無い値を与えたなら
   `entered` である（`MeasureResult.scale_source`）。これまで、走査範囲の無いバンドルに入力した
   スケールは GUI04 のログにしか残らなかった。以前の CSV も読める。計測値は変わらないが、同じ
   バンドルについて書き出した CSV はバイト単位では同一でなくなる。
+- GUI04 と `cli.py measure` が書き出すファイバー CSV に、`scale_source` の後ろの 3 列が
+  加わる。`kink_density_per_um` と `curvature_rad_per_um` は、GUI04 のキンク密度と曲率の
+  列の値で、これまでファイルに無かったものである。`curvature_window_nm` は、曲率を計測した
+  窓である（`FiberStats.curvature_rad_per_um`、`FiberStats.curvature_window_nm`）。GUI04 の
+  表も同じ `FiberStats` の項目から曲率を読むので、表とファイルが食い違うことはない。以前の
+  CSV も読め、曲率は未定義になる。計測値は変わらず、これまで書いていた 22 列は同梱の
+  3 枚のスキャンでバイト単位で同一だが、CSV 全体は同一でない。
 - GUI01 は解析結果を他のツールで開く。プレビュー上部の「GUI02で開く」「GUI04で開く」
   「GUI06で開く」は、プレビューに表示中のバンドルを Plot Profiler、Fiber Tracker、
   Bundle Editor のいずれかで開く。ファイル一覧の見出しにある「GUI03で開く」は、フォルダ直下の

@@ -106,7 +106,7 @@ result = curate_fibers(
 の連結プランを適用する（§5）。返されるファイバーがファイバー一覧の各行になる。
 そのため一覧には、バンドルが保存したキンクとすべてのファイバーが出る。
 
-ファイバー CSV は、各行の末尾に、長さを計測した走査範囲（`scale_x_um`、`scale_y_um`、
+ファイバー CSV は、各行に、長さを計測した走査範囲（`scale_x_um`、`scale_y_um`、
 単位 µm）と `scale_source` を書く。`measure_bundle` は、両方がバンドルに記録された
 走査範囲と等しいとき `scale_source` を `recorded` に、それ以外では `entered` にする。
 これにより、その長さがバンドルだけから再現できるかをファイル自体が示す。
@@ -822,7 +822,7 @@ cols = ("#", "length (nm)", "median (nm)", "max (nm)", "p90 (nm)",
 | `max (nm)` | `FiberStats.height_max_nm` | 残る高さ標本が無い（§3.3） |
 | `p90 (nm)` | `FiberStats.height_p90_nm` | 残る高さ標本が無い（§3.3） |
 | `straightness` | `measure.fiber_straightness` | 輪郭長が 0 |
-| `curvature (rad/µm)` | `measure.fiber_mean_curvature` | ファイバーが 100 nm の窓より短い |
+| `curvature (rad/µm)` | `FiberStats.curvature_rad_per_um`（`measure.fiber_mean_curvature`） | ファイバーが 100 nm の窓より短い |
 | `EP count` | `len(Fiber.ep_indices)` | — |
 | `Kink count` | `len(Fiber.kink_indices)` | — |
 | `kink density (1/µm)` | `measure.fiber_kink_density` | 何も判定していない |
@@ -841,7 +841,6 @@ fresh = _table_values(
         fibers, x_spp, y_spp,
         frame_shape=np.shape(self.current_image.calibrated_image),
     ),
-    fibers, x_spp, y_spp,
 )
 ...
 self.fiber_tree.insert("", "end", iid=str(i), values=(
@@ -866,14 +865,12 @@ self.fiber_tree.insert("", "end", iid=str(i), values=(
 # source: guis/GUI04_Tracking_fiber.py::_table_values
 return [
     (s.height_median_nm, s.height_max_nm, s.straightness,
-     fiber_mean_curvature(
-         f, x_spp, y_spp, window_nm=DEFAULT_CURVATURE_WINDOW_NM,
-     ),
+     s.curvature_rad_per_um,
      fiber_kink_density(s),
      s.height_p90_nm, s.width_nm, s.width_measured,
      s.line_reliable_fraction, s.unjudged_count,
      length_is_lower_bound(s))
-    for s, f in zip(stats, fibers)
+    for s in stats
 ]
 ```
 
@@ -1165,6 +1162,25 @@ $$
 ファイバーでの大きさは [個別データでの評価](validation.ja.md) §4.13 にある。GUI03 は、
 曲率で比べるバンドルのサンプリング間隔（nm/px）が違うときに警告する。
 
+この列の値は、`compute_fiber_stats` が既定の窓で 1 回だけ計算し、その窓とともに
+`FiberStats` に持たせる。
+
+```python
+# source: afm_nanofiber_analyzer/measure.py::compute_fiber_stats
+curvature_rad_per_um=(
+    float("nan") if x_size_per_pixel is None
+    else fiber_mean_curvature(
+        f, x_size_per_pixel, y_size_per_pixel,
+        window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+    )
+),
+curvature_window_nm=DEFAULT_CURVATURE_WINDOW_NM,
+```
+
+CSV の書き出しは、この 2 つを `curvature_rad_per_um`（小数 4 桁）と
+`curvature_window_nm` として書く。そのためファイルを見れば、曲率をどの窓で計測したかが
+分かる。この 2 列ができる前に書かれた CSV は、曲率を未定義として読む。
+
 ### 3.7 `EP count`
 
 `len(Fiber.ep_indices)`。ファイバーの端のうち、バンドルの `ep` 配列にある
@@ -1249,6 +1265,10 @@ $L_\text{bridge}$ は `FiberStats.bridge_excluded_nm` で、橋渡し部の無�
 （`KinkJudgement.bridge_excluded_px`、§5.2）、`compute_fiber_stats` が X の画素
 サイズで nm に換算する。`bridge_excluded_nm` 列ができる前に書かれた CSV は 0 として
 読む。書き出したときの分母がそれだからである。
+
+CSV の書き出しは、密度を `kink_density_per_um`（小数 4 桁）として書く。値は、書き出す
+ときに同じ `fiber_kink_density` が計算する。CSV を読み戻すときはこの列を読まず、密度を
+構成する列から計算し直す。
 
 ### 3.10 `W (nm)`
 

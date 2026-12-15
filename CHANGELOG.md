@@ -157,7 +157,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   says so when no fiber width could be measured, the state a calibration that
   removed the fibers leaves (`docs/validation.md` §1.10). Analysis results do
   not change.
-- The fiber CSV written by GUI04 and `cli.py measure` ends every row with the
+- The fiber CSV written by GUI04 and `cli.py measure` writes on every row the
   scan sizes the lengths were measured at, `scale_x_um` and `scale_y_um` (µm),
   and `scale_source`: `recorded` when they are the scan size the bundle
   records, `entered` when the user gave another one or one the bundle does not
@@ -165,6 +165,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scan size was otherwise recorded nowhere but GUI04's log. Earlier CSVs still
   read. No measured value changes, but the CSV written for the same bundle is
   no longer byte-identical.
+- The fiber CSV written by GUI04 and `cli.py measure` gains three columns after
+  `scale_source`: `kink_density_per_um` and `curvature_rad_per_um`, the values
+  of GUI04's kink-density and curvature columns, which the file did not carry,
+  and `curvature_window_nm`, the window the curvature was measured over
+  (`FiberStats.curvature_rad_per_um`, `FiberStats.curvature_window_nm`). GUI04's
+  table reads its curvature from the same `FiberStats` field, so the table and
+  the file cannot disagree. Earlier CSVs still read, with the curvature
+  undefined. No measured value changes, and the 22 columns written before are
+  byte-identical on the three bundled scans, but the CSV as a whole is not.
 - GUI01 opens its results in the other tools. 「GUI02で開く」, 「GUI04で開く」
   and 「GUI06で開く」, above the preview, open the bundle the preview shows in
   Plot Profiler, Fiber Tracker or Bundle Editor. At the head of the file list,

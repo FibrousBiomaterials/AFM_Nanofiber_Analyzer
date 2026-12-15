@@ -153,11 +153,13 @@ def _measure_signatures(rel: str) -> dict:
                 csv_bytes = f.read()
             heights, errors = skeleton_height_values([bundle])
             assert not errors, errors
-            # Curvature is not a column of the fiber CSV, but GUI03 histograms
-            # it and GUI04 shows it, so it is fingerprinted on its own, with the
-            # function and default window both of them use.
-            # 曲率は繊維 CSV の列ではないが、GUI03 が分布を描き GUI04 が表示する
-            # ので、両者と同じ関数・既定の窓で別に指紋を取る。
+            # The fiber CSV holds the curvature to four decimals only, while
+            # GUI03 histograms it at full precision, so it is also
+            # fingerprinted on its own, exactly, with the function and default
+            # window GUI03 and GUI04 use.
+            # 繊維 CSV は曲率を小数 4 桁までしか持たないが、GUI03 は完全な精度で
+            # 分布を描く。そのため、GUI03 と GUI04 が使う関数・既定の窓で、別に
+            # 厳密な指紋も取る。
             curvature = [
                 fiber_mean_curvature(f, result.image.size_per_pixel,
                                      result.image.y_size_per_pixel)

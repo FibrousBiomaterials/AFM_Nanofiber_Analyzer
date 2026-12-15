@@ -46,11 +46,11 @@ PLUGIN_INFO = {
         "\n"
         "・AFM全体像とファイバー一覧の対応表示\n"
         "・ファイバーごとの高さプロファイル（キンク位置・端点・中央値/最大値線）\n"
-        "・統計値（高さ中央値・最大値・長さ・端点数・キンク数・キンク角度）\n"
+        "・ファイバーごとの統計値の表（長さ・高さの中央値と最大値・直線度・曲率・端点数・キンク数・キンク密度など）\n"
         "・ファイバー連結（交差・分岐で分断された断片を1本のフィブリルへ再結合、自動探索と手動選択）\n"
         "・高さ範囲フィルター（各ファイバーから、高さが範囲内の区間を切り出す）\n"
         "・高さプロファイル、ファイバー拡大像、およびAFM全体像の PNG 出力\n"
-        "・全ファイバーの統計値 CSV エクスポート\n"
+        "・全ファイバーの統計値 CSV エクスポート（表の値と、各キンクの角度）\n"
         "・高さプロファイルのデータ（長さと高さ）の CSV エクスポート\n"
         "\n"
         "GUI01 が出力した .b2z ファイルを開いてください。"
@@ -125,7 +125,7 @@ from afm_nanofiber_analyzer.measure import (
     CUT_END_EXCLUSION_WIDTHS,
     DEFAULT_CURVATURE_WINDOW_NM, TRACKING_BUNDLE_KEYS, compute_fiber_stats,
     FiberStats, MeasureResult,
-    curate_fibers, fiber_kink_density, fiber_mean_curvature,
+    curate_fibers, fiber_kink_density,
     height_sample_mask, isolated_fiber_flags, measure_bundle,
     read_scan_size_from_bundle, write_fiber_csv, write_profiles_csv,
 )
@@ -349,14 +349,12 @@ def table_row_values(result: MeasureResult) -> List[tuple]:
     Notes
     -----
     Called off the Tk main thread so a table rebuild never has to measure.
-    Everything but the curvature comes from `result.stats`, which the
-    measurement already computed with the pixel size.
+    Every value comes from `result.stats`, which the measurement already
+    computed with the pixel size.
     Tk メインスレッド外から呼び、テーブル再構築時に計測が走らないようにする。
-    曲率以外は、計測時にサンプリング間隔（nm/px）付きで算出済みの `result.stats` から取る。
+    すべての値は、計測時にサンプリング間隔（nm/px）付きで算出済みの `result.stats` から取る。
     """
-    return _table_values(result.stats, result.fibers,
-                         result.image.size_per_pixel,
-                         result.image.y_size_per_pixel)
+    return _table_values(result.stats)
 
 
 def length_is_lower_bound(stat: FiberStats) -> bool:
@@ -443,21 +441,24 @@ def bridge_point_mask(fiber: Fiber) -> np.ndarray:
             | np.roll(bridge, -1) & (np.arange(n) < n - 1))
 
 
-def _table_values(stats, fibers, x_spp, y_spp) -> List[tuple]:
+def _table_values(stats) -> List[tuple]:
     """
-    Pair each fiber's statistics row with its curvature, in table order.
-    各ファイバーの統計行に曲率を添えて、表の順に並べる。
+    Arrange each fiber's statistics row as the table's values, in table order.
+    各ファイバーの統計行を、表の値として表の順に並べる。
+
+    The curvature and the kink density are the values `write_fiber_csv`
+    writes, so the table and the exported CSV cannot disagree.
+    曲率とキンク密度は `write_fiber_csv` が書く値と同じであり、表と書き出した
+    CSV が食い違うことはない。
     """
     return [
         (s.height_median_nm, s.height_max_nm, s.straightness,
-         fiber_mean_curvature(
-             f, x_spp, y_spp, window_nm=DEFAULT_CURVATURE_WINDOW_NM,
-         ),
+         s.curvature_rad_per_um,
          fiber_kink_density(s),
          s.height_p90_nm, s.width_nm, s.width_measured,
          s.line_reliable_fraction, s.unjudged_count,
          length_is_lower_bound(s))
-        for s, f in zip(stats, fibers)
+        for s in stats
     ]
 
 
@@ -3251,7 +3252,6 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
                     fibers, x_spp, y_spp,
                     frame_shape=np.shape(self.current_image.calibrated_image),
                 ),
-                fibers, x_spp, y_spp,
             )
 
         for i, f in enumerate(fibers):
@@ -6666,10 +6666,10 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # GUI03 needs to exclude or weight lengths cut by the frame.
             # 画像形状も同様に枠の列を埋める。GUI03 が枠で切れた長さを除外・
             # 重み付けするのに必要である。
-            # The scale the dataset was measured at closes every row, so the
+            # The scale the dataset was measured at is on every row, so the
             # file says what its lengths rest on, including a scale entered
             # for a bundle that records none.
-            # 計測に使ったスケールを全行の末尾に書き、長さが何に基づくかを
+            # 計測に使ったスケールを全行に書き、長さが何に基づくかを
             # ファイル自体が示すようにする。走査範囲を記録していないバンドルに
             # 入力したスケールも含む。
             scale_x, scale_y, source = self._measured_scale
