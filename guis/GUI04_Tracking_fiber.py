@@ -6656,16 +6656,11 @@ class App(tk.Tk, UnconfirmedEntryMixin, LogMixin):
             # 意図どおり残った部分だけを書き出す。除外されたファイバーはこの時点
             # で既に母集団から外れている。いずれの場合も出力リストで採番し直す
             # ため、`index` 列は一覧テーブルと一致する。
-            # Pass the per-axis pixel size so the exported straightness is
-            # filled in; without it that column would be blank and GUI03 could
-            # not histogram straightness from a curated export.
-            # 軸別のサンプリング間隔（nm/px）を渡し、出力される straightness を埋める。渡さ
-            # ないとその列は空になり、キュレーション済み出力から GUI03 が直線度
-            # のヒストグラムを作れなくなる。
-            # The image shape fills the frame columns in the same way, which
-            # GUI03 needs to exclude or weight lengths cut by the frame.
-            # 画像形状も同様に枠の列を埋める。GUI03 が枠で切れた長さを除外・
-            # 重み付けするのに必要である。
+            # Pass the per-axis pixel size and the image shape: without the
+            # pixel size the straightness, width and curvature columns would
+            # be blank, and without the shape the frame columns would.
+            # 軸別のサンプリング間隔（nm/px）と画像形状を渡す。サンプリング間隔
+            # がないと直線度・幅・曲率の列が、画像形状がないと枠の列が空になる。
             # The scale the dataset was measured at is on every row, so the
             # file says what its lengths rest on, including a scale entered
             # for a bundle that records none.

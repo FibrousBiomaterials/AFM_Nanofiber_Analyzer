@@ -1501,22 +1501,28 @@ def compute_fiber_stats(
         `FiberTrackingImage` が生成したファイバー列。
     x_size_per_pixel
         Physical X pixel size in nanometers. Straightness needs it to measure
-        the chord in the same units as the contour length, and the curvature
-        to place its window in nanometers; without it those two fields are
-        NaN and every other statistic is unaffected.
+        the chord in the same units as the contour length, the curvature to
+        place its window in nanometers, and the width and the length left out
+        at bridges to convert pixels to nanometers; without it `straightness`,
+        `curvature_rad_per_um` and `width_nm` are NaN, `bridge_excluded_nm` is
+        NaN unless nothing was left out, and every other statistic is
+        unaffected.
         X 方向のサンプリング間隔（nm/px）。直線度は弦を輪郭長と同じ単位で測るため、
-        曲率は窓を nm で置くため、これを必要とする。与えない場合はその 2 項目のみ
-        NaN となり、他の統計値は影響を受けない。
+        曲率は窓を nm で置くため、幅と橋で除いた長さは画素を nm に直すため、これを
+        必要とする。与えない場合は `straightness`・`curvature_rad_per_um`・
+        `width_nm` が NaN となり、`bridge_excluded_nm` も除いた長さが 0 でなければ
+        NaN となる。他の統計値は影響を受けない。
     y_size_per_pixel
         Physical Y pixel size in nanometers; ``None`` reuses the X size.
         Y 方向のサンプリング間隔（nm/px）。``None`` のときは X の値を流用する。
     frame_shape
         ``(height, width)`` in pixels of the image the fibers were traced on,
         which the frame test and the Miles-Lantuejoul weight need; ``None``
-        leaves `touches_frame` and `frame_weight` unrecorded.
+        leaves `touches_frame`, `frame_weight` and `frame_end_count`
+        unrecorded.
         ファイバーを追跡した画像の画素単位の ``(高さ, 幅)``。枠の判定と
-        Miles-Lantuejoul 重みに必要。``None`` なら `touches_frame` と
-        `frame_weight` は未記録になる。
+        Miles-Lantuejoul 重みに必要。``None`` なら `touches_frame`・
+        `frame_weight`・`frame_end_count` は未記録になる。
 
     Returns
     -------
