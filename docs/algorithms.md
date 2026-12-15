@@ -139,7 +139,7 @@ that each stage writes: `original_image` is the loaded height image,
 mask and `skeleton_image` the skeleton. The "input" and "output" lines of the
 sections below use these names. `detection_image`, not in the diagram, is
 written by background correction together with `calibrated_image`, and is the
-image whose heights binarization and skeletonization read (§1.2). `ep` is the map of endpoints (where a line ends)
+image whose heights binarization and skeletonization read (§1.3, Storing the result). `ep` is the map of endpoints (where a line ends)
 and `bp` the map of branch points (where a line forks); see §3.8.
 
 ![What each stage writes, on part of a bundled scan](images/pipeline_overview.png)
@@ -209,10 +209,41 @@ Two consequences follow, and they set the design of this whole stage:
    distortion becomes an error of the calibrated height itself and enters the
    later threshold tests.
 
-### 1.2 Processing shared by the three methods
+### 1.2 The flow shared by the three methods
 
 The methods estimate the background in different ways, which §1.3–§1.5 explain
-one method at a time. This section covers only what every method uses.
+one method at a time. The steps around the estimate, however, are the same in all
+three:
+
+1. Fit the trend to the pixels taken as background, and subtract it from the
+   image.
+2. Estimate the background from what remains, in the method's own way.
+3. Smooth the estimated background along X and add the trend back. This is the
+   background.
+4. Subtract the background from the original image (`tophat` also subtracts the
+   median of the whole image, §1.4) and store the result with
+   `BGCalibrator._store`.
+
+`trendfill` and `spline1d` build a background-correction mask before these steps
+(§1.3, Steps 1<!--n:label--> and 2<!--n:label-->) and fit the trend to the pixels outside it only; `tophat`
+builds no mask and fits the trend to every pixel (§1.4). This section explains
+only the ideas of the flow. The code that fits the trend and stores the result
+is shown within §1.3, in the order the default method `trendfill` runs it, and
+§1.4 and §1.5 refer back to it.
+
+**Subtracting the trend and adding it back.** The trend is a smooth surface
+describing the slow tilt and bowing of the whole image. The restored background
+(trend included) is finally subtracted from the original image, so the tilt and
+bowing are removed in the end as well. The trend is taken out first so that the
+background estimate is not disturbed by the tilt. Each method estimates the
+background differently: `trendfill` fills the fiber pixels with the values of
+the surrounding background (the fill, §1.3), `tophat` traces the image from
+below with a disk larger than the fibers (the opening, §1.4), and `spline1d`
+fills the fiber pixels of each row or column from that row's (column's) background points
+(§1.5).
+Why the tilt gets in the way is explained in each of those sections. The
+fitting is done by
+`BGCalibrator._fit_trend_surface` (§1.3, Step 3<!--n:label-->).
 
 **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay,
 1964<!--n:citation-->, *Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->; `scipy.signal.savgol_filter`) smooths data by fitting
@@ -232,92 +263,6 @@ it is subtracted with the background. Smoothing across rows would mix in the
 neighbouring rows' levels, leave the offset out of the background, and show it
 as horizontal stripes in the corrected image (compared with smoothing along
 both axes in [Evaluation on particular data](validation.md) §1.6).
-
-**The final median filter (optional).** Every method can apply a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> median
-filter to the background-subtracted image, enabled by `apply_median` (default
-off). It suppresses impulse-like residual noise, but it also blunts the
-sharpest height features: on a ridge running along a row or a column, the
-median of a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> window centred on the crest is the height one pixel to
-the side (three of its nine samples are on the crest), so a narrow fiber's
-crest comes out low, by an amount that depends on the fiber's direction. The filtered image is therefore only the one segmentation (§2) and
-skeletonization (§3) read, `detection_image`; the stored `calibrated_image`,
-from which the centerline and every height are read, is never filtered.
-`BGCalibrator._store` is the last step of every method:
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
-# The stored heights are never median-filtered
-image.calibrated_image = calibrated_image
-# The heights binarization and skeletonization read: median-filtered only when apply_median is on
-image.detection_image = (
-    cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
-    if self.apply_median else calibrated_image
-)
-```
-
-**Fitting the trend.** The trend is a smooth surface describing the slow tilt
-and bowing of the whole image. Every method subtracts it from the image before
-estimating the background and adds it back afterwards. The restored background
-(trend included) is finally subtracted from the original image, so the tilt and
-bowing are removed in the end as well. The trend is taken out first so that the
-background estimate is not disturbed by the tilt. Each method estimates the
-background differently: `trendfill` fills the fiber pixels with the values of
-the surrounding background (the fill, §1.3), `tophat` traces the image from
-below with a disk larger than the fibers (the opening, §1.4), and `spline1d`
-fills the fiber pixels of each row or column from that row's (column's) background points
-(§1.5).
-Why the tilt gets in the way is explained in each of those sections. The
-fitting is done by
-`BGCalibrator._fit_trend_surface`.
-
-`_fit_trend_surface` fits a **second-order** surface, not a plane, because real
-scans can be bowl-shaped as well as tilted (§1.1). Coordinates are
-normalised to $[-1, 1]$ before the quadratic terms are formed, which keeps the
-design matrix well-conditioned. If the background pixels are degenerate — all
-on one row, say — `numpy.linalg.lstsq` would silently return a rank-deficient
-solution, so the rank is checked explicitly and the fit falls back from
-quadratic to plane to the mean background level.
-
-With the coordinates normalised to $x_n, y_n \in [-1, 1]$, the fitted surface
-is
-
-$$
-T(x, y) = a\,x_n^2 + b\,y_n^2 + c\,x_n y_n + d\,x_n + e\,y_n + g
-$$
-
-solved by least squares over the background pixels only (`valid_mask` in the
-code; which pixels count as background differs by method, §1.3–§1.5):
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
-h, w = image.shape
-# Arrays of the image's shape holding each pixel's row number (y_grid) and column number (x_grid)
-y_grid, x_grid = np.mgrid[0:h, 0:w]
-# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each): these are x_n and y_n of the formula
-x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
-y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
-# The term the constant g of the formula multiplies: 1 at every pixel
-ones = np.ones_like(x_n)
-# Only the heights of the background pixels are fitted: T of the formula is matched to these z
-z = image[valid_mask]
-# Try the quadratic surface (the six terms of the formula) first, then the plane
-for terms in (
-    # Terms of the quadratic surface, multiplied by the coefficients a, b, c, d, e, g of the formula in this order
-    (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
-    # Terms of the plane: the formula without its quadratic terms in x_n and y_n
-    (x_n, y_n, ones),
-):
-    # The table design: one row per background pixel and one column per term of the formula, holding the term's value at that pixel
-    design = np.column_stack([t[valid_mask] for t in terms])
-    # Least-squares coefficients: those for which design times the coefficients best matches the background heights z (smallest sum of squared differences); coef holds them in the order of terms (a, b, c, d, e, g for the quadratic surface)
-    coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
-    # Return the surface only when its coefficients are uniquely determined
-    if rank == design.shape[1]:
-        # The sum of each coefficient times its term is T of the formula; terms are whole-image arrays, so the surface fitted to the background pixels is evaluated at every pixel, fiber pixels included
-        return sum(c * t for c, t in zip(coef, terms))
-# When neither is, return a flat surface at the mean background height
-return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
-```
 
 ### 1.3 `trendfill` — the default method
 
@@ -346,7 +291,7 @@ self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx
 ...
 # The end of Step 3: subtract the background from the original
 calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
-# Store the result (the final median filter of §1.2)
+# Store the result (Storing the result, at the end of this section)
 self._store(image, calibrated_image)
 ```
 
@@ -766,8 +711,8 @@ background pixel is itself, background pixels keep their values.
 
 This fill copies nearby background values as they are, so inside a hole it
 produces a flat surface that cannot reproduce a tilt. The trend fitted to the
-background pixels only (§1.2) is therefore subtracted from the image before the
-fill.
+background pixels only (§1.2; how it is fitted is under "Fitting the trend"
+below) is therefore subtracted from the image before the fill.
 
 The filled surface is smoothed along X with the Savitzky–Golay filter (§1.2) and
 the trend is added back. This is the background, and `_bg_calibrate` subtracts it
@@ -795,18 +740,83 @@ background. c and d are drawn on a narrower colour scale than the other images.
 (Drawn by `scripts/make_doc_figures.py` with
 `BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
 
+`_bg_generate` inverts the background-correction mask `fiber_mask` built in
+Step 2<!--n:label--> into `valid_mask`, which is True at the background pixels, and passes it
+to the trend fit:
+
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
 # The image with its first row and column cut off (Conventions)
 crop = original[1:, 1:]
 # The background pixels alone (the holes hold no value)
 bg_only = np.where(~fiber_mask, crop, float('nan'))
+# Invert the background-correction mask: True at the background pixels
 valid_mask = ~fiber_mask
 # With no background pixel at all, the background is zero everywhere
 if not valid_mask.any():
     return bg_only, np.zeros_like(crop, dtype=np.float64)
-# Subtract the trend fitted to the background pixels only (§1.2)
+# Fit the trend to the background pixels only ("Fitting the trend" below)
 bg_trend = self._fit_trend_surface(crop, valid_mask)
+```
+
+**Fitting the trend.** `_fit_trend_surface` fits a **second-order** surface, not a plane, because real
+scans can be bowl-shaped as well as tilted (§1.1). Coordinates are
+normalised to $[-1, 1]$ before the quadratic terms are formed, which keeps the
+design matrix well-conditioned. If the background pixels are degenerate — all
+on one row, say — `numpy.linalg.lstsq` would silently return a rank-deficient
+solution, so the rank is checked explicitly and the fit falls back from
+quadratic to plane to the mean background level.
+
+With the coordinates normalised to $x_n, y_n \in [-1, 1]$, the fitted surface
+is
+
+$$
+T(x, y) = a\,x_n^2 + b\,y_n^2 + c\,x_n y_n + d\,x_n + e\,y_n + g
+$$
+
+solved by least squares over the pixels where `valid_mask` is True, that is,
+over the background pixels only. In `trendfill` these are the pixels outside
+the background-correction mask, as the code above shows; `tophat` passes every
+pixel (§1.4) and `spline1d` the pixels outside the background-correction mask
+(§1.5) as `valid_mask`:
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
+h, w = image.shape
+# Arrays of the image's shape holding each pixel's row number (y_grid) and column number (x_grid)
+y_grid, x_grid = np.mgrid[0:h, 0:w]
+# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each): these are x_n and y_n of the formula
+x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
+y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
+# The term the constant g of the formula multiplies: 1 at every pixel
+ones = np.ones_like(x_n)
+# Only the heights of the background pixels are fitted: T of the formula is matched to these z
+z = image[valid_mask]
+# Try the quadratic surface (the six terms of the formula) first, then the plane
+for terms in (
+    # Terms of the quadratic surface, multiplied by the coefficients a, b, c, d, e, g of the formula in this order
+    (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
+    # Terms of the plane: the formula without its quadratic terms in x_n and y_n
+    (x_n, y_n, ones),
+):
+    # The table design: one row per background pixel and one column per term of the formula, holding the term's value at that pixel
+    design = np.column_stack([t[valid_mask] for t in terms])
+    # Least-squares coefficients: those for which design times the coefficients best matches the background heights z (smallest sum of squared differences); coef holds them in the order of terms (a, b, c, d, e, g for the quadratic surface)
+    coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
+    # Return the surface only when its coefficients are uniquely determined
+    if rank == design.shape[1]:
+        # The sum of each coefficient times its term is T of the formula; terms are whole-image arrays, so the surface fitted to the background pixels is evaluated at every pixel, fiber pixels included
+        return sum(c * t for c, t in zip(coef, terms))
+# When neither is, return a flat surface at the mean background height
+return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
+```
+
+`_bg_generate` then fills the holes of the detrended image, smooths it and adds
+the trend back:
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# Subtract the trend
 detrended = crop - bg_trend
 # For every pixel, the position of its nearest background pixel
 nearest_idx = distance_transform_edt(
@@ -826,6 +836,30 @@ return bg_only, bg_sm
 # Subtract the background from the original with its first row and column cut off
 height_bgcalib = original[1:, 1:] - bg_sm
 return height_bgcalib
+```
+
+#### Storing the result — the final median filter (optional)
+
+Every method can apply a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> median
+filter to the background-subtracted image, enabled by `apply_median` (default
+off). It suppresses impulse-like residual noise, but it also blunts the
+sharpest height features: on a ridge running along a row or a column, the
+median of a 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> window centred on the crest is the height one pixel to
+the side (three of its nine samples are on the crest), so a narrow fiber's
+crest comes out low, by an amount that depends on the fiber's direction. The filtered image is therefore only the one segmentation (§2) and
+skeletonization (§3) read, `detection_image`; the stored `calibrated_image`,
+from which the centerline and every height are read, is never filtered.
+`BGCalibrator._store` is the last step of every method:
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
+# The stored heights are never median-filtered
+image.calibrated_image = calibrated_image
+# The heights binarization and skeletonization read: median-filtered only when apply_median is on
+image.detection_image = (
+    cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
+    if self.apply_median else calibrated_image
+)
 ```
 
 ### 1.4 `tophat` — fast, mask-free
@@ -894,7 +928,8 @@ fibers and removes the aggregate. (Drawn by `scripts/make_doc_figures.py`, as
 Figure 4<!--n:label-->.)
 
 This method builds no background-correction mask, so the trend surface is fitted over every
-pixel, fibers included. The opening is taken of the detrended image and smoothed
+pixel, fibers included (`_fit_trend_surface` is passed a `valid_mask` that is
+True at every pixel; how it fits is in §1.3, Step 3<!--n:label-->). The opening is taken of the detrended image and smoothed
 along X before the trend is restored. The fibers bias the trend surface upward,
 but an offset that is the same everywhere passes unchanged through the opening
 and the smoothing and does not change the result; only the spatial variation of
@@ -907,7 +942,7 @@ se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
-# Fit the trend to every pixel, fibers included (§1.2)
+# Fit the trend to every pixel, fibers included (§1.3, Step 3)
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
@@ -1046,9 +1081,15 @@ row by row; `trendfill` departs from it. (Drawn by
 self._detect_fiber_mask(original)
 # The background built here is discarded; only which pixels are background is used
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
-# Omitted: clear the other method's intermediate, and prepare the cropped image and the mark of the background pixels; with no background pixel, the trend and the background are zero everywhere
+# Omitted: clear the other method's intermediate
 ...
-# Subtract the trend fitted to the background pixels only, and leave the fiber pixels empty
+# The image with its first row and column cut off (Conventions)
+crop = original[1:, 1:]
+# The pixels that hold a value in bg_only, the pixels outside the background-correction mask, are the background pixels
+valid_mask = ~np.isnan(self.bg_only)
+# Omitted: with no background pixel, the trend and the background are zero everywhere
+...
+# Subtract the trend fitted to the background pixels only (§1.3, Step 3), and leave the fiber pixels empty
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
 # Fill each row (column) with a spline, holding a constant level at its ends (the function below)
@@ -1117,7 +1158,7 @@ method would change the numbers a stored `_param.json` reproduces.
 ## 2. Binarization
 
 **Code:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`.
-**Reads:** `detection_image` (or `calibrated_image` when there is none; §1.2). **Writes:** `binarized_image`.
+**Reads:** `detection_image` (or `calibrated_image` when there is none; §1.3, Storing the result). **Writes:** `binarized_image`.
 
 This stage decides, for every pixel of the background-corrected height image,
 whether it is fiber or not. Its result is a black-and-white image marking the
@@ -1132,7 +1173,7 @@ names after `self.` in the excerpt below); the final output goes to the
 
 `Segmenter.__call__` wires them in this order. Every height it reads is from
 `detection_image`, the calibrated heights after the optional median filter
-(§1.2), or from `calibrated_image` when there is none; the code calls these
+(§1.3, Storing the result), or from `calibrated_image` when there is none; the code calls these
 heights `heights`.
 
 The comments in the excerpt say which step each line is and which section
@@ -2001,7 +2042,7 @@ fiber.
 ## 3. Skeletonization
 
 **Code:** `afm_nanofiber_analyzer/skeletonizer.py` (with `afm_nanofiber_analyzer/imp_tools.py` for the morphology).
-**Reads:** `binarized_image`, `detection_image` (or `calibrated_image` when there is none; §1.2).
+**Reads:** `binarized_image`, `detection_image` (or `calibrated_image` when there is none; §1.3, Storing the result).
 **Writes:** `skeleton_image` (the skeleton), `ep` (the map of endpoints), `bp` (the
 map of branch points; §3.8 says how endpoints and branch points are told), and the skeleton split into connected components
 (`label_image`, each pixel's component number; `nLabels`, the number of
@@ -2018,11 +2059,11 @@ real fiber into fragments**. Most of this stage exists to remove artefacts that
 would cause that split.
 
 `Skeletonizer.__call__` runs the following, in order. Like segmentation, it
-reads its heights from `detection_image` (§1.2).
+reads its heights from `detection_image` (§1.3, Storing the result).
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
-# Heights are read from detection_image (§1.2)
+# Heights are read from detection_image (§1.3, Storing the result)
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image

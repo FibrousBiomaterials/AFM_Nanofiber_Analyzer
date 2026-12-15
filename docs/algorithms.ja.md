@@ -133,7 +133,7 @@ Gwyddion .gwy            ->  gwy_io.load_gwy_image()     /  -> 高さ配列 (nm)
 `original_image` は読み込んだ高さ画像、`calibrated_image` は背景補正後の高さ画像、
 `binarized_image` はマスク、`skeleton_image` はスケルトンである。以下の各節の
 「入力」「出力」も、この名前で書く。`detection_image` は図には無いが、背景補正が
-`calibrated_image` と一緒に書き、二値化と細線化が高さを読む画像である（§1.2）。`ep` は端点（線の端）、`bp` は分岐点（線が
+`calibrated_image` と一緒に書き、二値化と細線化が高さを読む画像である（§1.3 の「結果の保存」）。`ep` は端点（線の端）、`bp` は分岐点（線が
 枝分かれする点）の地図である（§3.8）。
 
 ![同梱スキャンの一部で各段階が書き出すもの](images/pipeline_overview.ja.png)
@@ -197,10 +197,33 @@ else:
 傾きやたわみを再現しきれないと、残ったずれがそのまま補正後の高さのずれになり、
 二値化や細線化のしきい値の判定に紛れ込む。
 
-### 1.2 3 方式が共通して使う処理
+### 1.2 3 方式に共通する流れ
 
-背景の見積もり方は方式ごとに違うので、§1.3〜§1.5 で方式ごとに説明する。ここでは、
-どの方式も使う処理だけを説明する。
+背景の見積もり方は方式ごとに違うので、§1.3〜§1.5 で方式ごとに説明する。ただし、
+見積もりの前後の流れは 3<!--n:count--> 方式で同じである。
+
+1. 背景とする画素にトレンドを当てはめ、画像から引く。
+2. 残りの画像から、方式ごとのやり方で背景を見積もる。
+3. 見積もった背景を X 方向になめらかにし、トレンドを足し戻す。これが背景になる。
+4. 元の画像から背景を引き（`tophat` はさらに画像全体の中央値を引く。§1.4）、
+   `BGCalibrator._store` で保存する。
+
+`trendfill` と `spline1d` は、この流れの前に背景補正マスクを作り（§1.3 の手順 1<!--n:label--> と
+手順 2<!--n:label-->）、マスクの外の画素だけにトレンドを当てはめる。`tophat` はマスクを作らず、
+全部の画素に当てはめる（§1.4）。この節では流れの考え方だけを説明する。トレンドの
+当てはめと保存のコードは、既定の方式 `trendfill` が実行する順に §1.3 の中で示し、
+§1.4 と §1.5 はそこを参照する。
+
+**トレンドを引いて戻す**
+
+トレンドとは、画像全体のゆるやかな傾きやたわみを表す、なめらかな曲面のことである。
+足し戻した背景（トレンドを含む）を最後に元の画像から引くので、傾きやたわみも
+結局は取り除かれる。いったん引くのは、背景の見積もりが傾きにじゃまされないように
+するためである。見積もり方は方式ごとに違い、`trendfill` は繊維の部分をまわりの背景の
+値で埋め（穴埋め、§1.3）、`tophat` は繊維より大きな円盤で画像を下からなぞり
+（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに、その行（列）の背景の点をもとに
+繊維の部分を埋める（§1.5）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
+`BGCalibrator._fit_trend_surface` が行う（§1.3 手順 3<!--n:label-->）。
 
 **Savitzky–Golay フィルタによる平滑化**
 
@@ -219,90 +242,6 @@ X 方向だけにかけるのは、走査ライン（行）ごとの高さの水
 水準としてそのまま残り、背景を引くときに一緒に消える。行と行の間までならすと、
 隣の行の水準が混ざってずれが背景に残らず、補正後の画像に横縞として出てしまう
 （両方向にならした場合との比較は [個別データでの評価](validation.ja.md) §1.6）。
-
-**最後の中央値フィルタ（任意）**
-
-どの方式でも、背景を引いた後の画像に
-3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の中央値フィルタをかけることができる。`apply_median`（既定は無効）で有効に
-する。有効にすると、点状に残ったノイズは減るが、いちばん鋭い高さの特徴も鈍る。
-行または列に沿って走る尾根では、頂点を中心とする 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の窓の中央値は 1<!--n:count--> 画素脇の
-高さになる（9<!--n:count--> 個の標本のうち頂点上にあるのは 3<!--n:count--> 個だけである）。そのため細い繊維の
-頂点は低く出て、その量は繊維の向きによって変わる。そこで、フィルタをかけた画像は
-二値化（§2）と細線化（§3）が読む `detection_image` だけにし、中心線とすべての
-高さを読む、保存用の `calibrated_image` には決してかけない。どの方式も最後に
-`BGCalibrator._store` を呼ぶ。
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
-# 保存用の高さには、中央値フィルタをかけない
-image.calibrated_image = calibrated_image
-# 二値化と細線化が読む高さ。apply_median が有効なときだけ中央値フィルタをかける
-image.detection_image = (
-    cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
-    if self.apply_median else calibrated_image
-)
-```
-
-**トレンドの当てはめ**
-
-トレンドとは、画像全体のゆるやかな傾きやたわみを表す、なめらかな曲面のことである。
-どの方式も、背景を見積もる前に画像からトレンドをいったん引き、見積もった後で足し
-戻す。足し戻した背景（トレンドを含む）を最後に元の画像から引くので、傾きやたわみも
-結局は取り除かれる。いったん引くのは、背景の見積もりが傾きにじゃまされないように
-するためである。見積もり方は方式ごとに違い、`trendfill` は繊維の部分をまわりの背景の
-値で埋め（穴埋め、§1.3）、`tophat` は繊維より大きな円盤で画像を下からなぞり
-（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに、その行（列）の背景の点をもとに
-繊維の部分を埋める（§1.5）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
-`BGCalibrator._fit_trend_surface` が行う。
-
-`_fit_trend_surface` が当てはめるのは、平面ではなく**2<!--n:definition--> 次曲面**である。実際の
-スキャンは傾いているだけでなく、皿のようにたわんでいることがあるからである
-（§1.1）。2<!--n:definition--> 次の項を作る前に座標を $[-1, 1]$ の範囲に直し、計算が数値的に
-不安定にならないようにしている。背景の画素の並び方が偏っていると（たとえば
-全部の点が 1<!--n:count--> 行に並んでいると）、曲面は一通りに決まらない。それでも、使っている
-計算（`numpy.linalg.lstsq`）は何も言わずに答えを返してしまう。そこで、曲面が一通りに
-決まるかをはっきり調べ、決まらなければ 2<!--n:definition--> 次曲面 → 平面 → 背景の平均の
-高さ、の順に簡単なものへ切り替える。
-
-座標を $x_n, y_n \in [-1, 1]$ に直すと、当てはめる曲面は
-
-$$
-T(x, y) = a\,x_n^2 + b\,y_n^2 + c\,x_n y_n + d\,x_n + e\,y_n + g
-$$
-
-であり、背景とした画素（コードでは `valid_mask`。どの画素を背景とするかは方式ごとに
-違う。§1.3〜§1.5）だけを使って、最小二乗法で係数を求める。
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
-h, w = image.shape
-# 画像と同じ形の配列に、各画素の行番号（y_grid）と列番号（x_grid）を入れる
-y_grid, x_grid = np.mgrid[0:h, 0:w]
-# 座標を、最初の画素が -1、最後の画素が 1 になるように直す（x、y それぞれ）。これが式の x_n と y_n
-x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
-y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
-# 式の定数項 g に掛かる項。全部の画素で 1
-ones = np.ones_like(x_n)
-# 当てはめに使うのは背景の画素の高さだけ。式の T をこの z に合わせる
-z = image[valid_mask]
-# まず二次曲面（式の六つの項）、だめなら平面の項で試す
-for terms in (
-    # 二次曲面の項。式の係数 a、b、c、d、e、g が、この順に掛かる
-    (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
-    # 平面の項。式から x_n と y_n の二次の項を除いたもの
-    (x_n, y_n, ones),
-):
-    # 表 design を作る。各行が背景の画素一つ、各列が式の項一つで、その画素での項の値が入る
-    design = np.column_stack([t[valid_mask] for t in terms])
-    # 最小二乗法で係数を求める。design に係数を掛けたものが背景の高さ z に最もよく合う（差の二乗の和が最小になる）係数である。coef には terms と同じ順に係数が入る（二次曲面なら a、b、c、d、e、g）
-    coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
-    # 係数が一通りに決まったときだけ、その曲面を返す
-    if rank == design.shape[1]:
-        # 係数と項を掛けて足したものが式の T。terms は画像全体の配列なので、背景の画素だけで決めた曲面を、繊維の画素も含む全部の画素で計算する
-        return sum(c * t for c, t in zip(coef, terms))
-# どちらも決まらなければ、背景の平均の高さの平らな面を返す
-return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
-```
 
 ### 1.3 `trendfill` — 既定の方式
 
@@ -329,7 +268,7 @@ self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx
 ...
 # 手順 3 の最後：元の画像から背景を引く
 calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
-# 保存する（§1.2 の最後の中央値フィルタ）
+# 保存する（この節の最後の「結果の保存」）
 self._store(image, calibrated_image)
 ```
 
@@ -717,8 +656,8 @@ if self._given_fiber_mask is not None:
 画素は自分自身なので、背景の画素の値は変わらない。
 
 この埋め方では、穴の中は近くの背景の値をそのまま写した平らな面になり、傾きを
-再現できない。そこで、埋める前に、背景の画素だけに当てはめたトレンド（§1.2）を
-画像から引いておく。
+再現できない。そこで、埋める前に、背景の画素だけに当てはめたトレンド（§1.2。
+当てはめ方は下の「トレンドの当てはめ」）を画像から引いておく。
 
 埋め終わった面を Savitzky–Golay フィルタで X 方向になめらかにし（§1.2）、トレンドを
 足し戻す。これが背景になり、`_bg_calibrate` が元の画像から背景を引く。
@@ -740,18 +679,81 @@ c と d は、ほかの画像より狭い色の目盛りで描いてある。（
 `scripts/make_doc_figures.py`。与えたマスクで方式を実行する
 `BGCalibrator.calibrate_with_mask` を使う。）
 
+`_bg_generate` は、手順 2<!--n:label--> で作った背景補正マスク `fiber_mask` を反転して、背景の
+画素を True とする `valid_mask` を作り、トレンドの当てはめに渡す。
+
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
 # 最初の行と列を切り落とした画像（表記規則）
 crop = original[1:, 1:]
 # 背景の画素だけの画像（穴は値なし）
 bg_only = np.where(~fiber_mask, crop, float('nan'))
+# 背景補正マスクを反転する。背景の画素が True
 valid_mask = ~fiber_mask
 # 背景の画素がまったく無ければ、背景を全面ゼロにする
 if not valid_mask.any():
     return bg_only, np.zeros_like(crop, dtype=np.float64)
-# 背景の画素だけに当てはめたトレンド（§1.2）を引く
+# 背景の画素だけにトレンドを当てはめる（下の「トレンドの当てはめ」）
 bg_trend = self._fit_trend_surface(crop, valid_mask)
+```
+
+**トレンドの当てはめ**
+
+`_fit_trend_surface` が当てはめるのは、平面ではなく**2<!--n:definition--> 次曲面**である。実際の
+スキャンは傾いているだけでなく、皿のようにたわんでいることがあるからである
+（§1.1）。2<!--n:definition--> 次の項を作る前に座標を $[-1, 1]$ の範囲に直し、計算が数値的に
+不安定にならないようにしている。背景の画素の並び方が偏っていると（たとえば
+全部の点が 1<!--n:count--> 行に並んでいると）、曲面は一通りに決まらない。それでも、使っている
+計算（`numpy.linalg.lstsq`）は何も言わずに答えを返してしまう。そこで、曲面が一通りに
+決まるかをはっきり調べ、決まらなければ 2<!--n:definition--> 次曲面 → 平面 → 背景の平均の
+高さ、の順に簡単なものへ切り替える。
+
+座標を $x_n, y_n \in [-1, 1]$ に直すと、当てはめる曲面は
+
+$$
+T(x, y) = a\,x_n^2 + b\,y_n^2 + c\,x_n y_n + d\,x_n + e\,y_n + g
+$$
+
+であり、`valid_mask` が True の画素、つまり背景の画素だけを使って、最小二乗法で係数を
+求める。`trendfill` では、上のコードのとおり背景補正マスクの外の画素である。`tophat` は
+全部の画素を（§1.4）、`spline1d` は背景補正マスクの外の画素を（§1.5）、`valid_mask` として渡す。
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
+h, w = image.shape
+# 画像と同じ形の配列に、各画素の行番号（y_grid）と列番号（x_grid）を入れる
+y_grid, x_grid = np.mgrid[0:h, 0:w]
+# 座標を、最初の画素が -1、最後の画素が 1 になるように直す（x、y それぞれ）。これが式の x_n と y_n
+x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
+y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
+# 式の定数項 g に掛かる項。全部の画素で 1
+ones = np.ones_like(x_n)
+# 当てはめに使うのは背景の画素の高さだけ。式の T をこの z に合わせる
+z = image[valid_mask]
+# まず二次曲面（式の六つの項）、だめなら平面の項で試す
+for terms in (
+    # 二次曲面の項。式の係数 a、b、c、d、e、g が、この順に掛かる
+    (x_n * x_n, y_n * y_n, x_n * y_n, x_n, y_n, ones),
+    # 平面の項。式から x_n と y_n の二次の項を除いたもの
+    (x_n, y_n, ones),
+):
+    # 表 design を作る。各行が背景の画素一つ、各列が式の項一つで、その画素での項の値が入る
+    design = np.column_stack([t[valid_mask] for t in terms])
+    # 最小二乗法で係数を求める。design に係数を掛けたものが背景の高さ z に最もよく合う（差の二乗の和が最小になる）係数である。coef には terms と同じ順に係数が入る（二次曲面なら a、b、c、d、e、g）
+    coef, _residuals, rank, _singular = np.linalg.lstsq(design, z, rcond=None)
+    # 係数が一通りに決まったときだけ、その曲面を返す
+    if rank == design.shape[1]:
+        # 係数と項を掛けて足したものが式の T。terms は画像全体の配列なので、背景の画素だけで決めた曲面を、繊維の画素も含む全部の画素で計算する
+        return sum(c * t for c, t in zip(coef, terms))
+# どちらも決まらなければ、背景の平均の高さの平らな面を返す
+return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
+```
+
+`_bg_generate` は、このトレンドを引いた画像の穴を埋め、なめらかにしてからトレンドを戻す。
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
+# トレンドを引く
 detrended = crop - bg_trend
 # 各画素について、いちばん近い背景の画素の位置
 nearest_idx = distance_transform_edt(
@@ -771,6 +773,29 @@ return bg_only, bg_sm
 # 最初の行と列を切り落とした元の画像から、背景を引く
 height_bgcalib = original[1:, 1:] - bg_sm
 return height_bgcalib
+```
+
+#### 結果の保存 — 最後の中央値フィルタ（任意）
+
+どの方式でも、背景を引いた後の画像に
+3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の中央値フィルタをかけることができる。`apply_median`（既定は無効）で有効に
+する。有効にすると、点状に残ったノイズは減るが、いちばん鋭い高さの特徴も鈍る。
+行または列に沿って走る尾根では、頂点を中心とする 3<!--n:literal in the quoted code-->×3<!--n:literal in the quoted code--> の窓の中央値は 1<!--n:count--> 画素脇の
+高さになる（9<!--n:count--> 個の標本のうち頂点上にあるのは 3<!--n:count--> 個だけである）。そのため細い繊維の
+頂点は低く出て、その量は繊維の向きによって変わる。そこで、フィルタをかけた画像は
+二値化（§2）と細線化（§3）が読む `detection_image` だけにし、中心線とすべての
+高さを読む、保存用の `calibrated_image` には決してかけない。どの方式も最後に
+`BGCalibrator._store` を呼ぶ。
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._store
+# 保存用の高さには、中央値フィルタをかけない
+image.calibrated_image = calibrated_image
+# 二値化と細線化が読む高さ。apply_median が有効なときだけ中央値フィルタをかける
+image.detection_image = (
+    cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
+    if self.apply_median else calibrated_image
+)
 ```
 
 ### 1.4 `tophat` — 高速・マスク不要
@@ -829,7 +854,8 @@ white top-hat と呼ばれる操作にあたる。
 （作図: `scripts/make_doc_figures.py`。図 4<!--n:label--> と同じ。）
 
 この方式は背景補正マスクを作らないので、トレンドの曲面も繊維を含めた全部の画素に
-当てはめる。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
+当てはめる（`_fit_trend_surface` に、全部の画素が True の `valid_mask` を渡す。当てはめ方は
+§1.3 手順 3<!--n:label-->）。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
 トレンドを戻す。繊維はトレンドの曲面を上へ偏らせるが、どこでも同じだけの上がり分は、
 オープニングにも平滑化にもそのまま通るので、結果を変えない。結果に残るのは、偏りの
 場所による違いだけである（`_call_tophat` のコメント）。
@@ -841,7 +867,7 @@ se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
-# 繊維も含めた全部の画素にトレンドを当てはめる（§1.2）
+# 繊維も含めた全部の画素にトレンドを当てはめる（§1.3 手順 3）
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
@@ -958,9 +984,15 @@ OpenCV の収縮の値の高さに描く。）
 self._detect_fiber_mask(original)
 # ここで作られる背景は捨て、どこが背景の画素かだけを使う
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
-# 省略：他の方式の途中結果を消し、端を切り落とした画像と背景の画素の印を用意する。背景の画素が無ければ、トレンドも背景も全面ゼロにする
+# 省略：他の方式の途中結果を消す
 ...
-# 背景の画素だけに当てはめたトレンドを引き、繊維の画素は値なしにする
+# 最初の行と列を切り落とした画像（表記規則）
+crop = original[1:, 1:]
+# bg_only で値のある画素、つまり背景補正マスクの外の画素が背景の画素
+valid_mask = ~np.isnan(self.bg_only)
+# 省略：背景の画素が無ければ、トレンドも背景も全面ゼロにする
+...
+# 背景の画素だけに当てはめたトレンド（§1.3 手順 3）を引き、繊維の画素は値なしにする
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
 # 行（列）ごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
@@ -1028,7 +1060,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ## 2. 二値化
 
 **コード:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`。
-**入力:** `detection_image`（無ければ `calibrated_image`。§1.2）。**出力:** `binarized_image`。
+**入力:** `detection_image`（無ければ `calibrated_image`。§1.3 の「結果の保存」）。**出力:** `binarized_image`。
 
 この段階は、背景補正後の高さ画像の各画素を、繊維かそれ以外かに分ける。結果は、
 繊維の画素に印を付けた白黒の画像（マスク）である。まず高さのしきい値で印を付け
@@ -1041,7 +1073,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 次の段階に渡す `ProcessedImage` の属性に入る。
 
 `Segmenter.__call__` は、これらを次の順につないでいる。読む高さはすべて
-`detection_image`（任意の中央値フィルタをかけた後の補正済み高さ、§1.2）から取る。
+`detection_image`（任意の中央値フィルタをかけた後の補正済み高さ、§1.3 の「結果の保存」）から取る。
 これが無いときは `calibrated_image` を使う。コードでは、この高さを `heights` と呼ぶ。
 
 コード片の中のコメントは、各行がどの手順にあたり、どの節で説明しているかを示す。
@@ -1840,7 +1872,7 @@ image.binarized_image = no_small_binary_image4
 ## 3. 細線化
 
 **コード:** `afm_nanofiber_analyzer/skeletonizer.py`（端点・分岐点の判定などの補助関数は `afm_nanofiber_analyzer/imp_tools.py`）。
-**入力:** `binarized_image`、`detection_image`（無ければ `calibrated_image`。§1.2）。
+**入力:** `binarized_image`、`detection_image`（無ければ `calibrated_image`。§1.3 の「結果の保存」）。
 **出力:** `skeleton_image`（スケルトン）、`ep`（端点の地図）、`bp`（分岐点の地図。端点と分岐点を
 どう判定するかは §3.8）、
 およびスケルトンをつながったかたまりに分けた結果（`label_image` は各画素がどのかたまりに
@@ -1858,11 +1890,11 @@ image.binarized_image = no_small_binary_image4
 そうした切断を引き起こす欠陥を取り除くためのものである。
 
 `Skeletonizer.__call__` は次の処理を順に実行する。二値化と同じく、高さは
-`detection_image` から読む（§1.2）。
+`detection_image` から読む（§1.3 の「結果の保存」）。
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
-# 高さは detection_image から読む（§1.2）
+# 高さは detection_image から読む（§1.3 の「結果の保存」）
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image
