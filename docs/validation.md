@@ -155,8 +155,9 @@ smoothing does not leave; the Bruker scan looks much the same either way.
 
 ### 1.7 When `spline1d` adds the trend back
 
-`spline1d` adds the trend back before the Savitzky–Golay smoothing, `trendfill`
-after it. Each test input was calibrated by `spline1d` both ways (experiment
+`spline1d`, like `trendfill`, adds the trend back after the Savitzky–Golay
+smoothing. Each test input was calibrated by `spline1d` in this order and by
+`spline1d` changed to add the trend back before the smoothing (experiment
 spline1d_trend_order); the table gives the largest difference in calibrated
 height (nm).
 
@@ -166,8 +167,9 @@ height (nm).
 | higher-plant TOC | 0.000<!--m:spline1d_trend_order.hplantTOC.max_difference_nm--> |
 | Bruker NDTOC | 0.000<!--m:spline1d_trend_order.NDTOC.max_difference_nm--> |
 Because the smoothing is linear, the two orders differ only by the trend minus
-its smoothed self, which is largest where the trend curves most along X. On
-every input the difference stays far below the 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm binarization threshold.
+its smoothed self. On every input this difference is the same everywhere more
+than half of `savgol_window` (15<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window|v // 2--> pixels) from either end of a row, and is
+largest at the row ends. It stays far below the 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm binarization threshold.
 
 ### 1.8 Scans whose fibers span many pixels
 
@@ -260,7 +262,7 @@ the pixel grid limits the height, showing 0.96–0.99<!--m:synthetic_height.px5.
 0.85–0.97<!--m:synthetic_height.px10.peak_range--> at 10<!--n:value tried--> nm, because the narrow top of the fiber falls between pixel
 centres. At 1<!--n:value tried--> nm pixels every method removed part of the fibers (ranges over
 $D$, at 0.05<!--n:value tried--> and 0.2<!--n:value tried--> nm noise): `trendfill` 0.13–0.84<!--m:synthetic_height.px1.trendfill.n0.05.removed_range--> and 0.70–0.95<!--m:synthetic_height.px1.trendfill.n0.2.removed_range-->, `tophat`
-0.07–0.53<!--m:synthetic_height.px1.tophat.n0.05.removed_range--> and 0.10–0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->, `spline1d` 0.01–0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> and 0.38–0.90<!--m:synthetic_height.px1.spline1d.n0.2.removed_range-->. How `background_warnings` fared on these runs is
+0.07–0.53<!--m:synthetic_height.px1.tophat.n0.05.removed_range--> and 0.10–0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->, `spline1d` 0.01–0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> and 0.38–0.91<!--m:synthetic_height.px1.spline1d.n0.2.removed_range-->. How `background_warnings` fared on these runs is
 in §1.10.
 
 ### 1.10 Predicted and measured background warnings

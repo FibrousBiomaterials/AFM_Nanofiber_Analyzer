@@ -140,8 +140,9 @@ X 方向だけのときには無い横方向の筋が全体に出る。Bruker �
 
 ### 1.7 `spline1d` がトレンドを足し戻す順番
 
-`spline1d` はトレンドを Savitzky–Golay 平滑化の前に足し戻し、`trendfill` は後に足し
-戻す。各テスト入力を、両方の順番の `spline1d` で補正した（実験 spline1d_trend_order）。
+`spline1d` は、`trendfill` と同じく、トレンドを Savitzky–Golay 平滑化の後で足し戻す。
+各テスト入力を、この順番の `spline1d` と、トレンドを平滑化の前に足し戻すように
+変えた `spline1d` で補正した（実験 spline1d_trend_order）。
 表は、補正後の高さのいちばん大きい違い（nm）である。
 
 | 入力 | いちばん大きい違い (nm) |
@@ -150,7 +151,8 @@ X 方向だけのときには無い横方向の筋が全体に出る。Bruker �
 | 高等植物 TOC | 0.000<!--m:spline1d_trend_order.hplantTOC.max_difference_nm--> |
 | Bruker NDTOC | 0.000<!--m:spline1d_trend_order.NDTOC.max_difference_nm--> |
 平滑化は線形なので、2<!--n:count--> つの順番の違いは、トレンドそのものとそれをならしたものの差
-だけになり、トレンドが X 方向に大きく曲がっている所ほど大きい。どの入力でも、違いは
+だけになる。どの入力でも、この差は、行の両端からそれぞれ `savgol_window` の半分
+（15<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window|v // 2--> 画素）より内側ではどこも同じ値で、いちばん大きいのは行の両端である。違いは、
 二値化のしきい値 0.3<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.global_threshold--> nm よりずっと小さい。
 
 ### 1.8 繊維が多くの画素にまたがる走査
@@ -237,7 +239,7 @@ zoomed_background）。各同梱スキャンについて、既定の補正後の
 画素の中心のあいだに落ちるため、5<!--n:value tried--> nm では 0.96〜0.99<!--m:synthetic_height.px5.peak_range-->、10<!--n:value tried--> nm では 0.85〜0.97<!--m:synthetic_height.px10.peak_range--> しか
 示せない。画素 1<!--n:value tried--> nm では、どの方式も繊維の一部を取り除いた（$D$ にわたる範囲、ノイズ
 0.05<!--n:value tried--> nm と 0.2<!--n:value tried--> nm）。`trendfill` は 0.13〜0.84<!--m:synthetic_height.px1.trendfill.n0.05.removed_range--> と 0.70〜0.95<!--m:synthetic_height.px1.trendfill.n0.2.removed_range-->、`tophat` は 0.07〜0.53<!--m:synthetic_height.px1.tophat.n0.05.removed_range--> と
-0.10〜0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->、`spline1d` は 0.01〜0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> と 0.38〜0.90<!--m:synthetic_height.px1.spline1d.n0.2.removed_range--> である。これらの実行での
+0.10〜0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->、`spline1d` は 0.01〜0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> と 0.38〜0.91<!--m:synthetic_height.px1.spline1d.n0.2.removed_range--> である。これらの実行での
 `background_warnings` の成績は §1.10 にある。
 
 ### 1.10 予測による背景の警告と実測による背景の警告

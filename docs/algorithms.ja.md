@@ -391,7 +391,8 @@ AFM は、探針を 1<!--n:count--> 本の走査ラインに沿って往復さ�
 values = np.ravel(dif)
 # 差の中央値
 center = float(np.median(values))
-# 頑健な標準偏差：中央絶対偏差に定数を掛ける
+# 頑健な標準偏差：中央絶対偏差に 1.4826 を掛けて標準偏差に直す。正規分布では
+# 中央絶対偏差は四分位範囲の半分なので、四分位範囲を割る定数の半分で割るのと同じ換算
 scale = 1.4826 * float(np.median(np.abs(values - center)))
 # ばらつきが測れなければ、範囲を決めない（全範囲を使う）
 if not np.isfinite(scale) or scale <= 0.0:
@@ -425,6 +426,10 @@ pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 
 outx = model.fit(histx[0], pars_x, x=h_arrayx)
 ```
 
+コードの pv1_amplitude は、ガウス関数の山の面積である（`lmfit.models.GaussianModel` の
+amplitude は、山の高さではなく面積を表す）。`dif_x.size / 10` は当てはめを始める値で、
+当てはめの中で動く。
+
 `_dif_sep` は、当てはめで得た山の中心 $\mu$ と幅 $\sigma$ を使って、各差分画像を
 **3<!--n:definition--> 値の地図**に変える。
 
@@ -456,9 +461,11 @@ tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 
 次に `_extract_fiber` が、3<!--n:definition--> 値の地図を行ごと（X 用）と列ごと（Y 用）に
 端から順に読んでいく。同じ値が続く区間ごとにまとめ、繊維を横切ったときに
-現れる 2<!--n:count--> 種類の並び方を探す。どちらも上り（+1<!--n:label-->）から始まる山の並びで、谷（−1<!--n:label--> から
-+1<!--n:label--> への並び）は探さない。X の地図はすべての行を、Y の地図はすべての列を読むので、
-画像の端を横切る繊維にも、端まで印が付く。
+現れる 2<!--n:count--> 種類の並び方を探す。探すのは尾根（周りより高い山）の並びなので
+（`_extract_fiber` のコメントの ridge）、どちらの並びも上り（+1<!--n:label-->）から始まり、谷（−1<!--n:label--> から
++1<!--n:label--> への並び）は探さない。各行・各列を端から端まで読む。ただし、区間が 4<!--n:literal in _extract_fiber--> つより
+少ない行（列）は調べない。また、どちらの並びも後ろにもう 1<!--n:count--> つ区間があるときだけ探すので、
+下りの区間が行（列）の端で終わる並びには、その地図の印が付かない。
 
 - **パターン 1<!--n:label--> — `[+1, 0, -1]`**: 繊維の片側の斜面を上り、てっぺんで平らになり、
   反対側の斜面を下る並び。平らな区間の長さが `fiber_detect_factor`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.fiber_detect_factor--> 画素）より
@@ -817,7 +824,9 @@ white top-hat と呼ばれる操作にあたる。
 
 この方式は背景補正マスクを作らないので、トレンドの曲面も繊維を含めた全部の画素に
 当てはめる。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
-トレンドを戻す。
+トレンドを戻す。繊維はトレンドの曲面を上へ偏らせるが、どこでも同じだけの上がり分は、
+オープニングにも平滑化にもそのまま通るので、結果を変えない。結果に残るのは、偏りの
+場所による違いだけである（`_call_tophat` のコメント）。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
@@ -903,11 +912,12 @@ OpenCV の収縮の値の高さに描く。）
 `'y'` は走査ラインのずれを消さなかった（同 §1.5）。
 
 `trendfill` と同じく、穴を埋める前に、背景の画素だけに当てはめたトレンドを画像
-から引いておく。穴埋めが試料の傾きやたわみを再現しなくて済むようにするためで
-ある。ただし順番が `trendfill` と違い、トレンドを**先に**足し戻してから
-Savitzky–Golay フィルタをかける。この順番の違いに、結果を左右する役割は無い。
-平滑化は線形なので、2<!--n:count--> つの順番の違いは、トレンドそのものとそれをならしたものの差
-だけで、テスト入力では二値化のしきい値よりずっと小さかった（[個別データでの評価](validation.ja.md) §1.7）。
+から引いておき、Savitzky–Golay フィルタでならした**後で**足し戻す。トレンドを
+引いておくのは、穴埋めが試料の傾きやたわみを再現しなくて済むようにするためである。
+ならした後で足し戻すのは、既定の次数 1<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_polyorder--> のこのフィルタが、X 方向の 2<!--n:definition--> 次の曲がりを
+再現しないからである。トレンドを足し戻してからならすと、背景が、トレンドの X 方向の
+曲がりに比例する量だけずれる。ずれは、行の内側ではどこも同じ値で、行の両端の窓の中
+では位置によって変わる。テスト入力でのその大きさは、[個別データでの評価](validation.ja.md) §1.7 にある。
 
 既定の向きは `'x'` である（2<!--n:count--> つの向きをテスト入力で比べた結果は、
 [個別データでの評価](validation.ja.md) §1.5 にある）。行（列）の中の、繊維で隠れていない値（有効サンプル）が
@@ -960,12 +970,12 @@ if unfilled.any():
     )
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
-# トレンドを、平滑化より先に足し戻す
-bg_int = bg_int + bg_trend
-# 省略：平滑化する前の背景を途中結果として残す
+# 省略：平滑化する前の背景（トレンドを戻したもの）を途中結果として残す
 ...
-# X 方向になめらかにしたものが背景（§1.2）
-self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+# X 方向になめらかにし（§1.2）、そのあとでトレンドを戻したものが背景
+self.bg_sm = signal.savgol_filter(
+    bg_int, self.savgol_window, self.savgol_polyorder,
+) + bg_trend
 # 元の画像から背景を引く（表記規則）
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
@@ -999,7 +1009,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 | `bg_method` | 使う場面 | 行う処理 |
 |---|---|---|
 | `trendfill`（既定） | ふつうはこれを使う。繊維を背景の候補から外すので、繊維そのものを削ってしまわない。 | 高さの差の分布への当てはめ（`lmfit`）で背景補正マスクを作り、トレンドの当てはめ、穴埋め、平滑化を行う。 |
-| `tophat` | `trendfill` の背景補正マスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。走査ラインどうしの高さの段差は `trendfill` ほど取り除かないので、生の走査の横縞が残る（[個別データでの評価](validation.ja.md) §1.11）。 | 背景補正マスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
+| `tophat` | `trendfill` の背景補正マスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。走査ラインどうしの高さの段差は `trendfill` ほど取り除かないので、生の走査の横縞が残る（[個別データでの評価](validation.ja.md) §1.11）。背景がオープニングなので、周りの行より高く円盤より細い走査ラインの帯は、繊維と同じく背景に入らず、背景を引いた後に残る（§1.4）。 | 背景補正マスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
 | `spline1d` | ラインノイズ（走査中のドリフトやフィードバックの不調で生じる、走査ラインごとの高さのずれ）が目立つスキャン。 | `trendfill` のマスク作りと `_bg_generate` をすべて実行したうえで、行（または列）ごとの 1<!--n:definition--> 次元スプラインによる穴埋めを加える。 |
 
 もう使えない方式（`spline2d`）を選んだパラメータファイルを読み込むと、
@@ -1622,6 +1632,8 @@ if not np.any(response > 0):
 
 **手順 2<!--n:label-->（ヒステリシス）。** 三角法のしきい値が大津法のしきい値と同じか、それより
 大きくなったときは、低いしきい値を高いしきい値の 0.3<!--n:literal in the quoted code--> 倍に置き換える。
+手順 1<!--n:label--> の 0.6<!--n:literal in the quoted code--> px と 1.5<!--n:literal in the quoted code--> 倍、およびこの 0.3<!--n:literal in the quoted code--> 倍は、実装のときに決めた値で、
+測って選んだものではない。
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
@@ -2325,7 +2337,8 @@ a: 上下左右だけでつなぐと（4<!--n:definition--> 連結。`collapse_s
 水色は調べる対象になった囲み（`max_loop_area` = 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> 画素以下で、画像の端に触れない
 もの）、黄はその比較に使うまわりの尾根（`ring`）である。枠の中に、比べる 2<!--n:count--> つの中央値と
 その比を示す。A: 1<!--n:count--> 本の太い繊維のマスクに、局所のしきい値で落ちた画素の代わりに穴を
-開けたもの。内側は高いままなので塗りつぶされ、二重の経路は 1<!--n:count--> 本の線に戻る。B: 細い繊維
+開けたもの。穴は繊維の頂上に開けてあり、スケルトンはその両脇の斜面を回るので、まわりの
+尾根の高さの中央値は、内側より低い。内側は高いままなので塗りつぶされ、二重の経路は 1<!--n:count--> 本の線に戻る。B: 細い繊維
 （断面の標準偏差 0.8<!--n:example--> 画素）2<!--n:count--> 本が 2<!--n:count--> か所で交差して囲む領域。内側は背景に近く、比が
 `DEFAULT_LOOP_HEIGHT_RATIO` = 0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO--> より小さいので塗りつぶさない。C: 2<!--n:count--> 本の繊維が分かれて
 また合わさり、間に細い隙間を囲むもの。2<!--n:count--> 本の斜面が重なるので内側も高く、比が
@@ -2406,8 +2419,8 @@ return skeletonize(filled).astype(np.uint8)
 つながってしまう。
 
 端からの幅は、§3.3 の `branch_length`（既定 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px）より狭い。この幅が狭いほど、端の
-すぐそばの短いとげも刈られ、広いほど、端へ向かう短い腕が残る。2<!--n:count--> つの幅が違う理由は
-見つからなかった。互いの幅にそろえて比べても、テスト入力で変わったのは、端に沿った
+すぐそばの短いとげも刈られ、広いほど、端へ向かう短い腕が残る。2<!--n:count--> つの幅は別々に決めた
+値で、違う値であることに根拠は無い。互いの幅にそろえて比べても、テスト入力で変わったのは、端に沿った
 帯の中の数十画素以下であった（[個別データでの評価](validation.ja.md) §3.5）。
 
 端点からたどっていき、次のどれかで止まる。

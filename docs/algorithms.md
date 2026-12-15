@@ -413,7 +413,10 @@ step still classifies every pixel.
 values = np.ravel(dif)
 # The median of the differences
 center = float(np.median(values))
-# A robust standard deviation: the median absolute deviation times a constant
+# A robust standard deviation: the median absolute deviation times 1.4826. For a
+# normal distribution the median absolute deviation is half the interquartile
+# range, so this is the same conversion as dividing by half of the constant the
+# interquartile range is divided by
 scale = 1.4826 * float(np.median(np.abs(values - center)))
 # When no spread can be measured, set no range (the full range is used)
 if not np.isfinite(scale) or scale <= 0.0:
@@ -447,6 +450,10 @@ pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 
 outx = model.fit(histx[0], pars_x, x=h_arrayx)
 ```
 
+The pv1_amplitude of the code is the area of the Gaussian peak (the amplitude of
+`lmfit.models.GaussianModel` is the area under the peak, not its height).
+`dif_x.size / 10` is the value the fit starts from; the fit moves it.
+
 `_dif_sep` converts each difference image into a **ternary map** using the
 fitted centre $\mu$ and width $\sigma$:
 
@@ -478,10 +485,13 @@ tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 
 `_extract_fiber` then scans each row (for X) and each column (for Y) and
 run-length encodes the ternary map, looking for two sign patterns that a ridge
-crossing the scan line produces. Both are peaks starting with a rise (+1<!--n:label-->); a
-valley (−1<!--n:label--> followed by +1<!--n:label-->) is not searched for. Every row of the X map
-and every column of the Y map is scanned, so a fiber crossing the image edge is
-marked right up to the edge.
+crossing the scan line produces. What is searched for is a ridge (a crest higher
+than its surroundings; the ridge of the comments in `_extract_fiber`), so both
+patterns start with a rise (+1<!--n:label-->), and a valley (−1<!--n:label--> followed by +1<!--n:label-->) is not
+searched for. Every row and every column is read from end to end. A row
+(column) with fewer than 4<!--n:literal in _extract_fiber--> runs is skipped, and both patterns are looked
+for only when another run follows them, so a pattern whose fall ends at the end
+of the row (column) leaves no mark in that map.
 
 - **Pattern 1<!--n:label--> — `[+1, 0, -1]`**: up the flank, flat over the crest, down the
   far flank. Accepted when the flat run is shorter than `fiber_detect_factor`
@@ -879,7 +889,10 @@ Figure 4<!--n:label-->.)
 
 This method builds no background-correction mask, so the trend surface is fitted over every
 pixel, fibers included. The opening is taken of the detrended image and smoothed
-along X before the trend is restored:
+along X before the trend is restored. The fibers bias the trend surface upward,
+but an offset that is the same everywhere passes unchanged through the opening
+and the smoothing and does not change the result; only the spatial variation of
+the bias remains in it (the comments of `_call_tophat`):
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
@@ -978,12 +991,14 @@ vertical stripes, made by rotating those inputs by 90<!--n:definition-->°, `'y'
 the scan-line offsets either (§1.5 there).
 
 As in `trendfill`, the trend fitted to the background pixels is subtracted
-before the fill, so that the filler does not have to reproduce the sample's
-tilt or distortion. The order differs from `trendfill`, though: the trend is
-added back **before** the Savitzky–Golay smoothing. The difference in order has
-no role in the result: the smoothing is linear, so the two orders differ only by
-the trend minus its smoothed self, which on the test inputs stayed far below the
-binarization threshold ([Evaluation on particular data](validation.md) §1.7).
+before the fill and added back **after** the Savitzky–Golay smoothing. It is
+subtracted so that the filler does not have to reproduce the sample's tilt or
+distortion. It is added back after the smoothing because at the default order
+1<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_polyorder--> the filter does not reproduce a quadratic bend along X: smoothing the
+trend-restored surface would shift the background by an amount proportional to
+the trend's curvature along X, the same everywhere inside a row and varying
+with position within the window at each row end.
+Its size on the test inputs is in [Evaluation on particular data](validation.md) §1.7.
 
 The default axis is `'x'` (the two axes are compared on the test inputs in
 [Evaluation on particular data](validation.md) §1.5). A row (column) with fewer than `spline1d_degree` + 1<!--n:literal in the quoted code--> valid
@@ -1043,12 +1058,12 @@ if unfilled.any():
     )
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
-# Add the trend back before the smoothing
-bg_int = bg_int + bg_trend
-# Omitted: keep the background before smoothing as an intermediate result
+# Omitted: keep the background before smoothing (trend restored) as an intermediate result
 ...
-# Smoothed along X, this is the background (§1.2)
-self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+# Smoothed along X (§1.2), then with the trend added back, this is the background
+self.bg_sm = signal.savgol_filter(
+    bg_int, self.savgol_window, self.savgol_polyorder,
+) + bg_trend
 # Subtract the background from the original (Conventions)
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
@@ -1083,7 +1098,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 | `bg_method` | Use when | What it computes |
 |---|---|---|
 | `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The background-correction mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
-| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
+| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). Because its background is an opening, a band of scan lines higher than the lines around it and narrower than the disk is, like a fiber, left out of the background and remains after the background is subtracted (§1.4). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
 | `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per row (or column). |
 
 A stored parameter file that selects a method no longer available
@@ -1761,6 +1776,8 @@ if not np.any(response > 0):
 
 **Step 2<!--n:label--> (hysteresis).** When the triangle level is not below the Otsu
 level, the low level falls back to 0.3<!--n:literal in the quoted code--> of the high one.
+The 0.6<!--n:literal in the quoted code--> px and 1.5<!--n:literal in the quoted code--> of Step 1<!--n:label--> and this 0.3<!--n:literal in the quoted code--> were set when the code was
+written, not chosen by measurement.
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
@@ -2527,7 +2544,9 @@ the function examines (at most `max_loop_area` = 100<!--c:afm_nanofiber_analyzer
 the image border), and yellow the surrounding ridge it is compared with (`ring`).
 The box gives the 2<!--n:count--> medians compared and their ratio. A: a hole punched in the
 mask of 1<!--n:count--> wide fiber, standing in for pixels the local threshold drops. The
-inside stays high, so the hole is filled and the double path becomes 1<!--n:count--> line
+hole is punched on the crest of the fiber and the skeleton goes around it on the
+flanks either side, so the median height of the surrounding ridge is lower than
+that of the inside. The inside stays high, so the hole is filled and the double path becomes 1<!--n:count--> line
 again. B: the region enclosed by 2<!--n:count--> thin fibers (cross-section standard deviation
 0.8<!--n:example--> px) that cross twice. The inside lies near the background and the ratio is
 below `DEFAULT_LOOP_HEIGHT_RATIO` = 0.3<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_LOOP_HEIGHT_RATIO-->, so it is not filled. C: 2<!--n:count--> fibers that part and
@@ -2613,7 +2632,8 @@ line.
 
 The margin is narrower than §3.3's `branch_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px). A narrower
 margin also prunes short spurs right next to the border; a wider one keeps short
-arms running into it. No reason for the two margins to differ was found; with
+arms running into it. The two margins were set separately, and there is no
+reason for their values to differ; with
 either set to the other's value, the test inputs changed by at most a few tens
 of pixels in a band along the border ([Evaluation on particular data](validation.md)
 §3.5).

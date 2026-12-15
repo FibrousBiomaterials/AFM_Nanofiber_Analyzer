@@ -971,6 +971,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with it records the skeleton, and `measure._exclusion_anchors` now checks it
   as `measure_bundle` checks a connection: such a bundle is reported as failed
   to load. Results change only for those bundles, which are no longer measured.
+- Background calibration with `bg_method` = `spline1d` adds the trend back after
+  the Savitzky–Golay smoothing, as `trendfill` and `tophat` do
+  (`BGCalibrator._call_spline1d`). At the default `savgol_polyorder` of 1 the
+  filter does not reproduce a quadratic along X, so smoothing the
+  trend-restored surface shifted the background by an amount proportional to
+  the trend's curvature along X, the same everywhere inside a row and varying
+  with position within the window at each row end. On
+  the three bundled scans analyzed with `spline1d` and otherwise default
+  settings, calibrated heights changed by at most 0.0055 nm (the tunicate scan),
+  the binarized and skeletonized images and the end, branch and kink points did
+  not change, and the stored kink angles and excess turnings changed by less
+  than 0.01°. Results of the default method `trendfill` do not change.
+  **Calibrated heights and kink angles of `spline1d` analyses change from this
+  version.**
 
 ### Removed
 

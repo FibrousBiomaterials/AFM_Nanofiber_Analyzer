@@ -727,17 +727,20 @@ class BGCalibrator:
         # restored afterwards: at `savgol_polyorder <= 1` the filter is a
         # moving average along X away from the row ends, and over the window
         # at each end scipy's default `mode="interp"` fits a polynomial of that
-        # order instead. Neither reproduces a quadratic, so
-        # smoothing the trend-restored surface would fold the trend's curvature
-        # into the background estimate. Then crop by [1:, 1:] to match the
+        # order instead. Neither reproduces a quadratic, so smoothing the
+        # trend-restored surface would shift the background estimate by an
+        # amount proportional to the trend's curvature along X: the same
+        # everywhere inside a row, and varying with position within the window
+        # at each row end. Then crop by [1:, 1:] to match the
         # output shape produced by `_bg_calibrate`.
         # trendfill パスと同じ Savitzky-Golay 平滑化をかけ、両方式の下流の
         # ノイズ特性をそろえる。平滑化はデトレンド後の opening に対して行い、
         # トレンドは後から戻す。`savgol_polyorder <= 1` のときこのフィルタは、
         # 行の両端から離れたところでは X 方向の単純移動平均であり、両端の窓では
         # scipy の既定 `mode="interp"` によりその次数の多項式の当てはめになる。
-        # どちらも 2 次曲面を再現しないため、トレンドを戻した
-        # 曲面を平滑化するとトレンドの曲率が背景推定へ混入してしまう。最終的に
+        # どちらも 2 次曲面を再現しないため、トレンドを戻した曲面を平滑化すると、
+        # 背景推定がトレンドの X 方向の曲率に比例する量だけずれる。ずれは行の内側
+        # ではどこも同じ値で、行の両端の窓の中では位置によって変わる。最終的に
         # `_bg_calibrate` と同じ出力形状に合わせるため `[1:, 1:]` で切り出す。
         self.bg_sm = signal.savgol_filter(
             opened_detrended, self.savgol_window, self.savgol_polyorder,
@@ -779,8 +782,8 @@ class BGCalibrator:
         ``mask_dilation`` and ``min_mask_component_area``, so fiber-edge
         shoulders are excluded from the background pool exactly as in
         ``'trendfill'``. The image is detrended before the fill and the trend
-        restored afterwards, as in ``'trendfill'``, so no filler has to
-        reproduce the sample tilt.
+        restored after the smoothing, as in ``'trendfill'``, so no filler has
+        to reproduce the sample tilt.
 
         No shape is extrapolated past the line ends. Beyond the first/last
         valid sample of a line - a fiber touching the image edge along the
@@ -803,8 +806,8 @@ class BGCalibrator:
         ファイバーマスクは `_call_trendfill` と同じもので、``mask_dilation`` と
         ``min_mask_component_area`` も含む。これにより ``'trendfill'`` と同様、
         ファイバー端の肩部が背景プールから除外される。``'trendfill'`` と同様、
-        充填の前にデトレンドし後でトレンドを戻すため、どの充填器も試料傾斜を
-        再現する必要がない。
+        充填の前にデトレンドし、平滑化の後でトレンドを戻すため、どの充填器も
+        試料傾斜を再現する必要がない。
 
         ライン端より外側へ形を外挿しない。各ラインの最初/最後の有効サンプルより
         外側 (補間軸の端にファイバーがかかる場合) は片側にしか背景データが無い。
@@ -882,15 +885,25 @@ class BGCalibrator:
                 nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
                 bg_int = np.where(unfilled, nearest, bg_int)
 
-            bg_int = bg_int + bg_trend
+        self.bg_spline1d = bg_int + bg_trend
 
-        self.bg_spline1d = bg_int
-
-        # Savitzky-Golay smoothing then full-frame subtraction (no exact
-        # restore of background-candidate pixels).
-        # Savitzky-Golay 平滑化のあと全面減算する。背景候補画素の厳密復元は
-        # 行わない。
-        self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)
+        # Smooth the detrended fill and restore the trend afterwards, as
+        # `_bg_generate` and `_call_tophat` do: at `savgol_polyorder <= 1` the
+        # filter does not reproduce a quadratic along X, so smoothing the
+        # trend-restored surface would shift the background estimate by an
+        # amount proportional to the trend's curvature along X: the same
+        # everywhere inside a row, and varying with position within the window
+        # at each row end. Then subtract in full (no exact restore of
+        # background-candidate pixels).
+        # `_bg_generate` や `_call_tophat` と同じく、デトレンドした充填結果を
+        # 平滑化してからトレンドを戻す。`savgol_polyorder <= 1` のこのフィルタは
+        # X 方向の 2 次曲線を再現しないため、トレンドを戻した曲面を平滑化すると、
+        # 背景推定がトレンドの X 方向の曲率に比例する量だけずれる。ずれは行の
+        # 内側ではどこも同じ値で、行の両端の窓の中では位置によって変わる。その
+        # あと全面減算する。背景候補画素の厳密復元は行わない。
+        self.bg_sm = signal.savgol_filter(
+            bg_int, self.savgol_window, self.savgol_polyorder,
+        ) + bg_trend
         calibrated_image = original[1:, 1:] - self.bg_sm
         self._store(image, calibrated_image)
 

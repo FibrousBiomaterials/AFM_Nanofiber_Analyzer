@@ -1640,9 +1640,9 @@ def savgol_axis() -> dict:
 @experiment(
     "spline1d_trend_order",
     ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/bg_calibrator.py"],
-    "Every test input calibrated by spline1d as in the code (the trend added back before "
-    "the Savitzky-Golay smoothing) and with the trend added back after it, as trendfill "
-    "does: the largest difference in calibrated height.",
+    "Every test input calibrated by spline1d as in the code (the trend added back after "
+    "the Savitzky-Golay smoothing, as trendfill does) and with the trend added back "
+    "before it: the largest difference in calibrated height.",
 )
 def spline1d_trend_order() -> dict:
     import inspect
@@ -1655,13 +1655,21 @@ def spline1d_trend_order() -> dict:
     from afm_nanofiber_analyzer.processed_image import ProcessedImage
 
     src = textwrap.dedent(inspect.getsource(bg_module.BGCalibrator._call_spline1d))
-    add_back = "        bg_int = bg_int + bg_trend\n"
-    smooth = "    self.bg_sm = signal.savgol_filter(bg_int, self.savgol_window, self.savgol_polyorder)\n"
-    if add_back not in src or smooth not in src:
+    smooth_after = (
+        "    self.bg_sm = signal.savgol_filter(\n"
+        "        bg_int, self.savgol_window, self.savgol_polyorder,\n"
+        "    ) + bg_trend\n"
+    )
+    smooth_before = (
+        "    self.bg_sm = signal.savgol_filter(\n"
+        "        bg_int + bg_trend, self.savgol_window, self.savgol_polyorder,\n"
+        "    )\n"
+    )
+    if src.count(smooth_after) != 1:
         raise SystemExit("_call_spline1d no longer has the lines this experiment reorders")
-    after_src = src.replace(add_back, "").replace(smooth, smooth.rstrip("\n") + " + bg_trend\n")
+    before_src = src.replace(smooth_after, smooth_before)
     namespace: dict = {}
-    exec(compile(after_src, "_call_spline1d_trend_after", "exec"), dict(vars(bg_module)), namespace)
+    exec(compile(before_src, "_call_spline1d_trend_before", "exec"), dict(vars(bg_module)), namespace)
     params = replace(ProcParams(), bg_method="spline1d")
     values: dict = {}
     for name, rel in _all_test_inputs().items():
