@@ -3880,12 +3880,12 @@ def _draw_spur_pruning(path, lang):
 
     Notes
     -----
-    The mask is a fiber running across the whole image with three arms: a
-    short spur, a long arm, and a short arm reaching the bottom edge. The
+    The mask is a fiber running across the whole image with three branches: a
+    short spur, a long branch, and a short branch reaching the bottom edge. The
     skeleton is the real `thin_ignoring_image_border` output and the pruned
     one the real `prune_short_spurs` output at the default length; the walks
     are repeated only to draw where each ends (`_spur_walks`).
-    マスクは画像全体を横切る繊維で、短いとげ、長い腕、下端に届く短い腕の 3 本の腕を
+    マスクは画像全体を横切る繊維で、短いとげ、長い枝、下端に届く短い枝の 3 本の枝を
     持つ。スケルトンは実際の `thin_ignoring_image_border` の出力、刈った後は既定の
     長さでの実際の `prune_short_spurs` の出力である。探索は各探索の終わる所を描く
     ためだけに繰り返す（`_spur_walks`）。
@@ -3908,11 +3908,11 @@ def _draw_spur_pruning(path, lang):
     removed = (skel > 0) & (pruned == 0)
     cut = {p for steps, how in walks if how == "junction" for p in steps}
     outcomes = sorted(how for _, how in walks)
-    # The labels name one removed spur, one long arm and three endpoints at
-    # the edge (both ends of the fiber and the short arm), and nothing else
+    # The labels name one removed spur, one long branch and three endpoints at
+    # the edge (both ends of the fiber and the short branch), and nothing else
     # is removed.
-    # 図の文は、刈られるとげ 1 本、長い腕 1 本、端にある端点 3 つ（繊維の両端と
-    # 短い腕）を述べ、ほかに刈られる画素は無い。
+    # 図の文は、刈られるとげ 1 本、長い枝 1 本、端にある端点 3 つ（繊維の両端と
+    # 短い枝）を述べ、ほかに刈られる画素は無い。
     if not (outcomes == ["border", "border", "border", "junction", "long"]
             and cut == set(map(tuple, np.argwhere(removed)))):
         raise RuntimeError("the spur figure no longer matches its labels")

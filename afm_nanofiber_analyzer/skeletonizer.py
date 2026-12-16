@@ -378,19 +378,19 @@ def prune_short_spurs(
         Binary skeleton image. Nonzero pixels are treated as skeleton pixels.
         二値スケルトン画像。非ゼロ画素をスケルトン画素として扱う。
     max_length
-        Maximum spur length in pixels to remove. Only arms that start at an
+        Maximum spur length in pixels to remove. Only branches that start at an
         endpoint and reach a branch point within this many pixels are deleted;
         the branch point itself is kept. ``0`` disables pruning.
         除去するスパーの最大長 (px)。端点から出発してこの画素数以内に分岐点へ
         到達する枝だけを削除する。分岐点自体は保持する。``0`` で無効化。
     border_margin
-        Arms whose endpoint lies within this many pixels of the image border
-        are never pruned. A short arm ending at the scan border is a real
+        Branches whose endpoint lies within this many pixels of the image border
+        are never pruned. A short branch ending at the scan border is a real
         fiber leaving the field of view — e.g. two fibers that touch just
         before exiting the scan — not a skeletonization artifact; pruning it
         would demote the genuine junction and fuse the two fibers into one.
-        端点が画像端からこの画素数以内にある腕は決して刈らない。スキャン端で
-        終わる短い腕は視野外へ続く本物のファイバーであり（例: スキャン端の
+        端点が画像端からこの画素数以内にある枝は決して刈らない。スキャン端で
+        終わる短い枝は視野外へ続く本物のファイバーであり（例: スキャン端の
         直前で接触する 2 本のファイバー）、細線化アーティファクトではない。
         これを刈ると真の合流点が消え、2 本のファイバーが 1 本に融合して
         しまう。
@@ -406,7 +406,7 @@ def prune_short_spurs(
     Unlike `Skeletonizer.prune_branches` this is purely geometric: no height
     gate is applied. A spur growing from the fiber body sits at fiber height,
     so a height threshold cannot separate it from a genuine crossing, while a
-    length limit can — a real fiber arm is rarely this short. Isolated short
+    length limit can — a real fiber branch is rarely this short. Isolated short
     segments (no branch point within reach) are kept.
     `Skeletonizer.prune_branches` と異なり高さゲートのない純幾何判定である。
     ファイバー本体から生えたスパーの根元はファイバー自身の高さになるため、
@@ -447,9 +447,9 @@ def prune_short_spurs(
         removed = False
         for sy, sx in zip(*np.where(ep_mask)):
             # An endpoint at the scan border marks a fiber leaving the field
-            # of view, not a spur tip: keep the whole arm (see border_margin).
+            # of view, not a spur tip: keep the whole branch (see border_margin).
             # スキャン端の端点は視野外へ続くファイバーの印でありスパーの先端
-            # ではないため、腕全体を保持する（border_margin 参照）。
+            # ではないため、枝全体を保持する（border_margin 参照）。
             if (sy < border_margin or sx < border_margin
                     or sy >= height - border_margin
                     or sx >= width - border_margin):
@@ -591,10 +591,10 @@ def prune_terminal_hooks(
         繊維の高さを保つ本当に折れ曲がった末端を守るガードである。
     border_margin
         Endpoints within this many pixels of the image border are left alone,
-        matching the guard in `prune_short_spurs`: an arm ending at the scan
+        matching the guard in `prune_short_spurs`: a branch ending at the scan
         border is a fiber leaving the field of view, not an artifact.
         画像端からこの画素数以内の端点は対象外とする（`prune_short_spurs` と
-        同じガード）。スキャン端で終わる腕は視野外へ続くファイバーであり
+        同じガード）。スキャン端で終わる枝は視野外へ続くファイバーであり
         アーティファクトではない。
 
     Returns
@@ -912,11 +912,11 @@ class Skeletonizer:
         cleaned_skeleton_image = prune_terminal_hooks(
             cleaned_skeleton_image, heights
         )
-        # Trimming a hook shortens the arm it ends; an arm that reaches a
+        # Trimming a hook shortens the branch it ends; a branch that reaches a
         # junction and is now no longer than spur_length is a spur, so prune
         # spurs once more rather than store it.
-        # フックの切除はそれが終端する腕を短くする。分岐に届き、長さが
-        # spur_length 以下になった腕はスパーなので、保存せずにもう一度刈る。
+        # フックの切除はそれが終端する枝を短くする。分岐に届き、長さが
+        # spur_length 以下になった枝はスパーなので、保存せずにもう一度刈る。
         cleaned_skeleton_image = prune_short_spurs(
             cleaned_skeleton_image, self.spur_length
         )
@@ -1066,12 +1066,12 @@ class Skeletonizer:
 
         Notes
         -----
-        An arm is pruned when the walk reaches a low branch point, or when it
+        A branch is pruned when the walk reaches a low branch point, or when it
         dead-ends without reaching any branch point (an isolated short
         fragment). It is kept when the walk touches a high branch point or
         exhausts the configured branch length, because neither confirms a short
         low branch.
-        腕を刈るのは、探索が低い分岐点に到達した場合と、分岐点に到達しないまま
+        枝を刈るのは、探索が低い分岐点に到達した場合と、分岐点に到達しないまま
         行き止まりになった場合（孤立した短片）である。高い分岐点に接した場合と
         設定された枝長を使い切った場合は、短い低分岐であることが確認できないため
         保持する。
@@ -1110,15 +1110,15 @@ class Skeletonizer:
         starts_x, starts_y = self._coor_close_eps
         bl = self.branch_length
         for start_x, start_y in zip(starts_x, starts_y):
-            # Leave endpoints near the scan border alone. An arm ending that
+            # Leave endpoints near the scan border alone. A branch ending that
             # close to the edge is a fiber leaving the field of view rather
-            # than a branch tip, so pruning it would cut a real fiber short —
-            # the same reason `prune_short_spurs` keeps its `border_margin`
-            # arms.
-            # スキャン端に近い端点は対象外とする。端の近くで終わる腕は枝の先端では
-            # なく視野外へ抜けるファイバーであり、刈ると実ファイバーを切り詰めて
-            # しまう（`prune_short_spurs` が `border_margin` の腕を残すのと同じ
-            # 理由）。
+            # than the tip of a short branch to prune, so pruning it would cut
+            # a real fiber short — the same reason `prune_short_spurs` keeps
+            # its `border_margin` branches.
+            # スキャン端に近い端点は対象外とする。端の近くで終わる枝は、刈るべき
+            # 短い枝の先端ではなく視野外へ抜けるファイバーであり、刈ると実ファイバー
+            # を切り詰めてしまう（`prune_short_spurs` が `border_margin` の枝を
+            # 残すのと同じ理由）。
             if not (bl <= start_x <= height - bl and bl <= start_y <= width - bl):
                 continue
             x, y = int(start_x), int(start_y)
