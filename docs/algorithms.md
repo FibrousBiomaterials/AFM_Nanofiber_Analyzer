@@ -118,23 +118,20 @@ Preprocessing has four stages:
 4. **Kink detection** (§4): find where a fiber bends sharply at one place, a
    **kink**.
 
-```text
-raw AFM text / CSV  ->  afm_io.load_afm_text()      \
-Gwyddion .gwy       ->  gwy_io.load_gwy_image()     /  -> height array (nm)
-                                                        |
-                        ProcessedImage.original_image  <-+
-                                |
-   1. BGCalibrator   ->  calibrated_image   (nm, substrate at 0)
-   2. Segmenter      ->  binarized_image    (black-and-white fiber mask)
-   3. Skeletonizer   ->  skeleton_image     (1 px wide skeleton) + ep / bp
-   4. KinkDetector   ->  kink points and angles per skeleton component,
-                         judged on its centerline (§4.2)
-                                |
-                        .b2z bundle + _param.json
+```mermaid
+flowchart TD
+    txt["raw AFM text / CSV"] -->|"afm_io.load_afm_text()"| orig
+    gwy["Gwyddion .gwy"] -->|"gwy_io.load_gwy_image()"| orig
+    orig["height array (nm)<br>ProcessedImage.original_image"]
+    orig --> bg["Stage 1: BGCalibrator<br>background correction (§1)<br>output: calibrated_image<br>height (nm, substrate at 0)"]
+    bg --> seg["Stage 2: Segmenter<br>binarization (§2)<br>output: binarized_image<br>black-and-white fiber mask"]
+    seg --> sk["Stage 3: Skeletonizer<br>skeletonization (§3)<br>output: skeleton_image<br>(1 px wide skeleton)<br>and ep / bp"]
+    sk --> kd["Stage 4: KinkDetector<br>kink detection (§4)<br>output: kink points<br>and angles per<br>skeleton component,<br>judged on its centerline<br>(§4.2)"]
+    kd --> save[".b2z bundle + _param.json"]
 ```
 
-The names on the right of the diagram are the attributes of `ProcessedImage`
-that each stage writes: `original_image` is the loaded height image,
+The arrows give the order of processing. The names after "output:" are the
+attributes of `ProcessedImage` that each stage writes: `original_image` is the loaded height image,
 `calibrated_image` the background-corrected height image, `binarized_image` the
 mask and `skeleton_image` the skeleton. The "input" and "output" lines of the
 sections below use these names. `detection_image`, not in the diagram, is

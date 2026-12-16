@@ -114,22 +114,19 @@
    呼ぶ。
 4. **キンク検出**（§4）: 繊維が一か所で鋭く折れているところ（**キンク**）を見つける。
 
-```text
-生の AFM テキスト / CSV  ->  afm_io.load_afm_text()      \
-Gwyddion .gwy            ->  gwy_io.load_gwy_image()     /  -> 高さ配列 (nm)
-                                                             |
-                             ProcessedImage.original_image  <-+
-                                     |
-   1. BGCalibrator   ->  calibrated_image   (nm、基板が 0)
-   2. Segmenter      ->  binarized_image    (白黒の繊維マスク)
-   3. Skeletonizer   ->  skeleton_image     (1 px 幅のスケルトン) + ep / bp
-   4. KinkDetector   ->  スケルトンのつながった部分ごとのキンクの位置と角度
-                         （中心線の上で判定。§4.2）
-                                     |
-                             .b2z バンドル + _param.json
+```mermaid
+flowchart TD
+    txt["生の AFM テキスト / CSV"] -->|"afm_io.load_afm_text()"| orig
+    gwy["Gwyddion .gwy"] -->|"gwy_io.load_gwy_image()"| orig
+    orig["高さ配列 (nm)<br>ProcessedImage.original_image"]
+    orig --> bg["段階 1: BGCalibrator<br>背景補正（§1）<br>出力: calibrated_image<br>高さ (nm、基板が 0)"]
+    bg --> seg["段階 2: Segmenter<br>二値化（§2）<br>出力: binarized_image<br>白黒の繊維マスク"]
+    seg --> sk["段階 3: Skeletonizer<br>細線化（§3）<br>出力: skeleton_image<br>（1 px 幅のスケルトン）<br>と ep / bp"]
+    sk --> kd["段階 4: KinkDetector<br>キンク検出（§4）<br>出力: スケルトンの<br>つながった部分ごとの<br>キンクの位置と角度<br>（中心線の上で判定。§4.2）"]
+    kd --> save[".b2z バンドル<br>+ _param.json"]
 ```
 
-図の右側の名前は、各段階が結果を書き込む `ProcessedImage` の属性である。
+矢印は処理の順番である。各段階の「出力:」の名前は、その段階が結果を書き込む `ProcessedImage` の属性である。
 `original_image` は読み込んだ高さ画像、`calibrated_image` は背景補正後の高さ画像、
 `binarized_image` はマスク、`skeleton_image` はスケルトンである。以下の各節の
 「入力」「出力」も、この名前で書く。`detection_image` は図には無いが、背景補正が
