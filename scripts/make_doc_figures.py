@@ -4443,6 +4443,217 @@ def _draw_gradient_marks(path, lang):
         plt.close(fig)
 
 
+_CLEANUP_TEXT = {
+    "en": dict(
+        a="a  Height\ncrop = original[1:, 1:]",
+        b="b  Marks of Step 1 (cyan)\n_bg_generate → raw_mask",
+        c="c  After removing the small components\n_bg_generate → raw_mask (overwritten)",
+        d="d  Dilated without removing them\n_bg_generate → fiber_mask",
+        e="e  Removed, then dilated (default)\n_bg_generate → fiber_mask",
+        f="f  Corrected height: not removed − default\ndifference of calibrated_image",
+        g="g  Corrected height without dilation\n_bg_calibrate → calibrated_image",
+        h="h  Corrected height with dilation (default)\n_bg_calibrate → calibrated_image",
+        i="i  Corrected height along the green row\nthis row of calibrated_image in g and h",
+        no_dilation="without dilation", dilation="with dilation (default)",
+        height="height (nm)", diff="difference (nm)", column="column (pixels)"),
+    "ja": dict(
+        a="a  高さ\ncrop = original[1:, 1:]",
+        b="b  手順 1 の印（水色）\n_bg_generate → raw_mask",
+        c="c  小さなかたまりを消した後\n_bg_generate → raw_mask（上書き）",
+        d="d  消さずに膨張させたマスク\n_bg_generate → fiber_mask",
+        e="e  消してから膨張させたマスク（既定）\n_bg_generate → fiber_mask",
+        f="f  補正後の高さの差：消さない − 既定\ncalibrated_image の差",
+        g="g  膨張させずに補正した高さ\n_bg_calibrate → calibrated_image",
+        h="h  膨張させて補正した高さ（既定）\n_bg_calibrate → calibrated_image",
+        i="i  緑の行に沿った補正後の高さ\ng と h の calibrated_image のこの行",
+        no_dilation="膨張なし", dilation="膨張あり（既定）",
+        height="高さ（nm）", diff="差（nm）", column="列（画素）"),
+}
+
+
+# Opacity of the cyan mask over the afmhot heights in the cleanup figure.
+# 小さなかたまりの削除の図で、afmhot の高さに重ねる水色のマスクの不透明度。
+_CLEANUP_MASK_ALPHA = 0.55
+
+
+def _cleanup_scene():
+    """
+    A tilted, noisy synthetic scan with two straight fibers crossing it obliquely.
+    傾いた雑音のある合成スキャン。2 本のまっすぐな繊維が斜めに横切る。
+    """
+    shape = (160, 240)
+    rng = np.random.default_rng(3)
+    yy, xx = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
+    height = 0.004 * xx + 0.003 * yy + rng.normal(0.0, 0.06, shape)
+    height += 2.0 * np.exp(-_segment_distance(shape, (150, 20), (10, 120)) ** 2 / (2 * 2.0 ** 2))
+    height += 2.0 * np.exp(-_segment_distance(shape, (20, 140), (140, 220)) ** 2 / (2 * 2.5 ** 2))
+    return height
+
+
+def _draw_mask_cleanup(path, lang):
+    """
+    Draw how `BGCalibrator._bg_generate` removes small components from the mask and dilates it.
+    `BGCalibrator._bg_generate` がマスクから小さなかたまりを消して膨張させる様子を描く。
+
+    Notes
+    -----
+    The scene runs through the real `BGCalibrator` three times: with the
+    defaults, with ``min_mask_component_area`` = 1 (nothing removed) and with
+    ``mask_dilation`` = 0. The marks of Step 1 are read from the input of
+    `BGCalibrator._bg_generate`; the masks drawn from them are checked against
+    the holes the calibrator left in ``bg_only``, and the statements of the
+    caption are checked, so the figure fails to build when they no longer hold.
+    場面は実際の `BGCalibrator` に 3 回通す。既定の設定、``min_mask_component_area``
+    = 1（何も消さない）、``mask_dilation`` = 0 である。手順 1 の印は
+    `BGCalibrator._bg_generate` の入力から読む。それから描くマスクは calibrator が
+    ``bg_only`` に残した穴と照らし合わせ、キャプションの記述も確かめるので、
+    成り立たなくなれば図は作れない。
+    """
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+
+    text = _CLEANUP_TEXT[lang]
+    params = ProcParams()
+    height = _cleanup_scene()
+    shown = height[1:, 1:]
+
+    def run(**changes):
+        calibrator = build_stages(ProcParams(**changes)).bg_calibrator
+        captured = []
+        generate = calibrator._bg_generate
+
+        def spy(original, fill_x, fill_y):
+            captured.append((np.abs(fill_x[1:, :]) + np.abs(fill_y[:, 1:])) > 0)
+            return generate(original, fill_x, fill_y)
+
+        calibrator._bg_generate = spy
+        image = ProcessedImage(original_AFM=height, name="cleanup")
+        calibrator(image)
+        return calibrator, image.calibrated_image, captured[0]
+
+    default, corrected, marks = run()
+    kept_all, corrected_kept, _ = run(min_mask_component_area=1)
+    _, corrected_bare, _ = run(mask_dilation=0)
+
+    n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(
+        marks.astype(np.uint8), connectivity=8)
+    keep = np.zeros(n_cc, dtype=bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= params.min_mask_component_area
+    cleaned = keep[labels]
+    side = 2 * params.mask_dilation + 1
+    kernel = np.ones((side, side), dtype=np.uint8)
+    dilated_raw = cv2.dilate(marks.astype(np.uint8), kernel).astype(bool)
+    dilated = cv2.dilate(cleaned.astype(np.uint8), kernel).astype(bool)
+    # The masks drawn are the holes the calibrator left in the background.
+    # 描くマスクは、calibrator が背景に残した穴そのものである。
+    if not (np.array_equal(dilated, np.isnan(default.bg_only))
+            and np.array_equal(dilated_raw, np.isnan(kept_all.bg_only))):
+        raise RuntimeError("the masks no longer repeat BGCalibrator._bg_generate")
+    small = int((~keep[1:]).sum())
+    if small < 20:
+        raise RuntimeError("the scene no longer scatters small marks")
+
+    # The caption's statement on f: the corrected heights differ where an
+    # enlarged hole lies, in every quarter of the image.
+    # f についてのキャプションの記述：広がった穴の部分で補正後の高さが変わり、
+    # それは画像の 4 つの区画のどれにもある。
+    diff = corrected_kept - corrected
+    changed = np.abs(diff) > 1e-6
+    rows, cols = changed.shape
+    for quarter in ((slice(0, rows // 2), slice(0, cols // 2)),
+                    (slice(0, rows // 2), slice(cols // 2, None)),
+                    (slice(rows // 2, None), slice(0, cols // 2)),
+                    (slice(rows // 2, None), slice(cols // 2, None))):
+        if not changed[quarter].any():
+            raise RuntimeError("the difference no longer spreads over the image")
+
+    # The row drawn in i: where leaving out the dilation lowers the corrected
+    # height beside a fiber the most, outside the dilated mask of the default.
+    # i に描く行：膨張しないことで繊維の脇の補正後の高さがいちばん下がる行。
+    # 既定の膨張したマスクの外で測る。
+    lowered = np.where(dilated | ~cv2.dilate(cleaned.astype(np.uint8),
+                                             np.ones((15, 15), np.uint8)).astype(bool),
+                       0.0, corrected_bare - corrected)
+    row = int(np.argmin(lowered.min(axis=1)))
+    if lowered[row].min() > -0.2:
+        raise RuntimeError("leaving out the dilation no longer darkens a fiber's side")
+
+    from matplotlib.colors import Normalize, to_rgb
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(24.0, 8.8))
+        outer = fig.add_gridspec(2, 1, hspace=0.22)
+        top = outer[0].subgridspec(1, 5, wspace=0.42)
+        bottom = outer[1].subgridspec(1, 4, wspace=0.4)
+        # The mask is blended into the RGB of the height image, so no
+        # resampling of a transparent layer can tint its edges, and it is
+        # translucent so the heights under it stay readable.
+        # マスクは高さ画像の RGB に混ぜて塗り込む。透明な層の拡大縮小で縁に色が
+        # 付くことがないようにするためである。半透明にして、下の高さも読めるようにする。
+        shading = plt.get_cmap(_HEIGHT_CMAP)(
+            Normalize(float(np.percentile(shown, 0.5)), float(np.percentile(shown, 99.5)),
+                      clip=True)(shown))[..., :3]
+        flat = dict(cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=0.6)
+
+        def image_panel(ax, title):
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(title, fontsize=13, loc="left")
+
+        def colour_bar(ax, im, label):
+            bar = fig.colorbar(im, cax=ax.inset_axes([1.03, 0.0, 0.05, 1.0]))
+            bar.set_label(label, fontsize=11)
+
+        # a: the heights alone, which b to e cover with the mask.
+        # a：高さだけ。b〜e ではマスクがこれを覆う。
+        ax = fig.add_subplot(top[0, 0])
+        im = ax.imshow(shown, cmap=_HEIGHT_CMAP, interpolation="nearest",
+                       vmin=float(np.percentile(shown, 0.5)),
+                       vmax=float(np.percentile(shown, 99.5)))
+        image_panel(ax, text["a"])
+        colour_bar(ax, im, text["height"])
+
+        for i, (mask, key) in enumerate(((marks, "b"), (cleaned, "c"),
+                                         (dilated_raw, "d"), (dilated, "e"))):
+            ax = fig.add_subplot(top[0, 1 + i])
+            painted = shading.copy()
+            painted[mask] = ((1.0 - _CLEANUP_MASK_ALPHA) * shading[mask]
+                             + _CLEANUP_MASK_ALPHA * np.array(to_rgb(_MASK_COLOUR)))
+            ax.imshow(painted, interpolation="nearest")
+            image_panel(ax, text[key])
+
+        ax = fig.add_subplot(bottom[0, 0])
+        v = float(np.percentile(np.abs(diff), 99.9))
+        im = ax.imshow(diff, cmap="RdBu_r", vmin=-v, vmax=v, interpolation="nearest")
+        image_panel(ax, text["f"])
+        colour_bar(ax, im, text["diff"])
+
+        for i, (image_, key) in enumerate(((corrected_bare, "g"), (corrected, "h"))):
+            ax = fig.add_subplot(bottom[0, 1 + i])
+            im = ax.imshow(image_, interpolation="nearest", **flat)
+            ax.axhline(row, ls="--", **_section_style())
+            image_panel(ax, text[key])
+            colour_bar(ax, im, text["height"])
+
+        ax = fig.add_subplot(bottom[0, 3])
+        x = np.arange(shown.shape[1])
+        ax.plot(x, corrected_bare[row], color=_FALL_COLOUR, lw=1.8, label=text["no_dilation"])
+        ax.plot(x, corrected[row], color="0.35", lw=1.4, label=text["dilation"])
+        ax.axhline(0.0, color="0.6", lw=1.0)
+        ax.set_ylim(-0.8, 2.4)
+        ax.set_xlim(0, x[-1])
+        ax.set_xlabel(text["column"], fontsize=12)
+        # The height axis goes on the right, clear of the colour bar of h.
+        # 高さの軸は右に置き、h の色の目盛りと重ならないようにする。
+        ax.yaxis.tick_right()
+        ax.yaxis.set_label_position("right")
+        ax.set_ylabel(text["height"], fontsize=12)
+        ax.legend(fontsize=11, loc="upper right")
+        ax.set_title(text["i"], fontsize=13, loc="left")
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
+        plt.close(fig)
+
+
 # The part of the bundled tunicate scan drawn in the overview, as
 # ``(x0, x1, y0, y1)`` of the analysis image, and the part enlarged in its last
 # panel.
@@ -5936,14 +6147,16 @@ def main() -> None:
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
     # What each stage writes, on part of a bundled scan; the gradient marks of
-    # the background-correction mask, the two thresholds, the linearity filter
-    # and the closing of binarization, and the placing of the centerline, on
-    # synthetic images.
-    # 同梱スキャンの一部で各段階が書き出すもの。背景補正マスクの勾配の印、二値化の
-    # 2 つのしきい値と直線性フィルタとクロージング、中心線の置き方を合成画像で示す。
+    # the background-correction mask and its cleaning and dilation, the two
+    # thresholds, the linearity filter and the closing of binarization, and the
+    # placing of the centerline, on synthetic images.
+    # 同梱スキャンの一部で各段階が書き出すもの。背景補正マスクの勾配の印とその
+    # 小さなかたまりの削除・膨張、二値化の 2 つのしきい値と直線性フィルタと
+    # クロージング、中心線の置き方を合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("pipeline_overview", _draw_pipeline_overview),
                            ("bg_gradient_marks", _draw_gradient_marks),
+                           ("bg_mask_cleanup", _draw_mask_cleanup),
                            ("binarize_thresholds", _draw_two_thresholds),
                            ("binarize_linearity", _draw_linearity),
                            ("binarize_closing", _draw_closing),

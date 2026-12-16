@@ -219,10 +219,9 @@ class BGCalibrator:
             already at least 10 pixels along one line, so there every
             component smaller than 10 pixels consists of `[1, 0, -1]` marks
             only. Without filtering, each one
-            is expanded to `(2 * mask_dilation + 1)^2` pixels by dilation
-            and creates a salt-and-pepper field of holes that destabilises
-            background interpolation (visible as a tiled / cellular pattern
-            in the calibrated image at `mask_dilation >= 3`). Real fibers
+            is expanded to `(2 * mask_dilation + 1)^2` pixels by dilation,
+            and the reconstructed background, and with it the calibrated
+            image, changes wherever such a hole lies. Real fibers
             form much larger connected components and are kept. Set to 1
             to disable filtering.
             Applied when `mask_dilation > 0` and ``bg_method`` is
@@ -236,9 +235,7 @@ class BGCalibrator:
             `[1, -1]` の印は 1 ラインで 10 px 以上になるので、10 px より小さい
             成分はすべて `[1, 0, -1]` の印だけでできている。フィルタを掛けないと、
             これらは dilation で `(2 * mask_dilation + 1)^2` ピクセルに膨張し、
-            bg_only にゴマ塩状の
-            穴を作って背景補間を不安定化させる（`mask_dilation >= 3` で補正
-            画像にタイル状・細胞状パターンとして現れる）。本物のファイバーは
+            その穴の部分で再構成背景と補正画像が変わる。本物のファイバーは
             十分大きな連結成分を形成するため残る。1 を指定するとフィルタなし。
             `mask_dilation > 0` かつ ``bg_method`` が
             ``'trendfill'`` または ``'spline1d'`` のときに適用される。
@@ -1480,13 +1477,14 @@ class BGCalibrator:
         pipeline default of 10 a `[1, -1]` mark is at least 10 pixels long, so
         there the tiny detections are all `[1, 0, -1]` marks). Without this
         step, each false positive is
-        expanded by dilation into a `(2 * mask_dilation + 1)^2` hole,
-        producing salt-and-pepper noise across the reconstructed background.
+        expanded by dilation into a `(2 * mask_dilation + 1)^2` hole, and the
+        reconstructed background, and with it the corrected height, changes
+        wherever such a hole lies.
         dilation の前段で、生マスクから 8 連結成分の面積が
         `min_mask_component_area` 未満のものを除去する。
         これは `_extract_fiber` の `[1, -1]` リッジパターンが拾う微小な
         偽検出が dilation で `(2 * mask_dilation + 1)^2` ピクセルの穴に
-        増幅され、再構成背景にゴマ塩状ノイズを生むのを防ぐためである。
+        増幅され、その穴の部分で再構成背景と補正後の高さが変わるのを防ぐためである。
         `[1, 0, -1]` パターンの印も `noise_detect_factor` によらず最短 2 px なので、
         同じように微小な偽検出を作る（パイプラインの既定値 10 では `[1, -1]` の印は
         10 px 以上になるので、微小な偽検出はすべて `[1, 0, -1]` の印である）。
@@ -1532,9 +1530,9 @@ class BGCalibrator:
         # mark is already at least 10 pixels along one line, so there the small
         # false positives are all Pattern 1 marks.
         # Without this filter, dilation expands each one into
-        # a `(2 * mask_dilation + 1)^2` hole, producing a salt-and-pepper
-        # field across `bg_only` that destabilises the background fill
-        # (visible as a tiled / cellular artefact at mask_dilation >= 3).
+        # a `(2 * mask_dilation + 1)^2` hole in `bg_only`, and the
+        # reconstructed background, and with it the corrected height,
+        # changes wherever such a hole lies.
         # Real fibers form much larger 8-connected components and survive.
         # The filter runs only together with the dilation it guards against.
         # 理由: `_extract_fiber` の Pattern 2 (`[1, -1]`) は 2〜10 px 程度の
@@ -1543,11 +1541,9 @@ class BGCalibrator:
         # `noise_detect_factor` によらず最短 2 px だからである。パイプラインの既定値
         # （`ProcParams.noise_detect_factor` = 10）では Pattern 2 の印は 1 ラインで
         # 10 px 以上になるので、小さな偽検出はすべて Pattern 1 の印である。
-        # フィルタなしで dilation すると 1 つの偽検出が
-        # `(2 * mask_dilation + 1)^2` ピクセルの穴に
-        # 膨張し、bg_only に
-        # ゴマ塩状の欠損を作って背景の充填を不安定化させる
-        # （mask_dilation >= 3 でタイル状・細胞状パターンとして見える）。
+        # フィルタなしで dilation すると 1 つの偽検出が bg_only の
+        # `(2 * mask_dilation + 1)^2` ピクセルの穴に膨張し、
+        # その穴の部分で再構成背景と補正後の高さが変わる。
         # 本物のファイバーは十分大きな 8 連結成分を形成するため残る。
         # このフィルタは、それが防ごうとする膨張と一緒にだけ実行する。
         if self.mask_dilation > 0 and self.min_mask_component_area > 1:
