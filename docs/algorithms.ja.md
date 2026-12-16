@@ -130,7 +130,7 @@ flowchart TD
 `original_image` は読み込んだ高さ画像、`calibrated_image` は背景補正後の高さ画像、
 `binarized_image` はマスク、`skeleton_image` はスケルトンである。以下の各節の
 「入力」「出力」も、この名前で書く。`detection_image` は図には無いが、背景補正が
-`calibrated_image` と一緒に書き、二値化と細線化が高さを読む画像である（§1.3 の「結果の保存」）。`ep` は端点（線の端）、`bp` は分岐点（線が
+`calibrated_image` と一緒に書き、二値化と細線化が高さを読む画像である（§1.4 の「結果の保存」）。`ep` は端点（線の端）、`bp` は分岐点（線が
 枝分かれする点）の地図である（§3.8）。
 
 ![同梱スキャンの一部で各段階が書き出すもの](images/pipeline_overview.ja.png)
@@ -167,13 +167,13 @@ d: スケルトン（§3、青）と、その端点（橙）と分岐点（緑�
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__call__
 # bg_method で選ばれた方式の処理を呼ぶ
 if self.bg_method == 'tophat':
-    # §1.4
+    # §1.5
     self._call_tophat(image)
 elif self.bg_method == 'spline1d':
-    # §1.5
+    # §1.6
     self._call_spline1d(image)
 else:
-    # 既定の方式（§1.3）
+    # 既定の方式（§1.4）
     self._call_trendfill(image)
 ```
 
@@ -196,20 +196,20 @@ else:
 
 ### 1.2 3 方式に共通する流れ
 
-背景の見積もり方は方式ごとに違うので、§1.3〜§1.5 で方式ごとに説明する。ただし、
+背景の見積もり方は方式ごとに違うので、§1.4〜§1.6 で方式ごとに説明する。ただし、
 見積もりの前後の流れは 3<!--n:count--> 方式で同じである。
 
 1. 背景とする画素にトレンドを当てはめ、画像から引く。
 2. 残りの画像から、方式ごとのやり方で背景を見積もる。
 3. 見積もった背景を X 方向になめらかにし、トレンドを足し戻す。これが背景になる。
-4. 元の画像から背景を引き（`tophat` はさらに画像全体の中央値を引く。§1.4）、
+4. 元の画像から背景を引き（`tophat` はさらに画像全体の中央値を引く。§1.5）、
    `BGCalibrator._store` で保存する。
 
-`trendfill` と `spline1d` は、この流れの前に背景補正マスクを作り（§1.3 の手順 1<!--n:label--> と
-手順 2<!--n:label-->）、マスクの外の画素だけにトレンドを当てはめる。`tophat` はマスクを作らず、
-全部の画素に当てはめる（§1.4）。この節では流れの考え方だけを説明する。トレンドの
-当てはめと保存のコードは、既定の方式 `trendfill` が実行する順に §1.3 の中で示し、
-§1.4 と §1.5 はそこを参照する。
+`trendfill` と `spline1d` は、この流れの前に、同じコードで背景補正マスクを作り（§1.3）、
+マスクの外の画素だけにトレンドを当てはめる。`tophat` はマスクを作らず、
+全部の画素に当てはめる（§1.5）。この節では流れの考え方だけを説明する。トレンドの
+当てはめと保存のコードは、既定の方式 `trendfill` が実行する順に §1.4 の中で示し、
+§1.5 と §1.6 はそこを参照する。
 
 **トレンドを引いて戻す**
 
@@ -217,10 +217,10 @@ else:
 足し戻した背景（トレンドを含む）を最後に元の画像から引くので、傾きやたわみも
 結局は取り除かれる。いったん引くのは、背景の見積もりが傾きにじゃまされないように
 するためである。見積もり方は方式ごとに違い、`trendfill` は繊維の部分をまわりの背景の
-値で埋め（穴埋め、§1.3）、`tophat` は繊維より大きな円盤で画像を下からなぞり
-（オープニング、§1.4）、`spline1d` は行ごとまたは列ごとに、その行（列）の背景の点をもとに
-繊維の部分を埋める（§1.5）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
-`BGCalibrator._fit_trend_surface` が行う（§1.3 手順 3<!--n:label-->）。
+値で埋め（穴埋め、§1.4）、`tophat` は繊維より大きな円盤で画像を下からなぞり
+（オープニング、§1.5）、`spline1d` は行ごとまたは列ごとに、その行（列）の背景の点をもとに
+繊維の部分を埋める（§1.6）。傾きがじゃまになる理由は、それぞれの節で説明する。当てはめは
+`BGCalibrator._fit_trend_surface` が行う（§1.4 手順 3<!--n:label-->）。
 
 **Savitzky–Golay フィルタによる平滑化**
 
@@ -240,38 +240,24 @@ X 方向だけにかけるのは、走査ライン（行）ごとの高さの水
 隣の行の水準が混ざってずれが背景に残らず、補正後の画像に横縞として出てしまう
 （両方向にならした場合との比較は [個別データでの評価](validation.ja.md) §1.6）。
 
-### 1.3 `trendfill` — 既定の方式
+### 1.3 背景補正マスク — `trendfill` と `spline1d` に共通
 
-名前のとおり、トレンド (trend) を引いてから穴を埋める (fill) 方式である。古い
-名前 `inpaint` が書かれたパラメータファイルも、`bg_calibrator.BG_METHOD_ALIASES`
-が今の名前に読み替えるので、そのまま使える。
+`trendfill`（§1.4）と `spline1d`（§1.6）は、背景を見積もる前に、まず繊維の画素を見つけて
+印を付け、それを背景の候補から外す。この印の画像を**背景補正マスク**と呼ぶ。§2 の
+二値化で作るマスクとは別のもので、背景を見積もるためだけに使う（コードでは `fiber_mask`）。
+`tophat`（§1.5）はこのマスクを作らない。
 
-この方式は、まず繊維の画素を見つけて印を付け、それを背景の候補から外す。この印の
-画像を**背景補正マスク**と呼ぶ。§2 の二値化で作るマスクとは別のもので、背景を
-見積もるためだけに使う（コードでは `fiber_mask`）。
-
-この方式は 3<!--n:count--> つの手順からなる。手順 1<!--n:label--> で繊維の画素を見つけ、手順 2<!--n:label--> でその印（背景補正マスク）を
-掃除して太らせ、手順 3<!--n:label--> で穴を埋めて背景を作り、元の画像から引く。各手順は後の見出しで
-順に説明する。`_call_trendfill` は、次のように処理を呼び出す。コード片の中のコメントは、
-その行がどの手順にあたるかを示す。
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
-# 手順 1：繊維の画素を見つける
-self._detect_fiber_mask(image.original_image)
-# 手順 2 と手順 3 の前半：マスクを掃除して太らせ、穴を埋めて背景を作る
-self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
-# 省略：どの方式を実行したかが分かるよう、ほかの方式の途中結果を None にしておく
-...
-# 手順 3 の最後：元の画像から背景を引く
-calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
-# 保存する（この節の最後の「結果の保存」）
-self._store(image, calibrated_image)
-```
+マスクは 2<!--n:count--> つの手順で作る。手順 1<!--n:label--> で繊維の画素を見つけ、手順 2<!--n:label--> でその印を掃除して
+太らせる。2<!--n:count--> つの方式は、同じ関数を同じ順に呼んでマスクを作る。手順 1<!--n:label--> は
+`_detect_fiber_mask`、手順 2<!--n:label--> は `_bg_generate` の最初の部分である。`_bg_generate` は
+続けて `trendfill` の穴埋め（§1.4 の手順 3<!--n:label-->）まで行う。`spline1d` はそのうち、マスクの
+画素を値なしにした画像 `bg_only` だけを使い、穴は自分のやり方で埋め直す（§1.6）。
+2<!--n:count--> つの方式の呼び出し方は、§1.4 と §1.6 の最初のコード片にある。
 
 #### 手順 1 — 高さの差の分布から繊維の画素を見つける
 
-`BGCalibrator._detect_fiber_mask` が、4<!--n:count--> つの補助関数を順に呼ぶ。
+`BGCalibrator._detect_fiber_mask` が、4<!--n:count--> つの補助関数を順に呼ぶ。そのうち `_bg_fit` と
+`_extract_fiber` は、中でさらに別の関数（`_noise_range` と `_lined_up_marks`）を呼ぶ。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._detect_fiber_mask
@@ -284,6 +270,42 @@ self.tri_difx, self.tri_dify = self._dif_sep(self.dif_x, self.dif_y, self.outx, 
 # 地図を行ごと・列ごとに読み、繊維を横切る並びに印を付ける
 self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self.tri_dify)
 ```
+
+各関数がすることと、その結果が入る変数、図 2<!--n:label--> でそれを描いたパネルを、呼ばれる順に
+次の表にまとめる。変数は X（行方向、名前に `x` が付く）と Y（列方向、`y` が付く）の対で、
+両方を同じコードで作る。図 2<!--n:label--> は X の側を描き、Y の側を描くのは f だけである（g は両方を合わせたもの）。
+
+| 関数 | すること | 結果の変数 | 図 2<!--n:label--> |
+|---|---|---|---|
+| `_difXY` | 隣り合う画素の高さの差を取る | `dif_x`、`dif_y` | b の横軸 |
+| `_bg_fit`（中で `_noise_range`） | 差のヒストグラムを作り、その山にガウス関数＋直線を当てはめる | `histx`、`histy`、`outx`、`outy` | b |
+| `_dif_sep` | 差を上り・平ら・下りの 3<!--n:definition--> 値にする | `tri_difx`、`tri_dify` | c の下段、d |
+| `_extract_fiber`（中で `_lined_up_marks`） | 3<!--n:definition--> 値を行ごと・列ごとに読み、繊維を横切る並びに印を付ける | `tri_difx_fill`、`tri_dify_fill` | c の上段、e、f |
+| `_bg_generate` の最初（手順 2<!--n:label-->） | X と Y の印を合わせる | `raw_mask` | g |
+
+![背景補正マスクの最初の手順が繊維の画素に印を付ける様子](images/bg_gradient_marks.ja.png)
+
+図 2<!--n:label-->: 傾きと雑音のある合成の高さ画像で手順 1<!--n:label--> を行ったもの。画像には繊維、
+行に沿った細い繊維、粒子がある。各パネルの題の 2<!--n:count--> 行目は描いた変数で、→ の左は
+それを作る関数である。画像のパネル（a、d〜g）と c は、生の画像の最初の行と列を
+除いた解析画像（表記規則）の画素で描く。a: 高さ。破線は c で読む行で、d と e の灰色の破線も
+同じ行である。
+b: 行方向の差 $\Delta_x$ のヒストグラムと、それに当てはめたガウス関数＋直線。点線は
+$\mu \pm \kappa\sigma$（`threshold_factor`、既定 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->）で、その外側の差は +1<!--n:label-->（橙、上り）と
+−1<!--n:label-->（青、下り）になる。c: その行に沿った高さ（上）と 3<!--n:definition--> 値（下）。紫は繊維の上で
+パターン 1<!--n:label--> が採用した区間、ピンクは粒子の上の、長さが `noise_detect_factor`
+（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor--> 画素）以下のパターン 2<!--n:label--> の区間で、これは捨てる。d: 行方向の 3<!--n:definition--> 値の
+地図。繊維の両側の斜面のほかに、雑音でもところどころの画素が ±1<!--n:label--> になる。
+e、f: 行ごとの走査と列ごとの走査でついた印。紫はパターンが採用した印、緑は並んで
+いるために残す短いパターン 2<!--n:label--> の印（`_lined_up_marks`）、ピンクは捨てる短い印で
+ある。行は細い繊維に沿って走るので、この繊維には印を付けない。列が、並んでいる
+ために残す短い印で、この繊維に印を付ける。g: e と f の和集合で、手順 2<!--n:label--> の最初に
+`_bg_generate` が作る `raw_mask` にあたる。（作図: `scripts/make_doc_figures.py`。実際の
+`BGCalibrator` で描き、これらの記述を確かめる。）
+
+以下、表の順に説明する。
+
+**`_difXY` — 隣り合う画素の高さの差（図 2<!--n:label--> b の横軸）**
 
 `_difXY` は、横方向と縦方向それぞれについて、隣り合う画素の高さの差
 （1<!--n:definition--> 次差分）$\Delta_x$、$\Delta_y$ を取る。差が大きいところは段差（エッジ）であり、
@@ -298,6 +320,8 @@ dif_y = image[1:, :] - image[0:-1, :]
 return dif_x, dif_y
 ```
 
+**`_bg_fit` — 差のヒストグラムへの当てはめ（図 2<!--n:label--> b）**
+
 `_bg_fit` は、差分画像ごとに、高さの差の値がどのくらいの頻度で現れるかを 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> 区間の
 ヒストグラムにする。画像の大部分は平らな基板なので、隣り合う画素の差はほとんどが
 ノイズ程度の小さな値になり、ゼロ付近に高い山を作る。一方、繊維の斜面をまたぐ
@@ -306,43 +330,6 @@ return dif_x, dif_y
 当てはめ、山の中心と幅を求める。山の
 形が分かれば、それを基準に「基板のノイズにしては大きすぎる差」を見分けられる
 （次の `_dif_sep`）。
-
-X と Y を別々に当てはめるのは、2<!--n:count--> つの方向でノイズの性質が違うからである。
-AFM は、探針を 1<!--n:count--> 本の走査ラインに沿って往復させて（高速走査軸）1<!--n:count--> 行ずつ測り、
-その走査ラインを 1<!--n:count--> 本ずつ送って（低速走査軸）画像を作る。画像では通常、行の
-方向（X）が高速走査軸、列の方向（Y）が低速走査軸である。Y 方向に隣り合う画素は
-走査ライン 1<!--n:count--> 本分の時間をおいて測られるので、その高さの差には、走査中のドリフトに
-よる走査ラインごとの高さのずれが加わる。
-
-ガウス関数の中心と幅の初期値には、高さの差の中央値と、外れ値に強い幅の目安
-（四分位範囲を 1.349<!--n:literal in the quoted code--> で割った値）を使う。正規分布では四分位範囲が標準偏差の
-1.349<!--n:literal in the quoted code--> 倍になるので、こう割ると標準偏差の目安になる。Y の当てはめは、同じコードを `dif_y`
-に対して実行する。
-
-ヒストグラムは、高さの差の全範囲にはわたらせない。全範囲にすると区間の幅がノイズ
-ではなく画像中の最大の段差（粒子の縁やフィードバックの乱れ）で決まり、山が
-わずかな区間に収まってしまう。そうなると当てはめた幅と、そこから取るすべての
-しきい値が、最も極端な画素の組に左右される。そこで `BGCalibrator._noise_range` は、
-中央値 ± 8<!--c:afm_nanofiber_analyzer/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> 個分の頑健な標準偏差（中央絶対偏差の 1.4826<!--n:literal in the quoted code--> 倍。段差にも繊維にも
-動かされない）の範囲を取る。これで 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> 区間のそれぞれの幅は標準偏差の約 0.11<!--x:2 * 8 / 150--> 倍になり、
-山全体が範囲に収まる。範囲外の差は当てはめから外れるだけで、次の手順は引き続き
-すべての画素を分類する。
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
-values = np.ravel(dif)
-# 差の中央値
-center = float(np.median(values))
-# 頑健な標準偏差：中央絶対偏差に 1.4826 を掛けて標準偏差に直す。正規分布では
-# 中央絶対偏差は四分位範囲の半分なので、四分位範囲を割る定数の半分で割るのと同じ換算
-scale = 1.4826 * float(np.median(np.abs(values - center)))
-# ばらつきが測れなければ、範囲を決めない（全範囲を使う）
-if not np.isfinite(scale) or scale <= 0.0:
-    return None
-# 中央値の両側に、頑健な標準偏差の定数倍の範囲
-half = _NOISE_RANGE_SIGMAS * scale
-return center - half, center + half
-```
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit
@@ -372,6 +359,46 @@ outx = model.fit(histx[0], pars_x, x=h_arrayx)
 amplitude は、山の高さではなく面積を表す）。`dif_x.size / 10` は当てはめを始める値で、
 当てはめの中で動く。
 
+ガウス関数の中心と幅の初期値には、高さの差の中央値と、外れ値に強い幅の目安
+（四分位範囲を 1.349<!--n:literal in the quoted code--> で割った値）を使う。正規分布では四分位範囲が標準偏差の
+1.349<!--n:literal in the quoted code--> 倍になるので、こう割ると標準偏差の目安になる。Y の当てはめは、同じコードを `dif_y`
+に対して実行する。
+
+ヒストグラムは、高さの差の全範囲にはわたらせない。全範囲にすると区間の幅がノイズ
+ではなく画像中の最大の段差（粒子の縁やフィードバックの乱れ）で決まり、山が
+わずかな区間に収まってしまう。そうなると当てはめた幅と、そこから取るすべての
+しきい値が、最も極端な画素の組に左右される。そこで `BGCalibrator._noise_range` は、
+中央値 ± 8<!--c:afm_nanofiber_analyzer/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> 個分の頑健な標準偏差（中央絶対偏差の 1.4826<!--n:literal in the quoted code--> 倍。段差にも繊維にも
+動かされない）の範囲を取る。これで 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> 区間のそれぞれの幅は標準偏差の約 0.11<!--x:2 * 8 / 150--> 倍になり、
+山全体が範囲に収まる。範囲外の差は当てはめから外れるだけで、次の手順は引き続き
+すべての画素を分類する。上の `_bg_fit` のコード片の最初で、ヒストグラムの範囲
+（`range=`）に渡しているのがこの関数である。
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
+values = np.ravel(dif)
+# 差の中央値
+center = float(np.median(values))
+# 頑健な標準偏差：中央絶対偏差に 1.4826 を掛けて標準偏差に直す。正規分布では
+# 中央絶対偏差は四分位範囲の半分なので、四分位範囲を割る定数の半分で割るのと同じ換算
+scale = 1.4826 * float(np.median(np.abs(values - center)))
+# ばらつきが測れなければ、範囲を決めない（全範囲を使う）
+if not np.isfinite(scale) or scale <= 0.0:
+    return None
+# 中央値の両側に、頑健な標準偏差の定数倍の範囲
+half = _NOISE_RANGE_SIGMAS * scale
+return center - half, center + half
+```
+
+X と Y を別々に当てはめるのは、2<!--n:count--> つの方向でノイズの性質が違うからである。
+AFM は、探針を 1<!--n:count--> 本の走査ラインに沿って往復させて（高速走査軸）1<!--n:count--> 行ずつ測り、
+その走査ラインを 1<!--n:count--> 本ずつ送って（低速走査軸）画像を作る。画像では通常、行の
+方向（X）が高速走査軸、列の方向（Y）が低速走査軸である。Y 方向に隣り合う画素は
+走査ライン 1<!--n:count--> 本分の時間をおいて測られるので、その高さの差には、走査中のドリフトに
+よる走査ラインごとの高さのずれが加わる。
+
+**`_dif_sep` — 上り・平ら・下りの 3<!--n:definition--> 値の地図（図 2<!--n:label--> の c の下段と d）**
+
 `_dif_sep` は、当てはめで得た山の中心 $\mu$ と幅 $\sigma$ を使って、各差分画像を
 **3<!--n:definition--> 値の地図**に変える。
 
@@ -400,6 +427,8 @@ outx_max = outx.best_values['pv1_center'] + self.threshold_factor * outx.best_va
 # 下の境目より小さい差は下り、上の境目より大きい差は上り、それ以外は平ら
 tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 ```
+
+**`_extract_fiber` — 繊維を横切る並びに印を付ける（図 2<!--n:label--> の c の上段、e、f）**
 
 次に `_extract_fiber` が、3<!--n:definition--> 値の地図を行ごと（X 用）と列ごと（Y 用）に
 端から順に読んでいく。同じ値が続く区間ごとにまとめ、繊維を横切ったときに
@@ -431,7 +460,7 @@ tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 範囲がパターン 1<!--n:label--> で `arg_arr[vi + 3] - 1`、パターン 2<!--n:label--> で `arg_arr[vi + 2] - 1` の手前で
 終わる）。差は右（下）の画素の位置に置くので、下りの区間の最後の画素は、下りきった
 後の、もう繊維の外にある画素だからである。X と Y の結果は、次の手順で合わせる（どちらかで
-印が付けば繊維とする）。
+印が付けば繊維とする。図 2<!--n:label--> の g）。
 
 横 1<!--n:count--> 行の例を示す（0<!--n:example--> でない差は、どれもノイズの幅を超えるものとする）。
 
@@ -503,7 +532,7 @@ tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 印の長さではなく、短い印がなす物体の大きさを測る。短い印は、同じ走査方向のほかの印と
 合わせた、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりの最大の差し渡し（最大フェレ径、`segmenter._max_extent_px`）が
 `noise_detect_factor` を超えるときに残す。細い繊維の印は繊維に沿って続くので、向きに
-よらず残る。ノイズの段差が残すような孤立した短い印は、同じ長さで引き続き捨てられる。
+よらず残る（図 2<!--n:label--> の f の緑）。ノイズの段差が残すような孤立した短い印は、同じ長さで引き続き捨てられる。
 軸に沿う繊維がどうなるかは[個別データでの評価](validation.ja.md) §1.12 にある。
 
 ```python
@@ -539,28 +568,10 @@ return keep
 背景補正のコードは、二値化の直線性フィルタ（§2.3）と同じこの関数を `segmenter` から
 読み込んで使う。そのためコード片では接頭辞が付かない。
 
-![trendfill の最初の手順が繊維の画素に印を付ける様子](images/bg_gradient_marks.ja.png)
-
-図 2<!--n:label-->: 傾きと雑音のある合成の高さ画像で手順 1<!--n:label--> を行ったもの。画像には繊維、
-行に沿った細い繊維、粒子がある。画像のパネル（a、d〜g）と c は、生の画像の最初の行と列を
-除いた解析画像（表記規則）の画素で描く。a: 高さ。破線は c で読む行で、d と e の灰色の破線も
-同じ行である。
-b: 行方向の差 $\Delta_x$ のヒストグラムと、それに当てはめたガウス関数＋直線。点線は
-$\mu \pm \kappa\sigma$（`threshold_factor`、既定 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->）で、その外側の差は +1<!--n:label-->（橙、上り）と
-−1<!--n:label-->（青、下り）になる。c: その行に沿った高さ（上）と 3<!--n:definition--> 値（下）。紫は繊維の上で
-パターン 1<!--n:label--> が採用した区間、ピンクは粒子の上の、長さが `noise_detect_factor`
-（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor--> 画素）以下のパターン 2<!--n:label--> の区間で、これは捨てる。d: 行方向の 3<!--n:definition--> 値の
-地図。繊維の両側の斜面のほかに、雑音でもところどころの画素が ±1<!--n:label--> になる。
-e、f: 行ごとの走査と列ごとの走査でついた印。紫はパターンが採用した印、緑は並んで
-いるために残す短いパターン 2<!--n:label--> の印（`_lined_up_marks`）、ピンクは捨てる短い印で
-ある。行は細い繊維に沿って走るので、この繊維には印を付けない。列が、並んでいる
-ために残す短い印で、この繊維に印を付ける。g: e と f の和集合で、手順 2<!--n:label--> が受け取る
-マスク。（作図: `scripts/make_doc_figures.py`。実際の `BGCalibrator` で描き、これらの
-記述を確かめる。）
-
 #### 手順 2 — 背景補正マスクの掃除と膨張
 
-`_bg_generate` は、マスクを使う前に 2<!--n:count--> つの手直しをする。
+`_bg_generate` は、マスクを使う前に 2<!--n:count--> つの手直しをする。`trendfill` も `spline1d` も
+`_bg_generate` を呼ぶので（§1.3 の冒頭）、この手直しは 2<!--n:count--> つの方式に共通である。
 
 **ノイズによる誤検出の除去**
 
@@ -586,8 +597,8 @@ e、f: 行ごとの走査と列ごとの走査でついた印。紫はパター�
 そこで、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりのうち、面積が
 `min_mask_component_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area--> 画素）より小さいものを消す。これをしないと、
 次の膨張で 1<!--n:count--> つの誤検出が一辺 $2d+1$ 画素の正方形に広がる（$d$ は次に説明する
-膨張の幅 `mask_dilation`）。マスクの部分は手順 3<!--n:label--> で背景の候補から外され、まわりの
-背景の値で埋められる（以下ではこの部分を「穴」と呼ぶ）。誤検出が広がった穴が
+膨張の幅 `mask_dilation`）。マスクの部分は背景の候補から外され、`trendfill` では §1.4 の手順 3<!--n:label--> で
+まわりの背景の値で埋められる（以下ではこの部分を「穴」と呼ぶ）。誤検出が広がった穴が
 画面全体に散らばると、作り直した背景がゴマ塩のようにまだらになり、タイル状・
 細胞状の模様となって画像に現れる。
 
@@ -634,7 +645,8 @@ else:
 マスクそのものを、呼び出し側が与えることもできる。`BGCalibrator.calibrate_with_mask`
 は、与えたマスクで同じ補正を実行する。このときも、手順 1<!--n:label--> の検出と上の掃除・膨張は
 いつもどおり行うが、できたマスクは使わず、この時点で与えたマスクに置き換える。与えた
-マスクには掃除も膨張もかけず、そのまま使う。その後の手順 3<!--n:label--> は変わらない。バンドル編集ツール
+マスクには掃除も膨張もかけず、そのまま使う。その後の処理（`trendfill` は §1.4 の手順 3<!--n:label-->、
+`spline1d` は §1.6 の穴埋め）は変わらない。バンドル編集ツール
 （`guis/GUI06_Bundle_Editor.py`）は、手で直したマスクで補正をやり直すためにこれを使う。
 解析そのものがマスクを与えることはない。
 
@@ -643,6 +655,30 @@ else:
 # マスクが与えられていれば、検出したマスクの代わりにそれを使う
 if self._given_fiber_mask is not None:
     fiber_mask = self._given_fiber_mask
+```
+
+### 1.4 `trendfill` — 既定の方式
+
+名前のとおり、トレンド (trend) を引いてから穴を埋める (fill) 方式である。古い
+名前 `inpaint` が書かれたパラメータファイルも、`bg_calibrator.BG_METHOD_ALIASES`
+が今の名前に読み替えるので、そのまま使える。
+
+この方式は、§1.3 の手順 1<!--n:label--> と手順 2<!--n:label--> で背景補正マスクを作り、手順 3<!--n:label--> で穴を埋めて背景を作り、
+元の画像から引く。`_call_trendfill` は、次のように処理を呼び出す。コード片の中のコメントは、
+その行がどの手順にあたるかを示す。
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
+# 手順 1（§1.3）：繊維の画素を見つける
+self._detect_fiber_mask(image.original_image)
+# 手順 2（§1.3）と手順 3 の前半：マスクを掃除して太らせ、穴を埋めて背景を作る
+self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
+# 省略：どの方式を実行したかが分かるよう、ほかの方式の途中結果を None にしておく
+...
+# 手順 3 の最後：元の画像から背景を引く
+calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+# 保存する（この節の最後の「結果の保存」）
+self._store(image, calibrated_image)
 ```
 
 #### 手順 3 — 穴を埋めて背景を作り、元の画像から引く
@@ -676,7 +712,7 @@ c と d は、ほかの画像より狭い色の目盛りで描いてある。（
 `scripts/make_doc_figures.py`。与えたマスクで方式を実行する
 `BGCalibrator.calibrate_with_mask` を使う。）
 
-`_bg_generate` は、手順 2<!--n:label--> で作った背景補正マスク `fiber_mask` を反転して、背景の
+`_bg_generate` は、§1.3 の手順 2<!--n:label--> で作った背景補正マスク `fiber_mask` を反転して、背景の
 画素を True とする `valid_mask` を作り、トレンドの当てはめに渡す。
 
 ```python
@@ -713,7 +749,7 @@ $$
 
 であり、`valid_mask` が True の画素、つまり背景の画素だけを使って、最小二乗法で係数を
 求める。`trendfill` では、上のコードのとおり背景補正マスクの外の画素である。`tophat` は
-全部の画素を（§1.4）、`spline1d` は背景補正マスクの外の画素を（§1.5）、`valid_mask` として渡す。
+全部の画素を（§1.5）、`spline1d` は背景補正マスクの外の画素を（§1.6）、`valid_mask` として渡す。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
@@ -795,7 +831,7 @@ image.detection_image = (
 )
 ```
 
-### 1.4 `tophat` — 高速・マスク不要
+### 1.5 `tophat` — 高速・マスク不要
 
 `_call_tophat` は、直径 `tophat_se_size`（既定 25<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.tophat_se_size--> px）の円盤（コードでは
 `cv2.MORPH_ELLIPSE`）を使った**オープニング**（opening）で背景を見積もる。
@@ -852,7 +888,7 @@ white top-hat と呼ばれる操作にあたる。
 
 この方式は背景補正マスクを作らないので、トレンドの曲面も繊維を含めた全部の画素に
 当てはめる（`_fit_trend_surface` に、全部の画素が True の `valid_mask` を渡す。当てはめ方は
-§1.3 手順 3<!--n:label-->）。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
+§1.4 手順 3<!--n:label-->）。トレンドを引いた画像にオープニングをかけ、X 方向になめらかにしてから、
 トレンドを戻す。繊維はトレンドの曲面を上へ偏らせるが、どこでも同じだけの上がり分は、
 オープニングにも平滑化にもそのまま通るので、結果を変えない。結果に残るのは、偏りの
 場所による違いだけである（`_call_tophat` のコメント）。
@@ -864,7 +900,7 @@ se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
-# 繊維も含めた全部の画素にトレンドを当てはめる（§1.3 手順 3）
+# 繊維も含めた全部の画素にトレンドを当てはめる（§1.4 手順 3）
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
@@ -918,9 +954,9 @@ OpenCV の収縮の値の高さに描く。）
 ノイズの真ん中を通る）と同じ意味になるようにする。繊維が画像のおよそ半分より少ない
 面積しか覆っていなければ、中央値は繊維に引っぱられず基板の高さを表す。
 
-### 1.5 `spline1d` — ラインノイズの目立つ測定データ向きの方式
+### 1.6 `spline1d` — ラインノイズの目立つ測定データ向きの方式
 
-`_call_spline1d` は、`trendfill` と同じ背景補正マスクを使う。そのうえで、穴（繊維で隠れた画素）を、
+`_call_spline1d` は、§1.3 の背景補正マスク（`trendfill` と同じもの）を使う。そのうえで、穴（繊維で隠れた画素）を、
 画像の行または列 1<!--n:count--> 本ごとに、次数 `spline1d_degree`（既定 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->）の
 1<!--n:definition--> 次元 B スプラインで埋める（直線で埋める場合は後で述べる）。`spline1d_axis` が既定の `'x'` なら
 行ごとに、同じ行の左右にある背景の値から埋め、`'y'` なら列ごとに、同じ列の上下にある背景の値から
@@ -989,7 +1025,7 @@ crop = original[1:, 1:]
 valid_mask = ~np.isnan(self.bg_only)
 # 省略：背景の画素が無ければ、トレンドも背景も全面ゼロにする
 ...
-# 背景の画素だけに当てはめたトレンド（§1.3 手順 3）を引き、繊維の画素は値なしにする
+# 背景の画素だけに当てはめたトレンド（§1.4 手順 3）を引き、繊維の画素は値なしにする
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
 # 行（列）ごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
@@ -1039,12 +1075,12 @@ filled[:first] = np.mean(line[valid_pos[:k]])
 filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ```
 
-### 1.6 方式の選び方
+### 1.7 方式の選び方
 
 | `bg_method` | 使う場面 | 行う処理 |
 |---|---|---|
 | `trendfill`（既定） | ふつうはこれを使う。繊維を背景の候補から外すので、繊維そのものを削ってしまわない。 | 高さの差の分布への当てはめ（`lmfit`）で背景補正マスクを作り、トレンドの当てはめ、穴埋め、平滑化を行う。 |
-| `tophat` | `trendfill` の背景補正マスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。走査ラインどうしの高さの段差は `trendfill` ほど取り除かないので、生の走査の横縞が残る（[個別データでの評価](validation.ja.md) §1.11）。背景がオープニングなので、周りの行より高く円盤より細い走査ラインの帯は、繊維と同じく背景に入らず、背景を引いた後に残る（§1.4）。 | 背景補正マスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
+| `tophat` | `trendfill` の背景補正マスク作りがうまく働かないとき。たとえば補正後の画像で、繊維の両脇に暗い縁取りができる（マスクが繊維の肩を拾いきれていない。§1.3 手順 2<!--n:label-->）、背景にタイル状・細胞状のまだら模様が出る（ノイズの誤検出が残っている。§1.3 手順 2<!--n:label-->）とき。走査ラインどうしの高さの段差は `trendfill` ほど取り除かないので、生の走査の横縞が残る（[個別データでの評価](validation.ja.md) §1.11）。背景がオープニングなので、周りの行より高く円盤より細い走査ラインの帯は、繊維と同じく背景に入らず、背景を引いた後に残る（§1.5）。 | 背景補正マスクは作らず、トレンドの当てはめ、オープニング、平滑化だけを行う。 |
 | `spline1d` | ラインノイズ（走査中のドリフトやフィードバックの不調で生じる、走査ラインごとの高さのずれ）が目立つスキャン。 | `trendfill` のマスク作りと `_bg_generate` をすべて実行したうえで、行（または列）ごとの 1<!--n:definition--> 次元スプラインによる穴埋めを加える。 |
 
 もう使えない方式（`spline2d`）を選んだパラメータファイルを読み込むと、
@@ -1057,7 +1093,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ## 2. 二値化
 
 **コード:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`。
-**入力:** `detection_image`（無ければ `calibrated_image`。§1.3 の「結果の保存」）。**出力:** `binarized_image`。
+**入力:** `detection_image`（無ければ `calibrated_image`。§1.4 の「結果の保存」）。**出力:** `binarized_image`。
 
 この段階は、背景補正後の高さ画像の各画素を、繊維かそれ以外かに分ける。結果は、
 繊維の画素に印を付けた白黒の画像（マスク）である。まず高さのしきい値で印を付け
@@ -1070,7 +1106,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 次の段階に渡す `ProcessedImage` の属性に入る。
 
 `Segmenter.__call__` は、これらを次の順につないでいる。読む高さはすべて
-`detection_image`（任意の中央値フィルタをかけた後の補正済み高さ、§1.3 の「結果の保存」）から取る。
+`detection_image`（任意の中央値フィルタをかけた後の補正済み高さ、§1.4 の「結果の保存」）から取る。
 これが無いときは `calibrated_image` を使う。コードでは、この高さを `heights` と呼ぶ。
 
 コード片の中のコメントは、各行がどの手順にあたり、どの節で説明しているかを示す。
@@ -1816,7 +1852,7 @@ return longest
 ### 2.7 クロージングで隙間を埋める
 
 最後にマスクへクロージング（closing）をかける。クロージングは、最大値フィルタ（膨張）を
-かけ、その結果に最小値フィルタ（収縮）をかける処理で、§1.4 のオープニングと順番が
+かけ、その結果に最小値フィルタ（収縮）をかける処理で、§1.5 のオープニングと順番が
 逆である。使うのは `skimage.morphology.closing`
 で、窓の形はこの関数の既定の 3<!--n:library default (skimage closing footprint)-->×3<!--n:library default (skimage closing footprint)--> 画素の十字形（画素とその上下左右）である。
 
@@ -1869,7 +1905,7 @@ image.binarized_image = no_small_binary_image4
 ## 3. 細線化
 
 **コード:** `afm_nanofiber_analyzer/skeletonizer.py`（端点・分岐点の判定などの補助関数は `afm_nanofiber_analyzer/imp_tools.py`）。
-**入力:** `binarized_image`、`detection_image`（無ければ `calibrated_image`。§1.3 の「結果の保存」）。
+**入力:** `binarized_image`、`detection_image`（無ければ `calibrated_image`。§1.4 の「結果の保存」）。
 **出力:** `skeleton_image`（スケルトン）、`ep`（端点の地図）、`bp`（分岐点の地図。端点と分岐点を
 どう判定するかは §3.8）、
 およびスケルトンをつながったかたまりに分けた結果（`label_image` は各画素がどのかたまりに
@@ -1887,11 +1923,11 @@ image.binarized_image = no_small_binary_image4
 そうした切断を引き起こす欠陥を取り除くためのものである。
 
 `Skeletonizer.__call__` は次の処理を順に実行する。二値化と同じく、高さは
-`detection_image` から読む（§1.3 の「結果の保存」）。
+`detection_image` から読む（§1.4 の「結果の保存」）。
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
-# 高さは detection_image から読む（§1.3 の「結果の保存」）
+# 高さは detection_image から読む（§1.4 の「結果の保存」）
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image

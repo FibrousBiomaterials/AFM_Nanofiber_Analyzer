@@ -4162,13 +4162,13 @@ _ROW_COLOUR = "#ffd400"
 
 _GRADIENT_TEXT = {
     "en": dict(
-        a="a  Raw height (synthetic)",
-        b="b  Histogram of the row differences Δx",
-        c="c  The row marked in a: height, ternary value and marks",
-        d="d  Ternary map of the rows",
-        e="e  Marks from the rows",
-        f="f  Marks from the columns",
-        g="g  Union of the two",
+        a="a  Raw height (synthetic)\noriginal (the input)",
+        b="b  Histogram of the row differences Δx\n_bg_fit → histx, outx",
+        c="c  The row marked in a: height, ternary value and marks\nthis row of tri_difx and tri_difx_fill",
+        d="d  Ternary map of the rows\n_dif_sep → tri_difx",
+        e="e  Marks from the rows\n_extract_fiber → tri_difx_fill",
+        f="f  Marks from the columns\n_extract_fiber → tri_dify_fill",
+        g="g  Union of the two\n_bg_generate (Step 2) → raw_mask",
         row="row read in c", fiber="fiber", narrow="narrow fiber\nalong the rows",
         particle="particle",
         counts="pixel pairs", diff="Δx (nm)", fit="Gaussian + line fitted",
@@ -4178,13 +4178,13 @@ _GRADIENT_TEXT = {
         short_kept="short, kept\n(lined up)", short_dropped="short, dropped",
         marks="marks", union="marked in either"),
     "ja": dict(
-        a="a  生の高さ（合成）",
-        b="b  行方向の差 Δx のヒストグラム",
-        c="c  a で示した行：高さ、3 値、印",
-        d="d  行方向の 3 値の地図",
-        e="e  行ごとの走査でついた印",
-        f="f  列ごとの走査でついた印",
-        g="g  両者の和集合",
+        a="a  生の高さ（合成）\noriginal（入力）",
+        b="b  行方向の差 Δx のヒストグラム\n_bg_fit → histx、outx",
+        c="c  a で示した行：高さ、3 値、印\ntri_difx と tri_difx_fill のこの行",
+        d="d  行方向の 3 値の地図\n_dif_sep → tri_difx",
+        e="e  行ごとの走査でついた印\n_extract_fiber → tri_difx_fill",
+        f="f  列ごとの走査でついた印\n_extract_fiber → tri_dify_fill",
+        g="g  両者の和集合\n_bg_generate（手順 2）→ raw_mask",
         row="c で読む行", fiber="繊維", narrow="行に沿った\n細い繊維",
         particle="粒子",
         counts="画素の組の数", diff="Δx（nm）", fit="当てはめたガウス関数＋直線",
@@ -4335,7 +4335,7 @@ def _draw_gradient_marks(path, lang):
     outline = [pe.withStroke(linewidth=4, foreground="white")]
     with plt.rc_context(_font_context(lang)):
         fig = plt.figure(figsize=(20.0, 9.2))
-        grid = fig.add_gridspec(2, 4, height_ratios=(1.0, 1.0), hspace=0.28, wspace=0.2)
+        grid = fig.add_gridspec(2, 4, height_ratios=(1.0, 1.0), hspace=0.36, wspace=0.2)
 
         def image_panel(ax, title):
             ax.set_xticks([])
@@ -5936,9 +5936,10 @@ def main() -> None:
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
     # What each stage writes, on part of a bundled scan; the gradient marks of
-    # trendfill, the two thresholds, the linearity filter and the closing of
-    # binarization, and the placing of the centerline, on synthetic images.
-    # 同梱スキャンの一部で各段階が書き出すもの。trendfill の勾配の印、二値化の
+    # the background-correction mask, the two thresholds, the linearity filter
+    # and the closing of binarization, and the placing of the centerline, on
+    # synthetic images.
+    # 同梱スキャンの一部で各段階が書き出すもの。背景補正マスクの勾配の印、二値化の
     # 2 つのしきい値と直線性フィルタとクロージング、中心線の置き方を合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("pipeline_overview", _draw_pipeline_overview),

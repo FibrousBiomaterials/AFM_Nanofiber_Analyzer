@@ -1268,7 +1268,7 @@
   {
    "file": "docs/algorithms.md",
    "key": "SavitzkyGolay1964",
-   "context": "of those sections. The fitting is done by `BGCalibrator._fit_trend_surface` (§1.3, Step 3). **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay, 1964, *Anal. Chem.* 36(8), 1627–1639; `scipy.signal.savgol_filter`) smooths data by fitting a polynomial within a small window slid along it. Every method smooths i",
+   "context": "of those sections. The fitting is done by `BGCalibrator._fit_trend_surface` (§1.4, Step 3). **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay, 1964, *Anal. Chem.* 36(8), 1627–1639; `scipy.signal.savgol_filter`) smooths data by fitting a polynomial within a small window slid along it. Every method smooths i",
    "supports": "the Savitzky–Golay filter scipy.signal.savgol_filter applies",
    "status": "unverified",
    "downgraded": "re-check 2026-11-30: 'fitting a polynomial within a small window slid along it' matches the SciPy documentation of savgol_filter, which does not cite the 1964 paper; only the paper's title was seen, so the description is not verified from the work"

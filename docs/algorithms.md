@@ -136,7 +136,7 @@ attributes of `ProcessedImage` that each stage writes: `original_image` is the l
 mask and `skeleton_image` the skeleton. The "input" and "output" lines of the
 sections below use these names. `detection_image`, not in the diagram, is
 written by background correction together with `calibrated_image`, and is the
-image whose heights binarization and skeletonization read (§1.3, Storing the result). `ep` is the map of endpoints (where a line ends)
+image whose heights binarization and skeletonization read (§1.4, Storing the result). `ep` is the map of endpoints (where a line ends)
 and `bp` the map of branch points (where a line forks); see §3.8.
 
 ![What each stage writes, on part of a bundled scan](images/pipeline_overview.png)
@@ -178,13 +178,13 @@ chosen with the parameter `bg_method` (default `trendfill`).
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator.__call__
 # Call the method bg_method selects
 if self.bg_method == 'tophat':
-    # §1.4
+    # §1.5
     self._call_tophat(image)
 elif self.bg_method == 'spline1d':
-    # §1.5
+    # §1.6
     self._call_spline1d(image)
 else:
-    # The default method (§1.3)
+    # The default method (§1.4)
     self._call_trendfill(image)
 ```
 
@@ -208,7 +208,7 @@ Two consequences follow, and they set the design of this whole stage:
 
 ### 1.2 The flow shared by the three methods
 
-The methods estimate the background in different ways, which §1.3–§1.5 explain
+The methods estimate the background in different ways, which §1.4–§1.6 explain
 one method at a time. The steps around the estimate, however, are the same in all
 three:
 
@@ -218,15 +218,15 @@ three:
 3. Smooth the estimated background along X and add the trend back. This is the
    background.
 4. Subtract the background from the original image (`tophat` also subtracts the
-   median of the whole image, §1.4) and store the result with
+   median of the whole image, §1.5) and store the result with
    `BGCalibrator._store`.
 
-`trendfill` and `spline1d` build a background-correction mask before these steps
-(§1.3, Steps 1<!--n:label--> and 2<!--n:label-->) and fit the trend to the pixels outside it only; `tophat`
-builds no mask and fits the trend to every pixel (§1.4). This section explains
+`trendfill` and `spline1d` build a background-correction mask, with the same
+code, before these steps (§1.3) and fit the trend to the pixels outside it only; `tophat`
+builds no mask and fits the trend to every pixel (§1.5). This section explains
 only the ideas of the flow. The code that fits the trend and stores the result
-is shown within §1.3, in the order the default method `trendfill` runs it, and
-§1.4 and §1.5 refer back to it.
+is shown within §1.4, in the order the default method `trendfill` runs it, and
+§1.5 and §1.6 refer back to it.
 
 **Subtracting the trend and adding it back.** The trend is a smooth surface
 describing the slow tilt and bowing of the whole image. The restored background
@@ -234,13 +234,13 @@ describing the slow tilt and bowing of the whole image. The restored background
 bowing are removed in the end as well. The trend is taken out first so that the
 background estimate is not disturbed by the tilt. Each method estimates the
 background differently: `trendfill` fills the fiber pixels with the values of
-the surrounding background (the fill, §1.3), `tophat` traces the image from
-below with a disk larger than the fibers (the opening, §1.4), and `spline1d`
+the surrounding background (the fill, §1.4), `tophat` traces the image from
+below with a disk larger than the fibers (the opening, §1.5), and `spline1d`
 fills the fiber pixels of each row or column from that row's (column's) background points
-(§1.5).
+(§1.6).
 Why the tilt gets in the way is explained in each of those sections. The
 fitting is done by
-`BGCalibrator._fit_trend_surface` (§1.3, Step 3<!--n:label-->).
+`BGCalibrator._fit_trend_surface` (§1.4, Step 3<!--n:label-->).
 
 **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay,
 1964<!--n:citation-->, *Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->; `scipy.signal.savgol_filter`) smooths data by fitting
@@ -261,40 +261,28 @@ neighbouring rows' levels, leave the offset out of the background, and show it
 as horizontal stripes in the corrected image (compared with smoothing along
 both axes in [Evaluation on particular data](validation.md) §1.6).
 
-### 1.3 `trendfill` — the default method
+### 1.3 The background-correction mask — shared by `trendfill` and `spline1d`
 
-Named for what it does: subtract the trend, fill the holes. A parameter file
-that records the retired spelling `inpaint` keeps running, because
-`bg_calibrator.BG_METHOD_ALIASES` translates it to the current name.
-
-This method first finds and marks the fiber pixels and leaves them out of the
-background candidates. This marked image is called the **background-correction mask**
+`trendfill` (§1.4) and `spline1d` (§1.6) first find and mark the fiber pixels
+and leave them out of the background candidates, before they estimate the
+background. This marked image is called the **background-correction mask**
 (`fiber_mask` in the code). It is not the mask built by binarization in §2: it
-is used only to estimate the background.
+is used only to estimate the background. `tophat` (§1.5) builds no such mask.
 
-The method has three steps: Step 1<!--n:label--> finds the fiber pixels, Step 2<!--n:label--> cleans and
-dilates their marks (the background-correction mask), and Step 3<!--n:label--> fills the holes
-to build the background and subtracts it from the original. The headings below
-take the steps in turn. `_call_trendfill` makes these calls; the comments in
-the excerpt say which step each line belongs to:
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
-# Step 1: find the fiber pixels
-self._detect_fiber_mask(image.original_image)
-# Step 2 and the first part of Step 3: clean and dilate the mask, fill the holes, build the background
-self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
-# Omitted: set the other methods' intermediates to None, so that which method ran can be told
-...
-# The end of Step 3: subtract the background from the original
-calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
-# Store the result (Storing the result, at the end of this section)
-self._store(image, calibrated_image)
-```
+The mask is built in two steps: Step 1<!--n:label--> finds the fiber pixels, and Step 2<!--n:label-->
+cleans and dilates their marks. Both methods build it by calling the same
+functions in the same order: Step 1<!--n:label--> is `_detect_fiber_mask`, Step 2<!--n:label--> the
+first part of `_bg_generate`. `_bg_generate` goes on to the fill of `trendfill`
+(§1.4, Step 3<!--n:label-->); of what it returns, `spline1d` uses only `bg_only`, the
+image with the mask's pixels left empty, and fills the holes again in its own
+way (§1.6). How each method makes these calls is in the first excerpt of §1.4
+and of §1.6.
 
 #### Step 1 — Find the fiber pixels from gradient statistics
 
-`BGCalibrator._detect_fiber_mask` runs four helpers in sequence.
+`BGCalibrator._detect_fiber_mask` runs four helpers in sequence. Two of them,
+`_bg_fit` and `_extract_fiber`, call a further function inside
+(`_noise_range` and `_lined_up_marks`).
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._detect_fiber_mask
@@ -308,6 +296,50 @@ self.tri_difx, self.tri_dify = self._dif_sep(self.dif_x, self.dif_y, self.outx, 
 self.tri_difx_fill, self.tri_dify_fill = self._extract_fiber(self.tri_difx, self.tri_dify)
 ```
 
+The table lists, in the order they are called, what each function does, the
+variables its results go into, and the panels of Figure 2<!--n:label--> that draw them. The
+variables come in pairs, X (along the rows, named with `x`) and Y (along the
+columns, named with `y`), both made by the same code. Figure 2<!--n:label--> draws the X
+side; only f draws the Y side (g combines the two).
+
+| Function | What it does | Result variables | Figure 2<!--n:label--> |
+|---|---|---|---|
+| `_difXY` | takes the height differences of neighbouring pixels | `dif_x`, `dif_y` | the x axis of b |
+| `_bg_fit` (calling `_noise_range`) | histograms the differences and fits a Gaussian plus a line to the peak | `histx`, `histy`, `outx`, `outy` | b |
+| `_dif_sep` | turns the differences into ternary values: rise, flat, fall | `tri_difx`, `tri_dify` | c (bottom), d |
+| `_extract_fiber` (calling `_lined_up_marks`) | reads the ternary values row by row and column by column, and marks the patterns a fiber crossing makes | `tri_difx_fill`, `tri_dify_fill` | c (top), e, f |
+| start of `_bg_generate` (Step 2<!--n:label-->) | combines the X and Y marks | `raw_mask` | g |
+
+![How the first step of the background-correction mask marks fiber pixels](images/bg_gradient_marks.png)
+
+Figure 2<!--n:label-->: Step 1<!--n:label--> on a synthetic height image, tilted and with noise, that
+holds a fiber, a narrow fiber along the rows and a particle. The second line
+of each panel's title names the variable drawn and, left of the arrow, the
+function that makes it. The image panels
+(a, d–g) and c are drawn on the pixels of the analysis image, the raw image
+with its first row and column cut off (see the conventions). a: the height;
+the dashed line is the row read in c, and the grey dashed lines in d and e are
+the same row.
+b: the histogram of the row differences $\Delta_x$ and the Gaussian plus line
+fitted to it. The dotted lines are $\mu \pm \kappa\sigma$ (`threshold_factor`,
+default 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->); differences beyond them become +1<!--n:label--> (orange, a rise) and −1<!--n:label--> (blue,
+a fall). c: along that row, the height (top) and the ternary values (bottom).
+Purple marks the run accepted by pattern 1<!--n:label--> on the fiber; pink marks a pattern-2<!--n:label-->
+span of `noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels or less, on the particle, which
+is dropped. d: the ternary map of the rows; besides the fiber's two flanks,
+noise sets scattered pixels to ±1<!--n:label-->. e, f: the marks of the row pass and of the
+column pass. Purple marks are accepted by a pattern, green ones are short
+pattern-2<!--n:label--> marks kept because they line up (`_lined_up_marks`), pink ones are
+short marks dropped. The rows run along the narrow fiber and give it no mark;
+the columns mark it, with short marks kept because they line up. g: the union
+of e and f, which is the `raw_mask` that `_bg_generate` builds at the start of
+Step 2<!--n:label-->. (Drawn by
+`scripts/make_doc_figures.py` with the real `BGCalibrator`, which checks these
+statements.)
+
+The functions are explained below in the order of the table.
+
+**`_difXY` — height differences of neighbouring pixels (the x axis of Figure 2<!--n:label--> b).**
 `_difXY` takes first differences along each axis, $\Delta_x$ and $\Delta_y$.
 Large absolute differences mark edges, which on this specimen means fiber
 flanks.
@@ -321,6 +353,7 @@ dif_y = image[1:, :] - image[0:-1, :]
 return dif_x, dif_y
 ```
 
+**`_bg_fit` — fitting the histogram of the differences (Figure 2<!--n:label--> b).**
 `_bg_fit` histograms each difference image into 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins, counting how often
 each difference value occurs. Most of the image is flat substrate, so most
 neighbouring-pixel differences are small, noise-sized values that pile up into a
@@ -329,50 +362,6 @@ so those values appear, sparsely, in the tails on either side of the peak. A
 **Gaussian plus a linear baseline** (a sloped base under the peak) is fitted to
 this peak with the curve-fitting library `lmfit` to find its centre and width. Knowing the shape of the peak gives a yardstick for
 telling a difference too large for substrate noise (the next step, `_dif_sep`).
-
-X and Y are fitted independently because the noise differs
-between the two directions. An AFM measures one row at a time by moving the tip
-back and forth along a scan line (the fast-scan axis), and builds the image by
-advancing the scan line one at a time (the slow-scan axis). In the image the row
-direction (X) is usually the fast-scan axis and the column direction (Y) the
-slow-scan axis. Pixels adjacent in Y are measured one scan-line time apart, so
-their difference also carries the line-to-line height offsets that drift during
-the scan produces.
-
-The Gaussian's centre and width start from the median of the differences and
-a robust width (the interquartile range divided by 1.349<!--n:literal in the quoted code-->). For a normal
-distribution the interquartile range is 1.349<!--n:literal in the quoted code--> standard deviations, so the
-quotient estimates the standard deviation. The Y fit is the same code on
-`dif_y`:
-
-The histogram does not span the full range of the differences. Its bin width
-would then be set by the largest step in the image, a particle edge or a
-feedback glitch, rather than by the noise, and the peak would fall into a few
-bins, so the fitted width, and every threshold taken from it, would depend on
-the most extreme pixel pair. `BGCalibrator._noise_range` instead spans the
-median plus and minus 8<!--c:afm_nanofiber_analyzer/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> robust standard deviations (the median absolute
-deviation times 1.4826<!--n:literal in the quoted code-->, which neither the steps nor the fibers move), so
-each of the 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins is about 0.11<!--x:2 * 8 / 150--> of a deviation wide and the whole peak
-lies inside. The differences outside the range only leave the fit: the next
-step still classifies every pixel.
-
-```python
-# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
-values = np.ravel(dif)
-# The median of the differences
-center = float(np.median(values))
-# A robust standard deviation: the median absolute deviation times 1.4826. For a
-# normal distribution the median absolute deviation is half the interquartile
-# range, so this is the same conversion as dividing by half of the constant the
-# interquartile range is divided by
-scale = 1.4826 * float(np.median(np.abs(values - center)))
-# When no spread can be measured, set no range (the full range is used)
-if not np.isfinite(scale) or scale <= 0.0:
-    return None
-# A fixed number of robust standard deviations on either side of the median
-half = _NOISE_RANGE_SIGMAS * scale
-return center - half, center + half
-```
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit
@@ -402,6 +391,52 @@ The pv1_amplitude of the code is the area of the Gaussian peak (the amplitude of
 `lmfit.models.GaussianModel` is the area under the peak, not its height).
 `dif_x.size / 10` is the value the fit starts from; the fit moves it.
 
+The Gaussian's centre and width start from the median of the differences and
+a robust width (the interquartile range divided by 1.349<!--n:literal in the quoted code-->). For a normal
+distribution the interquartile range is 1.349<!--n:literal in the quoted code--> standard deviations, so the
+quotient estimates the standard deviation. The Y fit is the same code on
+`dif_y`.
+
+The histogram does not span the full range of the differences. Its bin width
+would then be set by the largest step in the image, a particle edge or a
+feedback glitch, rather than by the noise, and the peak would fall into a few
+bins, so the fitted width, and every threshold taken from it, would depend on
+the most extreme pixel pair. `BGCalibrator._noise_range` instead spans the
+median plus and minus 8<!--c:afm_nanofiber_analyzer/bg_calibrator.py::_NOISE_RANGE_SIGMAS--> robust standard deviations (the median absolute
+deviation times 1.4826<!--n:literal in the quoted code-->, which neither the steps nor the fibers move), so
+each of the 150<!--c:afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit(bin_n)--> bins is about 0.11<!--x:2 * 8 / 150--> of a deviation wide and the whole peak
+lies inside. The differences outside the range only leave the fit: the next
+step still classifies every pixel. This is the function whose range is passed
+as `range=` at the start of the `_bg_fit` excerpt above.
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._noise_range
+values = np.ravel(dif)
+# The median of the differences
+center = float(np.median(values))
+# A robust standard deviation: the median absolute deviation times 1.4826. For a
+# normal distribution the median absolute deviation is half the interquartile
+# range, so this is the same conversion as dividing by half of the constant the
+# interquartile range is divided by
+scale = 1.4826 * float(np.median(np.abs(values - center)))
+# When no spread can be measured, set no range (the full range is used)
+if not np.isfinite(scale) or scale <= 0.0:
+    return None
+# A fixed number of robust standard deviations on either side of the median
+half = _NOISE_RANGE_SIGMAS * scale
+return center - half, center + half
+```
+
+X and Y are fitted independently because the noise differs
+between the two directions. An AFM measures one row at a time by moving the tip
+back and forth along a scan line (the fast-scan axis), and builds the image by
+advancing the scan line one at a time (the slow-scan axis). In the image the row
+direction (X) is usually the fast-scan axis and the column direction (Y) the
+slow-scan axis. Pixels adjacent in Y are measured one scan-line time apart, so
+their difference also carries the line-to-line height offsets that drift during
+the scan produces.
+
+**`_dif_sep` — the ternary map of rises, flats and falls (Figure 2<!--n:label--> c, bottom, and d).**
 `_dif_sep` converts each difference image into a **ternary map** using the
 fitted centre $\mu$ and width $\sigma$:
 
@@ -431,6 +466,7 @@ outx_max = outx.best_values['pv1_center'] + self.threshold_factor * outx.best_va
 tri_difx = np.where(dif_x < outx_min, -1, 0) + np.where(dif_x > outx_max, 1, 0)
 ```
 
+**`_extract_fiber` — marking the patterns a fiber crossing makes (Figure 2<!--n:label--> c, top, e and f).**
 `_extract_fiber` then scans each row (for X) and each column (for Y) and
 run-length encodes the ternary map, looking for two sign patterns that a ridge
 crossing the scan line produces. What is searched for is a ridge (a crest higher
@@ -468,7 +504,7 @@ stops before `arg_arr[vi + 3] - 1` for pattern 1<!--n:label--> and before
 `arg_arr[vi + 2] - 1` for pattern 2<!--n:label-->). Each difference is placed at the right
 (lower) pixel, so the last pixel of the falling run is the one after the
 descent, already outside the fiber.
-The X and Y results are combined by union in the next step.
+The X and Y results are combined by union in the next step (Figure 2<!--n:label--> g).
 
 An example along one row (every nonzero difference is taken to exceed the noise
 width):
@@ -546,7 +582,8 @@ short mark is kept when its component, connected through diagonal neighbours
 as well (8<!--n:literal in the quoted code-->-connected), taken together with the other marks of the same
 scan direction, has a largest extent (maximum Feret diameter,
 `segmenter._max_extent_px`) above `noise_detect_factor`. The marks of a narrow
-fiber continue along the fiber and pass, whatever its direction; an isolated
+fiber continue along the fiber and pass, whatever its direction (green in
+Figure 2<!--n:label--> f); an isolated
 short mark, which is what a noise step leaves, is still rejected by the same
 length. How the fibers along the axes fare is in
 [Evaluation on particular data](validation.md) §1.12.
@@ -585,33 +622,11 @@ marks are dropped. The background-correction code imports this function from
 `segmenter`, the same one the linearity filter of binarization uses (§2.3),
 which is why the excerpt calls it without a prefix.
 
-![How the first step of trendfill marks fiber pixels](images/bg_gradient_marks.png)
-
-Figure 2<!--n:label-->: Step 1<!--n:label--> on a synthetic height image, tilted and with noise, that
-holds a fiber, a narrow fiber along the rows and a particle. The image panels
-(a, d–g) and c are drawn on the pixels of the analysis image, the raw image
-with its first row and column cut off (see the conventions). a: the height;
-the dashed line is the row read in c, and the grey dashed lines in d and e are
-the same row.
-b: the histogram of the row differences $\Delta_x$ and the Gaussian plus line
-fitted to it. The dotted lines are $\mu \pm \kappa\sigma$ (`threshold_factor`,
-default 2.0<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.threshold_factor-->); differences beyond them become +1<!--n:label--> (orange, a rise) and −1<!--n:label--> (blue,
-a fall). c: along that row, the height (top) and the ternary values (bottom).
-Purple marks the run accepted by pattern 1<!--n:label--> on the fiber; pink marks a pattern-2<!--n:label-->
-span of `noise_detect_factor` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.noise_detect_factor-->) pixels or less, on the particle, which
-is dropped. d: the ternary map of the rows; besides the fiber's two flanks,
-noise sets scattered pixels to ±1<!--n:label-->. e, f: the marks of the row pass and of the
-column pass. Purple marks are accepted by a pattern, green ones are short
-pattern-2<!--n:label--> marks kept because they line up (`_lined_up_marks`), pink ones are
-short marks dropped. The rows run along the narrow fiber and give it no mark;
-the columns mark it, with short marks kept because they line up. g: the union
-of e and f, the mask Step 2<!--n:label--> receives. (Drawn by
-`scripts/make_doc_figures.py` with the real `BGCalibrator`, which checks these
-statements.)
-
 #### Step 2 — Clean and dilate the background-correction mask
 
-In `_bg_generate`, two corrections are applied before the mask is used:
+In `_bg_generate`, two corrections are applied before the mask is used. Both
+`trendfill` and `spline1d` call `_bg_generate` (the start of §1.3), so the two
+methods share these corrections:
 
 **Removing false detections from noise.** The patterns of Step 1<!--n:label-->
 (+1<!--n:label--> → 0<!--n:label--> → −1<!--n:label--> and +1<!--n:label--> → −1<!--n:label-->) can also fire on noise features a few
@@ -639,9 +654,9 @@ Components
 smaller than `min_mask_component_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_mask_component_area-->, 8<!--n:literal in the quoted code-->-connected) are dropped.
 Without this, the dilation below expands each false positive into a square
 $2d+1$ pixels on a side ($d$ is the dilation width `mask_dilation`, explained
-next). Masked pixels are left out of the background candidates in Step 3<!--n:label-->
-and filled from the surrounding background (such a masked region is called a
-"hole" below). With enlarged false-positive holes scattered over the whole
+next). Masked pixels are left out of the background candidates and, in
+`trendfill`, filled from the surrounding background in §1.4, Step 3<!--n:label--> (such a
+masked region is called a "hole" below). With enlarged false-positive holes scattered over the whole
 image, the reconstructed background acquires a salt-and-pepper field, visible
 as a tiled or cellular artefact.
 
@@ -688,7 +703,8 @@ A caller can also supply the mask itself. `BGCalibrator.calibrate_with_mask`
 runs the same correction with a given mask. The detection of Step 1<!--n:label--> and the
 cleanup and dilation above still run as usual, but the mask they produce is not
 used: at this point it is replaced by the given mask. The given mask is used as
-it is, without cleanup or dilation. Step 3<!--n:label--> then follows unchanged. The bundle editor (`guis/GUI06_Bundle_Editor.py`) uses this to repeat the
+it is, without cleanup or dilation. What follows (§1.4, Step 3<!--n:label--> in `trendfill`,
+the fill of §1.6 in `spline1d`) is unchanged. The bundle editor (`guis/GUI06_Bundle_Editor.py`) uses this to repeat the
 correction with a mask corrected by hand; the analysis itself never supplies
 one.
 
@@ -697,6 +713,31 @@ one.
 # A given mask takes the place of the detected one
 if self._given_fiber_mask is not None:
     fiber_mask = self._given_fiber_mask
+```
+
+### 1.4 `trendfill` — the default method
+
+Named for what it does: subtract the trend, fill the holes. A parameter file
+that records the retired spelling `inpaint` keeps running, because
+`bg_calibrator.BG_METHOD_ALIASES` translates it to the current name.
+
+The method builds the background-correction mask in Steps 1<!--n:label--> and 2<!--n:label--> of §1.3,
+and in Step 3<!--n:label--> fills the holes to build the background and subtracts it from the
+original. `_call_trendfill` makes these calls; the comments in the excerpt say
+which step each line belongs to:
+
+```python
+# source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_trendfill
+# Step 1 (§1.3): find the fiber pixels
+self._detect_fiber_mask(image.original_image)
+# Step 2 (§1.3) and the first part of Step 3: clean and dilate the mask, fill the holes, build the background
+self.bg_only, self.bg_sm = self._bg_generate(image.original_image, self.tri_difx_fill, self.tri_dify_fill)
+# Omitted: set the other methods' intermediates to None, so that which method ran can be told
+...
+# The end of Step 3: subtract the background from the original
+calibrated_image = self._bg_calibrate(image.original_image, self.bg_sm)
+# Store the result (Storing the result, at the end of this section)
+self._store(image, calibrated_image)
 ```
 
 #### Step 3 — Fill, smooth, subtract
@@ -738,7 +779,7 @@ background. c and d are drawn on a narrower colour scale than the other images.
 `BGCalibrator.calibrate_with_mask`, which runs the method with a given mask.)
 
 `_bg_generate` inverts the background-correction mask `fiber_mask` built in
-Step 2<!--n:label--> into `valid_mask`, which is True at the background pixels, and passes it
+§1.3, Step 2<!--n:label--> into `valid_mask`, which is True at the background pixels, and passes it
 to the trend fit:
 
 ```python
@@ -774,8 +815,8 @@ $$
 solved by least squares over the pixels where `valid_mask` is True, that is,
 over the background pixels only. In `trendfill` these are the pixels outside
 the background-correction mask, as the code above shows; `tophat` passes every
-pixel (§1.4) and `spline1d` the pixels outside the background-correction mask
-(§1.5) as `valid_mask`:
+pixel (§1.5) and `spline1d` the pixels outside the background-correction mask
+(§1.6) as `valid_mask`:
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
@@ -859,7 +900,7 @@ image.detection_image = (
 )
 ```
 
-### 1.4 `tophat` — fast, mask-free
+### 1.5 `tophat` — fast, mask-free
 
 `_call_tophat` estimates the background as a morphological **opening** with a
 disk-shaped structuring element (a `cv2.MORPH_ELLIPSE` with equal axes) of
@@ -926,7 +967,7 @@ Figure 4<!--n:label-->.)
 
 This method builds no background-correction mask, so the trend surface is fitted over every
 pixel, fibers included (`_fit_trend_surface` is passed a `valid_mask` that is
-True at every pixel; how it fits is in §1.3, Step 3<!--n:label-->). The opening is taken of the detrended image and smoothed
+True at every pixel; how it fits is in §1.4, Step 3<!--n:label-->). The opening is taken of the detrended image and smoothed
 along X before the trend is restored. The fibers bias the trend surface upward,
 but an offset that is the same everywhere passes unchanged through the opening
 and the smoothing and does not change the result; only the spatial variation of
@@ -939,7 +980,7 @@ se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
 )
-# Fit the trend to every pixel, fibers included (§1.3, Step 3)
+# Fit the trend to every pixel, fibers included (§1.4, Step 3)
 bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
@@ -997,9 +1038,9 @@ depth. Subtracting the image median brings it back to 0<!--n:definition--> nm, w
 as under the interpolating methods, which pass through the middle of the noise.
 The median is robust while fibers cover less than about half the image.
 
-### 1.5 `spline1d` — for line-noise-dominated scans
+### 1.6 `spline1d` — for line-noise-dominated scans
 
-`_call_spline1d` reuses `trendfill`'s background-correction mask, then fills the
+`_call_spline1d` uses the background-correction mask of §1.3 (the same as `trendfill`'s), then fills the
 holes (the pixels hidden by fibers) one image row or column at a time with a
 1<!--n:definition-->-D B-spline of degree `spline1d_degree` (default 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->) (the cases filled with straight lines
 instead are given below). With `spline1d_axis` at its default `'x'`, each row is
@@ -1086,7 +1127,7 @@ crop = original[1:, 1:]
 valid_mask = ~np.isnan(self.bg_only)
 # Omitted: with no background pixel, the trend and the background are zero everywhere
 ...
-# Subtract the trend fitted to the background pixels only (§1.3, Step 3), and leave the fiber pixels empty
+# Subtract the trend fitted to the background pixels only (§1.4, Step 3), and leave the fiber pixels empty
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
 # Fill each row (column) with a spline, holding a constant level at its ends (the function below)
@@ -1137,12 +1178,12 @@ filled[:first] = np.mean(line[valid_pos[:k]])
 filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ```
 
-### 1.6 Choosing a method
+### 1.7 Choosing a method
 
 | `bg_method` | Use when | What it computes |
 |---|---|---|
 | `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The background-correction mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
-| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). Because its background is an opening, a band of scan lines higher than the lines around it and narrower than the disk is, like a fiber, left out of the background and remains after the background is subtracted (§1.4). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
+| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or a tiled, cell-like mottling of the background (false detections from noise remain, §1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). Because its background is an opening, a band of scan lines higher than the lines around it and narrower than the disk is, like a fiber, left out of the background and remains after the background is subtracted (§1.5). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
 | `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per row (or column). |
 
 A stored parameter file that selects a method no longer available
@@ -1155,7 +1196,7 @@ method would change the numbers a stored `_param.json` reproduces.
 ## 2. Binarization
 
 **Code:** `afm_nanofiber_analyzer/segmenter.py` — `Segmenter.__call__`.
-**Reads:** `detection_image` (or `calibrated_image` when there is none; §1.3, Storing the result). **Writes:** `binarized_image`.
+**Reads:** `detection_image` (or `calibrated_image` when there is none; §1.4, Storing the result). **Writes:** `binarized_image`.
 
 This stage decides, for every pixel of the background-corrected height image,
 whether it is fiber or not. Its result is a black-and-white image marking the
@@ -1170,7 +1211,7 @@ names after `self.` in the excerpt below); the final output goes to the
 
 `Segmenter.__call__` wires them in this order. Every height it reads is from
 `detection_image`, the calibrated heights after the optional median filter
-(§1.3, Storing the result), or from `calibrated_image` when there is none; the code calls these
+(§1.4, Storing the result), or from `calibrated_image` when there is none; the code calls these
 heights `heights`.
 
 The comments in the excerpt say which step each line is and which section
@@ -1977,7 +2018,7 @@ return longest
 
 Finally a closing is applied to the mask. A closing applies the maximum filter
 (dilation) and then the minimum filter (erosion) to its result; it is the
-opening of §1.4 in the opposite order. It is
+opening of §1.5 in the opposite order. It is
 `skimage.morphology.closing` with that function's default footprint, a
 3<!--n:library default (skimage closing footprint)-->×3<!--n:library default (skimage closing footprint)--> pixel cross (the pixel and its neighbours above, below, left and right).
 
@@ -2039,7 +2080,7 @@ fiber.
 ## 3. Skeletonization
 
 **Code:** `afm_nanofiber_analyzer/skeletonizer.py` (with `afm_nanofiber_analyzer/imp_tools.py` for the morphology).
-**Reads:** `binarized_image`, `detection_image` (or `calibrated_image` when there is none; §1.3, Storing the result).
+**Reads:** `binarized_image`, `detection_image` (or `calibrated_image` when there is none; §1.4, Storing the result).
 **Writes:** `skeleton_image` (the skeleton), `ep` (the map of endpoints), `bp` (the
 map of branch points; §3.8 says how endpoints and branch points are told), and the skeleton split into connected components
 (`label_image`, each pixel's component number; `nLabels`, the number of
@@ -2056,11 +2097,11 @@ real fiber into fragments**. Most of this stage exists to remove artefacts that
 would cause that split.
 
 `Skeletonizer.__call__` runs the following, in order. Like segmentation, it
-reads its heights from `detection_image` (§1.3, Storing the result).
+reads its heights from `detection_image` (§1.4, Storing the result).
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.__call__
-# Heights are read from detection_image (§1.3, Storing the result)
+# Heights are read from detection_image (§1.4, Storing the result)
 heights = getattr(image, "detection_image", None)
 if heights is None:
     heights = image.calibrated_image

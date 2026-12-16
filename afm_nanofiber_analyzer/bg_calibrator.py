@@ -244,7 +244,7 @@ class BGCalibrator:
             ``'trendfill'`` または ``'spline1d'`` のときに適用される。
         bg_method : {'trendfill', 'tophat', 'spline1d'}, optional
             Background estimation strategy. Each is explained in
-            docs/algorithms.md section 1.3-1.5 and in the docstrings of
+            docs/algorithms.md section 1.4-1.6 and in the docstrings of
             `_call_trendfill`, `_call_tophat` and `_call_spline1d`.
 
             ``'trendfill'`` (default): mask fiber-like ridges found from the
@@ -266,7 +266,7 @@ class BGCalibrator:
             ``spline1d_degree``. Its effect on scan-line offsets is in
             docs/validation.md section 1.5.
 
-            背景推定方式の選択。各方式の説明は docs/algorithms.ja.md の 1.3〜1.5 節と、
+            背景推定方式の選択。各方式の説明は docs/algorithms.ja.md の 1.4〜1.6 節と、
             `_call_trendfill`・`_call_tophat`・`_call_spline1d` の docstring にある。
 
             ``'trendfill'`` (デフォルト): 勾配ヒストグラムから見つけたファイバー状
