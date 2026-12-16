@@ -2090,7 +2090,7 @@ cleaned_skeleton_image = prune_short_spurs(
 cleaned_skeleton_image = prune_terminal_hooks(
     cleaned_skeleton_image, heights
 )
-# §3.5 once more: prune the arms that trimming a hook has shortened (the reason is at the end of §3.6)
+# §3.5 once more: prune the branches that trimming a hook has shortened (the reason is at the end of §3.6)
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
 )
@@ -2338,28 +2338,28 @@ Height is also used by the loop height guard of §3.4 and the hook pruning of
 
 `set_low_bp_coor` splits the skeleton's branch points into **low** and **high**
 by comparing the calibrated height against `bp_height` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.bp_height--> nm). In
-§3.3–§3.5 an **arm** is the line from an endpoint to a branch point (an arm chosen
-for pruning is a **branch**). An arm is pruned below only when its walk reaches a
+§3.3–§3.5 a **branch** is the line from an endpoint to a branch point. A branch
+is pruned below only when its walk reaches a
 low branch point or dead-ends;
 meeting a high branch point keeps it.
 
-The split is meant to keep the arms that meet a crossing. Where two fibers cross,
+The split is meant to keep the branches that meet a crossing. Where two fibers cross,
 one lies on the other and their heights add up, so the branch point there stands
 higher than either fiber. Whether the split works therefore depends on how high
 the fibers are: when they are well below `bp_height`, every branch point,
 crossings included, is low, and the split does nothing. Also, the spur pruning
 of §3.5 removes spurs up to `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) whatever their
-height, and the arms this step looks at are also at most `branch_length`
-(default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px) long, so an arm kept here because it meets a high branch
+height, and the branches this step looks at are also at most `branch_length`
+(default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px) long, so a branch kept here because it meets a high branch
 point can still be removed in §3.5. On the three bundled scans, at the default
 settings, treating every branch point as low leaves the final skeleton
 unchanged: the split by height does not show in the result
 ([Evaluation on particular data](validation.md) §3.2).
 
 What changes the final skeleton at the default settings is the pruning of short
-arms near low branch points. Without this step, lines run on past a fiber's end
-onto ground lower than the fiber, ends curl into hooks, and short arms remain at
-branch points. Most of the arms this step removes are removed again by the spur
+branches near low branch points. Without this step, lines run on past a fiber's end
+onto ground lower than the fiber, ends curl into hooks, and short branches remain at
+branch points. Most of the branches this step removes are removed again by the spur
 pruning of §3.5, so skipping it changes few pixels (Evaluation §3.2; with the
 spur pruning switched off, this step makes a larger difference).
 
@@ -2398,7 +2398,7 @@ self._coor_close_eps = np.where(close_eps)
 ```
 
 `track_branches` walks the skeleton from each such endpoint, up to
-`branch_length` steps. The arm is **pruned** if the walk reaches a low branch
+`branch_length` steps. The branch is **pruned** if the walk reaches a low branch
 point, or dead-ends without reaching any branch point (an isolated short
 fragment). It is **kept** if the walk touches a high branch point or exhausts
 the step budget, because neither confirms a short low branch.
@@ -2414,9 +2414,9 @@ low branch point and green a high one; the dashed orange square is the range
 around the low branch point in which endpoints are searched for. b: the walks
 from the endpoints inside that range (arrows) and how each ends. The walk from
 the end of the low ridge reaches the low branch point, and the walk along the
-fragment dead-ends before any branch point, so both arms are pruned (magenta).
+fragment dead-ends before any branch point, so both branches are pruned (magenta).
 The walk from the end of the fiber that continues a short way past the crossing
-touches a high branch point, so that arm is kept. c: the pruned branches
+touches a high branch point, so that branch is kept. c: the pruned branches
 subtracted and the result re-thinned with `skimage.morphology.skeletonize`;
 magenta outlines mark the pruned pixels. At the root of the low ridge, the line
 of the horizontal fiber runs one row higher for a few pixels. That shape comes
@@ -2425,7 +2425,8 @@ from the initial thinning (§3.1) and is the same before pruning. (Drawn by
 settings.)
 
 The dead-end test and both branch-point tests look at the 3<!--n:definition-->×3<!--n:definition-->
-neighbourhood of the current pixel:
+neighbourhood of the current pixel. The walk dead-ends when no pixel there (pixels
+outside the image are not looked at) is a skeleton pixel it has not yet visited:
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.track_branches
@@ -2475,19 +2476,16 @@ for start_x, start_y in zip(starts_x, starts_y):
         ytrack.append(y)
 ```
 
-The walk runs over the skeleton of the whole image, not over a patch around the
-endpoint, so however far a fiber continues from the endpoint, it is never read
-as a dead end.
-Each endpoint's walk also keeps its own record of visited pixels, so the result
+Each endpoint's walk keeps its own record of visited pixels, so the result
 is the same whichever endpoint is processed first.
 
 Endpoints near the scan border are skipped: those in the outermost
 `branch_length` rows or columns at the top and left, and in the outermost
 `branch_length` − 1<!--n:offset in a count derived from the condition--> at the bottom and right (the code's condition
 for rows is `bl <= start_x <= height - bl`; columns follow a condition of the
-same form). An arm ending
+same form). A branch ending
 that close to the edge can be a fiber leaving the field of view, and skipping it
-keeps such a fiber from being taken for a short branch and pruned.
+keeps such a fiber from being taken for a short branch to be pruned.
 
 `prune_branches` subtracts the pixels of the branches chosen for pruning from
 the skeleton:
@@ -2658,7 +2656,7 @@ pass this argument, so the default is always used.
 
 ### 3.5 Prune short spurs
 
-`prune_short_spurs` removes dead-end arms at most `spur_length` long
+`prune_short_spurs` removes dead-end branches at most `spur_length` long
 (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) that start at an endpoint and reach a branch point.
 
 Unlike §3.3 this is **purely geometric**, and that is the point. The branch
@@ -2666,7 +2664,7 @@ point at the root of a spur growing from the fiber body lies on the fiber, so it
 sits at about fiber height. As §3.3 explains, whether a branch point's height
 tells a crossing apart depends on the fiber heights, so a single height
 threshold does not necessarily separate spurs from crossings on every image.
-A length limit does, whatever the fiber height — a real fiber arm is rarely that
+A length limit does, whatever the fiber height — a real fiber branch is rarely that
 short (though what 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px amounts to in nm depends on the pixel
 size, §5).
 
@@ -2674,16 +2672,16 @@ Isolated short segments with no branch point in reach are not handled here.
 Such a segment is pruned by §3.3 when it meets that section's conditions, and
 removed by §3.7 when its area is below `min_area`.
 
-Arms whose endpoint lies within `border_margin` = 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image border are
-never pruned. As in §3.3, an arm ending at the border can be a fiber that
+Branches whose endpoint lies within `border_margin` = 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image border are
+never pruned. As in §3.3, a branch ending at the border can be a fiber that
 continues outside the view. For example, two fibers that touch just before
-exiting the scan form a genuine junction, leaving a short arm out to the border.
-Pruning that arm removes the junction, and the two remaining arms join into one
+exiting the scan form a genuine junction, leaving a short branch out to the border.
+Pruning that branch removes the junction, and the two remaining lines join into one
 line.
 
 The margin is narrower than §3.3's `branch_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px). A narrower
 margin also prunes short spurs right next to the border; a wider one keeps short
-arms running into it. The two margins were set separately, and there is no
+branches running into it. The two margins were set separately, and there is no
 reason for their values to differ; with
 either set to the other's value, the test inputs changed by at most a few tens
 of pixels in a band along the border ([Evaluation on particular data](validation.md)
@@ -2691,7 +2689,7 @@ of pixels in a band along the border ([Evaluation on particular data](validation
 
 The walk from the endpoint stops at the first of these:
 
-- **It reaches a junction**: the arm walked so far is pruned (the junction itself
+- **It reaches a junction**: the branch walked so far is pruned (the junction itself
   is kept). A junction is a branch point that still has at least three skeleton
   neighbours (`_junction_degree`). As explained below, the step goes over the
   whole image repeatedly; the branch-point map is built at the start of each
@@ -2704,11 +2702,11 @@ The walk from the endpoint stops at the first of these:
 
 ![Pruning short spurs](images/skeleton_spur_pruning.png)
 
-Figure 17<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> arms,
+Figure 17<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> branches,
 and its thinning (blue); the frame is the image edge. a: the walks from the
 endpoints toward a junction. The short spur on the left reaches a junction
-within `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) and is pruned (magenta). The middle arm
-walks past `spur_length` without reaching a junction and is kept. The arm at the
+within `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) and is pruned (magenta). The middle branch
+walks past `spur_length` without reaching a junction and is kept. The branch at the
 bottom right has its endpoint within `border_margin` = 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px of the image edge,
 so it is not walked and is kept (as are the left and right endpoints of the
 horizontal fiber). b: the result of `prune_short_spurs`; magenta outlines mark
@@ -2755,7 +2753,7 @@ while True:
                         hit_junction = True
                     else:
                         candidates.append((ny, nx))
-            # At a junction: prune the arm walked (the junction itself stays)
+            # At a junction: prune the branch walked (the junction itself stays)
             if hit_junction:
                 for py, px in path:
                     skel[py, px] = 0
@@ -2814,8 +2812,8 @@ below 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_D
 judged a kink. This step still does not remove real kinks, because how far it
 cuts is decided by height, not by angle: it removes only the pixels that run on
 from the endpoint below half the body height, and stops at the first pixel at or
-above half. A sharp bend near an end therefore keeps its arm as long as the arm
-stays at the height of the fiber body.
+above half. A sharp bend near an end therefore keeps the stretch beyond it, out to the
+endpoint, as long as that stretch stays at the height of the fiber body.
 
 An end where no reversal apex is found is inspected and left uncut, and the trim
 is capped at the deepest apex found, so a straight faded end is never shortened.
@@ -2909,7 +2907,7 @@ for i in range(run):
     skel[path[i]] = 0
 ```
 
-Trimming a hook shortens the arm it ends. When that arm reaches a junction and
+Trimming a hook shortens the branch it ends. When that branch reaches a junction and
 is now no longer than `spur_length`, it is a spur that §3.5 would have pruned
 had it been that short when §3.5 ran, so `Skeletonizer.__call__` runs
 `prune_short_spurs` once more after this step.
@@ -3181,6 +3179,7 @@ it is left out of both kink detection and measurement:
 # Erase the square around each branch point
 bp = branchedPoints(imgcopy)
 bp_coor = np.where(bp)
+# In np.where order: bp_x is the row, bp_y the column
 for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
     imgcopy[
     max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
@@ -4406,8 +4405,7 @@ angle is not guaranteed to lie at or below `kinkangle_deg`.
 
 The value stored in the bundle as a kink's angle (`ka`) is not 180<!--n:definition-->° minus the
 excess but the interior angle between the two parts of the line on either side
-of the bend (called **arms** in this section; not the arms of §3.3–§3.5)
-(`KinkDetector.judge_line`). Each arm's direction is the
+of the bend (called **arms** in this section) (`KinkDetector.judge_line`). Each arm's direction is the
 mean heading over a stretch 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> $W$ long, starting $W/2$ beyond the bend (outside
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,

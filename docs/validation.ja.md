@@ -530,19 +530,19 @@ length_floor_completeness）。
 高さで決める枝刈りは、最終的なスケルトンを少ししか変えない。この処理を外すと、
 変わるスケルトンの画素は、チュニケートのスキャンで 8077<!--m:branch_pruning.tunicate.final_pixels--> 画素のうち 1<!--m:branch_pruning.tunicate.skipped.final_changed_pixels--> 画素、
 高等植物のスキャンで 1908<!--m:branch_pruning.hplantTOC.final_pixels--> 画素のうち 10<!--m:branch_pruning.hplantTOC.skipped.final_changed_pixels--> 画素、Bruker のスキャンで 9195<!--m:branch_pruning.NDTOC.final_pixels--> 画素のうち
-194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> 画素である。この処理が刈る短い腕の多くは、[解析アルゴリズム](algorithms.ja.md)
+194<!--m:branch_pruning.NDTOC.skipped.final_changed_pixels--> 画素である。この処理が刈る短い枝の多くは、[解析アルゴリズム](algorithms.ja.md)
 §3.5 のとげ刈りが、長さだけで判断して刈り直す。とげ刈りを止めると、この処理を外した
 ときに変わる画素は、同じ 3<!--n:count--> 枚のスキャンでそれぞれ 133<!--m:branch_pruning.tunicate.spurs_off.skipped.final_changed_pixels-->、154<!--m:branch_pruning.hplantTOC.spurs_off.skipped.final_changed_pixels-->、966<!--m:branch_pruning.NDTOC.spurs_off.skipped.final_changed_pixels--> 画素
 になる。
 
 変わる画素を補正後の高さ画像に重ねて描くと、この処理を外したときに増える画素は、次の
 3<!--n:count--> 種類であった。線の角の 1<!--n:definition--> 画素の段差、繊維の端から先の繊維より低い所へ延びる線や
-端の釣り針形の曲がり、そして分岐点から伸びる短い腕である。短い腕の行き先は、かすかな
+端の釣り針形の曲がり、そして分岐点から伸びる短い枝である。短い枝の行き先は、かすかな
 筋や小さな盛り上がりで、繊維かどうかは画像からは見分けられない。
 
 すべての分岐点を「低い」として扱うと、最終的なスケルトンが変わる画素は、3<!--n:count--> 枚の
 スキャンでそれぞれ 0<!--m:branch_pruning.tunicate.all_low.final_changed_pixels-->、0<!--m:branch_pruning.hplantTOC.all_low.final_changed_pixels-->、0<!--m:branch_pruning.NDTOC.all_low.final_changed_pixels--> である。高い分岐点があるのはチュニケートの
-スキャンだけで、そこで高さによって残された腕も、最終的なスケルトンには残らない。つまり
+スキャンだけで、そこで高さによって残された枝も、最終的なスケルトンには残らない。つまり
 既定の設定では、この処理のうち結果に表れているのは低い分岐点のまわりの刈り取りで、
 高さによる区別は表れていない。
 
@@ -573,7 +573,7 @@ length_floor_completeness）。
 ### 3.5 2 つの刈り取りの端の幅
 
 枝刈り（解析アルゴリズムの §3.3）は、画像の端から `branch_length`（12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px）以内の端点を
-調べず、とげ刈り（同 §3.5）は、端から 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px 以内の腕を刈らない。各テスト入力を、片方の
+調べず、とげ刈り（同 §3.5）は、端から 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px 以内の枝を刈らない。各テスト入力を、片方の
 幅を相手の値に変えて 1<!--n:count--> つずつ細線化した（実験 border_margins）。
 
 | 入力 | 枝刈りを 2<!--c:afm_nanofiber_analyzer/skeletonizer.py::prune_short_spurs(border_margin)--> px にしたとき変わった画素 | 端からの最大の距離 (px) | とげ刈りを 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.branch_length--> px にしたとき変わった画素 | 端からの最大の距離 (px) |
@@ -581,7 +581,7 @@ length_floor_completeness）。
 | チュニケート CNF | 0<!--m:border_margins.tunicate.branch_margin_2.changed_px--> | 0<!--m:border_margins.tunicate.branch_margin_2.farthest_from_border_px--> | 8<!--m:border_margins.tunicate.spur_margin_wide.changed_px--> | 12<!--m:border_margins.tunicate.spur_margin_wide.farthest_from_border_px--> |
 | 高等植物 TOC | 0<!--m:border_margins.hplantTOC.branch_margin_2.changed_px--> | 0<!--m:border_margins.hplantTOC.branch_margin_2.farthest_from_border_px--> | 0<!--m:border_margins.hplantTOC.spur_margin_wide.changed_px--> | 0<!--m:border_margins.hplantTOC.spur_margin_wide.farthest_from_border_px--> |
 | Bruker NDTOC | 8<!--m:border_margins.NDTOC.branch_margin_2.changed_px--> | 7<!--m:border_margins.NDTOC.branch_margin_2.farthest_from_border_px--> | 21<!--m:border_margins.NDTOC.spur_margin_wide.changed_px--> | 13<!--m:border_margins.NDTOC.spur_margin_wide.farthest_from_border_px--> |
-描いてみると、枝刈りの幅を狭めると、端へ向かう短い腕が刈られた。とげ刈りの幅を
+描いてみると、枝刈りの幅を狭めると、端へ向かう短い枝が刈られた。とげ刈りの幅を
 広げると、コードでは刈られる、端のすぐそばの短いとげが残った。どちらの場合も、
 変化は端に沿った帯の中に収まる。2<!--n:count--> つの幅が違う理由は見つからなかった。
 
@@ -622,13 +622,13 @@ y_branch_kink）。
 
 既定の中心線 `"half_max_025w"` は、この節と次の節の比較から選んだ。
 
-**なぜ半値中点か。** すぐ思いつく代替案は各断面の頂点（最大値の位置）だが、
+**なぜ半値中点か。** すぐ思いつく代替案は各断面の頂上（最大値の位置）だが、
 断面が異方的なフィブリルは、ねじれに伴って最も高い縁を左右交互に向ける。ねじれた
 セルロースナノファイバーは AFM で観察されており、AFM の振幅像でそのねじれが見えるのは
 断面に明確な角がある場合だけである（Usov ら、2015<!--n:citation-->、*Nat. Commun.* 6<!--n:citation-->, 7564<!--n:citation-->）。合成
 データ一式のねじれリボン 5<!--m:synthetic_centerline.ribbons.anisotropic_count--> 本（直線の軸に沿った 4<!--n:value tried-->×2<!--n:value tried-->〜16<!--n:value tried-->×3<!--n:value tried--> nm の
 長方形断面、探針 10<!--c:scripts/synthetic_suite.py::RIBBON_TIP_NM--> nm で描画）では、測った 3<!--n:count--> 本の線（既定の線、1/4 高さの
-中点、頂点）のうち頂点が 4<!--m:synthetic_centerline.ribbons.crest_farthest_of_three--> 本で軸から最も離れた。頂点の横方向のずれの二乗平均平方根は
+中点、頂上）のうち頂上が 4<!--m:synthetic_centerline.ribbons.crest_farthest_of_three--> 本で軸から最も離れた。頂上の横方向のずれの二乗平均平方根は
 既定の線の 0.99<!--m:synthetic_centerline.ribbons.crest_over_default_range[0]-->〜1.48<!--m:synthetic_centerline.ribbons.crest_over_default_range[1]--> 倍で、例外は 0.99<!--m:synthetic_centerline.ribbons.crest_over_default_range[0]--> 倍の、150<!--n:value tried--> nm ごとにねじれる 10<!--n:value tried-->×3<!--n:value tried--> nm の
 リボン（一式の中で最も短いねじれ周期）であった。またキンク規則が、円形の
 対照繊維を含むリボンの走査 6<!--m:synthetic_centerline.ribbons.count--> 枚で報告したキンクは 0<!--m:synthetic_centerline.ribbons.kinks_reported--> 件であった（実験
@@ -642,7 +642,7 @@ synthetic_centerline）。半値より低いレベルが一様に良かったわ
 真の軸の画素トラックの上に各中心線を置いた（実験 ribbon_tip_swing）。表は、トラックの
 中ほどでの軸からの横方向のずれの二乗平均平方根（nm）である。
 
-| リボン (nm) | 先端半径 (nm) | 既定の線 | 1/4 高さの中点 | 重心 | 頂点 |
+| リボン (nm) | 先端半径 (nm) | 既定の線 | 1/4 高さの中点 | 重心 | 頂上 |
 |---|---|---|---|---|---|
 | 16<!--n:value tried-->×3<!--n:value tried--> | 0<!--n:value tried--> | 1.48<!--m:ribbon_tip_swing.16x3.R0.half_max_025w.rms_nm--> | 0.69<!--m:ribbon_tip_swing.16x3.R0.quarter_max.rms_nm--> | 1.11<!--m:ribbon_tip_swing.16x3.R0.centroid.rms_nm--> | 2.99<!--m:ribbon_tip_swing.16x3.R0.crest.rms_nm--> |
 | 16<!--n:value tried-->×3<!--n:value tried--> | 10<!--n:value tried--> | 3.41<!--m:ribbon_tip_swing.16x3.R10.half_max_025w.rms_nm--> | 2.37<!--m:ribbon_tip_swing.16x3.R10.quarter_max.rms_nm--> | 2.89<!--m:ribbon_tip_swing.16x3.R10.centroid.rms_nm--> | 4.48<!--m:ribbon_tip_swing.16x3.R10.crest.rms_nm--> |
@@ -654,10 +654,10 @@ synthetic_centerline）。半値より低いレベルが一様に良かったわ
 | 6<!--n:value tried-->×2<!--n:value tried--> | 10<!--n:value tried--> | 1.25<!--m:ribbon_tip_swing.6x2.R10.half_max_025w.rms_nm--> | 1.06<!--m:ribbon_tip_swing.6x2.R10.quarter_max.rms_nm--> | 1.16<!--m:ribbon_tip_swing.6x2.R10.centroid.rms_nm--> | 1.64<!--m:ribbon_tip_swing.6x2.R10.crest.rms_nm--> |
 | 6<!--n:value tried-->×2<!--n:value tried--> | 40<!--n:value tried--> | 1.32<!--m:ribbon_tip_swing.6x2.R40.half_max_025w.rms_nm--> | 1.27<!--m:ribbon_tip_swing.6x2.R40.quarter_max.rms_nm--> | 1.29<!--m:ribbon_tip_swing.6x2.R40.centroid.rms_nm--> | 1.37<!--m:ribbon_tip_swing.6x2.R40.crest.rms_nm--> |
 
-頂点に比べると、既定の線のずれは、膨張なしで 0.41<!--m:ribbon_tip_swing.R0.default_over_crest_range[0]-->〜0.58<!--m:ribbon_tip_swing.R0.default_over_crest_range[1]--> 倍、先端半径 10<!--n:value tried--> nm で
+頂上に比べると、既定の線のずれは、膨張なしで 0.41<!--m:ribbon_tip_swing.R0.default_over_crest_range[0]-->〜0.58<!--m:ribbon_tip_swing.R0.default_over_crest_range[1]--> 倍、先端半径 10<!--n:value tried--> nm で
 0.74<!--m:ribbon_tip_swing.R10.default_over_crest_range[0]-->〜0.76<!--m:ribbon_tip_swing.R10.default_over_crest_range[1]--> 倍、40<!--n:value tried--> nm で 0.97<!--m:ribbon_tip_swing.R40.default_over_crest_range[0]-->〜1.02<!--m:ribbon_tip_swing.R40.default_over_crest_range[1]--> 倍であった。40<!--n:value tried--> nm では、既定の線、1/4 高さの
-中点、重心のずれは、どれも頂点の 0.93<!--m:ribbon_tip_swing.R40.height_lines_over_crest_range[0]-->〜1.02<!--m:ribbon_tip_swing.R40.height_lines_over_crest_range[1]--> 倍になった。試したこの 3<!--n:count--> 本のリボンと 3<!--n:count--> つの先端半径では、探針の先端が
-太いほど、この 3<!--n:count--> つの線の揺れは頂点の揺れに近づいた。
+中点、重心のずれは、どれも頂上の 0.93<!--m:ribbon_tip_swing.R40.height_lines_over_crest_range[0]-->〜1.02<!--m:ribbon_tip_swing.R40.height_lines_over_crest_range[1]--> 倍になった。試したこの 3<!--n:count--> 本のリボンと 3<!--n:count--> つの先端半径では、探針の先端が
+太いほど、この 3<!--n:count--> つの線の揺れは頂上の揺れに近づいた。
 
 **なぜ 1/4 幅か。** 平滑化の幅は、2<!--n:count--> つの特徴がどこまで近づくと中心線がそれらを
 1<!--n:count--> つに均してしまうかを決める。合成データ一式の同じ向きのコーナー対で調べた。
@@ -890,25 +890,25 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 合成コーナーは、既定で 2<!--m:synthetic_kinks.end_cases_per_distance--> 件中 2<!--m:synthetic_kinks.margin_default.end2W.corners_judged--> 件、$2.0\,W$ で 1<!--m:synthetic_kinks.margin_2W.end2W.corners_judged--> 件を判定した。同梱スキャンで判定しな
 かった 45<!--m:kink_reference.default.unjudged--> 件の折れには、明瞭な基準キンクに当たるものは無かった。
 
-### 4.10 頂点高さと中心線上の高さ
+### 4.10 頂上の高さと中心線上の高さ
 
 各テスト入力の、追跡できるスケルトンのつながった部分すべてについて、既定の中心線を
-`KinkDetector` と同じやり方で置き（実験 crest_height）、信頼できる点で、頂点高さと、
+`KinkDetector` と同じやり方で置き（実験 crest_height）、信頼できる点で、頂上の高さと、
 中心線の位置で読んだ補正後の高さとを比べた。
 
-| 入力 | 差の中央値 (nm) | 差の 90<!--n:definition--> パーセンタイル (nm) | 中央値、頂点高さに対する % | 90<!--n:definition--> パーセンタイル、頂点高さに対する % |
+| 入力 | 差の中央値 (nm) | 差の 90<!--n:definition--> パーセンタイル (nm) | 中央値、頂上の高さに対する % | 90<!--n:definition--> パーセンタイル、頂上の高さに対する % |
 |---|---|---|---|---|
 | チュニケート CNF | 0.071<!--m:crest_height.tunicate.median_nm--> | 0.209<!--m:crest_height.tunicate.p90_nm--> | 0.942<!--m:crest_height.tunicate.median_percent--> | 2.600<!--m:crest_height.tunicate.p90_percent--> |
 | 高等植物 TOC | 0.014<!--m:crest_height.hplantTOC.median_nm--> | 0.078<!--m:crest_height.hplantTOC.p90_nm--> | 0.809<!--m:crest_height.hplantTOC.median_percent--> | 4.478<!--m:crest_height.hplantTOC.p90_percent--> |
 | Bruker NDTOC | 0.023<!--m:crest_height.NDTOC.median_nm--> | 0.125<!--m:crest_height.NDTOC.p90_nm--> | 1.190<!--m:crest_height.NDTOC.median_percent--> | 7.044<!--m:crest_height.NDTOC.p90_percent--> |
-頂点高さが中心線上の高さより低いことは、1<!--n:count--> 度も無かった。したがって、中心線の
+頂上の高さが中心線上の高さより低いことは、1<!--n:count--> 度も無かった。したがって、中心線の
 位置で高さを読むと、繊維は低く出る。差は表のとおり小さいが、いつも低く出る向きで
-ある。左右が非対称な断面では、半値の中点が頂点の横にずれるからである。
+ある。左右が非対称な断面では、半値の中点が頂上の横にずれるからである。
 
 ### 4.11 切り口の近くの高さ
 
 各テスト入力の、長さ 5<!--n:definition--> W 以上のトラックについて、既定の中心線に沿って、端の近くの
-頂点高さをそのトラックの頂点高さの中央値で割り、交差で切れた端（分岐点から 3<!--n:definition--> px
+頂上の高さをそのトラックの頂上の高さの中央値で割り、交差で切れた端（分岐点から 3<!--n:definition--> px
 以内）と自由な端とに分けて中央値をとった（実験 cut_end_skirt）。
 
 | 入力 | 切り口の数 | 切り口での比 | 1.05<!--n:definition--> 以下に戻るまでの距離 (W) | 自由な端での比 |
@@ -924,7 +924,7 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 ### 4.12 断面の幅の上限
 
 `centerline._refine` は、半値全幅が 1.5<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS--> W 以下の断面だけをこの繊維のものとみなす。
-上限は断面の各半分には課さない。代わりに頂点から各半分を 0.75<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W 以内に制限すると
+上限は断面の各半分には課さない。代わりに頂上から各半分を 0.75<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W 以内に制限すると
 （実験 section_width_limit）、自身の断面で位置を決めた中心線の点の割合は、どの
 テスト入力でも下がり、上がった入力は無かった。
 
@@ -936,7 +936,7 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 
 チュニケートのスキャンで最も多くの点を失う繊維（920<!--m:section_width_limit.tunicate.most_lost.points--> 点中 141<!--m:section_width_limit.tunicate.most_lost.lost--> 点）を、補正後の
 高さ画像に断面とともに描いた。失う点の大半は、角から右端までの直線区間にある。この
-区間は他の繊維に 1<!--n:count--> 回交差されるだけの 1<!--n:count--> 本の繊維で、断面は単峰だが頂点が中央から少し
+区間は他の繊維に 1<!--n:count--> 回交差されるだけの 1<!--n:count--> 本の繊維で、断面は単峰だが頂上が中央から少し
 ずれている。そのため全幅は 1.5<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS--> W 以内に収まるのに、片側の半分が 0.75<!--c:afm_nanofiber_analyzer/centerline.py::_MAX_SECTION_WIDTHS|v / 2--> W を超える。
 
 ### 4.13 まっすぐな繊維の曲率
@@ -987,12 +987,12 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 サンプリング間隔（nm/px）と繊維の終わり方によって決まり、実際の走査からは繊維がどう終わっているかは
 分からない。これらは自由端の結果であり、交差で切れた端は §4.11 の場合である。
 
-### 4.15 画素ノイズのもとでの頂点高さ
+### 4.15 画素ノイズのもとでの頂上の高さ
 
 半径 15<!--n:value tried--> nm の球状の先端で膨張させた直径 2<!--n:value tried--> nm の円柱から点標本化した繊維を、行に対して
 20<!--n:value tried--> 度の直線と、半径 4<!--n:value tried--> $W$ の円弧として、下の各見かけ幅になるサンプリング間隔（nm/px）で描き、画素ノイズ
 0<!--n:value tried-->、0.05<!--n:value tried-->、0.1<!--n:value tried-->、0.2<!--n:value tried--> nm、シード 3<!--n:count--> 通りを加えた（実験 crest_noise）。既定の中心線を真の軸の画素トラックの
-上に置き、繊維の中央 60<!--n:definition--> % での頂点高さの中央値を真の高さと比べた。直線の繊維での差（nm）は
+上に置き、繊維の中央 60<!--n:definition--> % での頂上の高さの中央値を真の高さと比べた。直線の繊維での差（nm）は
 次のとおり。
 
 | 見かけの幅（画素） | ノイズ無し | 0.05<!--n:value tried--> nm | 0.1<!--n:value tried--> nm | 0.2<!--n:value tried--> nm |
@@ -1003,8 +1003,8 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 | 16<!--n:value tried--> | −0.002<!--m:crest_noise.line.W16.n0_nm--> | +0.017<!--m:crest_noise.line.W16.n0.05_nm--> | +0.042<!--m:crest_noise.line.W16.n0.1_nm--> | +0.095<!--m:crest_noise.line.W16.n0.2_nm--> |
 | 24<!--n:value tried--> | −0.001<!--m:crest_noise.line.W24.n0_nm--> | +0.026<!--m:crest_noise.line.W24.n0.05_nm--> | +0.058<!--m:crest_noise.line.W24.n0.1_nm--> | +0.172<!--m:crest_noise.line.W24.n0.2_nm--> |
 
-各断面の頂点は頂部付近の標本の最大値であり、ノイズがあると、それは標本がばらつく中心の
-頂部より上にあり、頂部が平らなほど大きく上回る。そのため頂点高さは、ノイズが大きく繊維が
+各断面の頂上は頂部付近の標本の最大値であり、ノイズがあると、それは標本がばらつく中心の
+頂部より上にあり、頂部が平らなほど大きく上回る。そのため頂上の高さは、ノイズが大きく繊維が
 太いほど高く出て、24<!--n:value tried--> 画素・0.2<!--n:value tried--> nm では直線の繊維で +0.172<!--m:crest_noise.line.W24.n0.2_nm--> nm、円弧で +0.176<!--m:crest_noise.arc.W24.n0.2_nm--> nm に
 達した。高さの四十分の一にあたる 0.05<!--n:value tried--> nm のノイズでは、差が最も大きかったのは直線の繊維の
 3<!--n:value tried--> 画素での −0.045<!--m:crest_noise.line.W3.n0.05_nm--> nm で、画素格子が高さを制限する場合である（§1.9）。
@@ -1024,8 +1024,8 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 
 ノイズが 0.15<!--n:value tried--> nm 以上になると、24<!--n:value tried--> 画素と 32<!--n:value tried--> 画素の幅は半分程度以下に読まれ、置けた点も
 わずかになった。最初の範囲 ±12<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_SEARCH_PX--> 画素が幅の 1.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_RANGE_MIN_WIDTHS--> 倍より短いときは、より長い範囲で断面を読み直し、
-その読み取りは大半の断面が頂点を 1<!--n:count--> つしか含まないときだけ使われる
-（`centerline.measure_apparent_width`）。ふもとから見た頂点の高さの十分の一を超えて立ち上がる
+その読み取りは大半の断面が頂上を 1<!--n:count--> つしか含まないときだけ使われる
+（`centerline.measure_apparent_width`）。ふもとから見た頂上の高さの十分の一を超えて立ち上がる
 ノイズの山があるとこの判定に通らず、ふもとが繊維の裾に来る狭い最初の読み取りが残る。中心線の配置とキンク規則の長さは
 どれも $W$ の倍数なので、そうした走査では両方とも誤った尺度で働く。
 
@@ -1035,8 +1035,8 @@ $2\,W$ 離れており、この回転は差し引かれない。回転 40<!--n:v
 画素ノイズの 20<!--c:afm_nanofiber_analyzer/pipeline.py::MIN_FIBER_SNR--> 倍に満たないときに警告する（`pipeline.fiber_snr`）。画素ノイズは、
 二値化マスクから 4<!--c:afm_nanofiber_analyzer/pipeline.py::_NOISE_MASK_MARGIN_PX--> 画素より離れた、横に隣り合う画素の差の中央絶対偏差の 1.4826<!--n:definition--> 倍を
 $\sqrt{2}$ で割ったものである。この限界は §4.15〜§4.16 から決めた。ノイズが高さの
-二十分の一のとき、頂点高さの高めのずれは最大 +0.061<!--m:crest_noise.arc.W24.n0.1_nm--> nm（円弧の 24<!--n:value tried--> 画素）で、どの幅も保たれ、
-それよりノイズが大きいと頂点高さはさらに高く出て、24<!--n:value tried--> 画素と 32<!--n:value tried--> 画素の幅は崩れた。
+二十分の一のとき、頂上の高さの高めのずれは最大 +0.061<!--m:crest_noise.arc.W24.n0.1_nm--> nm（円弧の 24<!--n:value tried--> 画素）で、どの幅も保たれ、
+それよりノイズが大きいと頂上の高さはさらに高く出て、24<!--n:value tried--> 画素と 32<!--n:value tried--> 画素の幅は崩れた。
 
 同梱の 3<!--n:count--> つのスキャンでは比は 42–406<!--m:noise_warning.inputs.snr_range--> で（実験 noise_warning）、どれも警告されなかった。
 §4.15 の直線の繊維をパイプライン全体で解析した。8<!--n:value tried--> 画素では、ノイズ 0.1<!--n:value tried--> nm 以上で
