@@ -1113,9 +1113,9 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
             ("spline1d_degree",
              _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"), ()),
             ("savgol_window",
-             _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", ()),
+             _("[trendfill, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", ()),
             ("savgol_polyorder",
-             _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"), ()),
+             _("[trendfill, spline1d時] Savitzky-Golayフィルタの多項式次数"), ()),
             ("apply_median", _("中央値フィルタを最後にかける（点ノイズに強い）"), ()),
         ]
     return [

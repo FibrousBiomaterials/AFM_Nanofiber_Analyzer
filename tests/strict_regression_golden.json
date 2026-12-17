@@ -80,7 +80,7 @@
     },
     "tophat::binarized": {
       "dtype": "bool",
-      "sha256": "688e2a18c25419df16604189028092acf7ab71e800f84d8dfba8ed12634bf4f9",
+      "sha256": "652db44fc488406f530298432e2d7bb317fbbb1834e7604562b1f29fc43570f1",
       "shape": [
         1023,
         1023
@@ -88,7 +88,7 @@
     },
     "tophat::bp": {
       "dtype": "uint8",
-      "sha256": "fa193c005a84aef4e291cacea932f93641077e529d0b3c6f96bba20904c63e44",
+      "sha256": "ab9588a4afc2f47f1fb816f5caaf7aeb87ed219042a9d68a9557f90b4da18c6e",
       "shape": [
         1023,
         1023
@@ -96,7 +96,7 @@
     },
     "tophat::calibrated": {
       "dtype": "float64",
-      "sha256": "a07ab0a543a54c20344dfb784e45ed17e845e78a2b7aa06c3980c26d928fd230",
+      "sha256": "0dea2526474e26efdd82639dd2558afc188a269c6062394a340e16a637d77bd7",
       "shape": [
         1023,
         1023
@@ -112,7 +112,7 @@
     },
     "tophat::ep": {
       "dtype": "uint8",
-      "sha256": "5322ff6d471f284d6ae26e620889a5a022deb3ecd9bd2329b0558fab216ead67",
+      "sha256": "07caefc6df7d9c1d12cf3b25b22129cb1f98a33ecf4f701551ec3c1761daded7",
       "shape": [
         1023,
         1023
@@ -120,29 +120,29 @@
     },
     "tophat::ka": {
       "dtype": "float64",
-      "sha256": "2c20da32d0687784e00c6891b7c97f0988327f189b7c0f265b0b5404fa271eb2",
+      "sha256": "7e452b97e0e0138065d9a6474083997eb3346bdc2c3aac058cd75a02a6819b99",
       "shape": [
-        71
+        70
       ]
     },
     "tophat::ke": {
       "dtype": "float64",
-      "sha256": "959056b21773f9b51dfb20059165525ac1bb7577509224493c392891dca4c62e",
+      "sha256": "452314dd2dad4a1ee749f28fbb46286ad92bff2c20e2d9fda53d5b537d4459fe",
       "shape": [
-        71
+        70
       ]
     },
     "tophat::kp": {
       "dtype": "int64",
-      "sha256": "7f6d016bdb6d5906ae9ee92e6084c0165cf44c4ab390ed8d1bd7a7a8d9511b1b",
+      "sha256": "36dc8ed2a0ccd6eee8ae27047e5d6f40eaac7045decf816c901e8dd463caba57",
       "shape": [
         2,
-        71
+        70
       ]
     },
     "tophat::skeletonized": {
       "dtype": "uint8",
-      "sha256": "14a8551e4f96c52bca2f70d8a8d319c9a6666c5b0fb619d75cd4c4f7b765b3fd",
+      "sha256": "5297f7e0031c202bc2d63c06f50dbfc37fbe433d1f65211399584b67983ae934",
       "shape": [
         1023,
         1023
@@ -150,10 +150,10 @@
     },
     "tophat::up": {
       "dtype": "int64",
-      "sha256": "ab6eae01379d30a76a51cac2c2af9f52b29176b2b7391d35b8c8ba3d211d9a3a",
+      "sha256": "2788500dcfcadb23c9d961e18b6b9a80b66f97321b5e7c84431340350c9eea0d",
       "shape": [
         2,
-        11
+        9
       ]
     },
     "trendfill::binarized": {
@@ -316,7 +316,7 @@
     },
     "tophat::binarized": {
       "dtype": "bool",
-      "sha256": "c3b367dd388679e2d7d4db58a17159448a71c42d8a5a09a7f035508691ee5832",
+      "sha256": "3f5527a0bfc178d5219de1d6c5cb9afc953b275de0736123a843cdf91fe1e49f",
       "shape": [
         1023,
         1023
@@ -324,7 +324,7 @@
     },
     "tophat::bp": {
       "dtype": "uint8",
-      "sha256": "9ff0951a04d21a915ec2a8449bd436d8d2a8bdbc681f6646ecf0c8c611e2f9b0",
+      "sha256": "00ed237b3b9fb18068977c8e66ba0df83fd16bb7db8151f7d62e2e0cd507175b",
       "shape": [
         1023,
         1023
@@ -332,7 +332,7 @@
     },
     "tophat::calibrated": {
       "dtype": "float64",
-      "sha256": "61d89a2747642d3b74bfc5feecc23cf148bce900cf72f43ae5685b9f3ff6aae0",
+      "sha256": "0a9d9c93bd80cb78bf6b1c02c18b269d384becdefdae62cbdf8d442f2a59d563",
       "shape": [
         1023,
         1023
@@ -348,7 +348,7 @@
     },
     "tophat::ep": {
       "dtype": "uint8",
-      "sha256": "abe4e4e24aaf7b0bbe37fe086c93e8bd7825bbd8ef93b09e12e4f7e2cf89a00f",
+      "sha256": "9ff16ae4d841b19bbe4f042dbe7df834f23989c6e147dc24dbc553e18cba54f3",
       "shape": [
         1023,
         1023
@@ -356,29 +356,29 @@
     },
     "tophat::ka": {
       "dtype": "float64",
-      "sha256": "181a8b34c08169a22f2503b1ca4f2d5b5f7e81125c28229ed732c6cd7c914d48",
+      "sha256": "08966eafa764999e9e62e1fabab53792a01b76de570df59ab6df27b754c58ca7",
       "shape": [
-        6
+        11
       ]
     },
     "tophat::ke": {
       "dtype": "float64",
-      "sha256": "0e59a4e3cebe63b3d9ea2a921e2dd19bed2c429d954d76827e3b7db262549546",
+      "sha256": "99de6c3026477e5277985acec4dbb3a1651a385493f05711ee4a025a4a05dbbc",
       "shape": [
-        6
+        11
       ]
     },
     "tophat::kp": {
       "dtype": "int64",
-      "sha256": "33dd5051af9890555549ef739f3c11e3a13b7b785033adb04e1f8bc7c4d63ed3",
+      "sha256": "3753cf2b1de9acc1e28ed6459410a045203dbb25781b139992eed2b2886e5e5d",
       "shape": [
         2,
-        6
+        11
       ]
     },
     "tophat::skeletonized": {
       "dtype": "uint8",
-      "sha256": "292f9f649fee76309cd899d6a623fd2db28c7cd79b7e9034e6ef4f04cdb3a824",
+      "sha256": "0c8184c2b1af8f7339c414927af2cffcb471a498d90cd9d0337549fdcecd8ec5",
       "shape": [
         1023,
         1023
@@ -386,10 +386,10 @@
     },
     "tophat::up": {
       "dtype": "int64",
-      "sha256": "7675350c17c67cc2a889ad785c1678b1f9af35ca1de4f7d7bf0928c14cb25d62",
+      "sha256": "176be86335962caf99786e6273ea93fa69525aa48679250521768cbb05423cc5",
       "shape": [
         2,
-        7
+        4
       ]
     },
     "trendfill::binarized": {

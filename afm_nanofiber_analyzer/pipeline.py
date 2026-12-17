@@ -105,9 +105,10 @@ class ProcParams:
         構造変化とノイズを区別するしきい値。
     savgol_window
         Window length for the Savitzky-Golay filter that smooths the
-        background estimate of every `bg_method`.
-        すべての `bg_method` で背景推定値を平滑化する Savitzky-Golay フィルタの
-        窓幅。
+        background estimate of ``'trendfill'`` and ``'spline1d'``;
+        ``'tophat'`` does not smooth.
+        ``'trendfill'`` と ``'spline1d'`` の背景推定値を平滑化する
+        Savitzky-Golay フィルタの窓幅。``'tophat'`` は平滑化しない。
     savgol_polyorder
         Polynomial order for the same Savitzky-Golay filter.
         同じ Savitzky-Golay フィルタの多項式次数。

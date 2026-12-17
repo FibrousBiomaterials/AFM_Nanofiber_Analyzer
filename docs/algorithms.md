@@ -215,8 +215,8 @@ three:
 1. Fit the trend to the pixels taken as background, and subtract it from the
    image.
 2. Estimate the background from what remains, in the method's own way.
-3. Smooth the estimated background along X and add the trend back. This is the
-   background.
+3. Add the trend back to the estimate. This is the background. `trendfill` and
+   `spline1d` first smooth the estimate along X; `tophat` does not (§1.5).
 4. Subtract the background from the original image (`tophat` also subtracts the
    median of the whole image, §1.5) and store the result with
    `BGCalibrator._store`.
@@ -244,8 +244,8 @@ fitting is done by
 
 **Savitzky–Golay smoothing.** The Savitzky–Golay filter (Savitzky and Golay,
 1964<!--n:citation-->, *Anal. Chem.* 36<!--n:citation-->(8<!--n:citation-->), 1627–1639<!--n:citation-->; `scipy.signal.savgol_filter`) smooths data by fitting
-a polynomial within a small window slid along it. Every method smooths its
-estimated background with this filter. The window is `savgol_window` pixels
+a polynomial within a small window slid along it. `trendfill` and `spline1d`
+smooth their estimated background with this filter; `tophat` does not (§1.5). The window is `savgol_window` pixels
 wide (default 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window-->; on an image 1024<!--n:example--> pixels square, about 3<!--x:31 / 1024 * 100--> % of its
 width), and the polynomial fitted in the window has degree `savgol_polyorder`
 (default 1<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_polyorder-->, a straight line). It runs along X (along the rows) only and does
@@ -951,9 +951,13 @@ values; they are not the dilation of the black-and-white mask in §1.3.
    inside the disk around it. The rim of the wide peak comes back; the narrow
    peak removed in step 1<!--n:label--> is gone and does not.
 
-`_call_tophat` applies these two steps to the detrended image, smooths the
-result and puts the trend back; that is the background. Figure 5<!--n:label--> draws these
-steps in order.
+`_call_tophat` applies these two steps to the detrended image and puts the
+trend back; that is the background. Unlike the other two methods it does not
+smooth the background (§1.2). The shape of the opening is the estimate itself,
+and smoothing it along X would blur the edges of a structure wider than the
+disk, which the opening keeps in the background, and leave a hump inside the
+edge and a dip outside it after the subtraction. Figure 5<!--n:label--> draws these steps in
+order.
 
 ![Each step of tophat as an image and along a row](images/tophat_steps.png)
 
@@ -980,13 +984,11 @@ height; the fiber close to the disk's width loses its top and becomes a low
 hump; the aggregate loses its edges and becomes narrower. (e) The maximum
 filter of d: this is the opening. The aggregate's edges come back; what d cut
 from the fibers does not. Of the fiber close to the disk's width, only the
-lower part is in the opening. (f) e smoothed along X: the aggregate's edges
-become gentler. (g) The background: f with the trend put back. (h) The
-original minus the background and minus the median of the whole image. The
-narrow fiber remains at nearly its full height; the fiber close to the disk's
-width remains lower, by the lower part that went into the opening. The inside
-of the aggregate is gone; at its edges a hump and a dip are left, from the
-smoothing of f. (Drawn by `scripts/make_doc_figures.py`, which checks that the
+lower part is in the opening. (f) The background: e with the trend put back.
+(g) The original minus the background and minus the median of the whole image.
+The narrow fiber remains at nearly its full height; the fiber close to the
+disk's width remains lower, by the lower part that went into the opening. The
+aggregate is almost entirely gone, its edges included. (Drawn by `scripts/make_doc_figures.py`, which checks that the
 minimum filter followed by the maximum filter is the code's opening, that the
 steps give the background and the calibrated image the code stored, the
 outcome each title states, and where the three circles lie.)
@@ -1005,11 +1007,11 @@ top-hat transform.
 
 This method builds no background-correction mask, so the trend surface is fitted over every
 pixel, fibers included (`_fit_trend_surface` is passed a `valid_mask` that is
-True at every pixel; how it fits is in §1.4, Step 3<!--n:label-->). The opening is taken of the detrended image and smoothed
-along X before the trend is restored. The fibers bias the trend surface upward,
-but an offset that is the same everywhere passes unchanged through the opening
-and the smoothing and does not change the result; only the spatial variation of
-the bias remains in it (the comments of `_call_tophat`):
+True at every pixel; how it fits is in §1.4, Step 3<!--n:label-->). The opening is taken of the detrended image, and the
+trend is restored afterwards. The fibers bias the trend surface upward, but an
+offset that is the same everywhere passes unchanged through the opening and
+does not change the result; only the spatial variation of the bias remains in
+it (the comments of `_call_tophat`):
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
@@ -1026,15 +1028,13 @@ bg_trend = self._fit_trend_surface(
 opened_detrended = cv2.morphologyEx(
     (original - bg_trend).astype(np.float32), cv2.MORPH_OPEN, se,
 ).astype(np.float64)
-# Kept only as an intermediate result that nothing after it uses; b of the figure below subtracts it from the original
+# With the trend added back, the opening is the background, not smoothed; f of the figure above, and b of the figure below subtracts it from the original
 self.bg_open = opened_detrended + bg_trend
-# Smoothed along X (§1.2) and with the trend added back, this is the background; f and g of the figure above
-self.bg_sm = signal.savgol_filter(
-    opened_detrended, self.savgol_window, self.savgol_polyorder,
-) + bg_trend
+# The same array, under the name the other methods give their background
+self.bg_sm = self.bg_open
 # Subtract the background from the original, first row and column cut off (Conventions)
 calibrated_image = original[1:, 1:] - self.bg_sm[1:, 1:]
-# Subtract the image median (the second point below); up to here is h of the figure above
+# Subtract the image median (the second point below); up to here is g of the figure above
 calibrated_image -= np.median(calibrated_image)
 ```
 
@@ -1053,8 +1053,8 @@ Removing the tilt first removes what this departure comes from (Figure 6<!--n:la
 
 Figure 6<!--n:label-->: a synthetic tilted image with two narrow fibers, opened as it is (a)
 and with the trend removed first, as `_call_tophat` does (b). Both panels show
-the original minus the opening, before the smoothing (the opening subtracted
-in b is `bg_open` of the code). The last line of the titles of a and b gives how
+the original minus the opening (the opening subtracted in b is `bg_open` of
+the code, the background `_call_tophat` subtracts). The last line of the titles of a and b gives how
 they correspond to `_call_tophat`. The tilt is exaggerated for the drawing. (c) The dashed row of a around a
 fiber. On the slope the flat disk stops where its downhill end touches, so away
 from the fibers the opening follows the slope. Under the fiber it is held up by
@@ -1247,7 +1247,7 @@ filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 | `bg_method` | Use when | What it computes |
 |---|---|---|
 | `trendfill` (default) | General use. Excludes fibers from the background pool, so it does not eat into them. | The background-correction mask from a histogram fit of the gradients (`lmfit`), the trend fit, the fill, and the smoothing. |
-| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or when false detections from noise remain in the mask, which changes the corrected height in rectangles elongated along the rows (§1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). Because its background is an opening, a band of scan lines higher than the lines around it and narrower than the disk is, like a fiber, left out of the background and remains after the background is subtracted (§1.5). | No background-correction mask: only the trend fit, the opening, and the smoothing. |
+| `tophat` | When the background-correction mask of `trendfill` does not work: for instance, when the corrected image shows dark rims along both sides of the fibers (the mask misses the fiber shoulders, §1.3 Step 2<!--n:label-->) or when false detections from noise remain in the mask, which changes the corrected height in rectangles elongated along the rows (§1.3 Step 2<!--n:label-->). It removes less of the height offsets between scan lines than `trendfill`, so horizontal stripes of the raw scan remain ([Evaluation on particular data](validation.md) §1.11). Because its background is an opening, a band of scan lines higher than the lines around it and narrower than the disk is, like a fiber, left out of the background and remains after the background is subtracted (§1.5). | No background-correction mask: only the trend fit and the opening. |
 | `spline1d` | Scans with prominent line noise (height offsets between scan lines, produced by drift during the scan or by feedback trouble). | All of `trendfill`'s mask detection and `_bg_generate`, then a one-dimensional spline per row (or column). |
 
 A stored parameter file that selects a method no longer available

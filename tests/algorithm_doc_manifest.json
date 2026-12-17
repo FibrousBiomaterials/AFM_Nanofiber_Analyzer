@@ -22,7 +22,7 @@
       "BGCalibrator._detect_fiber_mask": "a808dc25c59ed7151e2e84dfe8c0f0aa3eb968871eb9fb1a1a564e53f602559c",
       "BGCalibrator._call_trendfill": "824ff02a402b7f0f8ca140cc98e1e5202b7bddecb8d151b74bf5969a28e9a3b6",
       "BGCalibrator._store": "ff32fb2069c84baf4a0113ac2ac7f2a2254489d0842a7283a6b611a44d347059",
-      "BGCalibrator._call_tophat": "d9a0991fbb3320c7dc44ecaed06ba2490d4573a0595f6c5d5d04c91b2a52b95d",
+      "BGCalibrator._call_tophat": "7f8a493b48efd4e5609468040a46af1974bbebd501e7db5b1e4217300650d779",
       "BGCalibrator._call_spline1d": "dc2533cf1448f98fee42290b8da85ace5cdfb2cc6814c8d2d27d9a8ece6d800a",
       "BGCalibrator._spline1d_fill": "69236edcc7b6bc8f2b9883e21061de294fcaa89d945014f9e59f7d54df107c28",
       "BGCalibrator._difXY": "59150898835ff93fb854ff127f845d89c5471310d2a158072d537996a044f097",

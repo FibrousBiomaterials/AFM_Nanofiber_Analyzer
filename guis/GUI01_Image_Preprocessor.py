@@ -4836,9 +4836,9 @@ class SettingsDialog(tk.Toplevel):
              _("[trendfill, spline1d時] [1,-1]の急変が一定以上離れている場合に構造とみなすしきい値") + " (px)", {}),
             # Smoothing parameters shared by trendfill, tophat, and spline1d.
             ("field", "savgol_window", "savgol_window",
-             _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", {"width": 10}),
+             _("[trendfill, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", {"width": 10}),
             ("field", "savgol_polyorder", "savgol_polyorder",
-             _("[trendfill, tophat, spline1d時] Savitzky-Golayフィルタの多項式次数"), {"width": 10}),
+             _("[trendfill, spline1d時] Savitzky-Golayフィルタの多項式次数"), {"width": 10}),
             # Post-processing shared by all methods.
             ("bool", "apply_median", "apply_median",
              _("中央値フィルタを最後にかける（点ノイズに強い）"), {}),
@@ -5012,7 +5012,6 @@ class SettingsDialog(tk.Toplevel):
         },
         "tophat": {
             "tophat_se_size",
-            "savgol_window", "savgol_polyorder",
         },
         "spline1d": {
             "spline1d_axis", "spline1d_degree",

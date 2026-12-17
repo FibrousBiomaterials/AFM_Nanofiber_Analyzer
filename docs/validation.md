@@ -193,11 +193,11 @@ skeleton's points, ranged here over the tiles.
 
 | Zoom | trendfill | spline1d | tophat |
 |---|---|---|---|
-| 1<!--n:value tried--> | 0.97–1.00<!--m:zoomed_background.trendfill.x1.kept_range--> | 0.99–1.01<!--m:zoomed_background.spline1d.x1.kept_range--> | 0.92–0.98<!--m:zoomed_background.tophat.x1.kept_range--> |
-| 1.5<!--n:value tried--> | 0.61–1.00<!--m:zoomed_background.trendfill.x1.5.kept_range--> | 0.89–1.00<!--m:zoomed_background.spline1d.x1.5.kept_range--> | 0.83–0.95<!--m:zoomed_background.tophat.x1.5.kept_range--> |
-| 2<!--n:value tried--> | 0.32–1.00<!--m:zoomed_background.trendfill.x2.kept_range--> | 0.63–1.00<!--m:zoomed_background.spline1d.x2.kept_range--> | 0.64–0.83<!--m:zoomed_background.tophat.x2.kept_range--> |
-| 3<!--n:value tried--> | 0.13–0.96<!--m:zoomed_background.trendfill.x3.kept_range--> | 0.27–0.99<!--m:zoomed_background.spline1d.x3.kept_range--> | 0.31–0.49<!--m:zoomed_background.tophat.x3.kept_range--> |
-| 4<!--n:value tried--> | 0.08–0.18<!--m:zoomed_background.trendfill.x4.kept_range--> | 0.13–0.93<!--m:zoomed_background.spline1d.x4.kept_range--> | 0.17–0.28<!--m:zoomed_background.tophat.x4.kept_range--> |
+| 1<!--n:value tried--> | 0.97–1.00<!--m:zoomed_background.trendfill.x1.kept_range--> | 0.99–1.01<!--m:zoomed_background.spline1d.x1.kept_range--> | 0.91–0.98<!--m:zoomed_background.tophat.x1.kept_range--> |
+| 1.5<!--n:value tried--> | 0.61–1.00<!--m:zoomed_background.trendfill.x1.5.kept_range--> | 0.89–1.00<!--m:zoomed_background.spline1d.x1.5.kept_range--> | 0.79–0.95<!--m:zoomed_background.tophat.x1.5.kept_range--> |
+| 2<!--n:value tried--> | 0.32–1.00<!--m:zoomed_background.trendfill.x2.kept_range--> | 0.63–1.00<!--m:zoomed_background.spline1d.x2.kept_range--> | 0.61–0.84<!--m:zoomed_background.tophat.x2.kept_range--> |
+| 3<!--n:value tried--> | 0.13–0.96<!--m:zoomed_background.trendfill.x3.kept_range--> | 0.27–0.99<!--m:zoomed_background.spline1d.x3.kept_range--> | 0.29–0.46<!--m:zoomed_background.tophat.x3.kept_range--> |
+| 4<!--n:value tried--> | 0.08–0.18<!--m:zoomed_background.trendfill.x4.kept_range--> | 0.13–0.93<!--m:zoomed_background.spline1d.x4.kept_range--> | 0.15–0.25<!--m:zoomed_background.tophat.x4.kept_range--> |
 
 `background_warnings` (`afm_nanofiber_analyzer/pipeline.py`) was checked on every run; a run it
 warned on with a suggested setting was analyzed again with that setting.
@@ -211,10 +211,10 @@ warned on with a suggested setting was analyzed again with that setting.
 | 4<!--n:value tried--> | 18<!--m:zoomed_background.x4.runs--> | 17<!--m:zoomed_background.x4.below_90--> | 3<!--m:zoomed_background.x4.below_90_unwarned--> | 15<!--m:zoomed_background.x4.warned--> | 0<!--m:zoomed_background.x4.warned_above_97--> |
 
 A warning that no fiber width could be measured carries no setting to follow;
-28<!--m:zoomed_background.warned_without_advice--> of the 55<!--m:zoomed_background.warned--> warned runs had only that. Analyzed again as suggested, the other warned
+25<!--m:zoomed_background.warned_without_advice--> of the 55<!--m:zoomed_background.warned--> warned runs had only that. Analyzed again as suggested, the other warned
 runs kept 0.51–1.01<!--m:zoomed_background.followed.kept_range--> of their height, with the background error's 95<!--n:definition-->th percentile at most
-0.24<!--m:zoomed_background.followed.bg95_max--> nm, and 4<!--m:zoomed_background.followed.still_warned--> of them were warned on again; the lowest, 0.51<!--m:zoomed_background.x4.followed_kept_range[0]-->, is the one run at a zoom
-of 4<!--n:value tried--> that carried a suggestion. Of the runs that kept less than 0.9<!--n:definition--> of their height, the
+0.24<!--m:zoomed_background.followed.bg95_max--> nm, and 7<!--m:zoomed_background.followed.still_warned--> of them were warned on again; the lowest, 0.51<!--m:zoomed_background.x4.followed_kept_range[0]-->, is a run at a zoom
+of 4<!--n:value tried-->. Of the runs that kept less than 0.9<!--n:definition--> of their height, the
 warning missed 1<!--m:zoomed_background.x1.5.below_90_unwarned--> at a zoom of 1.5<!--n:value tried-->, 3<!--m:zoomed_background.x3.below_90_unwarned--> at 3<!--n:value tried--> and 3<!--m:zoomed_background.x4.below_90_unwarned--> at 4<!--n:value tried-->. §1.10 separates the warnings that
 predict from the apparent width from those that measure the calibrated image.
 
@@ -256,13 +256,13 @@ traced over only 0.09<!--m:synthetic_height.trendfill.px10.d2.n0.05.traced--> of
 
 Over all three methods and both noise levels: at 2<!--n:value tried--> nm pixels, where the fibers
 span 5.6<!--m:synthetic_height.px2.d2.w_px-->–11.7<!--m:synthetic_height.px2.d8.w_px--> px (the bundled scans' fibers span 7.6<!--m:zoomed_background.hplantTOC.width_px-->–8.6<!--m:zoomed_background.NDTOC.width_px--> px, §1.8), calibration
-removed between −0.01<!--m:synthetic_height.px2.removed_range[0]--> and 0.03<!--m:synthetic_height.px2.removed_range[1]--> of the height and the reported height was
+removed between −0.01<!--m:synthetic_height.px2.removed_range[0]--> and 0.04<!--m:synthetic_height.px2.removed_range[1]--> of the height and the reported height was
 0.98–1.05<!--m:synthetic_height.px2.height_range--> of it. At 5<!--n:value tried--> and 10<!--n:value tried--> nm pixels calibration removed at most 0.01<!--m:synthetic_height.coarse.removed_max-->; there
 the pixel grid limits the height, showing 0.96–0.99<!--m:synthetic_height.px5.peak_range--> of it at 5<!--n:value tried--> nm and
 0.85–0.97<!--m:synthetic_height.px10.peak_range--> at 10<!--n:value tried--> nm, because the narrow top of the fiber falls between pixel
 centres. At 1<!--n:value tried--> nm pixels every method removed part of the fibers (ranges over
 $D$, at 0.05<!--n:value tried--> and 0.2<!--n:value tried--> nm noise): `trendfill` 0.13–0.84<!--m:synthetic_height.px1.trendfill.n0.05.removed_range--> and 0.70–0.95<!--m:synthetic_height.px1.trendfill.n0.2.removed_range-->, `tophat`
-0.07–0.53<!--m:synthetic_height.px1.tophat.n0.05.removed_range--> and 0.10–0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->, `spline1d` 0.01–0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> and 0.38–0.91<!--m:synthetic_height.px1.spline1d.n0.2.removed_range-->. How `background_warnings` fared on these runs is
+0.08–0.52<!--m:synthetic_height.px1.tophat.n0.05.removed_range--> and 0.10–0.55<!--m:synthetic_height.px1.tophat.n0.2.removed_range-->, `spline1d` 0.01–0.46<!--m:synthetic_height.px1.spline1d.n0.05.removed_range--> and 0.38–0.91<!--m:synthetic_height.px1.spline1d.n0.2.removed_range-->. How `background_warnings` fared on these runs is
 in §1.10.
 
 ### 1.10 Predicted and measured background warnings
@@ -283,9 +283,9 @@ it lost less than 0.03<!--n:definition-->:
 
 | Runs | Losing height | Sound | Predicted: caught | Predicted: on sound runs | Measured: caught | Measured: on sound runs | Either: caught | Either: on sound runs |
 |---|---|---|---|---|---|---|---|---|
-| Known-height fibers at 23<!--n:value tried-->° (§1.9) | 14<!--m:synthetic_height.lossy--> | 54<!--m:synthetic_height.sound--> | 7<!--m:synthetic_height.predicted.caught--> | 13<!--m:synthetic_height.predicted.false--> | 13<!--m:synthetic_height.measured.caught--> | 0<!--m:synthetic_height.measured.false--> | 14<!--m:synthetic_height.any.caught--> | 13<!--m:synthetic_height.any.false--> |
-| The same at 0.05<!--n:value tried--> nm noise in four orientations | 19<!--m:synthetic_height_orientation.lossy--> | 110<!--m:synthetic_height_orientation.sound--> | 7<!--m:synthetic_height_orientation.predicted.caught--> | 21<!--m:synthetic_height_orientation.predicted.false--> | 18<!--m:synthetic_height_orientation.measured.caught--> | 1<!--m:synthetic_height_orientation.measured.false--> | 19<!--m:synthetic_height_orientation.any.caught--> | 22<!--m:synthetic_height_orientation.any.false--> |
-| Zoomed bundled scans (§1.8) | 51<!--m:zoomed_background.tally.lossy--> | 27<!--m:zoomed_background.tally.sound--> | 19<!--m:zoomed_background.tally.predicted.caught--> | 3<!--m:zoomed_background.tally.predicted.false--> | 43<!--m:zoomed_background.tally.measured.caught--> | 1<!--m:zoomed_background.tally.measured.false--> | 44<!--m:zoomed_background.tally.any.caught--> | 4<!--m:zoomed_background.tally.any.false--> |
+| Known-height fibers at 23<!--n:value tried-->° (§1.9) | 13<!--m:synthetic_height.lossy--> | 54<!--m:synthetic_height.sound--> | 7<!--m:synthetic_height.predicted.caught--> | 13<!--m:synthetic_height.predicted.false--> | 12<!--m:synthetic_height.measured.caught--> | 0<!--m:synthetic_height.measured.false--> | 13<!--m:synthetic_height.any.caught--> | 13<!--m:synthetic_height.any.false--> |
+| The same at 0.05<!--n:value tried--> nm noise in four orientations | 18<!--m:synthetic_height_orientation.lossy--> | 111<!--m:synthetic_height_orientation.sound--> | 8<!--m:synthetic_height_orientation.predicted.caught--> | 21<!--m:synthetic_height_orientation.predicted.false--> | 17<!--m:synthetic_height_orientation.measured.caught--> | 1<!--m:synthetic_height_orientation.measured.false--> | 18<!--m:synthetic_height_orientation.any.caught--> | 22<!--m:synthetic_height_orientation.any.false--> |
+| Zoomed bundled scans (§1.8) | 51<!--m:zoomed_background.tally.lossy--> | 26<!--m:zoomed_background.tally.sound--> | 22<!--m:zoomed_background.tally.predicted.caught--> | 3<!--m:zoomed_background.tally.predicted.false--> | 43<!--m:zoomed_background.tally.measured.caught--> | 1<!--m:zoomed_background.tally.measured.false--> | 44<!--m:zoomed_background.tally.any.caught--> | 4<!--m:zoomed_background.tally.any.false--> |
 
 The four orientations are 0<!--n:value tried-->, 23<!--n:value tried-->, 45<!--n:value tried--> and 90<!--n:value tried-->° to the scan lines (experiment
 synthetic_height_orientation). The measured warnings flagged 1<!--m:synthetic_height_orientation.measured.false_axis_parallel--> sound
@@ -305,12 +305,12 @@ least-squares plane is removed (experiment line_steps):
 
 | Scan | Raw | `trendfill` | `tophat` |
 |---|---|---|---|
-| higher-plant TOC | 0.020<!--m:line_steps.hplantTOC.raw_nm--> nm | 0.004<!--m:line_steps.hplantTOC.trendfill_nm--> nm | 0.018<!--m:line_steps.hplantTOC.tophat_nm--> nm |
+| higher-plant TOC | 0.020<!--m:line_steps.hplantTOC.raw_nm--> nm | 0.004<!--m:line_steps.hplantTOC.trendfill_nm--> nm | 0.019<!--m:line_steps.hplantTOC.tophat_nm--> nm |
 | tunicate CNF | 0.044<!--m:line_steps.tunicate.raw_nm--> nm | 0.005<!--m:line_steps.tunicate.trendfill_nm--> nm | 0.013<!--m:line_steps.tunicate.tophat_nm--> nm |
-| Bruker NDTOC | 0.042<!--m:line_steps.NDTOC.raw_nm--> nm | 0.007<!--m:line_steps.NDTOC.trendfill_nm--> nm | 0.020<!--m:line_steps.NDTOC.tophat_nm--> nm |
+| Bruker NDTOC | 0.042<!--m:line_steps.NDTOC.raw_nm--> nm | 0.007<!--m:line_steps.NDTOC.trendfill_nm--> nm | 0.021<!--m:line_steps.NDTOC.tophat_nm--> nm |
 
-`trendfill` left 0.11<!--m:line_steps.trendfill.over_raw_range[0]-->–0.20<!--m:line_steps.trendfill.over_raw_range[1]--> of the raw step and `tophat` 0.30<!--m:line_steps.tophat.over_raw_range[0]-->–0.93<!--m:line_steps.tophat.over_raw_range[1]-->,
-2.7<!--m:line_steps.tophat_over_trendfill_range[0]-->–4.6<!--m:line_steps.tophat_over_trendfill_range[1]--> times as much as `trendfill`. Rendered with the contrast set on the
+`trendfill` left 0.11<!--m:line_steps.trendfill.over_raw_range[0]-->–0.20<!--m:line_steps.trendfill.over_raw_range[1]--> of the raw step and `tophat` 0.29<!--m:line_steps.tophat.over_raw_range[0]-->–0.95<!--m:line_steps.tophat.over_raw_range[1]-->,
+2.6<!--m:line_steps.tophat_over_trendfill_range[0]-->–4.7<!--m:line_steps.tophat_over_trendfill_range[1]--> times as much as `trendfill`. Rendered with the contrast set on the
 background, the `tophat` images of all three scans carry the horizontal stripes
 of the raw scans, and a dark band across the tunicate scan that `trendfill`
 removes is left by `tophat`. `background_warnings` suggests `tophat` when
@@ -1155,8 +1155,8 @@ on the calibrated image) and `background_warnings` reported that no width could
 be measured. With `tophat` at three widths, the setting that warning suggests,
 the fiber was traced at 0.05<!--n:value tried--> nm with a width of 23.75<!--m:noise_warning.W24.n0.05.tophat.width_px--> px and no warning; from
 0.1<!--n:value tried--> nm on the warning was raised (ratio 18.1<!--m:noise_warning.W24.n0.1.tophat.snr--> and below), no width could be
-measured for most components and the skeleton held 573<!--m:noise_warning.W24.n0.3.tophat.skeleton_px--> to 867<!--m:noise_warning.W24.n0.15.tophat.skeleton_px--> pixels
-against 349<!--m:noise_warning.W24.n0.05.tophat.skeleton_px--> at 0.05<!--n:value tried--> nm.
+measured for most components and the skeleton held 585<!--m:noise_warning.W24.n0.3.tophat.skeleton_px--> to 870<!--m:noise_warning.W24.n0.15.tophat.skeleton_px--> pixels
+against 362<!--m:noise_warning.W24.n0.05.tophat.skeleton_px--> at 0.05<!--n:value tried--> nm.
 
 ### 4.18 How low a kink threshold means anything
 

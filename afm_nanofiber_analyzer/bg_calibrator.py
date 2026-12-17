@@ -177,10 +177,12 @@ class BGCalibrator:
             ``bg_method`` が ``'trendfill'`` または ``'spline1d'`` のときに
             使用される。
         savgol_window : int
-            Window length used by the Savitzky-Golay smoothing filter.
-            Applied to the background estimate in both methods.
-            Savitzky-Golay 平滑化フィルタで使う窓長。
-            両方式とも背景推定値に適用される。
+            Window length used by the Savitzky-Golay smoothing filter,
+            applied to the background estimate when ``bg_method`` is
+            ``'trendfill'`` or ``'spline1d'``. ``'tophat'`` does not smooth.
+            Savitzky-Golay 平滑化フィルタで使う窓長。``bg_method`` が
+            ``'trendfill'`` または ``'spline1d'`` のとき背景推定値に適用される。
+            ``'tophat'`` は平滑化しない。
         savgol_polyorder : int
             Polynomial order used by the Savitzky-Golay filter.
             Savitzky-Golay フィルタで使う多項式次数。
@@ -437,8 +439,9 @@ class BGCalibrator:
         - ``'trendfill'``: ``dif_x``, ``dif_y``, ``histx``, ``histy``,
           ``outx``, ``outy``, ``tri_difx``, ``tri_dify``, ``tri_difx_fill``,
           ``tri_dify_fill``, ``bg_only``, ``bg_sm``.
-        - ``'tophat'``: only ``bg_open`` (raw morphological opening) and
-          ``bg_sm`` (after Savitzky-Golay). The ridge-detection
+        - ``'tophat'``: only ``bg_open`` (the morphological opening with the
+          trend restored, which is the subtracted background) and ``bg_sm``
+          (the same array; ``'tophat'`` does not smooth). The ridge-detection
           intermediates are set to ``None`` since the method does not
           compute them.
         - ``'spline1d'``: the trendfill-style ridge-detection intermediates
@@ -455,8 +458,9 @@ class BGCalibrator:
         - ``'trendfill'``: ``dif_x``, ``dif_y``, ``histx``, ``histy``,
           ``outx``, ``outy``, ``tri_difx``, ``tri_dify``,
           ``tri_difx_fill``, ``tri_dify_fill``, ``bg_only``, ``bg_sm``。
-        - ``'tophat'``: ``bg_open`` (生の opening 結果) と ``bg_sm``
-          (Savitzky-Golay 後) のみ。リッジ検出系の中間配列は計算しないため
+        - ``'tophat'``: ``bg_open`` (トレンドを戻した opening。これが減算する背景)
+          と ``bg_sm`` (同じ配列。``'tophat'`` は平滑化しない) のみ。
+          リッジ検出系の中間配列は計算しないため
           ``None`` を設定する。
         - ``'spline1d'``: ファイバーマスクのため trendfill と同じリッジ検出系
           中間配列 (``dif_x`` 〜 ``bg_only``) を計算し、加えて
@@ -703,12 +707,11 @@ class BGCalibrator:
         # 境界効果が餌にする傾斜そのものを取り除く。
         # The trend is fitted over every pixel because this method computes no
         # fiber mask. Fibers bias the surface upward, but only their spatial
-        # variation survives: a uniform offset passes unchanged through both
-        # the opening and the smoothing and is removed by the median
-        # re-centering below.
+        # variation survives: a uniform offset passes unchanged through the
+        # opening and is removed by the median re-centering below.
         # 本方式は繊維マスクを作らないため、トレンドは全画素でフィットする。
         # 繊維は曲面を上方へ偏らせるが、残るのはその空間変化だけである。
-        # 一様なオフセットは opening にも平滑化にもそのまま通り、後段の中央値
+        # 一様なオフセットは opening をそのまま通り、後段の中央値
         # 再センタリングで除かれる。
         bg_trend = self._fit_trend_surface(
             original, np.ones(original.shape, dtype=bool),
@@ -718,30 +721,24 @@ class BGCalibrator:
         ).astype(np.float64)
         self.bg_open = opened_detrended + bg_trend
 
-        # Apply the same Savitzky-Golay smoothing as the trendfill path so
-        # that downstream noise characteristics are comparable between the
-        # two methods. Smoothing runs on the detrended opening and the trend is
-        # restored afterwards: at `savgol_polyorder <= 1` the filter is a
-        # moving average along X away from the row ends, and over the window
-        # at each end scipy's default `mode="interp"` fits a polynomial of that
-        # order instead. Neither reproduces a quadratic, so smoothing the
-        # trend-restored surface would shift the background estimate by an
-        # amount proportional to the trend's curvature along X: the same
-        # everywhere inside a row, and varying with position within the window
-        # at each row end. Then crop by [1:, 1:] to match the
+        # The opening itself is the background; it is not smoothed. Its shape
+        # is the estimate: where the disk fits from below it follows the
+        # surface, and where it does not (under a fiber) it bridges from the
+        # surroundings. Smoothing it along X would blur that shape, so a
+        # structure wider than the disk, which the opening keeps in the
+        # background, would leave a hump inside its edge and a dip outside it
+        # after subtraction. `bg_sm`, the background the other methods
+        # subtract, is set to the same array so every method exposes the
+        # subtracted background under one name. Crop by [1:, 1:] to match the
         # output shape produced by `_bg_calibrate`.
-        # trendfill パスと同じ Savitzky-Golay 平滑化をかけ、両方式の下流の
-        # ノイズ特性をそろえる。平滑化はデトレンド後の opening に対して行い、
-        # トレンドは後から戻す。`savgol_polyorder <= 1` のときこのフィルタは、
-        # 行の両端から離れたところでは X 方向の単純移動平均であり、両端の窓では
-        # scipy の既定 `mode="interp"` によりその次数の多項式の当てはめになる。
-        # どちらも 2 次曲面を再現しないため、トレンドを戻した曲面を平滑化すると、
-        # 背景推定がトレンドの X 方向の曲率に比例する量だけずれる。ずれは行の内側
-        # ではどこも同じ値で、行の両端の窓の中では位置によって変わる。最終的に
-        # `_bg_calibrate` と同じ出力形状に合わせるため `[1:, 1:]` で切り出す。
-        self.bg_sm = signal.savgol_filter(
-            opened_detrended, self.savgol_window, self.savgol_polyorder,
-        ) + bg_trend
+        # opening そのものを背景とし、平滑化しない。opening の形が推定そのもので
+        # ある。円盤が下から入る所では表面をなぞり、入らない所（繊維の下）では
+        # 周囲から橋渡しする。これを X 方向に平滑化するとその形がぼけ、opening が
+        # 背景に残す円盤より広い構造の縁の内側に山、外側に谷が、減算後に残る。
+        # 他方式が減算する背景 `bg_sm` にも同じ配列を入れ、どの方式でも減算した
+        # 背景を同じ名前で参照できるようにする。`_bg_calibrate` と同じ出力形状に
+        # 合わせるため `[1:, 1:]` で切り出す。
+        self.bg_sm = self.bg_open
         calibrated_image = original[1:, 1:] - self.bg_sm[1:, 1:]
 
         # Morphological opening is a lower-envelope estimator: over a noisy

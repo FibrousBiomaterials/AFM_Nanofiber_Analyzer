@@ -549,6 +549,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `tophat` subtracts the opening itself as the background and no longer
+  smooths it along X with the Savitzky–Golay filter. The smoothing blurred the
+  shape of the opening, so a structure wider than the disk that the opening
+  keeps in the background, such as a fiber crossing or a particle, left a dip
+  beside it after the subtraction: along the rows through the three places of
+  each bundled scan where the two differ most, the lowest value was −1.6 to
+  −1.9 nm on the tunicate scan and −0.7 to −1.2 nm on the Bruker scan with the
+  smoothing, and is −0.15 and −0.2 nm without it. The noise of the substrate is
+  unchanged. `savgol_window` and `savgol_polyorder` are no longer used by
+  `tophat`, and GUI01 dims them when `tophat` is selected. **Results of
+  `tophat` change from this version**; `trendfill` and `spline1d` are
+  unchanged.
 - A fiber's height statistics no longer give back the samples within one width
   of a cut end or of a bridge when fewer than three would remain
   (`measure.height_sample_mask`); those samples read the other fiber's skirt at
