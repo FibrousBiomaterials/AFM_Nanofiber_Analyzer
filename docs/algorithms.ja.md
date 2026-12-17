@@ -1015,19 +1015,36 @@ OpenCV の収縮の値の高さに描く。）
 2<!--n:literal in the quoted code--> 点より少ない行（列）だけは埋めずに残し、その画素は 2<!--n:definition--> 次元でいちばん近い
 背景の画素の値で埋める。
 
-![spline1d と trendfill が同じ穴を埋める様子](images/spline1d_fill.ja.png)
+この工程を順に描き、同じ穴を `trendfill` で埋めた場合と比べたのが図 7<!--n:label--> である。
 
-図 7<!--n:label-->: `trendfill` と `spline1d` で同じ穴を埋めたもの。合成の高さ画像には、走査ラインごとの
-高さのずれと、どの行でも左端まで続く凝集体がある（画像の行 1<!--n:count--> 本が走査ライン 1<!--n:count--> 本で、`spline1d` は行ごとに埋める）。両方式に同じ背景補正マスクを与えたので、
-トレンドは共通で、違いは穴埋めだけである。各パネルの題の最後の行は描いた変数で、→ の左はそれを作る
-関数である（`_call_trendfill` と `_bg_generate` は §1.4、`_call_spline1d` は下のコード片）。
-(a) 高さ画像（表示のため傾きを除いた）。
-(b)・(c) 各方式の、元の高さ − 背景。(d) 緑の破線の行でトレンドを引いたものと、各方式の穴の
-埋め方。`trendfill` は端の区間を別の行の縁の画素の値で埋め、`spline1d` はこの行の
-端にいちばん近い背景の値 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 個の平均で埋める。(e) 水色の線の列（どの行でも凝集体の下）で、
+![spline1d の各工程と、trendfill が同じ穴を埋める様子](images/spline1d_fill.ja.png)
+
+図 7<!--n:label-->: 合成の高さ画像に `_call_spline1d` の工程を行い、同じ画像に `trendfill` を
+かけたものと比べた。画像は傾いていて、走査ラインごとに高さがずれ（画像の行 1<!--n:count--> 本が走査ライン
+1<!--n:count--> 本）、Y 方向にまっすぐな繊維と、どの行でも左端まで続く凝集体がある。背景補正マスクは、
+図 4<!--n:label--> と同じく検出させずに与えた。穴埋め・平滑化・引き算は下のコードと同じである。
+両方式に同じマスクを与えたので、トレンドは共通で、違いは穴埋めだけである。図の a〜f の行は
+1<!--n:count--> 行が 1<!--n:count--> つの工程で、左がその画像、右はその画像を緑の破線の行に沿って読んだもので、
+同じ緑で描いてある。灰色は比べるために重ねた、それより前の画像である。水色の線は背景補正
+マスク（穴）の縁で、グラフでも穴を同じ水色で塗ってある。左の画像の題の最後の行は描いた変数で、
+→ の左はそれを作る関数である（`_call_trendfill` と `_bg_generate` は §1.4、`_call_spline1d` は
+下のコード片）。(a) 元の高さ。(b) トレンド。背景の画素だけに当てはめた 2<!--n:definition--> 次曲面である。
+(c) 元の高さ − トレンドの穴を、`_spline1d_fill` でその行自身の値から埋めたもの。走査ライン
+ごとのずれの横縞は、背景と同じように埋めた穴の中も通る。破線の行はトレンドより低い。その行の
+中の穴はこの行の平滑化スプラインで、左端の区間はこの行の端にいちばん近い背景の値
+31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 個の平均で埋まり、どちらもこの行の高さの水準にとどまる。(d) c を §1.2 の
+Savitzky–Golay フィルタで X 方向になめらかにしたもの。窓は 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> 画素で、横縞は残る。
+(e) d にトレンドを戻したものが背景。(f) 元の高さ − 背景。横縞は背景と一緒に引かれ、繊維と
+凝集体が残る。(g)・(h) `spline1d` と `trendfill` の、元の高さ − 背景。f と同じ色の目盛りで横に
+並べてある。凝集体の上では、`spline1d` は横縞を残さず、`trendfill` は行ごとに横縞を残す。(i) 緑の
+破線の行でトレンドを引いたものと、各方式の穴の埋め方。`spline1d` は端の区間を c で述べた平均で
+埋め、`trendfill` はその大部分を別の行の縁の画素の値で埋める。(j) g と h の紫の破線の列（どの行でも
+凝集体の下）で、
 各方式がそこに作った背景（トレンドを引いた値）を走査ラインごとに並べ、正しい背景と比べたもの。
 正しい背景は、作った画像なので分かる。`spline1d` は正しい背景に行ごとに沿い、`trendfill` は
-外れる。（作図: `scripts/make_doc_figures.py`。図 4<!--n:label--> と同じ。）
+外れる。画像の c と d は、ほかの画像より狭い色の目盛りで描いてある。（作図:
+`scripts/make_doc_figures.py`。これらの工程が、コードの保存した背景と補正後の画像を与える
+ことを確かめる。与えたマスクで方式を実行する `BGCalibrator.calibrate_with_mask` を使う。）
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
@@ -1037,21 +1054,21 @@ self._detect_fiber_mask(original)
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
 # 省略：他の方式の途中結果を消す
 ...
-# 最初の行と列を切り落とした画像（表記規則）
+# 最初の行と列を切り落とした画像（表記規則）。上の図の a
 crop = original[1:, 1:]
 # bg_only で値のある画素、つまり背景補正マスクの外の画素が背景の画素
 valid_mask = ~np.isnan(self.bg_only)
 # 省略：背景の画素が無ければ、トレンドも背景も全面ゼロにする
 ...
-# 背景の画素だけに当てはめたトレンド（§1.4 手順 3）を引き、繊維の画素は値なしにする。上の図の d の緑の線
+# 背景の画素だけに当てはめたトレンド（§1.4 手順 3。上の図の b）を引き、繊維の画素は値なしにする。上の図の c の緑の線
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
-# 行（列）ごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）
+# 行（列）ごとにスプラインで穴を埋め、両端は一定の高さで埋める（下の関数）。上の図の c
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
 )
-# それでも埋まらない画素は、二次元でいちばん近い背景の画素の値で埋める。こうして埋めた bg_int が、上の図の d の青い線
+# それでも埋まらない画素は、二次元でいちばん近い背景の画素の値で埋める
 unfilled = np.isnan(bg_int)
 if unfilled.any():
     nearest_idx = distance_transform_edt(
@@ -1061,11 +1078,11 @@ if unfilled.any():
     bg_int = np.where(unfilled, nearest, bg_int)
 # 省略：平滑化する前の背景（トレンドを戻したもの）を途中結果として残す
 ...
-# X 方向になめらかにし（§1.2。上の図の e の青い線）、そのあとでトレンドを戻したものが背景
+# X 方向になめらかにし（§1.2。上の図の d）、そのあとでトレンドを戻したものが背景（上の図の e）
 self.bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
-# 元の画像から背景を引く（表記規則）。上の図の c
+# 元の画像から背景を引く（表記規則）。上の図の f
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 

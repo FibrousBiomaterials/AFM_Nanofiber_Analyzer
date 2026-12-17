@@ -1134,26 +1134,48 @@ Averaging many samples keeps pixel noise out of that level. Only a row (column) 
 valid samples is left unfilled; its pixels are filled from the nearest
 background pixel in 2<!--n:definition-->-D.
 
-![spline1d and trendfill filling the same holes](images/spline1d_fill.png)
+Figure 7<!--n:label--> draws these steps one by one and compares them with `trendfill`
+filling the same holes.
 
-Figure 7<!--n:label-->: `trendfill` and `spline1d` filling the same holes, on a synthetic height
-image in which every scan line has a height offset of its own and an aggregate
-runs off the left end of every row (one image row is one scan line, and
-`spline1d` fills row by row). Both methods are given the same background-correction mask,
-so they share the trend and differ only in the fill. The last line of each
-panel's title names the variable drawn and, left of the arrow, the function that
-makes it (`_call_trendfill` and `_bg_generate` in §1.4, `_call_spline1d` in the
-excerpt below). (a) The height image, with
-the tilt removed for display. (b), (c) The original minus the background of each
-method. (d) The green dashed row with the trend removed, and how each method
-fills its holes. `trendfill` fills the end run with values of edge pixels of
-other rows; `spline1d` holds the mean of the
-31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of this row nearest to the end. (e) Down the cyan
-column, which lies under the aggregate on every row: the background each
-method builds there (trend removed), scan line by scan line, and the true background,
-known because the image is synthetic. `spline1d` follows the true background
-row by row; `trendfill` departs from it. (Drawn by
-`scripts/make_doc_figures.py`, as Figure 4<!--n:label-->.)
+![Each step of spline1d, and trendfill filling the same holes](images/spline1d_fill.png)
+
+Figure 7<!--n:label-->: the steps of `_call_spline1d` on a synthetic height image that is
+tilted, has a height offset of its own on every scan line (one image row is one
+scan line), and holds a fiber along Y and an aggregate that runs off the left
+end of every row; then `trendfill` on the same image. The background-correction
+mask was given rather than detected, as in Figure 4<!--n:label-->; the fill, the smoothing and
+the subtraction are those of the code below. Both methods are given the same
+mask, so they share the trend and differ only in the fill. In rows a to f of the
+figure, one row is one step: on the left its image, on the right that image
+read along the green dashed row, drawn in the same green. Grey is an earlier
+image drawn for comparison. The cyan lines are the edges of the
+background-correction mask (holes), and the plots shade the holes in the same
+cyan. The last line of each image's title names the variable drawn and, left of
+the arrow, the function that makes it (`_call_trendfill` and `_bg_generate` in
+§1.4, `_call_spline1d` in the excerpt below). (a) The original height. (b) The
+trend, a quadratic surface fitted to the background pixels only. (c) The
+original minus the trend, each hole filled by `_spline1d_fill` from the values
+of its own row. The stripes of the scan-line offsets run through the filled
+holes as through the background. The dashed row lies below the trend; its inner
+hole takes this row's smoothing spline and its end run on the left the mean of
+the 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> background values of the row nearest the end, so both stay at this
+row's level. (d) c smoothed along X with the Savitzky–Golay filter of §1.2
+(window 31<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.savgol_window--> pixels); the stripes remain. (e) d with the trend added back: the
+background. (f) The original minus the background: the stripes are subtracted
+with the background, and the fiber and the aggregate remain. (g), (h) The
+original minus the background of `spline1d` and of `trendfill`, side by side on
+the colour scale of f: on the aggregate `spline1d` leaves no stripe, `trendfill`
+one on every row. (i) The dashed row with the trend removed, and the holes each
+method filled. `spline1d` holds the mean described in c; `trendfill` fills most
+of the end run with values of edge pixels of other rows. (j) Down the violet
+dashed column of g and h, which lies under the aggregate on every row: the background each method builds there
+(trend removed), scan line by scan line, and the true background, known because
+the image is synthetic. `spline1d` follows the true background row by row;
+`trendfill` departs from it. The images c and d are drawn on a narrower colour
+scale than the others. (Drawn by `scripts/make_doc_figures.py`, which checks
+that these steps give the background and the corrected image the code stores.
+It runs each method with a given mask through
+`BGCalibrator.calibrate_with_mask`.)
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_spline1d
@@ -1163,21 +1185,21 @@ self._detect_fiber_mask(original)
 self.bg_only, _ = self._bg_generate(original, self.tri_difx_fill, self.tri_dify_fill)
 # Omitted: clear the other method's intermediate
 ...
-# The image with its first row and column cut off (Conventions)
+# The image with its first row and column cut off (Conventions); a in the figure above
 crop = original[1:, 1:]
 # The pixels that hold a value in bg_only, the pixels outside the background-correction mask, are the background pixels
 valid_mask = ~np.isnan(self.bg_only)
 # Omitted: with no background pixel, the trend and the background are zero everywhere
 ...
-# Subtract the trend fitted to the background pixels only (§1.4, Step 3), and leave the fiber pixels empty; the green line of d in the figure above
+# Subtract the trend fitted to the background pixels only (§1.4, Step 3; b in the figure above), and leave the fiber pixels empty; the green line of c in the figure above
 bg_trend = self._fit_trend_surface(crop, valid_mask)
 detrended = np.where(valid_mask, crop - bg_trend, float('nan'))
-# Fill each row (column) with a spline, holding a constant level at its ends (the function below)
+# Fill each row (column) with a spline, holding a constant level at its ends (the function below); c in the figure above
 bg_int = self._spline1d_fill(
     detrended, axis=self.spline1d_axis, order=self.spline1d_degree,
     end_window=self.savgol_window,
 )
-# Fill anything still empty from the nearest background pixel in two dimensions; bg_int so filled is the blue line of d in the figure above
+# Fill anything still empty from the nearest background pixel in two dimensions
 unfilled = np.isnan(bg_int)
 if unfilled.any():
     nearest_idx = distance_transform_edt(
@@ -1187,11 +1209,11 @@ if unfilled.any():
     bg_int = np.where(unfilled, nearest, bg_int)
 # Omitted: keep the background before smoothing (trend restored) as an intermediate result
 ...
-# Smoothed along X (§1.2; the blue line of e in the figure above), then with the trend added back, this is the background
+# Smoothed along X (§1.2; d in the figure above), then with the trend added back, this is the background (e in the figure above)
 self.bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
-# Subtract the background from the original (Conventions); c in the figure above
+# Subtract the background from the original (Conventions); f in the figure above
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
