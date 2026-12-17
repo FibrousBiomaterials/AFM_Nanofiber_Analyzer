@@ -1545,9 +1545,15 @@ subtracted fiber on that scan, which its entry summarizes as local and small.
    (`BASE` defaults to `HEAD`). It runs the base commit and the working tree on
    the three bundled scans, giving each later stage the working tree's output
    of the earlier stages so a figure shows that stage's change alone, and
-   writes figures and `summary.json` to `.tmp/visual_diff/`. When every
-   stage's output is bit-identical it records the code as `identical` and
-   nothing more is needed.
+   writes figures and `summary.json` to `.tmp/visual_diff/`. Background
+   correction also runs with every other `bg_method`, each compared as a stage
+   of its own (`background_<method>`), since the default alone does not show a
+   change to the others; only the stages whose output changed are drawn. When
+   every stage's output is bit-identical it records the code as `identical`
+   and nothing more is needed; when one differs, it removes an `identical`
+   record of the same code and base. A base that already has the working
+   tree's analysis code is refused, since that comparison is identical by
+   construction.
 2. Otherwise Read every figure it writes — each stage, each scan, as whole
    images, and the enlarged centerline — and look at the places that changed
    at full resolution before describing them (§8.12). Record what was seen with

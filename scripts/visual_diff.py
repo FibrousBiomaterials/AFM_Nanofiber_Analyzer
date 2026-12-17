@@ -15,9 +15,15 @@ three bundled scans and draws, stage by stage, what differs::
 ``compare`` writes figures and a summary to ``.tmp/visual_diff/<base>_<fingerprint>/``
 (``BASE`` defaults to ``HEAD``). Each later stage is given the working tree's
 output of the earlier stages in both versions, as in ``docs/history.md``, so a
-figure shows the change of that stage alone. When every stage's output is
-bit-identical, ``compare`` records the fingerprint as ``identical`` and there
-is nothing to look at. Otherwise ``record`` stores, per stage, a verdict
+figure shows the change of that stage alone. Background correction is also
+run with every other ``bg_method`` (`extra_background_stages`), each compared
+as a stage of its own, because the default method alone would not show a
+change to the others; binarization and the later stages do not read
+``bg_method``. Only the stages whose output changed are drawn. When every
+stage's output is bit-identical, ``compare`` records the fingerprint as
+``identical`` and there is nothing to look at; when one differs, an
+``identical`` record of the same code and base is removed. Otherwise
+``record`` stores, per stage, a verdict
 (`VERDICTS`) and where it was seen, as a ``pending`` review, and ``approve``
 marks the review approved by the person who looked. An agent may run
 ``approve`` only after that person has approved the recorded review in the
@@ -28,7 +34,10 @@ conversation. The record is ``tests/visual_review.json``, read by
 3 スキャンで実行し、段階ごとに違いを描く。``compare`` は図とまとめを
 ``.tmp/visual_diff/<基準>_<指紋>/`` に書く（``BASE`` の既定は ``HEAD``）。後の段階には、
 ``docs/history.ja.md`` と同じく、どちらの版にも作業ツリーの前の段階の出力を与えるので、
-図はその段階の変化だけを示す。全段階の出力がビット単位で同一なら、``compare`` は指紋を
+図はその段階の変化だけを示す。既定の方式だけでは他の方式への変更が見えないので、背景補正は
+他のすべての ``bg_method`` でも実行し（`extra_background_stages`）、それぞれを 1 つの段階として
+比べる。二値化以降の段階は ``bg_method`` を読まない。図は出力が変わった段階だけを描く。
+いずれかの段階が異なれば、同じコードと基準の ``identical`` の記録を取り除く。全段階の出力がビット単位で同一なら、``compare`` は指紋を
 ``identical`` として記録し、見るものはない。そうでなければ ``record`` が段階ごとの判定
 （`VERDICTS`）と、それを見た場所を ``pending`` の確認として記録し、``approve`` が、見た人が
 承認したことを記録する。エージェントが ``approve`` を実行してよいのは、その人が会話の中で
@@ -56,6 +65,26 @@ OUT_BASE = ROOT / ".tmp" / "visual_diff"
 STAGES = ("background", "binarization", "skeletonization", "kinks")
 VERDICTS = ("improved", "worse", "mixed", "unchanged")
 WORKTREE = "worktree"
+BACKGROUND_PREFIX = "background_"
+
+
+def extra_background_stages() -> Dict[str, str]:
+    """
+    Return the background stage of each non-default ``bg_method`` of the working tree.
+    作業ツリーの既定以外の各 ``bg_method`` の背景補正段階を返す。
+
+    Returns
+    -------
+    dict
+        Stage name (``background_<method>``) -> ``bg_method``; the default
+        method is the stage ``background``.
+        段階名（``background_<方式>``）-> ``bg_method``。既定の方式は段階
+        ``background`` である。
+    """
+    sys.path.insert(0, str(ROOT))
+    from afm_nanofiber_analyzer.pipeline import BG_METHODS, ProcParams
+    default = ProcParams().bg_method
+    return {BACKGROUND_PREFIX + m: m for m in BG_METHODS if m != default}
 
 
 def _resolve(base: str) -> str:
@@ -84,10 +113,16 @@ def _run(*args: str) -> None:
                     *args], cwd=ROOT, check=True)
 
 
-def _analyze(out: Path, base: str) -> Dict[str, Dict[str, Path]]:
+def _analyze(out: Path, base: str, extra: Dict[str, str]) -> Dict[str, Dict[str, Path]]:
     """
     Run every stage of both versions on every scan and return the array files.
     両方の版の全段階を全スキャンで実行し、配列のファイルを返す。
+
+    Parameters
+    ----------
+    extra
+        Background stages of the other ``bg_method`` values (`extra_background_stages`).
+        他の ``bg_method`` の背景補正段階（`extra_background_stages`）。
 
     Returns
     -------
@@ -99,11 +134,14 @@ def _analyze(out: Path, base: str) -> Dict[str, Dict[str, Path]]:
     """
     arrays: Dict = {}
     for scan_key, scan_path, _title in history.SCANS:
-        files = {v: {s: out / "arrays" / f"{v[:12]}_{scan_key}_{s}.npz" for s in STAGES}
+        files = {v: {s: out / "arrays" / f"{v[:12]}_{scan_key}_{s}.npz" for s in (*STAGES, *extra)}
                  for v in (base, WORKTREE)}
         for version in (WORKTREE, base):
             _run("--run-era", str(_src(version)), str(ROOT / scan_path),
                  str(files[version]["background"]), "")
+            for stage, method in extra.items():
+                _run("--run-era", str(_src(version)), str(ROOT / scan_path),
+                     str(files[version][stage]), method)
         for version in (WORKTREE, base):
             _run("--run-segmenter", str(_src(version)), str(files[WORKTREE]["background"]),
                  str(files[version]["binarization"]))
@@ -128,7 +166,18 @@ def _components(mask) -> int:
     return int(ndimage.label(mask, structure=np.ones((3, 3)))[1])
 
 
-def _summarize(arrays: Dict, base: str) -> Dict:
+def _background_summary(a, b) -> Dict:
+    """
+    Compare two calibrated images.
+    2 つの補正後の画像を比べる。
+    """
+    import numpy as np
+    diff = np.abs(a.astype(float) - b.astype(float))
+    return dict(identical=bool(np.array_equal(a, b)), max_abs_nm=float(diff.max()),
+                pixels_over_0_1_nm=int((diff > 0.1).sum()))
+
+
+def _summarize(arrays: Dict, base: str, extra: Dict[str, str]) -> Dict:
     """
     Compare the two versions stage by stage and return the summary.
     2 つの版を段階ごとに比べ、まとめを返す。
@@ -143,10 +192,8 @@ def _summarize(arrays: Dict, base: str) -> Dict:
     for scan_key, _path, _title in history.SCANS:
         old = {s: np.load(arrays[(base, scan_key)][s]) for s in STAGES}
         new = {s: np.load(arrays[(WORKTREE, scan_key)][s]) for s in STAGES}
-        a, b = old["background"]["calibrated"], new["background"]["calibrated"]
-        diff = np.abs(a.astype(float) - b.astype(float))
-        background = dict(identical=bool(np.array_equal(a, b)), max_abs_nm=float(diff.max()),
-                          pixels_over_0_1_nm=int((diff > 0.1).sum()))
+        background = _background_summary(old["background"]["calibrated"],
+                                         new["background"]["calibrated"])
         a, b = old["binarization"]["binarized"], new["binarization"]["binarized"]
         binarization = dict(identical=bool(np.array_equal(a, b)),
                             components_added=_components(b & ~a),
@@ -174,13 +221,23 @@ def _summarize(arrays: Dict, base: str) -> Dict:
                                                 max=float(shift.max()))
         summary[scan_key] = dict(background=background, binarization=binarization,
                                  skeletonization=skeleton, kinks=kinks)
+        for stage in extra:
+            summary[scan_key][stage] = _background_summary(
+                np.load(arrays[(base, scan_key)][stage])["calibrated"],
+                np.load(arrays[(WORKTREE, scan_key)][stage])["calibrated"])
     return summary
 
 
-def _draw(out: Path, arrays: Dict, base: str) -> List[Path]:
+def _draw(out: Path, arrays: Dict, base: str, extra: Dict[str, str],
+          changed: List[str]) -> List[Path]:
     """
-    Draw the comparison figures of every stage; return the files written.
-    全段階の比較の図を描き、書いたファイルを返す。
+    Draw the comparison figures of the stages that changed; return the files written.
+    変わった段階の比較の図を描き、書いたファイルを返す。
+
+    A stage whose output is bit-identical on every scan gets no figure: its two
+    versions would be the same picture, and the summary already says so.
+    どのスキャンでも出力がビット単位で同一の段階は描かない。2 つの版は同じ絵になり、
+    まとめがすでにそう述べている。
     """
     import matplotlib
     matplotlib.use("Agg")
@@ -212,6 +269,9 @@ def _draw(out: Path, arrays: Dict, base: str) -> List[Path]:
             ax.add_patch(plt.Circle((cx, cy), radius, fill=False, edgecolor=colour, linewidth=3))
 
     def finish(fig, axes, name, handles, columns):
+        if name not in changed:
+            plt.close(fig)
+            return
         for ax in np.ravel(axes):
             ax.set_xticks([])
             ax.set_yticks([])
@@ -222,22 +282,30 @@ def _draw(out: Path, arrays: Dict, base: str) -> List[Path]:
         plt.close(fig)
         written.append(path)
 
-    # Background: rows A (GUI auto range) and B (-1..+1 nm) of both versions.
-    # 背景補正: 両方の版の A 段（GUI の自動範囲）と B 段（-1〜+1 nm）。
-    fig, axes = plt.subplots(rows, 4, figsize=(44, 11.5 * rows), squeeze=False,
-                             gridspec_kw={"wspace": 0.04, "hspace": 0.12})
-    for r, (scan_key, _p, title) in enumerate(history.SCANS):
-        old = np.load(arrays[(base, scan_key)]["background"])["calibrated"]
-        new = np.load(arrays[(WORKTREE, scan_key)]["background"])["calibrated"]
-        vmin, vmax = compute_auto_vrange(new)
-        lo, hi = history.BACKGROUND_RANGE_NM
-        for j, (image, label, rng) in enumerate(((old, labels[0], (vmin, vmax)), (new, labels[1], (vmin, vmax)),
-                                                 (old, labels[0], (lo, hi)), (new, labels[1], (lo, hi)))):
-            axes[r, j].imshow(image, cmap="afmhot", vmin=rng[0], vmax=rng[1])
-            axes[r, j].set_title(f"{'A' if j < 2 else 'B'}   {label}   [{rng[0]:g}, {rng[1]:g}] nm",
-                                 fontsize=26)
-        axes[r, 0].set_ylabel(title, fontsize=28)
-    finish(fig, axes, "background", [], 0)
+    # Background: rows A (GUI auto range) and B (-1..+1 nm) of both versions,
+    # one figure for the default method and one for each other bg_method.
+    # 背景補正: 両方の版の A 段（GUI の自動範囲）と B 段（-1〜+1 nm）。既定の方式と、
+    # 他の bg_method それぞれに 1 枚。
+    for stage in ("background", *extra):
+        if stage not in changed:
+            continue
+        fig, axes = plt.subplots(rows, 4, figsize=(44, 11.5 * rows), squeeze=False,
+                                 gridspec_kw={"wspace": 0.04, "hspace": 0.12})
+        for r, (scan_key, _p, title) in enumerate(history.SCANS):
+            old_data = np.load(arrays[(base, scan_key)][stage])
+            new_data = np.load(arrays[(WORKTREE, scan_key)][stage])
+            old, new = old_data["calibrated"], new_data["calibrated"]
+            vmin, vmax = compute_auto_vrange(new)
+            lo, hi = history.BACKGROUND_RANGE_NM
+            for j, (image, label, rng) in enumerate(((old, labels[0], (vmin, vmax)),
+                                                     (new, labels[1], (vmin, vmax)),
+                                                     (old, labels[0], (lo, hi)),
+                                                     (new, labels[1], (lo, hi)))):
+                axes[r, j].imshow(image, cmap="afmhot", vmin=rng[0], vmax=rng[1])
+                axes[r, j].set_title(f"{'A' if j < 2 else 'B'}   {label}   "
+                                     f"[{rng[0]:g}, {rng[1]:g}] nm", fontsize=26)
+            axes[r, 0].set_ylabel(f"{title}   {new_data['bg_method']}", fontsize=28)
+        finish(fig, axes, stage, [], 0)
 
     # Binarization: each version's mask on the working tree's calibrated image.
     # 二値化: 作業ツリーの補正後の画像に対する各版のマスク。
@@ -329,6 +397,8 @@ def _draw(out: Path, arrays: Dict, base: str) -> List[Path]:
 
     # Centerline: the place on each scan where the working tree's line moved most.
     # 中心線: 各スキャンで、作業ツリーの線が最も動いた場所。
+    if "kinks" not in changed:
+        return written
     from scipy.spatial import cKDTree
     fig, axes = plt.subplots(1, rows, figsize=(11 * rows, 12), squeeze=False)
     for r, (scan_key, _p, title) in enumerate(history.SCANS):
@@ -394,6 +464,28 @@ def _put_review(review: Dict) -> None:
     _save_record(record)
 
 
+def _withdraw_identical(print_: str, base: str) -> None:
+    """
+    Remove an ``identical`` record of this code and base that a comparison has contradicted.
+    比較が覆した、このコードと基準の ``identical`` の記録を取り除く。
+
+    A record made before every ``bg_method`` was compared can say ``identical``
+    for code whose other methods changed; left in place, it would cover a
+    change nobody has looked at.
+    すべての ``bg_method`` を比べる前に作られた記録は、他の方式が変わったコードを
+    ``identical`` としていることがある。残せば、誰も見ていない変更を覆ってしまう。
+    """
+    record_ = _load_record()
+    kept = [r for r in record_["reviews"]
+            if not (r.get("fingerprint") == print_ and r.get("base") == base
+                    and r.get("status") == "identical")]
+    if len(kept) != len(record_["reviews"]):
+        record_["reviews"] = kept
+        _save_record(record_)
+        print(f"removed the identical record of fingerprint {print_} against {base[:7]}, "
+              "which this comparison contradicts")
+
+
 def _out_dir(base: str, print_: str) -> Path:
     """
     Return the folder of one comparison.
@@ -409,22 +501,39 @@ def compare(base_name: str) -> int:
     """
     base = _resolve(base_name)
     print_ = cvr.fingerprint(cvr.read_worktree)
+    if cvr.fingerprint(cvr.read_git(base)) == print_:
+        # Comparing code with itself is identical by construction; recorded,
+        # it would cover the code without anyone having looked at its change.
+        # 同じコード同士の比較は必ず同一になる。記録すれば、誰も変更を見ないまま
+        # そのコードを覆ってしまう。
+        print(f"{base[:7]} already has the analysis code of the working tree "
+              f"(fingerprint {print_}); compare against the commit before the change",
+              file=sys.stderr)
+        return 1
     out = _out_dir(base, print_)
     (out / "arrays").mkdir(parents=True, exist_ok=True)
-    arrays = _analyze(out, base)
-    summary = _summarize(arrays, base)
-    identical = all(summary[scan][stage]["identical"] for scan in summary for stage in STAGES)
+    extra = extra_background_stages()
+    arrays = _analyze(out, base, extra)
+    summary = _summarize(arrays, base, extra)
+    identical = all(summary[scan][stage]["identical"] for scan in summary for stage in summary[scan])
     (out / "summary.json").write_text(json.dumps(
-        dict(base=base, fingerprint=print_, identical=identical, scans=summary), indent=2) + "\n",
+        dict(base=base, fingerprint=print_, identical=identical, stages=[*STAGES, *extra],
+             scans=summary), indent=2) + "\n",
         encoding="utf-8")
+    if not identical:
+        _withdraw_identical(print_, base)
     if identical:
         _put_review(dict(fingerprint=print_, base=base, date=str(datetime.date.today()),
                          status="identical"))
         print(f"every stage's output equals that of {base[:7]} on the bundled scans; "
               f"recorded fingerprint {print_} as identical")
         return 0
-    written = _draw(out, arrays, base)
+    changed = [stage for stage in (*STAGES, *extra)
+               if not all(summary[scan][stage]["identical"] for scan in summary)]
+    written = _draw(out, arrays, base, extra, changed)
     print(json.dumps(summary, indent=2))
+    print(f"stages that changed: {', '.join(changed)}; the others are bit-identical on "
+          "every scan and are not drawn")
     print("figures:")
     for path in written:
         print(f"  {path.relative_to(ROOT)}")
@@ -445,16 +554,18 @@ def record(base_name: str, stages: List[str]) -> int:
         print(f"no comparison of {base[:7]} with this code; run `visual_diff.py compare` first",
               file=sys.stderr)
         return 1
+    compared = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    stage_names = tuple(compared.get("stages", STAGES))
     verdicts: Dict[str, Dict[str, str]] = {}
     for item in stages:
         name, _, rest = item.partition("=")
         verdict, _, note = rest.partition(":")
-        if name not in STAGES or verdict not in VERDICTS or not note.strip():
-            print(f"--stage must be STAGE=VERDICT:NOTE with STAGE in {STAGES}, VERDICT in "
+        if name not in stage_names or verdict not in VERDICTS or not note.strip():
+            print(f"--stage must be STAGE=VERDICT:NOTE with STAGE in {stage_names}, VERDICT in "
                   f"{VERDICTS} and a note saying where it was seen; got {item!r}", file=sys.stderr)
             return 1
         verdicts[name] = dict(verdict=verdict, note=note.strip())
-    missing = [s for s in STAGES if s not in verdicts]
+    missing = [s for s in stage_names if s not in verdicts]
     if missing:
         print(f"every stage needs a verdict; missing {missing}", file=sys.stderr)
         return 1
