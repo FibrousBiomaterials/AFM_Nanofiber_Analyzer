@@ -4067,30 +4067,42 @@ def _draw_small_and_ring(path, lang):
     -----
     Four synthetic components are thinned with `thin_ignoring_image_border`
     and given to the real method at the default ``min_area``: a line, a piece
-    smaller than ``min_area``, a closed ring, and a ring with a tail.
+    smaller than ``min_area``, a closed ring, and a ring with a tail. The tail
+    is longer than ``spur_length`` and ``branch_length``, so the passes that run
+    before this method do not prune it; the figure is refused unless the whole
+    `Skeletonizer`, given the mask as the height, leaves the same skeleton.
     合成の 4 つのかたまりを `thin_ignoring_image_border` で細線化し、既定の
     ``min_area`` の実際のメソッドに渡す。線、``min_area`` より小さい切れ端、閉じた
-    輪、尾の付いた輪である。
+    輪、尾の付いた輪である。尾は ``spur_length`` と ``branch_length`` より長く、
+    このメソッドの前に走る処理では刈られない。マスクを高さとして与えた
+    `Skeletonizer` 全体が同じスケルトンを残さなければ、図は作らない。
     """
     from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
     text = _SKELETON_TEXT[lang]
     skeletonizer = build_stages(ProcParams()).skeletonizer
-    shape = (30, 64)
+    shape = (32, 96)
     rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
     mask = np.zeros(shape, dtype=bool)
     mask[4:7, 4:30] = True
     mask[20:23, 6:12] = True
-    ring = np.hypot(rr - 18.0, cc - 30.0)
+    ring = np.hypot(rr - 18.0, cc - 36.0)
     mask |= (ring >= 4.0) & (ring <= 6.5)
-    tailed = np.hypot(rr - 15.0, cc - 49.0)
+    tailed = np.hypot(rr - 15.0, cc - 64.0)
     mask |= (tailed >= 4.0) & (tailed <= 6.5)
-    mask[14:17, 54:61] = True
+    mask[14:17, 69:89] = True
     skel = thin_ignoring_image_border(mask.astype(np.uint8))
     kept = skeletonizer.remove_small_and_ring(skel)
+    # The figure shows this method alone; the passes before it must leave the
+    # same result, or the figure would show a skeleton the analysis never makes.
+    # 図はこのメソッドだけを示す。前の処理を通しても同じ結果でなければ、解析が
+    # 作らないスケルトンを示すことになる。
+    _, whole = _run_skeletonizer(mask.astype(float), mask)
+    if not np.array_equal(kept > 0, whole.skeleton_image > 0):
+        raise RuntimeError("the small-and-ring figure no longer matches the whole Skeletonizer")
     ends = imp_tools.endPoints(skel) > 0
     n, labels = cv2.connectedComponents(skel)
     parts = {name: labels[point] for name, point in
-             (("line", (5, 10)), ("small", (21, 8)), ("ring", (18, 25)), ("tail", (15, 59)))}
+             (("line", (5, 10)), ("small", (21, 8)), ("ring", (18, 31)), ("tail", (15, 85)))}
     sizes = {name: int((labels == label).sum()) for name, label in parts.items()}
     stays = {name: bool(kept[labels == label].any()) for name, label in parts.items()}
     # The labels say: the line and the tailed ring stay, the small piece goes
@@ -4114,10 +4126,10 @@ def _draw_small_and_ring(path, lang):
         _pixels(ax, skel, _SKEL_COLOUR)
         _pixel_boxes(ax, ends, _END_COLOUR, lw=3.0)
         _label(ax, (31.0, 5.0), text["sm_line"] % sizes["line"])
-        _label(ax, (6.0, 24.5), text["sm_small"] % (sizes["small"], skeletonizer.min_area),
-               va="top")
-        _label(ax, (30.0, 24.5), text["sm_ring"], ha="center", va="top")
-        _label(ax, (49.0, 21.5), text["sm_tail"], ha="center", va="top")
+        _label(ax, (3.0, 18.5), text["sm_small"] % (sizes["small"], skeletonizer.min_area),
+               va="bottom")
+        _label(ax, (36.0, 24.5), text["sm_ring"], ha="center", va="top")
+        _label(ax, (64.0, 21.5), text["sm_tail"], ha="center", va="top")
         ax = axes[1]
         _pixels(ax, kept, _SKEL_COLOUR)
         _pixel_boxes(ax, removed, _CUT_COLOUR)

@@ -3012,10 +3012,13 @@ Figure 20<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and th
 and magenta outlines the removed pixels. The fragment at the bottom left is
 removed because it is smaller than `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels), and the
 closed ring in the middle because it has no endpoint at all. The ring on the
-right is kept: its ring is closed, but its tail ends in an endpoint. The line
-at the top is kept: it has endpoints and at least `min_area` pixels. (Drawn by
-`scripts/make_doc_figures.py` with the real `thin_ignoring_image_border` and
-`Skeletonizer.remove_small_and_ring`.)
+right is kept: its ring is closed, but its tail ends in an endpoint. The tail
+is longer than `spur_length`, so the spur pruning of §3.5, which runs before
+this step, leaves it. The line at the top is kept: it has endpoints and at
+least `min_area` pixels. (Drawn by `scripts/make_doc_figures.py` with the real
+`thin_ignoring_image_border` and `Skeletonizer.remove_small_and_ring`, which
+checks that the whole `Skeletonizer`, given the mask as the height, leaves the
+same skeleton.)
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.remove_small_and_ring

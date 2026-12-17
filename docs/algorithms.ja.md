@@ -2744,9 +2744,11 @@ for i in range(run):
 オレンジの枠が端点（`imp_tools.endPoints`）、マゼンタの枠が取り除いた画素である。左下の
 切れ端は `min_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> 画素）より小さいので、中央の閉じた輪は端点を 1<!--n:count--> つも
 持たないので取り除かれる。右の輪は、輪の部分は閉じていても尾の先に端点があるので残る。
+尾は `spur_length` より長いので、この処理の前に走る §3.5 の短い枝の刈り込みでは残る。
 上の直線は、端点があり、画素数も `min_area` 以上なので残る。
 （作図: `scripts/make_doc_figures.py`。実際の `thin_ignoring_image_border` と
-`Skeletonizer.remove_small_and_ring` で描く。）
+`Skeletonizer.remove_small_and_ring` で描き、マスクを高さとして与えた `Skeletonizer`
+全体が同じスケルトンを残すことを確かめる。）
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.remove_small_and_ring
