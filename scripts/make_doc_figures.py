@@ -2279,25 +2279,47 @@ def _section_style(colour=_SECTION_COLOUR):
 
 _TOPHAT_TEXT = {
     "en": dict(
-        a="a  The disk (diameter %d px) pushed up from below, as far as it fits",
-        b="b  The highest level the disk reaches = opening = background",
-        c="c  Original − opening: what remains as the fibers",
+        s_title="tophat: each step as an image (left) and along its dashed row (right)",
+        s_a="a  Original height\noriginal in _call_tophat",
+        s_b=("b  Trend: a smooth quadratic surface\nfitted to every pixel, fibers included\n"
+             "_fit_trend_surface → bg_trend"),
+        s_c=("c  Original − trend\ncyan circles: the disk at the same scale (diameter %d px)\n"
+             "original − bg_trend in _call_tophat"),
+        s_d=("d  Minimum filter (erosion) of c: each pixel\ntakes the lowest value in the "
+             "disk around it\n(cyan circles in c); first half of cv2.MORPH_OPEN"),
+        s_e=("e  Maximum filter (dilation) of d: each pixel\ntakes the highest value in the "
+             "disk around it\n= opening; _call_tophat → opened_detrended"),
+        s_f=("f  e smoothed along X\n(Savitzky–Golay filter, window %d px)\n"
+             "signal.savgol_filter(opened_detrended, …)"),
+        s_g="g  Background: f with the\ntrend put back\n_call_tophat → bg_sm",
+        s_h=("h  Original − background\n− median of the whole image\n"
+             "_call_tophat → calibrated_image"),
+        s_a_plot="along the dashed row",
+        s_b_plot="along the dashed row (grey: the original height of a)",
+        s_c_plot=("along the dashed row; cyan: at each circle, the height the disk pushed up "
+                  "from below leaves as background"),
+        s_d_plot=("along the dashed row (grey: c): the narrow fiber is gone;\nthe fiber close "
+                  "to the disk's width loses its top, the aggregate its edges"),
+        s_e_plot=("along the dashed row (grey: c): the aggregate's edges come back; what d "
+                  "removed of the fibers does not"),
+        s_f_plot="along the dashed row (grey: e): the aggregate's edges become gentler",
+        s_g_plot="along the dashed row (grey: the original height of a)",
+        s_h_plot=("along the dashed row: the narrow fiber keeps nearly its height, the fiber "
+                  "close to the disk's width comes out lower;\nthe aggregate is gone inside, with a hump and a dip "
+                  "at its edges from f"),
+        s_grey_a="original height of a", s_grey_c="c", s_grey_e="e",
+        s_eroded="after the minimum filter", s_opened="after the maximum filter (opening)",
+        s_smoothed="smoothed along X", s_background="background",
+        s_fiber="narrow\nfiber", s_thick="fiber close to\nthe disk's width",
+        s_blob="aggregate wider\nthan the disk",
+        trend="trend", xlabel_row="position along the row (px)",
         height="height (nm)", xlabel="position across the fibers (px)",
-        thin="narrow fiber", medium="fiber nearly as wide\nas the disk",
-        wide="aggregate wider\nthan the disk",
-        stuck="cannot enter:\nstays at the substrate", base="enters the base only",
-        inside="fits inside", original="original height", opening="opening (background)",
-        kept="kept", lower="kept, but lower", removed="removed with the background",
-        top_title=("Seen from above: the circles are the disk at the same scale "
-                   "(diameter %d px)"),
-        top_a="a  Original height", top_b="b  Opening (background)",
-        top_c="c  Original − opening",
-        fits_bg="fits on the substrate", fits_blob="fits inside the aggregate",
-        no_fit="wider than the fiber:\ncannot fit inside it",
+        original="original height", opening="opening (background)",
         tilt_title="Opening a tilted image as it is: fibers come out lower, "
                    "and a band is left along the uphill edge",
-        tilt_a="a  Opened as it is\n(original − opening)",
-        tilt_b="b  Trend removed first, as the code does\n(original − background)",
+        tilt_a="a  Opened as it is\n(original − opening)\nnot done by the code; drawn to compare with b",
+        tilt_b=("b  Trend removed first, as the code does\n(original − opening)\n"
+                "original − bg_open in _call_tophat"),
         tilt_c="c  Opened as it is, along the dashed row: around a fiber",
         tilt_d="d  The same row at the uphill edge",
         tilt_e="e  Height left after subtraction, along the dashed row",
@@ -2311,22 +2333,41 @@ _TOPHAT_TEXT = {
         edge_bar="centre at the edge: the outer\nhalf is outside the image",
         gap="gap = band"),
     "ja": dict(
-        a="a  円盤（直径 %d 画素）を下から、入るところまで押し上げる",
-        b="b  円盤が届くいちばん高い位置 ＝ オープニング ＝ 背景",
-        c="c  元の高さ − オープニング：繊維として残る部分",
+        s_title="tophat：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
+        s_a="a  元の高さ\n_call_tophat の original",
+        s_b=("b  トレンド：繊維も含めた全部の画素に\n当てはめたなめらかな 2 次曲面\n"
+             "_fit_trend_surface → bg_trend"),
+        s_c=("c  元の高さ − トレンド\n水色の円は同じ縮尺の円盤（直径 %d 画素）\n"
+             "_call_tophat の original − bg_trend"),
+        s_d=("d  c に最小値フィルタ（収縮）：各画素を、\n周りの円盤（c の水色の円）の中の"
+             "最低値にする\ncv2.MORPH_OPEN の前半（変数は無い）"),
+        s_e=("e  d に最大値フィルタ（膨張）：各画素を、\n周りの円盤の中の最高値にする ＝ "
+             "オープニング\n_call_tophat → opened_detrended"),
+        s_f=("f  e を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）\n"
+             "signal.savgol_filter(opened_detrended, …)"),
+        s_g="g  背景：f にトレンドを\n戻したもの\n_call_tophat → bg_sm",
+        s_h="h  元の高さ − 背景 −\n画像全体の中央値\n_call_tophat → calibrated_image",
+        s_a_plot="破線の行に沿って",
+        s_b_plot="破線の行に沿って（灰色は a の元の高さ）",
+        s_c_plot="破線の行に沿って。水色の線は、画像の円の位置で円盤を下から当てたときに背景として引かれる高さ（オープニング）",
+        s_d_plot=("破線の行に沿って（灰色は c）：細い繊維は消え、円盤に近い太さの繊維は上の部分が、"
+                  "凝集体は縁が削られる"),
+        s_e_plot="破線の行に沿って（灰色は c）：凝集体の縁は戻り、d で削られた繊維の部分は戻らない",
+        s_f_plot="破線の行に沿って（灰色は e）：凝集体の縁がなだらかになる",
+        s_g_plot="破線の行に沿って（灰色は a の元の高さ）",
+        s_h_plot=("破線の行に沿って：細い繊維はほぼ元の高さで残り、円盤に近い太さの繊維は低くなって"
+                  "残る。\n凝集体は中は消え、縁には f でなめらかにしたぶんの山と谷が残る"),
+        s_grey_a="a の元の高さ", s_grey_c="c", s_grey_e="e",
+        s_eroded="最小値フィルタの後", s_opened="最大値フィルタの後（オープニング）",
+        s_smoothed="X 方向になめらかにしたもの", s_background="背景",
+        s_fiber="細い繊維", s_thick="円盤に近い\n太さの繊維", s_blob="円盤より太い\n凝集体",
+        trend="トレンド", xlabel_row="行に沿った位置（画素）",
         height="高さ（nm）", xlabel="繊維を横切る方向の位置（画素）",
-        thin="細い繊維", medium="円盤に近い\n太さの繊維", wide="円盤より太い\n凝集体",
-        stuck="入れない：\n基板の高さにとどまる", base="根元にだけ入る",
-        inside="中に入る", original="元の高さ", opening="オープニング（背景）",
-        kept="残る", lower="残るが低くなる", removed="背景として引かれて消える",
-        top_title="上から見た図：円は同じ縮尺の円盤（直径 %d 画素）",
-        top_a="a  元の高さ", top_b="b  オープニング（背景）",
-        top_c="c  元の高さ − オープニング",
-        fits_bg="基板の上には入る", fits_blob="凝集体の中に入る",
-        no_fit="繊維より太いので\n繊維の中には入らない",
+        original="元の高さ", opening="オープニング（背景）",
         tilt_title="傾いたままオープニングすると：繊維が低く出て、上り側の縁に帯が残る",
-        tilt_a="a  傾いたままオープニングした場合\n（元の高さ − オープニング）",
-        tilt_b="b  先にトレンドを引いた場合（コードの処理）\n（元の高さ − 背景）",
+        tilt_a="a  傾いたままオープニングした場合\n（元の高さ − オープニング）\nコードは行わない。b と比べるために描く",
+        tilt_b=("b  先にトレンドを引いた場合（コードの処理）\n（元の高さ − オープニング）\n"
+                "_call_tophat の original − bg_open"),
         tilt_c="c  傾いたままの破線の行の断面：繊維のまわり",
         tilt_d="d  同じ行の上り側の縁",
         tilt_e="e  破線の行で、引いた後に残る高さ",
@@ -2346,12 +2387,16 @@ _FILL_COLOUR = "#d95f02"
 _FILL_TEXT = {
     "en": dict(
         c_title="trendfill: each step as an image (left) and along its dashed row (right)",
-        c_a="a  Original height; between the cyan\nlines: the background-correction mask (holes)",
-        c_b="b  Trend: a smooth quadratic\nsurface fitted to the background",
-        c_c="c  Original − trend, each hole filled\nwith the nearest background value",
-        c_d="d  c smoothed along X (Savitzky–Golay\nfilter, %d px window)",
-        c_e="e  Background: d with the\ntrend added back",
-        c_f="f  Original − background",
+        c_a=("a  Original height; between the cyan\nlines: the background-correction mask "
+             "(holes)\n_bg_generate → crop, fiber_mask"),
+        c_b="b  Trend: a smooth quadratic\nsurface fitted to the background\n"
+            "_fit_trend_surface → bg_trend",
+        c_c=("c  Original − trend, each hole filled\nwith the nearest background value\n"
+             "_bg_generate → bg_int"),
+        c_d=("d  c smoothed along X (Savitzky–Golay\nfilter, %d px window)\n"
+             "signal.savgol_filter(bg_int, …) in _bg_generate"),
+        c_e="e  Background: d with the\ntrend added back\n_bg_generate → bg_sm",
+        c_f="f  Original − background\n_bg_calibrate → height_bgcalib",
         c_a_plot="Along the dashed row",
         c_b_plot="Along the dashed row (grey: the original height of a)",
         c_c_plot="Along the dashed row: the background pixels and the filled holes",
@@ -2367,12 +2412,15 @@ _FILL_TEXT = {
         halves="left half: the left edge's value\nright half: the right edge's value",
         height="height (nm)", xlabel="position along the row (px)",
         d_title="spline1d and trendfill fill the same holes differently",
-        d_a="a  Height image, tilt removed for display;\neach scan line has its own offset",
-        d_b="b  trendfill: original − background",
-        d_c="c  spline1d: original − background",
-        d_d="d  Along the green dashed row, trend removed: how each method fills the holes",
-        d_e="e  Down the cyan column, under the aggregate: each method's background "
-            "(trend removed), scan line by scan line",
+        d_a=("a  Height image, tilt removed for display;\neach scan line has its own offset\n"
+             "original minus the synthetic tilt (not a code variable)"),
+        d_b="b  trendfill: original − background\n_call_trendfill → calibrated_image",
+        d_c="c  spline1d: original − background\n_call_spline1d → calibrated_image",
+        d_d=("d  Along the green dashed row, trend removed: how each method fills the holes\n"
+             "green: detrended; filled holes: bg_int of each method "
+             "(_bg_generate for trendfill, _call_spline1d for spline1d)"),
+        d_e=("e  Down the cyan column, under the aggregate: each method's background "
+             "(trend removed), scan line by scan line\nbg_sm − bg_trend of each method"),
         tf_fill="trendfill: nearest background pixel",
         sp_fill="spline1d: spline of this line",
         end_window="the %d background values\naveraged for the end",
@@ -2382,12 +2430,13 @@ _FILL_TEXT = {
         row="scan line (row) number", level="background − trend (nm)"),
     "ja": dict(
         c_title="trendfill：各工程を画像（左）と、その破線の行に沿ったグラフ（右）で見る",
-        c_a="a  元の高さ。\n水色の線の間が背景補正マスク（穴）",
-        c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面",
-        c_c="c  元の高さ − トレンド。穴は\nいちばん近い背景の値で埋める",
-        c_d="d  c を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）",
-        c_e="e  背景：d にトレンドを\n戻したもの",
-        c_f="f  元の高さ − 背景",
+        c_a="a  元の高さ。\n水色の線の間が背景補正マスク（穴）\n_bg_generate → crop、fiber_mask",
+        c_b="b  トレンド：背景に当てはめた\nなめらかな 2 次曲面\n_fit_trend_surface → bg_trend",
+        c_c="c  元の高さ − トレンド。穴は\nいちばん近い背景の値で埋める\n_bg_generate → bg_int",
+        c_d=("d  c を X 方向になめらかにしたもの\n（Savitzky–Golay フィルタ、窓 %d 画素）\n"
+             "_bg_generate の signal.savgol_filter(bg_int, …)"),
+        c_e="e  背景：d にトレンドを\n戻したもの\n_bg_generate → bg_sm",
+        c_f="f  元の高さ − 背景\n_bg_calibrate → height_bgcalib",
         c_a_plot="破線の行に沿って",
         c_b_plot="破線の行に沿って（灰色は a の元の高さ）",
         c_c_plot="破線の行に沿って：背景の画素と、埋めた穴",
@@ -2403,11 +2452,15 @@ _FILL_TEXT = {
         halves="左半分：左の縁の値\n右半分：右の縁の値",
         height="高さ（nm）", xlabel="行に沿った位置（画素）",
         d_title="spline1d と trendfill は同じ穴を違う方法で埋める",
-        d_a="a  高さ画像（表示のため傾きを除く）。\n走査ラインごとに高さがずれている",
-        d_b="b  trendfill：元の高さ − 背景",
-        d_c="c  spline1d：元の高さ − 背景",
-        d_d="d  緑の破線の行に沿って（トレンドを引いた後）：各方式の穴の埋め方",
-        d_e="e  水色の線の列（凝集体の下）で、各方式が作った背景（トレンドを引いた値）を走査ラインごとに並べる",
+        d_a=("a  高さ画像（表示のため傾きを除く）。\n走査ラインごとに高さがずれている\n"
+             "original から合成の傾きを引いたもの（コードの変数ではない）"),
+        d_b="b  trendfill：元の高さ − 背景\n_call_trendfill → calibrated_image",
+        d_c="c  spline1d：元の高さ − 背景\n_call_spline1d → calibrated_image",
+        d_d=("d  緑の破線の行に沿って（トレンドを引いた後）：各方式の穴の埋め方\n"
+             "緑の線は detrended、埋めた値は各方式の bg_int"
+             "（trendfill は _bg_generate、spline1d は _call_spline1d）"),
+        d_e=("e  水色の線の列（凝集体の下）で、各方式が作った背景（トレンドを引いた値）を"
+             "走査ラインごとに並べる\n各方式の bg_sm − bg_trend"),
         tf_fill="trendfill：いちばん近い背景の画素",
         sp_fill="spline1d：このラインのスプライン",
         end_window="端の高さに平均する\n背景の値 %d 個",
@@ -2731,152 +2784,204 @@ def _draw_spline1d_fill(path, lang):
         plt.close(fig)
 
 
-def _draw_tophat_profile(path, lang):
+def _draw_tophat_steps(path, lang):
     """
-    Draw the opening of `tophat` as a flat disk pushed up under a cross-section.
-    `tophat` のオープニングを、断面の下から押し上げる平らな円盤として描く。
+    Draw each step of `tophat`, as an image and along its dashed row.
+    `tophat` の各工程を、画像と、その破線の行に沿ったグラフで描く。
 
     Notes
     -----
-    The image is constant along Y, so the opening of the 2D image by the disk
-    equals, on every row away from the top and bottom edges, the opening of the
-    row by a flat segment of the disk's diameter. Both the opening and the
-    height each bar reaches (the erosion) are taken from OpenCV with the
-    element `_call_tophat` uses. The trend removal and the smoothing of
-    `_call_tophat` are not drawn: the figure shows the opening alone.
-    画像は Y 方向に一定なので、上下の縁から離れた行では、円盤による 2 次元の
-    オープニングは、円盤の直径の長さの平らな線分による行のオープニングに等しい。
-    オープニングも各棒が届く高さ（収縮）も、`_call_tophat` と同じ構造要素で OpenCV
-    から取る。`_call_tophat` のトレンドの除去と平滑化は描かず、オープニングだけを示す。
+    The background is the real `BGCalibrator` with ``bg_method='tophat'``.
+    The steps it keeps no variable for (the detrended image and the minimum
+    filter) are computed with the same calls, and the figure stops if they no
+    longer give the background and the calibrated image the code stored.
+    背景は ``bg_method='tophat'`` の実際の `BGCalibrator` で作る。コードが変数に
+    残さない工程（トレンドを引いた画像と最小値フィルタ）は同じ呼び出しで計算し、
+    それらがコードの保存した背景と補正後の画像を与えなくなれば図は作れない。
     """
-    import matplotlib.patheffects as pe
-    text = _TOPHAT_TEXT[lang]
-    se, size = _tophat_element()
-    radius = size // 2
-    rows, cols = 81, 320
-    xx = np.tile(np.arange(cols, dtype=float), (rows, 1))
-    centres = (60, 145, 245)
-    height = (2.0 * np.exp(-(xx - centres[0]) ** 2 / (2 * 3.0 ** 2))
-              + 2.0 * np.exp(-(xx - centres[1]) ** 2 / (2 * 7.0 ** 2))
-              + _band(xx, centres[2], 30.0, 2.0, 3.0))
-    row = rows // 2
-    z = height[row]
-    opening = _tophat_open(height, se)[row]
-    erosion = cv2.erode(height.astype(np.float32), se).astype(np.float64)[row]
-    residual = z - opening
-    # The labels of panel c state these outcomes; stop if they no longer hold.
-    # パネル c の文はこれらの結果を述べる。成り立たなくなれば止める。
-    kept = residual[centres[0]] / z[centres[0]]
-    lower = residual[centres[1]] / z[centres[1]]
-    removed = residual[centres[2]] / z[centres[2]]
-    if not (kept > 0.95 and 0.3 < lower < 0.9 and removed < 0.05):
-        raise RuntimeError("the tophat profile figure no longer matches its labels")
-
-    outline = [pe.withStroke(linewidth=4, foreground="white")]
-    x = np.arange(cols)
-    with plt.rc_context(_font_context(lang)):
-        fig, axes = plt.subplots(3, 1, figsize=(12.0, 10.5), sharex=True)
-        ax = axes[0]
-        ax.fill_between(x, -0.4, z, color="0.85")
-        ax.plot(x, z, color="black", lw=2.0)
-        bars = ((20, None), (centres[0], "stuck"), (centres[1], "base"),
-                (centres[2], "inside"))
-        for c, key in bars:
-            level = erosion[c]
-            ax.plot([c - radius, c + radius], [level, level], color=_TOPHAT_BG_COLOUR,
-                    lw=7, solid_capstyle="butt", zorder=5)
-            ax.annotate("", xy=(c, level - 0.05), xytext=(c, level - 0.75),
-                        arrowprops=dict(arrowstyle="-|>", color=_TOPHAT_BG_COLOUR, lw=2.2))
-            if key is not None:
-                ax.text(c + radius + 4, level + 0.15, text[key], color=_TOPHAT_BG_COLOUR,
-                        fontsize=12, ha="left", va="bottom", path_effects=outline, zorder=6)
-        for c, key, y in ((centres[0], "thin", 2.25), (centres[1], "medium", 2.25),
-                          (centres[2], "wide", 3.55)):
-            ax.text(c, y, text[key], fontsize=12, ha="center", va="bottom")
-        ax.set_title(text["a"] % size, fontsize=14, loc="left")
-
-        ax = axes[1]
-        ax.fill_between(x, -0.4, z, color="0.85")
-        ax.plot(x, z, color="black", lw=2.0, label=text["original"])
-        ax.plot(x, opening, color=_TOPHAT_BG_COLOUR, lw=3.0, label=text["opening"])
-        ax.legend(fontsize=12, loc="upper left")
-        ax.set_title(text["b"], fontsize=14, loc="left")
-
-        ax = axes[2]
-        ax.fill_between(x, -0.4, residual, color="0.85")
-        ax.plot(x, residual, color="black", lw=2.0)
-        for c, key in zip(centres, ("kept", "lower", "removed")):
-            ax.text(c, residual[c] + 0.25, text[key], fontsize=12, ha="center", va="bottom",
-                    fontweight="bold")
-        ax.set_title(text["c"], fontsize=14, loc="left")
-        ax.set_xlabel(text["xlabel"], fontsize=12)
-        for ax in axes:
-            ax.set_ylim(-0.4, 4.6)
-            ax.set_xlim(0, cols - 1)
-            ax.set_ylabel(text["height"], fontsize=12)
-        fig.tight_layout()
-        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
-        plt.close(fig)
-
-
-def _draw_tophat_top_view(path, lang):
-    """
-    Draw the opening of `tophat` seen from above, with the disk at scale.
-    `tophat` のオープニングを上から見た図を、同じ縮尺の円盤とともに描く。
-
-    Notes
-    -----
-    The height image is synthetic: two narrow curved fibers, one straight
-    fiber, and a flat aggregate wider than the disk. The opening is the
-    OpenCV call `_call_tophat` makes, without its trend removal and smoothing.
-    高さ画像は合成で、曲がった細い繊維 2 本、まっすぐな繊維 1 本、円盤より広い平らな
-    凝集体からなる。オープニングは `_call_tophat` と同じ OpenCV の呼び出しで、
-    トレンドの除去と平滑化は省く。
-    """
-    import matplotlib.patheffects as pe
     from matplotlib.patches import Circle
+    from scipy import signal
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
     text = _TOPHAT_TEXT[lang]
     se, size = _tophat_element()
-    shape = (200, 300)
+    rng = np.random.default_rng(0)
+    shape = (160, 360)
     rr, cc = np.mgrid[0:shape[0], 0:shape[1]].astype(float)
-    # A narrow fiber along a circular arc, as distance from the arc.
-    # 円弧に沿った細い繊維。円弧からの距離で作る。
-    arc = np.abs(np.hypot(rr - 260.0, cc - 70.0) - 200.0)
-    straight = _ridge(shape, (-10, 150), (210, 120), sigma=3.0)
-    height = np.maximum(2.0 * np.exp(-arc ** 2 / (2 * 2.5 ** 2)), straight)
-    blob = np.hypot((rr - 55.0) / 32.0, (cc - 235.0) / 45.0)
-    height = np.maximum(height, 3.0 / (1.0 + np.exp((blob - 1.0) * 12.0)))
-    opening = _tophat_open(height, se)
-    residual = height - opening
-    # The labels say the aggregate goes into the background and a narrow fiber
-    # stays; the arc is checked away from where it crosses the straight fiber.
-    # 図の文は、凝集体が背景に入り、細い繊維が残ると述べる。円弧は、まっすぐな
-    # 繊維と交わる所を除いて確かめる。
-    arc_alone = (arc < 0.5) & (straight < 0.01)
-    if not (residual[blob < 0.7].max() < 0.15 and residual[arc_alone].min() > 1.8):
-        raise RuntimeError("the tophat top-view figure no longer matches its labels")
+    thin_x = 90
+    mid_x, mid_sigma = 170, 7.0
+    blob_x, blob_half = 275, 30
+    row = shape[0] // 2
+    substrate = 0.03 * cc + 0.02 * rr + 1.5 * ((cc - 180.0) / 180.0) ** 2
+    # A narrow fiber, a fiber close to the disk's width (both of the same
+    # height and the same Gaussian form), and a round aggregate on the dashed
+    # row, wider than the disk.
+    # 細い繊維、円盤に近い太さの繊維（高さも形も同じガウス形）、破線の行の上にある
+    # 円盤より広い丸い凝集体。
+    blob = np.hypot((rr - row) / 32.0, (cc - blob_x) / float(blob_half))
+    objects = (2.0 * np.exp(-(cc - thin_x) ** 2 / (2 * 3.0 ** 2))
+               + 2.0 * np.exp(-(cc - mid_x) ** 2 / (2 * mid_sigma ** 2))
+               + 3.0 / (1.0 + np.exp((blob - 1.0) * 15.0)))
+    height = substrate + objects + rng.normal(0.0, 0.05, shape)
+    calibrator = build_stages(ProcParams(bg_method="tophat")).bg_calibrator
+    image = ProcessedImage(original_AFM=height, name="tophat")
+    calibrator(image)
+    trend = calibrator._fit_trend_surface(height, np.ones(shape, dtype=bool))
+    detrended = height - trend
+    eroded = cv2.erode(detrended.astype(np.float32), se).astype(np.float64)
+    opened = cv2.dilate(eroded.astype(np.float32), se).astype(np.float64)
+    smoothed = signal.savgol_filter(opened, calibrator.savgol_window,
+                                    calibrator.savgol_polyorder)
+    calibrated = height[1:, 1:] - calibrator.bg_sm[1:, 1:]
+    calibrated -= np.median(calibrated)
+    # The panels are the code's own steps: the minimum then the maximum filter
+    # is the opening the code makes, and the steps give its background and
+    # calibrated image.
+    # 各パネルはコード自身の工程である。最小値フィルタの後に最大値フィルタをかけたものが
+    # コードのオープニングで、各工程はコードの背景と補正後の画像を与える。
+    if not (np.array_equal(opened, _tophat_open(detrended, se))
+            and np.allclose(smoothed + trend, calibrator.bg_sm)
+            and np.allclose(calibrated, image.calibrated_image)):
+        raise RuntimeError("the tophat step figure no longer matches BGCalibrator._call_tophat")
+    x = np.arange(shape[1])
+    # The plot titles state: the minimum filter removes the narrow fiber, cuts
+    # the top of the fiber close to the disk's width and the edges of the
+    # aggregate; the maximum filter restores the aggregate's edges but neither
+    # the narrow fiber nor that top. In the result the narrow fiber keeps
+    # nearly its height, the other fiber comes out lower, and the aggregate is
+    # gone except for a hump and a dip at its edges that the smoothing of f
+    # leaves (without it, the same subtraction leaves little there).
+    # グラフの題が述べること：最小値フィルタは細い繊維を消し、円盤に近い太さの繊維の上の部分と
+    # 凝集体の縁を削る。最大値フィルタは凝集体の縁を戻すが、細い繊維もその上の部分も戻さない。
+    # 結果では細い繊維はほぼ元の高さで残り、もう 1 本は低くなって残り、凝集体は消える。ただし
+    # その縁には f の平滑化による山と谷が残る（平滑化しなければ、同じ引き算でそこにはほとんど
+    # 残らない）。
+    def above_beside(values, cx, offset, shift=0):
+        # Height at an object's centre above the substrate `offset` away.
+        # 物体の中心の高さの、offset だけ離れた基板からの高さ。
+        line = values[row - shift]
+        return line[cx - shift] - np.median(line[[cx - shift - offset, cx - shift + offset]])
+    mid_off = int(3 * mid_sigma) + size
+    mid_height = above_beside(detrended, mid_x, mid_off)
+    unsmoothed = height[1:, 1:] - (opened + trend)[1:, 1:]
+    unsmoothed -= np.median(height[1:, 1:] - calibrator.bg_sm[1:, 1:])
+    interior = np.abs(x - blob_x) < blob_half - 15
+    edge = blob_x - blob_half + 5
+    rim = ((np.abs(x - blob_x) >= blob_half - 15) & (np.abs(x - blob_x) <= blob_half + 20))[1:]
+    if not (above_beside(eroded, thin_x, size) < 0.15
+            and above_beside(opened, thin_x, size) < 0.2
+            and calibrated[row - 1, thin_x - 1] > 1.6
+            and 0.1 < above_beside(eroded, mid_x, mid_off) / mid_height < 0.5
+            and 0.1 < above_beside(opened, mid_x, mid_off) / mid_height < 0.5
+            and 0.5 < above_beside(calibrated, mid_x, mid_off, shift=1) / mid_height < 0.9
+            and detrended[row, edge] - eroded[row, edge] > 1.5
+            and opened[row, edge] - eroded[row, edge] > 1.5
+            and above_beside(opened, blob_x, blob_half + size) > 1.5
+            and np.abs(calibrated[row - 1, interior[1:]]).max() < 0.3
+            and calibrated[row - 1, rim].max() > 0.5 and calibrated[row - 1, rim].min() < -0.5
+            and np.abs(unsmoothed[row - 1, rim]).max() < 0.25):
+        raise RuntimeError("the tophat step figure no longer matches its labels")
+    # The three cyan circles of c are the disk at the image's scale: the one
+    # on the narrow fiber reaches the substrate beside it, the one on the
+    # fiber close to the disk's width rests on its flanks above the substrate,
+    # and the one in the aggregate lies wholly on it.
+    # c の水色の円 3 つは画像と同じ縮尺の円盤である。細い繊維の上の円は横の基板まで届き、
+    # 円盤に近い太さの繊維の上の円は基板より上の裾に乗り、凝集体の中の円は全体が凝集体に乗る。
+    half = size // 2
+    disk = se.astype(bool)
+    circle_x = (thin_x, mid_x, blob_x)
 
-    outline = [pe.withStroke(linewidth=4, foreground="white")]
-    circles = (((40, 150), "fits_bg", "right"), ((70, 60), "no_fit", "center"),
-               ((235, 55), "fits_blob", "center"))
+    def under_disk(cx):
+        return objects[row - half:row + half + 1, cx - half:cx + half + 1][disk]
+    if not (disk.shape == (size, size) and under_disk(thin_x).min() < 0.1
+            and under_disk(mid_x).min() > 0.3 and under_disk(blob_x).min() > 1.5):
+        raise RuntimeError("the tophat step figure no longer matches its labels")
+
     with plt.rc_context(_font_context(lang)):
-        fig, axes = plt.subplots(1, 3, figsize=(17.0, 4.8))
-        for ax, image, title in zip(axes, (height, opening, residual),
-                                    ("top_a", "top_b", "top_c")):
-            ax.imshow(image, cmap=_HEIGHT_CMAP, vmin=-0.3, vmax=3.3)
-            ax.set_title(text[title], fontsize=13, loc="left")
+        fig = plt.figure(figsize=(16.0, 28.5))
+        grid = fig.add_gridspec(8, 2, width_ratios=(1.0, 2.4), wspace=0.12, hspace=0.5,
+                                left=0.03, right=0.99, top=0.955, bottom=0.025)
+        # One row per step, as in the trendfill figure: the image on the left,
+        # and that image read along its dashed row on the right, in green.
+        # Grey is the earlier step the row is compared with. The original, the
+        # trend and the background share one colour scale; the detrended steps
+        # share another.
+        # trendfill の図と同じく 1 行が 1 工程で、左が画像、右がその画像を破線の行に
+        # 沿って読んだもの（緑）である。灰色は比べる前の工程である。元の高さ・トレンド・
+        # 背景は同じ色の目盛りで、トレンドを引いた後の工程は別の同じ目盛りで描く。
+        shading = dict(cmap=_HEIGHT_CMAP, vmin=float(height.min()), vmax=float(height.max()))
+        flat = dict(cmap=_HEIGHT_CMAP, vmin=-0.4, vmax=3.4)
+        steps = (
+            (height, shading, "s_a"), (trend, shading, "s_b"), (detrended, flat, "s_c"),
+            (eroded, flat, "s_d"), (opened, flat, "s_e"), (smoothed, flat, "s_f"),
+            (calibrator.bg_sm, shading, "s_g"), (calibrated, flat, "s_h"),
+        )
+        plots = []
+        for i, (image_, kind, key) in enumerate(steps):
+            ax = fig.add_subplot(grid[i, 0])
+            # Square pixels, so the disk's circles in c stay round.
+            # 画素を正方形にして、c の円盤の円が丸く見えるようにする。
+            ax.imshow(image_, aspect="equal", **kind)
+            ax.axhline(row - (1 if key == "s_h" else 0), ls="--", color=_SECTION_COLOUR,
+                       lw=2.0)
             ax.set_xticks([])
             ax.set_yticks([])
-        ax = axes[0]
-        for (cx, cy), key, side in circles:
-            ax.add_patch(Circle((cx, cy), size / 2.0, fill=False, ec=_MASK_COLOUR, lw=2.5))
-            dx = {"right": size / 2.0 + 3, "left": -(size / 2.0 + 3), "center": 0}[side]
-            dy = size / 2.0 + 3 if side == "center" else 0
-            ax.text(cx + dx, cy + dy, text[key], color="black", fontsize=12,
-                    ha={"right": "left", "left": "right", "center": "center"}[side],
-                    va="top" if side == "center" else "center", path_effects=outline)
-        fig.suptitle(text["top_title"] % size, fontsize=14)
-        fig.tight_layout()
+            title = text[key]
+            if key == "s_c":
+                title = title % size
+                for cx in circle_x:
+                    ax.add_patch(Circle((cx, row), size / 2.0, fill=False,
+                                        ec=_MASK_COLOUR, lw=2.5))
+            elif key == "s_f":
+                title = title % calibrator.savgol_window
+            ax.set_title(title, fontsize=12, loc="left")
+            ax = fig.add_subplot(grid[i, 1], sharex=plots[0] if plots else None)
+            ax.set_title(text[key + "_plot"], fontsize=12, loc="left")
+            ax.set_ylabel(text["height"], fontsize=12)
+            plots.append(ax)
+        level_range = (float(height.min()) - 0.5, float(height.max()) + 0.5)
+        pairs = (
+            (None, height[row], text["original"], level_range),
+            (height[row], trend[row], text["trend"], level_range),
+            (None, detrended[row], None, (-1.1, 3.9)),
+            (detrended[row], eroded[row], text["s_eroded"], (-1.1, 3.9)),
+            (detrended[row], opened[row], text["s_opened"], (-1.1, 3.9)),
+            (opened[row], smoothed[row], text["s_smoothed"], (-1.1, 3.9)),
+            (height[row], calibrator.bg_sm[row], text["s_background"], level_range),
+            (None, calibrated[row - 1], None, (-1.1, 3.9)),
+        )
+        grey_labels = (None, text["s_grey_a"], None, text["s_grey_c"], text["s_grey_c"],
+                       text["s_grey_e"], text["s_grey_a"], None)
+        for ax, (grey, green, label, ylim), grey_label in zip(plots, pairs, grey_labels):
+            xs = x if green.size == x.size else x[1:]
+            if grey is not None:
+                ax.plot(x, grey, color="0.65", lw=1.2, label=grey_label)
+            ax.plot(xs, green, color=_SECTION_COLOUR, lw=1.8, label=label)
+            ax.set_ylim(*ylim)
+            if label is not None:
+                ax.legend(fontsize=11, loc="upper left")
+        # Name the objects once, on the first detrended row, and draw at each
+        # circle of the image a line as wide as the circle at the opening there:
+        # the height the disk pushed up from below leaves as background (before
+        # the smoothing of f). The disk centred on the circle can stop a little
+        # lower than that, where noise lets another disk covering the point
+        # stop higher, so the line takes the opening, not the erosion.
+        # 物体の名前はトレンドを引いた最初の行に一度だけ書く。画像の各円の位置には、円と同じ
+        # 幅の線を、そこでのオープニングの高さに描く。これは、下から当てた円盤が背景として
+        # 残す高さ（f の平滑化の前）である。円を中心にした円盤は、それより少し低く止まることが
+        # ある。その点を覆う別の円盤がノイズのせいで高く止まる場合で、そのため線は収縮ではなく
+        # オープニングの値を取る。
+        ax = plots[2]
+        for c, key, y in ((thin_x, "s_fiber", 2.3), (mid_x, "s_thick", 2.3),
+                          (blob_x, "s_blob", 2.85)):
+            ax.text(c, y, text[key], fontsize=11, ha="center", va="bottom")
+        for cx in circle_x:
+            ax.plot([cx - size / 2.0, cx + size / 2.0], [opened[row, cx]] * 2,
+                    color=_MASK_COLOUR, lw=5.0, solid_capstyle="butt", zorder=5)
+        plots[-1].axhline(0.0, color="0.6", lw=1.0)
+        plots[-1].set_xlabel(text["xlabel_row"], fontsize=12)
+        plots[-1].set_xlim(0, x[-1])
+        fig.suptitle(text["s_title"], fontsize=14, y=0.99)
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -6142,8 +6247,7 @@ def main() -> None:
     for suffix, lang in (("", "en"), (".ja", "ja")):
         _draw_trendfill_fill(os.path.join(OUT_DIR, "trendfill_fill%s.png" % suffix), lang)
         _draw_spline1d_fill(os.path.join(OUT_DIR, "spline1d_fill%s.png" % suffix), lang)
-        _draw_tophat_profile(os.path.join(OUT_DIR, "tophat_profile%s.png" % suffix), lang)
-        _draw_tophat_top_view(os.path.join(OUT_DIR, "tophat_top_view%s.png" % suffix), lang)
+        _draw_tophat_steps(os.path.join(OUT_DIR, "tophat_steps%s.png" % suffix), lang)
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
     # What each stage writes, on part of a bundled scan; the gradient marks of
