@@ -251,7 +251,7 @@ def _visual_findings(root, rel):
         f"covers this code (fingerprint {current}). Once the edit is finished, run "
         "`.venv/Scripts/python.exe scripts/visual_diff.py compare`, Read every "
         "figure it writes, record what you saw with `visual_diff.py record`, and "
-        "ask the user to approve it; run `visual_diff.py approve --by NAME` only "
+        "ask the user to approve it; run `visual_diff.py approve` only "
         "after the user approved it in the conversation (AGENTS.md §8.18).",
     )]
 

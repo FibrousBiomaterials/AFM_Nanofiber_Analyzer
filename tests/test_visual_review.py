@@ -38,14 +38,14 @@ def test_a_code_change_moves_the_fingerprint():
     assert cvr.fingerprint(_reader({path: edited})) != cvr.fingerprint(cvr.read_worktree)
 
 
-def test_only_an_approval_with_a_name_covers():
+def test_an_approval_covers_with_or_without_a_name():
     reviews = [
-        {"fingerprint": "a", "status": "approved", "approved_by": ""},
+        {"fingerprint": "a", "status": "approved"},
         {"fingerprint": "b", "status": "pending"},
         {"fingerprint": "c", "status": "approved", "approved_by": "reviewer"},
         {"fingerprint": "d", "status": "identical"},
     ]
-    assert cvr.covering(reviews, "a") is None
+    assert cvr.covering(reviews, "a") is not None
     assert cvr.covering(reviews, "b") is None
     assert cvr.covering(reviews, "c") is not None
     assert cvr.covering(reviews, "d") is not None

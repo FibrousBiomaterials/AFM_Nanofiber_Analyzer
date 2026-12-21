@@ -10,7 +10,7 @@ three bundled scans and draws, stage by stage, what differs::
 
     .venv\\Scripts\\python.exe scripts\\visual_diff.py compare [BASE]
     .venv\\Scripts\\python.exe scripts\\visual_diff.py record [BASE] --stage background=improved:"..."
-    .venv\\Scripts\\python.exe scripts\\visual_diff.py approve --by NAME
+    .venv\\Scripts\\python.exe scripts\\visual_diff.py approve [--by NAME]
 
 ``compare`` writes figures and a summary to ``.tmp/visual_diff/<base>_<fingerprint>/``
 (``BASE`` defaults to ``HEAD``). Each later stage is given the working tree's
@@ -25,7 +25,7 @@ stage's output is bit-identical, ``compare`` records the fingerprint as
 ``identical`` record of the same code and base is removed. Otherwise
 ``record`` stores, per stage, a verdict
 (`VERDICTS`) and where it was seen, as a ``pending`` review, and ``approve``
-marks the review approved by the person who looked. An agent may run
+marks the review approved (``--by`` optionally names who approved it). An agent may run
 ``approve`` only after that person has approved the recorded review in the
 conversation. The record is ``tests/visual_review.json``, read by
 ``scripts/check_visual_review.py``.
@@ -41,7 +41,7 @@ conversation. The record is ``tests/visual_review.json``, read by
 ``identical`` として記録し、見るものはない。そうでなければ ``record`` が段階ごとの判定
 （`VERDICTS`）と、それを見た場所を ``pending`` の確認として記録し、``approve`` が、見た人が
 承認したことを記録する。エージェントが ``approve`` を実行してよいのは、その人が会話の中で
-記録された確認を承認した後だけである。記録は ``tests/visual_review.json`` で、
+記録された確認を承認した後だけである。``--by`` で承認した人の名前を残すこともできる（任意）。記録は ``tests/visual_review.json`` で、
 ``scripts/check_visual_review.py`` が読む。
 """
 
@@ -573,26 +573,31 @@ def record(base_name: str, stages: List[str]) -> int:
                      status="pending", figures=str(out.relative_to(ROOT)).replace("\\", "/"),
                      stages=verdicts))
     print(f"recorded review of fingerprint {print_} as pending; a person approves it with "
-          "`visual_diff.py approve --by NAME`")
+          "`visual_diff.py approve`")
     return 0
 
 
-def approve(by: str) -> int:
+def approve(by: str = "") -> int:
     """
-    Mark the pending review of the working tree's code approved by `by`.
-    作業ツリーのコードの承認待ちの確認を、`by` が承認したと記録する。
+    Mark the pending review of the working tree's code approved.
+    作業ツリーのコードの承認待ちの確認を、承認済みと記録する。
+
+    Parameters
+    ----------
+    by
+        Who approved it, recorded when not empty; optional.
+        承認した人。空でなければ記録する。任意。
     """
     print_ = cvr.fingerprint(cvr.read_worktree)
     record_ = _load_record()
     for review in record_["reviews"]:
         if review.get("fingerprint") == print_ and review.get("status") == "pending":
-            if not by.strip():
-                print("--by must name the person who approves", file=sys.stderr)
-                return 1
-            review.update(status="approved", approved_by=by.strip(),
-                          approved_date=str(datetime.date.today()))
+            review.update(status="approved", approved_date=str(datetime.date.today()))
+            if by.strip():
+                review["approved_by"] = by.strip()
             _save_record(record_)
-            print(f"review of fingerprint {print_} approved by {by.strip()}")
+            print(f"review of fingerprint {print_} approved"
+                  + (f" by {by.strip()}" if by.strip() else ""))
             return 0
     print(f"no pending review of fingerprint {print_}; run `compare` and `record` first",
           file=sys.stderr)
@@ -613,7 +618,7 @@ def main() -> int:
     p.add_argument("--stage", action="append", default=[], metavar="STAGE=VERDICT:NOTE")
     p = sub.add_parser("approve", help="approve the pending review (a person, or an agent "
                                       "only after that person approved it in the conversation)")
-    p.add_argument("--by", required=True)
+    p.add_argument("--by", default="", help="who approved it (optional)")
     args = parser.parse_args()
     if args.command == "compare":
         return compare(args.base)

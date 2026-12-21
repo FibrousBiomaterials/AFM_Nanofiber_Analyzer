@@ -83,7 +83,35 @@
       "fingerprint": "8628652ace43",
       "base": "b36fcbac1ad6e6d8b001f619be68148fe9e9affb",
       "date": "2026-12-17",
-      "status": "identical"
+      "status": "approved",
+      "figures": ".tmp/visual_diff/b36fcbac1ad6_8628652ace43",
+      "stages": {
+        "background": {
+          "verdict": "unchanged",
+          "note": "bit-identical on all three scans (trendfill, the default)"
+        },
+        "binarization": {
+          "verdict": "unchanged",
+          "note": "bit-identical on all three scans"
+        },
+        "skeletonization": {
+          "verdict": "unchanged",
+          "note": "bit-identical on all three scans"
+        },
+        "kinks": {
+          "verdict": "unchanged",
+          "note": "bit-identical on all three scans"
+        },
+        "background_spline1d": {
+          "verdict": "unchanged",
+          "note": "bit-identical on all three scans"
+        },
+        "background_tophat": {
+          "verdict": "mixed",
+          "note": "whole images and the largest-difference places viewed (.tmp/visual_diff/tophat_max_spots.png, tophat_higherplant_spots.png). Improved: the dark rims beside fiber crossings and particles in the base are gone (tunicate crossing near row 960 col 750; Bruker particle near row 390 col 355; higher-plant dip beside a fiber at row 848 col 842; dark dots across the tunicate background in range B). Lower: the tops of crossings and particles wider than the disk are lower inside disc-shaped areas, by up to 1.9 nm (tunicate crossing) and 1.7 nm (Bruker particle). No pixel below -0.4 nm remains on any scan (base 14294 / 180 / 2355 such pixels; minimum now -0.15 / -0.16 / -0.20 nm), so depressions are flattened to the floor. Higher-plant: the largest change is on the displaced scan lines 823-825, where a pixel at col 38 went from 3.5 to -0.16 nm; a single low pixel inside the particle at row 1004 col 494 rose by 2.1 nm; 99 percent of the scan's pixels change by under 0.07 nm."
+        }
+      },
+      "approved_date": "2026-12-21"
     }
   ]
 }

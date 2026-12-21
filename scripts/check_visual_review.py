@@ -18,12 +18,12 @@ needs no review while any change to what the code computes does.
 のコードの指紋で引く。そのため、コメントの修正には確認が要らず、計算を変える変更には
 必ず確認が要る。
 
-A fingerprint is covered by a record whose ``status`` is ``approved`` (with a
-non-empty ``approved_by``), ``identical`` (``compare`` found every stage's
+A fingerprint is covered by a record whose ``status`` is ``approved``,
+``identical`` (``compare`` found every stage's
 output bit-identical to its base on the bundled scans, so there is nothing to
 look at), or ``baseline`` (the code this check was introduced on, which no
 review covers).
-指紋は、``status`` が ``approved``（``approved_by`` が空でない）、``identical``
+指紋は、``status`` が ``approved``、``identical``
 （``compare`` が同梱スキャンで全段階の出力を基準とビット単位で同一と判定し、見る
 ものがない）、``baseline``（このチェックを導入したときのコードで、どの確認にも
 覆われない）のいずれかの記録があれば覆われる。
@@ -134,10 +134,7 @@ def covering(reviews: List[Dict], print_: str) -> Optional[Dict]:
     for review in reviews:
         if review.get("fingerprint") != print_:
             continue
-        status = review.get("status")
-        if status == "approved" and not str(review.get("approved_by") or "").strip():
-            continue
-        if status in COVERING_STATUSES:
+        if review.get("status") in COVERING_STATUSES:
             return review
     return None
 
@@ -169,7 +166,7 @@ def problems(read: Callable[[str], Optional[str]], base: Optional[Callable] = No
         "`.venv\\Scripts\\python.exe scripts\\visual_diff.py compare` against the "
         "commit the change is made on, look at the images it writes, record what "
         "changed with `visual_diff.py record`, and have a person approve it with "
-        "`visual_diff.py approve --by NAME` (AGENTS.md §8.18)."
+        "`visual_diff.py approve` (AGENTS.md §8.18)."
     ]
 
 

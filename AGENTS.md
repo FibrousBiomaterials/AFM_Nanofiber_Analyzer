@@ -1562,15 +1562,15 @@ subtracted fiber on that scan, which its entry summarizes as local and small.
    `pending` review in `tests/visual_review.json`. Describe what the images
    show; do not choose crops or wording to make a change look better.
 3. Show the user the figures and the recorded verdicts. `visual_diff.py
-   approve --by NAME` marks the review approved. **An agent runs it only after
-   the user has approved that review in the conversation**, with the name the
-   user gives, never on its own judgement, and never treats a pending review
-   as approved.
+   approve` marks the review approved (`--by NAME` optionally records who
+   approved it). **An agent runs it only after the user has approved that
+   review in the conversation**, never on its own judgement, and never treats
+   a pending review as approved.
 
 The record is keyed by a fingerprint of the code of `VISUAL_MODULES` with
 comments and docstrings removed (`doc_excerpts.code_symbol_digests`), so a
 comment or docstring edit needs no review. A fingerprint is covered by an
-`approved` review with a name, an `identical` record, or the `baseline` entry
+`approved` review, an `identical` record, or the `baseline` entry
 for the code the check was introduced on. The rule sits beside §8.11, not in
 place of it: a result-changing change still needs its changelog entry.
 
