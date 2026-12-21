@@ -3332,6 +3332,166 @@ _ENCLOSED_COLOUR = "#00c8ff"
 _RING_COLOUR = "#ffd400"
 _END_COLOUR = "#e07b00"
 _BRANCH_COLOUR = "#1fa84f"
+_THIN_MASK_COLOUR = "#c4c4c4"
+
+_THIN_EXAMPLE_TEXT = {
+    "en": dict(
+        title="skimage.morphology.thin peels the mask one layer per iteration",
+        a="a  The mask: a band %d px wide,\na hole of %d px, a bump %d px long",
+        b="b  After iteration 1: one layer peeled from\nthe top and bottom edges and both ends",
+        c="c  After iteration 2:\none more layer peeled",
+        d="d  After iteration 3 = the skeleton (iteration 4 removes nothing, and thinning stops)",
+        middle="runs along the middle row\n(the medial axis)",
+        bump="bump → a line sticking out\npruned in §3.3 and §3.5",
+        hole="hole → a ring around it\ncollapsed in §3.4",
+        ends="each end shrinks by %d px and stops at 1 px wide",
+        legend="light grey: the mask   blue: pixels still there   "
+               "magenta outline: pixels peeled in that iteration"),
+    "ja": dict(
+        title="skimage.morphology.thin は、反復 1 回ごとにマスクを外側から 1 層ずつはがす",
+        a="a  元のマスク：幅 %d 画素の帯、%d 画素の穴、%d 画素の出っ張り",
+        b="b  反復 1 の後：上下の縁と両端から 1 層ずつはがれる",
+        c="c  反復 2 の後：さらに 1 層はがれる",
+        d="d  反復 3 の後 ＝ スケルトン（反復 4 では何も消えず、終わる）",
+        middle="帯の真ん中の行を通る\n（中心軸）",
+        bump="出っ張り → 突き出た線\n§3.3・§3.5 で刈る",
+        hole="穴 → 囲む輪\n§3.4 でつぶす",
+        ends="両端は %d 画素ずつ縮み、幅 1 画素で止まる",
+        legend="薄い灰：元のマスク　　青：残っている画素　　マゼンタの枠：その反復ではがれた画素"),
+}
+
+
+def _thin_example_scene():
+    """
+    The mask of the thinning example of §3.2 and the positions its labels name.
+    §3.2 の細線化の例のマスクと、図の文が指す位置。
+
+    Returns ``(mask, band_rows, band_cols, bump, hole)``: a band five pixels
+    wide with a one-pixel hole, and a bump two pixels long on its upper edge,
+    set away from the image border so there is room for the labels.
+    ``(mask, band_rows, band_cols, bump, hole)`` を返す。幅 5 画素の帯に 1 画素の
+    穴と、上の辺から 2 画素突き出た出っ張りを付けたもの。図の文を置く余白が
+    できるよう、画像の縁から離して置く。
+    """
+    mask = np.zeros((16, 32), dtype=bool)
+    band_rows, band_cols = (6, 11), (6, 26)
+    mask[band_rows[0]:band_rows[1], band_cols[0]:band_cols[1]] = True
+    bump = (slice(4, 6), 11)
+    mask[bump] = True
+    hole = (8, 18)
+    mask[hole] = False
+    return mask, band_rows, band_cols, bump, hole
+
+
+def _draw_thin_example(path, lang):
+    """
+    Draw `skimage.morphology.thin` peeling a band with a hole and a bump, iteration by iteration.
+    穴と出っ張りのある帯を `skimage.morphology.thin` がはがしていく様子を、反復ごとに描く。
+
+    Notes
+    -----
+    The intermediate states are `skimage.morphology.thin` stopped after 1, 2
+    and 3 iterations with ``max_num_iter``. The figure is built only when they
+    show what the panel titles say (one layer from the top and bottom edges and
+    both ends in iteration 1, the skeleton after iteration 3 and nothing removed
+    in iteration 4) and the skeleton shows the four properties the text of §3.2
+    reads from it.
+    途中の状態は、`skimage.morphology.thin` を ``max_num_iter`` で 1・2・3 回の反復で
+    止めたものである。各コマの題が述べること（反復 1 で上下の縁と両端から 1 層、
+    反復 3 の後がスケルトン、反復 4 では何も消えない）と、§3.2 の本文がこの例から
+    読み取る 4 つの性質がスケルトンに表れているときだけ図を作る。
+    """
+    from matplotlib.patches import Rectangle
+    text = _THIN_EXAMPLE_TEXT[lang]
+    mask, band_rows, band_cols, bump, hole = _thin_example_scene()
+    steps = [mask] + [thin(mask, max_num_iter=k) for k in (1, 2, 3, 4)]
+    skel = steps[3]
+    middle = (band_rows[0] + band_rows[1] - 1) // 2
+    hr, hc = hole
+    ring = [(hr - 1, hc), (hr + 1, hc), (hr, hc - 1), (hr, hc + 1)]
+    bump_rows = range(bump[0].start, bump[0].stop)
+    bump_col = bump[1]
+    hole_size = int((~mask[band_rows[0]:band_rows[1], band_cols[0]:band_cols[1]]).sum())
+    ends = imp_tools.endPoints(skel.astype(np.uint8)) > 0
+    line_cols = np.flatnonzero(skel[middle])
+    left_shrink = int(line_cols[0] - band_cols[0])
+    right_shrink = int(band_cols[1] - 1 - line_cols[-1])
+    elsewhere = skel.copy()
+    elsewhere[middle] = False
+    for pixel in ring:
+        elsewhere[pixel] = False
+    elsewhere[bump_rows[0]:middle, bump_col] = False
+    # Iteration 1 peels one layer from the top and bottom edges and both ends of
+    # the band, leaving the bump; iteration 2 leaves the skeleton and one pixel
+    # below and to the right of the hole, which iteration 3 peels; iteration 4
+    # changes nothing.
+    # 反復 1 は、帯の上下の縁と両端から 1 層ずつはがし、出っ張りは残す。反復 2 の後
+    # には、スケルトンと、穴の右下の 1 画素が残り、反復 3 がその画素をはがす。
+    # 反復 4 は何も変えない。
+    peeled_once = np.zeros_like(mask)
+    peeled_once[band_rows[0] + 1:band_rows[1] - 1, band_cols[0] + 1:band_cols[1] - 1] = True
+    peeled_once[bump_rows[0]:band_rows[0] + 1, bump_col] = True
+    peeled_once[hole] = False
+    peeled_twice = steps[3].copy()
+    peeled_twice[hr + 1, hc + 1] = True
+    if not (np.array_equal(steps[1], peeled_once)
+            and not steps[3][hr + 1, hc + 1] and np.array_equal(steps[2], peeled_twice)
+            and np.array_equal(steps[3], steps[4]) and np.array_equal(steps[3], thin(mask))):
+        raise RuntimeError("the thinning example no longer matches its panel titles")
+    # The text of §3.2 says: the line runs along the middle row of the band; the
+    # one component stays one and the hole becomes a ring around it; the bump
+    # leaves a line from its tip to the middle row; and both ends of the band
+    # shrink until the line is one pixel wide.
+    # §3.2 の本文：線は帯の真ん中の行を通る。1 つのかたまりは 1 つのまま残り、穴は
+    # それを囲む輪になる。出っ張りは、その先端から真ん中の行まで線を残す。帯の
+    # 両端は、線が幅 1 画素になるまで縮む。
+    if not (cv2.connectedComponents(skel.astype(np.uint8))[0] == 2
+            and not skel[hole] and all(skel[pixel] for pixel in ring)
+            and skel[bump_rows[0]:middle, bump_col].all()
+            and not elsewhere.any()
+            and set(map(tuple, np.argwhere(ends))) == {
+                (bump_rows[0], bump_col), (middle, int(line_cols[0])),
+                (middle, int(line_cols[-1]))}
+            and left_shrink == right_shrink > 0):
+        raise RuntimeError("the thinning example no longer matches the text of §3.2")
+
+    shape = mask.shape
+    titles = (text["a"] % (band_rows[1] - band_rows[0], hole_size, len(bump_rows)),
+              text["b"], text["c"], text["d"])
+    with plt.rc_context(_font_context(lang)):
+        # The last panel carries the labels, so it spans the width of the
+        # three panels above it.
+        # 文を書き込む最後のコマは、上の 3 つのコマの幅いっぱいに描く。
+        fig = plt.figure(figsize=(21.0, 15.6))
+        grid = fig.add_gridspec(2, 3, height_ratios=(1.0, 3.0), hspace=0.12, wspace=0.04)
+        axes = [fig.add_subplot(grid[0, k]) for k in range(3)] + [fig.add_subplot(grid[1, :])]
+        for k, (ax, title) in enumerate(zip(axes, titles)):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixels(ax, mask, _THIN_MASK_COLOUR)
+            _pixels(ax, steps[k], _SKEL_COLOUR)
+            if k > 0:
+                for r, c in np.argwhere(steps[k - 1] & ~steps[k]):
+                    ax.add_patch(Rectangle((c - 0.42, r - 0.42), 0.84, 0.84, fill=False,
+                                           ec=_CUT_COLOUR, lw=2.4))
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+            ax.title.set_fontsize(14 if k < 3 else 16)
+        ax = axes[3]
+        _label(ax, (0.3, 1.6), text["middle"], fontsize=16)
+        _arrow(ax, (3.5, 2.6), (line_cols[0] + 1.0, middle - 0.4))
+        _label(ax, (bump_col + 2.0, 1.6), text["bump"], fontsize=16)
+        _arrow(ax, (bump_col + 1.8, 2.6), (bump_col + 0.3, bump_rows[0] - 0.4))
+        _label(ax, (hc + 3.0, 1.6), text["hole"], fontsize=16)
+        _arrow(ax, (hc + 2.8, 2.6), (hc + 0.4, hr - 1.5))
+        centre = (band_cols[0] + band_cols[1] - 1) / 2.0
+        _label(ax, (centre, 13.8), text["ends"] % left_shrink, ha="center", fontsize=16)
+        _arrow(ax, (centre - 6.0, 13.2), (band_cols[0] + (left_shrink - 1) / 2.0, middle + 0.4))
+        _arrow(ax, (centre + 6.0, 13.2),
+               (band_cols[1] - 1 - (right_shrink - 1) / 2.0, middle + 0.4))
+        fig.suptitle(text["title"], fontsize=18, y=0.95)
+        fig.text(0.5, 0.08, text["legend"], ha="center", va="top", fontsize=15)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
 
 _SKELETON_TEXT = {
     "en": dict(
@@ -6366,11 +6526,13 @@ def main() -> None:
                       notes[lang]["along"], lang)
         _draw_hook(os.path.join(OUT_DIR, "terminal_hook%s.png" % suffix), lang)
 
-    # The skeleton cleanup passes of §3.3-§3.8, each on a synthetic image run
-    # through the real code.
-    # §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに通した合成画像で示す。
+    # The thinning example of §3.2 and the skeleton cleanup passes of
+    # §3.3-§3.8, each on a synthetic image run through the real code.
+    # §3.2 の細線化の例と §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに
+    # 通した合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
-        for name, draw in (("skeleton_hook_apex", _draw_hook_apex),
+        for name, draw in (("thin_example", _draw_thin_example),
+                           ("skeleton_hook_apex", _draw_hook_apex),
                            ("skeleton_branch_pruning", _draw_branch_pruning),
                            ("skeleton_loop_split", _draw_loop_split),
                            ("skeleton_loop_connectivity", _draw_loop_connectivity),
