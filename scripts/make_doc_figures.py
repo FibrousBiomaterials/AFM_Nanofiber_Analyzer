@@ -5268,10 +5268,17 @@ def _draw_pipeline_overview(path, lang):
 
 _GLOBAL_COLOUR = "#e07b00"
 _LOCAL_COLOUR = "#7b3294"
+# Figure 8 draws the height in afmhot, so the global test is blue there, not
+# orange, and the row is green, not yellow: no warm colour over a warm one.
+# 図 8 は高さを afmhot で描くので、暖色の上に暖色を重ねないよう、全体の判定は橙
+# ではなく青、読む行は黄ではなく緑にする。
+_GLOBAL_TEST_COLOUR = "#2f6bff"
+_ROW_LINE_COLOUR = "#1fa84f"
 
 _THRESHOLD_TEXT = {
     "en": dict(
-        a="a  Height (synthetic) and the row read in b",
+        a="a  Height (synthetic)\nand the row read in b",
+        cbar="height (nm)",
         b="b  The row: height and the two thresholds",
         c="c  Global test alone:  h > global_threshold",
         d="d  Local test alone:  h > local threshold",
@@ -5281,9 +5288,12 @@ _THRESHOLD_TEXT = {
         height="height", global_t="global_threshold", local_t="local threshold",
         column="column (px)", ylabel="height (nm)",
         s_global="h > global", s_local="h > local", s_both="both",
-        joined="joined", apart="kept apart", noise="noise marked"),
+        joined="joined", apart="kept apart", noise="noise marked",
+        legend=("pixels above global_threshold", "pixels above the local threshold",
+                "pixels above both (the mask)", "the row read in b")),
     "ja": dict(
         a="a  高さ（合成）と b で読む行",
+        cbar="高さ (nm)",
         b="b  その行：高さと 2 つのしきい値",
         c="c  全体のしきい値だけ：h > global_threshold",
         d="d  局所のしきい値だけ：h > 局所しきい値",
@@ -5293,7 +5303,9 @@ _THRESHOLD_TEXT = {
         height="高さ", global_t="global_threshold", local_t="局所しきい値",
         column="列（画素）", ylabel="高さ（nm）",
         s_global="h > 全体", s_local="h > 局所", s_both="両方",
-        joined="つながる", apart="分かれる", noise="雑音に印"),
+        joined="つながる", apart="分かれる", noise="ノイズに印",
+        legend=("global_threshold を超える画素", "局所しきい値を超える画素",
+                "両方を超える画素（マスク）", "b で読む行")),
 }
 
 
@@ -5361,29 +5373,28 @@ def _draw_two_thresholds(path, lang):
 
     with plt.rc_context(_font_context(lang)):
         fig = plt.figure(figsize=(19.0, 9.0))
-        grid = fig.add_gridspec(2, 3, height_ratios=(1.0, 1.0), hspace=0.22, wspace=0.22)
-
-        def image_panel(ax, title):
-            ax.imshow(height, cmap="gray", interpolation="nearest",
-                      vmin=np.percentile(height, 1), vmax=np.percentile(height, 99.8))
-            ax.set_xticks([])
-            ax.set_yticks([])
-            ax.set_title(title, fontsize=13, loc="left")
+        grid = fig.add_gridspec(2, 3, height_ratios=(1.0, 1.0), hspace=0.22, wspace=0.5)
 
         ax = fig.add_subplot(grid[0, 0])
-        image_panel(ax, text["a"])
-        ax.axhline(row, color=_ROW_COLOUR, lw=2.0, ls="--")
-        _label(ax, (97, row - 2), text["row"], colour="#7a5c00", ha="right", va="bottom",
+        image = ax.imshow(height, cmap="afmhot", interpolation="nearest",
+                          vmin=np.percentile(height, 1), vmax=np.percentile(height, 99.8))
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(text["a"], fontsize=13, loc="left")
+        _threshold_colourbar(fig, image, ax, params.global_threshold, text["cbar"],
+                             name="global_threshold", colour=_GLOBAL_TEST_COLOUR, ls="--")
+        ax.axhline(row, color=_ROW_LINE_COLOUR, lw=2.4, ls="--")
+        _label(ax, (97, row - 2), text["row"], colour="#137a3a", ha="right", va="bottom",
                fontsize=12)
         _label(ax, (31.5, 8), text["pair"], ha="center", fontsize=12)
         _label(ax, (61, 52), text["lone"], ha="center", fontsize=12)
-        _label(ax, (84, 44), text["empty"], ha="center", fontsize=12)
+        _label(ax, (98, 44), text["empty"], ha="right", fontsize=12)
 
         inner = grid[0, 1:].subgridspec(2, 1, height_ratios=(2.6, 1.0), hspace=0.06)
         ax = fig.add_subplot(inner[0])
         cols = np.arange(height.shape[1])
         ax.plot(cols, height[row], color="black", lw=2.0, marker="o", ms=3, label=text["height"])
-        ax.axhline(params.global_threshold, color=_GLOBAL_COLOUR, lw=2.2, ls="--",
+        ax.axhline(params.global_threshold, color=_GLOBAL_TEST_COLOUR, lw=2.2, ls="--",
                    label=text["global_t"])
         ax.plot(cols, local[row], color=_LOCAL_COLOUR, lw=2.2, label=text["local_t"])
         ax.set_xlim(-0.5, height.shape[1] - 0.5)
@@ -5395,7 +5406,7 @@ def _draw_two_thresholds(path, lang):
         strips = np.stack([above_global[row], above_local[row], both[row]])
         from matplotlib.colors import to_rgba
         layer = np.ones(strips.shape + (4,))
-        for k, colour in enumerate((_GLOBAL_COLOUR, _LOCAL_COLOUR, _MASK_COLOUR)):
+        for k, colour in enumerate((_GLOBAL_TEST_COLOUR, _LOCAL_COLOUR, _MASK_COLOUR)):
             layer[k, strips[k]] = to_rgba(colour)
         ax.imshow(layer, aspect="auto", interpolation="nearest",
                   extent=(-0.5, height.shape[1] - 0.5, 2.5, -0.5))
@@ -5405,17 +5416,24 @@ def _draw_two_thresholds(path, lang):
         ax.set_yticklabels([text["s_global"], text["s_local"], text["s_both"]], fontsize=11)
         ax.set_xlabel(text["column"], fontsize=12)
 
-        for k, (mask, colour, key) in enumerate(((above_global, _GLOBAL_COLOUR, "c"),
+        for k, (mask, colour, key) in enumerate(((above_global, _GLOBAL_TEST_COLOUR, "c"),
                                                   (above_local, _LOCAL_COLOUR, "d"),
                                                   (both, _MASK_COLOUR, "e"))):
             ax = fig.add_subplot(grid[1, k])
-            image_panel(ax, text[key])
-            _pixels(ax, mask, colour, alpha=0.75)
-            ax.axhline(row, color="0.2", lw=1.0, ls=":")
+            ax.imshow(np.ones(height.shape), cmap="gray", vmin=0, vmax=1)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(text[key], fontsize=13, loc="left")
+            _pixels(ax, mask, colour, alpha=0.85)
+            ax.axhline(row, color=_ROW_LINE_COLOUR, lw=1.4, ls="--")
         axes = fig.axes
         _label(axes[-3], (31.5, 6), text["joined"], ha="center", fontsize=13)
         _label(axes[-1], (31.5, 6), text["apart"], ha="center", fontsize=13)
         _label(axes[-2], (88, 6), text["noise"], ha="center", fontsize=13)
+        _swatch_legend(fig, [list(zip(("fill", "fill", "fill", "dash"),
+                                      (_GLOBAL_TEST_COLOUR, _LOCAL_COLOUR, _MASK_COLOUR,
+                                       _ROW_LINE_COLOUR), text["legend"]))], top=0.07,
+                       fontsize=13)
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
         plt.close(fig)
 
@@ -5843,6 +5861,1340 @@ def _draw_closing(path, lang):
 
         fig.suptitle(text["title"], fontsize=17)
         fig.text(0.5, 0.06, text["legend"], ha="center", va="top", fontsize=14)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_AREA_TEXT = {
+    "en": dict(
+        title="Area filter: remove the small specks of noise, then smooth the edge of the mask",
+        a="a  Background-corrected height (synthetic)",
+        b="b  The mask of §2.1: specks of noise are scattered\nand the edge is ragged\n"
+          "Segmenter._binaryzation → binary_image",
+        c="c  Components of area_min = %d px or fewer removed\n(magenta)\n"
+          "Segmenter._remove_small_fragments (cv2.connectedComponentsWithStats)",
+        d="d  Then the 3 × 3 median filter: bumps on the edge go (magenta),\ndents are filled "
+          "(blue)\nSegmenter._remove_small_fragments (cv2.medianBlur) → no_small_binary_image",
+        e="e  The square in d, enlarged, before the median: a pixel is decided by\n"
+          "a majority vote of the 9 pixels of its window (outline: the outcome)",
+        speck="specks of noise\n(%d components)",
+        fiber="fibers: one component\nof %d px → stays",
+        vote_off="%d of 9 pixels are fiber\n→ removed",
+        vote_on="%d of 9 pixels are fiber\n→ filled",
+        cbar="height (nm)",
+        legend=(("the mask", "pixels the step removed", "pixels the median added"),
+                ("e: pixel the median removes", "e: pixel the median fills",
+                 "e: the 3 × 3 window of one pixel"))),
+    "ja": dict(
+        title="面積フィルタ：ノイズの小さな点を消し、マスクの縁をならす",
+        a="a  背景補正後の高さ（合成）",
+        b="b  §2.1 の二値化のマスク：ノイズの点が散らばり、\n縁がギザギザ\n"
+          "Segmenter._binaryzation → binary_image",
+        c="c  面積が area_min = %d 画素以下のかたまりを消す\n（マゼンタ）\n"
+          "Segmenter._remove_small_fragments（cv2.connectedComponentsWithStats）",
+        d="d  続けて 3×3 の中央値フィルタ：縁の出っ張りが消え（マゼンタ）、\nへこみが埋まる（青）\n"
+          "Segmenter._remove_small_fragments（cv2.medianBlur）→ no_small_binary_image",
+        e="e  d の四角の部分の拡大（中央値をかける前）：画素は、\n窓の 9 画素の多数決で決まる（枠：その結果）",
+        speck="ノイズの点\n（%d 個のかたまり）",
+        fiber="繊維：%d 画素の\n1 つのかたまり → 残る",
+        vote_off="9 画素中 %d 画素が繊維\n→ 消える",
+        vote_on="9 画素中 %d 画素が繊維\n→ 埋まる",
+        cbar="高さ (nm)",
+        legend=(("マスク", "その手順で消えた画素", "中央値で増えた画素"),
+                ("e：中央値で消える画素", "e：中央値で埋まる画素", "e：ある画素の 3×3 の窓"))),
+}
+
+
+def _area_scene():
+    """
+    The synthetic height image of the area-filter figure.
+    面積フィルタの図の合成の高さ画像。
+
+    Two crossing fibers on a substrate with Gaussian noise of 0.12 nm and four
+    small specks of dust 0.7 nm high, so that the binarization of §2.1 leaves
+    specks of noise and a ragged edge for the area filter to act on.
+    0.12 nm のガウス雑音のある基板に、交差する 2 本の繊維と、高さ 0.7 nm の
+    小さなごみ 4 つを置く。§2.1 の二値化が、面積フィルタの相手になる雑音の点と
+    ギザギザの縁を残すようにするためである。
+    """
+    shape = (64, 128)
+    height = np.random.default_rng(1).normal(0.0, 0.12, shape)
+    for start, stop, amp in (((-5, 20), (70, 60), 1.8), ((10, -5), (40, 135), 1.5)):
+        height += amp * np.exp(-_segment_distance(shape, start, stop) ** 2 / (2 * 1.8 ** 2))
+    rows, cols = np.mgrid[:shape[0], :shape[1]]
+    for r, c in ((50, 100), (18, 100), (55, 20), (30, 115)):
+        height += 0.7 * np.exp(-((rows - r) ** 2 + (cols - c) ** 2) / (2 * 0.9 ** 2))
+    return height
+
+
+def _square_window(ax, row, col, colour="black"):
+    """
+    Outline the 3 x 3 window centred on one pixel, and mark its centre.
+    1 つの画素を中心とする 3×3 の窓を枠で囲み、中心に印を付ける。
+    """
+    import matplotlib.patheffects as pe
+    from matplotlib.patches import Rectangle
+    ax.add_patch(Rectangle((col - 1.5, row - 1.5), 3.0, 3.0, fill=False, ec=colour, lw=3.0,
+                           zorder=6,
+                           path_effects=[pe.withStroke(linewidth=5.5, foreground="white")]))
+    ax.plot([col], [row], "o", color=colour, ms=7, mec="white", mew=1.4, zorder=7)
+
+
+def _draw_area_filter(path, lang):
+    """
+    Draw what `Segmenter._remove_small_fragments` removes and what its median filter changes.
+    `Segmenter._remove_small_fragments` が消すものと、その中央値フィルタが変えるものを描く。
+
+    Notes
+    -----
+    The mask is made from `_area_scene` by the real binarization of §2.1
+    (`Segmenter._binaryzation` at the defaults) and given to the real method
+    at the default ``area_min``; its first step is repeated here only to draw
+    the mask between the two steps. The figure is built only when the method's
+    output equals the 3 x 3 median of that mask, the fibers are one component
+    that stays and every other component is removed, and the two enlarged
+    windows have the counts and outcomes their labels state.
+    `_area_scene` から、§2.1 の実際の二値化（既定の `Segmenter._binaryzation`）で
+    マスクを作り、既定の ``area_min`` の実際のメソッドに渡す。2 つの手順の間の
+    マスクを描くためだけに、最初の手順をここでくり返す。メソッドの出力がそのマスクの
+    3×3 の中央値と一致し、繊維が残る 1 つのかたまりで、ほかのかたまりがすべて消え、
+    拡大した 2 つの窓が図の文の数と結果になるときだけ図を作る。
+    """
+    from matplotlib.patches import Rectangle
+    from scipy.ndimage import median_filter
+    from afm_nanofiber_analyzer.pipeline import ProcParams
+    from afm_nanofiber_analyzer.segmenter import Segmenter
+    text = _AREA_TEXT[lang]
+    params = ProcParams()
+    area_min = params.area_min
+    height = _area_scene()
+    mask = Segmenter._binaryzation(height, params.global_threshold, params.wsize_localbin)
+    result = Segmenter._remove_small_fragments(mask, area_min)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), 8)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    big = [k + 1 for k, a in enumerate(areas) if a > area_min]
+    kept = mask & np.isin(labels, big)
+    removed_small = mask & ~kept
+    off, on = kept & ~result, result & ~kept
+    padded = np.pad(kept, 1)
+
+    def count(r, c):
+        return int(padded[r:r + 3, c:c + 3].sum())
+
+    # The enlarged crop: a removed and a filled pixel 6 to 12 columns apart on
+    # the same edge, far enough from the border for the crop to fit.
+    # 拡大する範囲：同じ縁の上で 6〜12 列離れた、消えた画素と埋まった画素。範囲が
+    # 画像の端にかからない所を選ぶ。
+    ch, cw = 15, 25
+    pairs = [(abs(r0 - r1), (r0, c0), (r1, c1))
+             for r0, c0 in np.argwhere(off) for r1, c1 in np.argwhere(on)
+             if abs(r0 - r1) <= 3 and 6 <= abs(c0 - c1) <= 12
+             and ch < min(r0, r1) and max(r0, r1) < mask.shape[0] - ch
+             and cw < min(c0, c1) and max(c0, c1) < mask.shape[1] - cw]
+    _, p_off, p_on = min(pairs)
+    top = (p_off[0] + p_on[0]) // 2 - ch // 2
+    left = (p_off[1] + p_on[1]) // 2 - cw // 2
+    crop_rows, crop_cols = slice(top, top + ch), slice(left, left + cw)
+    # The labels say: the fibers are one component larger than area_min and
+    # stay, every other component is a speck of at most area_min pixels and
+    # is removed; the median is a majority of the 9 pixels of the window, so
+    # the enlarged edge pixel with 4 or fewer fiber pixels goes and the dent
+    # pixel with 5 or more is filled.
+    # 図の文：繊維は area_min より大きい 1 つのかたまりで残り、ほかのかたまりは
+    # すべて area_min 画素以下の点で消える。中央値は窓の 9 画素の多数決なので、拡大した
+    # 縁の画素は繊維の画素が 4 以下で消え、へこみの画素は 5 以上で埋まる。
+    if not (len(big) == 1 and len(areas) > 10
+            and np.array_equal(result, median_filter(kept.astype(np.uint8), 3,
+                                                     mode="nearest") > 0)
+            and count(*p_off) <= 4 and count(*p_on) >= 5
+            and off.any() and on.any()):
+        raise RuntimeError("the area-filter figure no longer matches its labels")
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(22.0, 24.0))
+        grid = fig.add_gridspec(3, 2, height_ratios=(1.0, 1.0, 1.25), hspace=0.32, wspace=0.08)
+        bottom = grid[2, :].subgridspec(1, 3, width_ratios=(0.2, 1.0, 0.2))
+        axes = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]),
+                fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[1, 1]),
+                fig.add_subplot(bottom[0, 1])]
+        ax = axes[0]
+        image = ax.imshow(height, cmap="afmhot", interpolation="nearest",
+                          vmin=np.percentile(height, 1), vmax=np.percentile(height, 99.8))
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(text["a"], fontsize=14, loc="left")
+        bar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.02, shrink=0.8)
+        bar.set_label(text["cbar"], fontsize=13)
+        for ax, title in zip(axes[1:4], (text["b"], text["c"] % area_min, text["d"])):
+            ax.imshow(np.ones(height.shape), cmap="gray", vmin=0, vmax=1)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(title, fontsize=14, loc="left")
+        _pixels(axes[1], mask, _MASK_GREY)
+        _pixels(axes[2], kept, _MASK_GREY)
+        _pixels(axes[2], removed_small, _CUT_COLOUR)
+        _pixels(axes[3], result & kept, _MASK_GREY)
+        _pixels(axes[3], on, _FILLED_COLOUR)
+        _pixels(axes[3], off, _CUT_COLOUR)
+        _label(axes[1], (100.0, 58.0), text["speck"] % (len(areas) - 1), ha="center",
+               va="bottom", fontsize=15)
+        _label(axes[2], (4.0, 58.0), text["fiber"] % areas[big[0] - 1], va="bottom",
+               fontsize=15)
+        axes[3].add_patch(Rectangle((crop_cols.start - 0.5, crop_rows.start - 0.5),
+                                    crop_cols.stop - crop_cols.start,
+                                    crop_rows.stop - crop_rows.start,
+                                    fill=False, ec="black", lw=2.6))
+        ax = axes[4]
+        shape = (crop_rows.stop - crop_rows.start, crop_cols.stop - crop_cols.start)
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixel_panel(ax, shape, text["e"], grid_colour="0.4")
+        ax.title.set_fontsize(14)
+        # The mask before the median, which the vote counts; the outcome is
+        # drawn as outlines so every counted pixel stays visible.
+        # 多数決が数える、中央値をかける前のマスクを塗り、結果は枠で描く。数える画素が
+        # すべて見えるようにするためである。
+        _pixels(ax, kept[crop_rows, crop_cols], _MASK_GREY)
+        _pixel_boxes(ax, on[crop_rows, crop_cols], _FILLED_COLOUR, lw=3.4)
+        _pixel_boxes(ax, off[crop_rows, crop_cols], _CUT_COLOUR, lw=3.4)
+        # Both labels go on the side of the edge where the crop is background.
+        # 2 つの文は、拡大した範囲のうち背景の側に置く。
+        crop_mask = result[crop_rows, crop_cols]
+        upper = crop_mask[:shape[0] // 2].sum() < crop_mask[shape[0] // 2:].sum()
+        y_text = 0.3 if upper else shape[0] - 1.3
+        for (r, c), key in ((p_off, "vote_off"), (p_on, "vote_on")):
+            rr, cc = r - crop_rows.start, c - crop_cols.start
+            _square_window(ax, rr, cc)
+            left_side = cc < shape[1] / 2
+            x_text = 0.5 if left_side else shape[1] - 1.5
+            _label(ax, (x_text, y_text), text[key] % count(r, c),
+                   ha="left" if left_side else "right",
+                   va="top" if upper else "bottom", fontsize=16)
+            _arrow(ax, (x_text + (4.0 if left_side else -4.0), y_text + (2.4 if upper else -2.4)),
+                   (cc, rr + (-1.7 if upper else 1.7)))
+        fig.suptitle(text["title"], fontsize=19, y=0.93)
+        first, second = text["legend"]
+        _swatch_legend(fig, [list(zip(("fill",) * 3, (_MASK_GREY, _CUT_COLOUR, _FILLED_COLOUR),
+                                      first)),
+                             list(zip(("outline",) * 3, (_CUT_COLOUR, _FILLED_COLOUR, "black"),
+                                      second))], top=0.1)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_CONNECT_TEXT = {
+    "en": dict(
+        title="Cutting thin bridges (apply_no_connecting; off by default): pieces joined by a "
+              "bridge 1 px wide become separate components",
+        a="a  Before: one component (one colour)\ninput of Segmenter._remove_connecting_fragments",
+        b="b  After: two components (one colour each)\nSegmenter._remove_connecting_fragments → no_connecting_binary_image",
+        one="one component",
+        two="two components",
+        c="c  Step 1: erosion (the pixel and its\nneighbours above, below, left and right)\n(scipy.ndimage.binary_erosion)",
+        d="d  Step 2: components of\narea_min_connecting = %d px or fewer removed\n(cv2.connectedComponentsWithStats)",
+        e="e  Step 3: dilation (same window)\nand closing\n(scipy.ndimage.binary_dilation, skimage.morphology.closing)",
+        bridge="the bridge 1 px wide\n→ removed",
+        lump="%d px left of the lump\n→ removed",
+        back="the bridge does\nnot come back",
+        legend=(("a, b:", "first component", "second component"),
+                ("c–e:", "the mask going into the step", "pixels the step removed",
+                 "pixels the step added"))),
+    "ja": dict(
+        title="細い橋の切り離し（apply_no_connecting。既定では無効）："
+              "幅 1 画素の橋でつながったかたまりを 2 つに分ける",
+        a="a  前：1 つのかたまり（1 色）\nSegmenter._remove_connecting_fragments の入力",
+        b="b  後：2 つのかたまり（かたまりごとに 1 色）\nSegmenter._remove_connecting_fragments → no_connecting_binary_image",
+        one="1 つのかたまり",
+        two="2 つのかたまり",
+        c="c  手順 1：収縮\n（窓は、画素とその上下左右）\nscipy.ndimage.binary_erosion",
+        d="d  手順 2：面積が area_min_connecting =\n%d 画素以下のかたまりを消す\ncv2.connectedComponentsWithStats",
+        e="e  手順 3：膨張（同じ窓）と\nクロージング\nscipy.ndimage.binary_dilation、skimage.morphology.closing",
+        bridge="幅 1 画素の橋\n→ 消える",
+        lump="かたまりの残り %d 画素\n→ 消える",
+        back="橋は戻らない",
+        legend=(("a・b：", "1 つめのかたまり", "2 つめのかたまり"),
+                ("c〜e：", "その手順に入るマスク", "その手順で消えた画素", "その手順で増えた画素"))),
+}
+
+_PIECE_COLOURS = ("#e07b00", "#7b3294")
+
+
+def _connect_scene():
+    """
+    The synthetic mask of the bridge-cutting figure.
+    細い橋を切り離す図の合成マスク。
+
+    Returns ``(mask, bridge, lump)``: two pieces joined by a bridge one pixel
+    wide, with a 3 x 3 lump on the bridge; the other two are the pixel sets
+    of the bridge outside the lump and of the lump.
+    ``(mask, bridge, lump)`` を返す。幅 1 画素の橋でつながった 2 つの破片で、橋の
+    途中に 3×3 のかたまりがある。残りの 2 つは、かたまりを除いた橋と、かたまりの画素である。
+    """
+    mask = np.zeros((20, 50), dtype=bool)
+    mask[8:14, 3:18] = True
+    mask[7:15, 30:46] = True
+    bridge = np.zeros_like(mask)
+    bridge[11, 18:30] = True
+    lump = np.zeros_like(mask)
+    lump[10:13, 22:25] = True
+    bridge &= ~lump
+    return mask | bridge | lump, bridge, lump
+
+
+def _draw_connecting(path, lang):
+    """
+    Draw what `Segmenter._remove_connecting_fragments` does to two pieces joined by a thin bridge.
+    `Segmenter._remove_connecting_fragments` が細い橋でつながった 2 つの破片をどうするかを描く。
+
+    Notes
+    -----
+    The steps are repeated here with the calls the method makes, to draw the
+    mask between them; the figure is built only when their result equals the
+    real method's output at the default ``area_min_connecting``, the mask is
+    one component before and two after, and every outcome the labels state
+    holds.
+    手順の間のマスクを描くため、メソッドと同じ呼び出しでここでくり返す。その結果が、
+    既定の ``area_min_connecting`` の実際のメソッドの出力と一致し、マスクが前は 1 つ、
+    後は 2 つのかたまりで、図の文が述べる結果がすべて成り立つときだけ図を作る。
+    """
+    from scipy.ndimage import binary_dilation, binary_erosion
+    from skimage.morphology import closing
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.segmenter import _CROSS_FOOTPRINT
+    text = _CONNECT_TEXT[lang]
+    segmenter = build_stages(ProcParams(apply_no_connecting=True)).segmenter
+    limit = segmenter.area_min_connecting
+    mask, bridge, lump = _connect_scene()
+    eroded = binary_erosion(mask, structure=_CROSS_FOOTPRINT, border_value=1)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(eroded.astype(np.uint8), 8)
+    cleaned = eroded.copy()
+    for label in range(1, n):
+        if stats[label, cv2.CC_STAT_AREA] <= limit:
+            cleaned[labels == label] = False
+    dilated = binary_dilation(cleaned, structure=_CROSS_FOOTPRINT)
+    result = closing(dilated).astype(bool)
+    lump_left = eroded & lump
+    n_before = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)[0] - 1
+    n_after, pieces = cv2.connectedComponents(result.astype(np.uint8), connectivity=8)
+    # The labels say: the mask is one component before and two after; the
+    # erosion removes the bridge; of the lump only a piece of at most
+    # area_min_connecting pixels is left, which step 2 removes; and the middle
+    # of the bridge does not come back. The caption adds that the closing
+    # changes nothing here and that the corner pixels of both pieces are lost.
+    # 図の文：マスクは前は 1 つ、後は 2 つのかたまり。収縮は橋を消す。かたまりは
+    # area_min_connecting 画素以下の破片だけが残り、手順 2 がそれを消す。橋の真ん中は
+    # 戻らない。キャプションはさらに、ここではクロージングが何も変えず、2 つの破片の角の
+    # 画素が失われると述べる。
+    if not (np.array_equal(result, segmenter._remove_connecting_fragments(mask))
+            and n_before == 1 and n_after - 1 == 2
+            and not (eroded & bridge).any()
+            and 0 < lump_left.sum() <= limit and not (cleaned & lump).any()
+            and not (result & lump).any() and (result & bridge).sum() == 2
+            and np.array_equal(result, dilated)
+            and not any(result[r, c] for r, c in ((8, 3), (8, 17), (13, 3), (13, 17), (7, 30),
+                                                  (7, 45), (14, 30), (14, 45)))):
+        raise RuntimeError("the bridge-cutting figure no longer matches its labels")
+    shape = mask.shape
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(21.0, 10.5))
+        grid = fig.add_gridspec(2, 6, height_ratios=(1.25, 1.0), hspace=0.05, wspace=0.12)
+        ax_a, ax_b = fig.add_subplot(grid[0, :3]), fig.add_subplot(grid[0, 3:])
+        for ax, title in ((ax_a, text["a"]), (ax_b, text["b"])):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+            ax.title.set_fontsize(16)
+        _pixels(ax_a, mask, _PIECE_COLOURS[0])
+        _label(ax_a, (24.0, 17.5), text["one"], ha="center", fontsize=18)
+        # Colour the pieces from left to right, so the left one keeps the colour of a.
+        # 破片を左から順に塗り、左の破片が a と同じ色になるようにする。
+        order = sorted((1, 2), key=lambda k: np.nonzero(pieces == k)[1].mean())
+        for colour, k in zip(_PIECE_COLOURS, order):
+            _pixels(ax_b, pieces == k, colour)
+        _label(ax_b, (24.0, 17.5), text["two"], ha="center", fontsize=18)
+        steps = ((text["c"], mask, eroded), (text["d"] % limit, eroded, cleaned),
+                 (text["e"], cleaned, result))
+        axes = [fig.add_subplot(grid[1, 2 * k:2 * k + 2]) for k in range(3)]
+        for ax, (title, before, after) in zip(axes, steps):
+            ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+            _pixel_panel(ax, shape, title, grid_colour="0.4")
+            ax.title.set_fontsize(14)
+            _pixels(ax, before, _MASK_GREY)
+            _pixels(ax, after & ~before, _FILLED_COLOUR)
+            _pixel_boxes(ax, before & ~after, _CUT_COLOUR, lw=1.8)
+        _label(axes[0], (20.0, 17.0), text["bridge"], ha="center", fontsize=14)
+        _arrow(axes[0], (20.0, 15.4), (20.0, 12.0))
+        rows, cols = np.nonzero(lump_left)
+        _label(axes[1], (cols.mean(), 17.0), text["lump"] % lump_left.sum(), ha="center",
+               fontsize=14)
+        _arrow(axes[1], (cols.mean(), 15.4), (cols.mean(), rows.max() + 0.7))
+        _label(axes[2], (24.0, 16.5), text["back"], ha="center", fontsize=14)
+        fig.suptitle(text["title"], fontsize=18, y=0.97)
+        first, second = text["legend"]
+        _swatch_legend(fig, [list(zip(("header", "fill", "fill"),
+                                      (None,) + _PIECE_COLOURS, first)),
+                             list(zip(("header", "fill", "outline", "fill"),
+                                      (None, _MASK_GREY, _CUT_COLOUR, _FILLED_COLOUR), second))],
+                       top=0.08)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+def _threshold_colourbar(fig, image, ax, threshold, label, name="low_threshold",
+                         colour="black", ls="-"):
+    """
+    Add a colour bar with a height threshold marked as a line and a tick.
+    高さのしきい値を線と目盛りで示したカラーバーを付ける。
+    """
+    import matplotlib.patheffects as pe
+    bar = fig.colorbar(image, ax=ax, fraction=0.03, pad=0.01)
+    bar.ax.set_title(label, fontsize=12, loc="left")
+    bar.ax.axhline(threshold, color=colour, lw=3.0, ls=(0, (1.2, 0.8)) if ls == "--" else ls,
+                   path_effects=[pe.withStroke(linewidth=5.0, foreground="white")])
+    from matplotlib.ticker import MaxNLocator
+    bar.locator = MaxNLocator(5, steps=[1, 2, 5, 10])
+    bar.update_ticks()
+    low, high = image.get_clim()
+    gap = 0.12 * (high - low)
+    ticks = [t for t in bar.get_ticks() if low <= t <= high and abs(t - threshold) > gap]
+    bar.set_ticks(ticks + [threshold])
+    bar.set_ticklabels(["%g" % t for t in ticks] + ["%s\n= %g" % (name, threshold)])
+    bar.ax.tick_params(labelsize=11)
+    return bar
+
+
+def _swatch_legend(fig, rows, top, fontsize=15):
+    """
+    Draw a legend of colour swatches below the panels, one line per row.
+    パネルの下に、色見本の凡例を 1 行ずつ描く。
+
+    Each row is a list of ``(kind, colour, label)``. ``kind`` is how the
+    meaning is drawn in the figure: ``"fill"`` (painted pixels), ``"outline"``
+    (an outlined pixel or window), ``"line"`` / ``"dash"`` (a line), ``"ring"``
+    (a ring marker) or ``"header"`` (no swatch, a lead such as "a, b:").
+    各行は ``(kind, colour, label)`` のリスト。``kind`` は、その意味を図でどう
+    描いているか：``"fill"``（塗った画素）、``"outline"``（枠で囲んだ画素や窓）、
+    ``"line"`` / ``"dash"``（線）、``"ring"``（丸の印）、``"header"``（見本なしの
+    見出し。「a・b：」など）。
+    """
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    def handle(kind, colour):
+        if kind == "fill":
+            return Patch(fc=colour, ec="0.35", lw=0.8)
+        if kind == "outline":
+            return Patch(fc="white", ec=colour, lw=3.0)
+        if kind in ("line", "dash"):
+            return Line2D([], [], color=colour, lw=3.0, ls="--" if kind == "dash" else "-")
+        if kind == "ring":
+            return Line2D([], [], ls="none", marker="o", ms=13, mfc="none", mec=colour, mew=2.6)
+        return Patch(fc="none", ec="none")
+
+    gap = fontsize * 2.2 / 72 / fig.get_size_inches()[1]
+    for k, entries in enumerate(rows):
+        fig.legend([handle(kind, colour) for kind, colour, _ in entries],
+                   [label for _, _, label in entries],
+                   loc="upper center", bbox_to_anchor=(0.5, top - k * gap),
+                   ncol=len(entries), frameon=False, fontsize=fontsize, handlelength=1.8,
+                   handleheight=1.1, columnspacing=2.2, handletextpad=0.6)
+
+
+_LOW_TEXT = {
+    "en": dict(
+        title="Height filter: a component whose highest pixel reaches low_threshold is kept "
+              "whole, the others are removed",
+        a="a  Background-corrected height (synthetic):\ntwo fibers whose height rises and falls "
+          "along them,\nand a low lump",
+        b="b  Result: the mask after the filter, in black and white (white: fiber),\n"
+          "as GUI01 shows a mask\nSegmenter.remove_low_component → no_low_binary_image",
+        c="c  The mask split into components (one colour each; here the mask\nis height > %g nm), "
+          "and the highest pixel of each (ring)\nSegmenter.remove_low_component "
+          "(cv2.connectedComponentsWithStats)",
+        d="d  Height along each fiber (crest); the component is judged by its highest pixel\n"
+          "Segmenter.remove_low_component",
+        names=("fiber 1", "fiber 2", "low lump"),
+        top="highest %.1f nm",
+        dips="below low_threshold here, but in the same\ncomponent as the highest "
+             "pixel → kept with it",
+        verdict_keep="highest %.1f nm ≥ low_threshold\n→ kept",
+        verdict_remove="highest %.1f nm < low_threshold\n→ removed",
+        gone="removed",
+        xlabel="position along the fiber (px)",
+        ylabel="height (nm)",
+        threshold="low_threshold = %g nm",
+        cbar="height (nm)",
+        legend=(("c, d:", "fiber 1", "fiber 2", "low lump (c only)",
+                 "highest pixel of the component"),
+                ("low_threshold (colour bar of a, and d)", "b: outline of a removed component"))),
+    "ja": dict(
+        title="高さフィルタ：いちばん高い画素が low_threshold に届くかたまりは丸ごと残し、"
+              "届かないかたまりは消す",
+        a="a  背景補正後の高さ（合成）：繊維に沿って高さが上下する\n2 本の繊維と、低いかたまり",
+        b="b  結果：フィルタの後のマスクを白黒で表したもの（白が繊維。\nGUI01 がマスクを見せる配色）\n"
+          "Segmenter.remove_low_component → no_low_binary_image",
+        c="c  マスクをかたまりに分けたもの（かたまりごとに 1 色。ここでは\nマスクを高さ > %g nm とした）"
+          "と、各かたまりのいちばん高い画素（丸）\n"
+          "Segmenter.remove_low_component（cv2.connectedComponentsWithStats）",
+        d="d  繊維に沿った頂上の高さ。かたまりは、いちばん高い画素で判定する\n"
+          "Segmenter.remove_low_component",
+        names=("繊維 1", "繊維 2", "低いかたまり"),
+        top="最高 %.1f nm",
+        dips="ここは low_threshold より低いが、いちばん高い\n画素と同じかたまりなので、一緒に残る",
+        verdict_keep="最高 %.1f nm ≥ low_threshold\n→ 残す",
+        verdict_remove="最高 %.1f nm < low_threshold\n→ 消す",
+        gone="消えた",
+        xlabel="繊維に沿った位置（画素）",
+        ylabel="高さ（nm）",
+        threshold="low_threshold = %g nm",
+        cbar="高さ (nm)",
+        legend=(("c・d：", "繊維 1", "繊維 2", "低いかたまり（c のみ）", "かたまりのいちばん高い画素"),
+                ("low_threshold（a のカラーバーと d）", "b：消えたかたまりの輪郭"))),
+}
+
+_COMPONENT_COLOURS = ("#e07b00", "#7b3294", "#00a6a6")
+_GONE_OUTLINE = "#9a9a9a"
+
+
+def _low_scene():
+    """
+    The synthetic height image of the height-filter figure.
+    高さフィルタの図の合成の高さ画像。
+
+    Returns ``(height, parts)``. Two horizontal fibers whose crest rises and
+    falls along them, as the sum of two waves of different period, and a low,
+    wide lump, on a background with Gaussian noise of 0.05 nm. Fiber 1 rises
+    above the default ``low_threshold`` and dips below it; fiber 2 and the
+    lump stay below it. ``parts`` maps each object to ``(row, cols)``: the row
+    of its crest and the columns it spans.
+    ``(height, parts)`` を返す。頂上の高さが、周期の違う 2 つの波の和で上下する
+    横向きの繊維 2 本と、低く広いかたまりを、0.05 nm のガウス雑音のある背景に置く。
+    繊維 1 は既定の ``low_threshold`` を超える所と下回る所があり、繊維 2 と
+    かたまりはずっと下回る。``parts`` は、それぞれの頂上の行と、かかる列の範囲を返す。
+    """
+    shape = (100, 200)
+    cols = np.arange(shape[1], dtype=float)
+    scale = 1.0 / RIDGE_HEIGHT_NM
+
+    def wave(mean, a1, p1, f1, a2, p2, f2):
+        return mean + a1 * np.sin(2 * np.pi * cols / p1 + f1) + a2 * np.sin(2 * np.pi * cols / p2 + f2)
+
+    height = np.maximum.reduce([
+        scale * _ridge(shape, (22, 10), (22, 189), sigma=1.6) * wave(2.2, 0.45, 37, 0.4, 0.25, 23, 1.3),
+        scale * _ridge(shape, (55, 10), (55, 189), sigma=1.6) * wave(1.15, 0.2, 41, 2.0, 0.12, 19, 0.7),
+        1.3 * scale * _ridge(shape, (84, 150), (84, 150.01), sigma=7.0),
+    ])
+    height = height + np.random.default_rng(4).normal(0.0, 0.05, shape)
+    parts = dict(fiber1=(22, slice(10, 190)), fiber2=(55, slice(10, 190)),
+                 lump=(84, slice(140, 161)))
+    return height, parts
+
+
+def _draw_height_filter(path, lang):
+    """
+    Draw which components `Segmenter.remove_low_component` keeps and removes.
+    `Segmenter.remove_low_component` が残すかたまりと消すかたまりを描く。
+
+    Notes
+    -----
+    The mask is the synthetic height above a fixed level, so that the low
+    fiber and the lump are in it; the real method at the default
+    ``low_threshold`` then decides each component. The figure is built only
+    when each object is one component, the method keeps exactly the component
+    whose highest pixel reaches the threshold, and the crest of the kept fiber
+    dips below the threshold at pixels the method keeps, as the labels state.
+    マスクは、低い繊維やかたまりも入るよう、合成の高さを一定の高さで切ったもの
+    である。既定の ``low_threshold`` の実際のメソッドが各かたまりを判定する。それぞれの
+    ものが 1 つのかたまりで、最も高い画素がしきい値に届くかたまりだけをメソッドが残し、
+    残る繊維の頂上がしきい値を下回る所の画素も残る、と図の文のとおりになるときだけ図を作る。
+    """
+    from matplotlib.colors import to_rgba
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    text = _LOW_TEXT[lang]
+    segmenter = build_stages(ProcParams()).segmenter
+    threshold = segmenter.low_threshold
+    height, parts = _low_scene()
+    level = 0.5
+    mask = height > level
+    result = segmenter.remove_low_component(height, mask)
+    n, labels = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
+    order = ("fiber1", "fiber2", "lump")
+    info = {}
+    for name in order:
+        row, span = parts[name]
+        component = labels == labels[row, span.start + (span.stop - span.start) // 2]
+        flat = np.argmax(np.where(component, height, -np.inf))
+        # The crest: the highest pixel of the component in each column.
+        # 頂上：各列で、かたまりのいちばん高い画素。
+        # Only the columns between the end points of the fiber's segment, so the
+        # rounded ends of the synthetic fiber do not show as dips.
+        # 合成の繊維の丸い端がくぼみに見えないよう、繊維の線分の端点の間の列だけを使う。
+        crest_rows = np.argmax(np.where(component, height, -np.inf), axis=0)
+        columns = np.arange(span.start, span.stop)
+        info[name] = dict(component=component, columns=columns,
+                          crest=height[crest_rows[columns], columns],
+                          crest_rows=crest_rows[columns],
+                          top=np.unravel_index(flat, height.shape),
+                          highest=float(height.flat[flat]),
+                          kept=bool(result[component].all()),
+                          removed=not result[component].any())
+    fiber1 = info["fiber1"]
+    dips = fiber1["crest"] < threshold
+    # The labels say: each object is one component of the mask; fiber 1
+    # reaches low_threshold and is kept whole, including the crest pixels that
+    # are below it; fiber 2 and the lump do not reach it and are removed.
+    # 図の文：それぞれのものはマスクの 1 つのかたまりである。繊維 1 は low_threshold に
+    # 届き、それを下回る頂上の画素も含めて丸ごと残る。繊維 2 とかたまりは届かず、消える。
+    if not (n == 4 and len({labels[r, s.start + 5] for r, s in parts.values()}) == 3
+            and fiber1["highest"] >= threshold and fiber1["kept"] and dips.any()
+            and result[fiber1["crest_rows"][dips], fiber1["columns"][dips]].all()
+            and all(info[k]["highest"] < threshold and info[k]["removed"]
+                    for k in ("fiber2", "lump"))
+            and np.array_equal(result, mask & fiber1["component"])):
+        raise RuntimeError("the height-filter figure no longer matches its labels")
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(21.0, 14.0))
+        grid = fig.add_gridspec(2, 2, width_ratios=(1.0, 1.0), hspace=0.26, wspace=0.22)
+        axes = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]),
+                fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[1, 1])]
+        for ax in (axes[0], axes[1], axes[2]):
+            ax.set_xticks([])
+            ax.set_yticks([])
+        ax = axes[0]
+        image = ax.imshow(height, cmap="afmhot", vmin=-0.2, vmax=3.2)
+        ax.set_title(text["a"], fontsize=15, loc="left")
+        _threshold_colourbar(fig, image, ax, threshold, text["cbar"], ls="--")
+        # b: the result as GUI01 shows a mask, white fiber on black, with the
+        # removed components outlined where they were.
+        # b：GUI01 がマスクを見せるのと同じく黒地に白で結果を描き、消えたかたまりは
+        # あった場所に輪郭で示す。
+        ax = axes[1]
+        ax.imshow(result, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        ax.set_title(text["b"], fontsize=15, loc="left")
+        for name in ("fiber2", "lump"):
+            component = info[name]["component"]
+            ax.contour(component.astype(float), levels=[0.5], colors=[_GONE_OUTLINE],
+                       linewidths=1.8, linestyles="--")
+            rows, cols = np.nonzero(component)
+            _label(ax, (cols.mean(), rows.min() - 3.0), text["gone"], ha="center", va="bottom",
+                   fontsize=15)
+        ax = axes[2]
+        ax.imshow(np.ones(height.shape), cmap="gray", vmin=0, vmax=1)
+        ax.set_title(text["c"] % level, fontsize=15, loc="left")
+        for name, colour in zip(order, _COMPONENT_COLOURS):
+            item = info[name]
+            layer = np.zeros(height.shape + (4,))
+            layer[item["component"]] = to_rgba(colour, 0.85)
+            ax.imshow(layer, interpolation="nearest")
+            r, c = item["top"]
+            ax.plot([c], [r], "o", ms=16, mfc="none", mec="black", mew=2.8, zorder=7,
+                    path_effects=_outline())
+            _label(ax, (c, r - 5.0 if name != "lump" else r - 12.0),
+                   text["top"] % item["highest"], ha="center", va="bottom", fontsize=15)
+        ax = axes[3]
+        right = len(fiber1["columns"]) + 4.0
+        for name, colour in zip(order[:2], _COMPONENT_COLOURS):
+            item = info[name]
+            x = np.arange(len(item["columns"]))
+            ax.plot(x, item["crest"], color=colour, lw=2.6)
+            peak = int(np.argmax(item["crest"]))
+            ax.plot([peak], [item["crest"][peak]], "o", ms=15, mfc="none", mec="black", mew=2.6,
+                    zorder=6)
+            kept = item["kept"]
+            message = (text["verdict_keep"] if kept else text["verdict_remove"]) % item["highest"]
+            _label(ax, (right, item["crest"][-12:].mean()), message, fontsize=14,
+                   colour=_KEEP_COLOUR if kept else _REMOVE_COLOUR)
+        ax.axhline(threshold, color="black", ls="--", lw=2.0)
+        ax.text(right, threshold + 0.05, text["threshold"] % threshold, ha="left", va="bottom",
+                fontsize=14)
+        # Point at the deepest dip of fiber 1 below the threshold, from above.
+        # 繊維 1 がしきい値を最も深く下回る所を、上から指す。
+        low = int(np.argmin(fiber1["crest"]))
+        _label(ax, (max(low, 45.0), 3.38), text["dips"], ha="center", va="top", fontsize=14)
+        _arrow(ax, (low, 2.75), (low, fiber1["crest"][low] + 0.08))
+        ax.set_xlim(-2, len(fiber1["columns"]) + 125)
+        ax.set_ylim(0, 3.45)
+        ax.set_xlabel(text["xlabel"], fontsize=13)
+        ax.set_ylabel(text["ylabel"], fontsize=13)
+        ax.set_title(text["d"], fontsize=15, loc="left")
+        fig.suptitle(text["title"], fontsize=18, y=0.97)
+        first, second = text["legend"]
+        _swatch_legend(fig, [list(zip(("header", "fill", "fill", "fill", "ring"),
+                                      (None,) + _COMPONENT_COLOURS + ("black",), first)),
+                             list(zip(("dash", "dash"), ("black", _GONE_OUTLINE), second))],
+                       top=0.07)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_RIDGE_TEXT = {
+    "en": dict(
+        title="Ridge recovery (ridge_recovery; off by default): faint fibers the thresholds "
+              "missed are found again as long, thin structures",
+        a="a  Background-corrected height (synthetic): a tall fiber\nand three faint fibers "
+          "below low_threshold",
+        b="b  Steps 1–4: the candidates outside the mask after §2.5 (cyan);\n"
+          "a component is recovered when its skeleton (black)\n"
+          "is at least ridge_min_length_nm = %g nm long\n"
+          "Segmenter._recover_missed_ridges (frangi, threshold_otsu,\n"
+          "threshold_triangle, apply_hysteresis_threshold, mask removed,\n"
+          "thin, _skeleton_path_length_px) → ridge_recovered_image",
+        c="c  Result: the final mask of the binarization, in black\nand white (white: fiber), "
+          "as GUI01 shows a mask\nSegmenter.__call__ (skimage.morphology.closing)\n"
+          "→ image.binarized_image",
+        faint="faint fibers (%g nm)\nbelow low_threshold",
+        touch="touched the mask, but is a\ncomponent of its own once\nthe mask is removed",
+        edge="small pieces along\nthe tall fiber",
+        long="%.0f nm → recovered",
+        short="%.0f nm\n→ too short",
+        found="faint fibers recovered",
+        left_out="too short:\nnot in the mask",
+        cbar="height (nm)",
+        legend=(("b:", "the mask after §2.5", "recovered", "too short, not recovered",
+                 "pieces along the tall fiber (too short as well)"),
+                ("b: skeleton of each faint fiber", "low_threshold (colour bar of a)",
+                 "c: outline of the candidate left out")),
+        note="Synthetic height image, sampling interval %g nm/px"),
+    "ja": dict(
+        title="リッジ回収（ridge_recovery。既定では無効）：しきい値で抜けた薄い繊維を、"
+              "細長い構造として探し直して拾う",
+        a="a  背景補正後の高さ（合成）：高い繊維 1 本と、\nlow_threshold より低い薄い繊維 3 本",
+        b="b  手順 1〜4：§2.5 までのマスク（水色）の外に残る候補のうち、\n"
+          "スケルトン（黒）の長さが\nridge_min_length_nm = %g nm 以上のかたまりだけを拾う\n"
+          "Segmenter._recover_missed_ridges（frangi、threshold_otsu、\n"
+          "threshold_triangle、apply_hysteresis_threshold、マスクの除去、\n"
+          "thin、_skeleton_path_length_px）→ ridge_recovered_image",
+        c="c  結果：二値化の最終マスクを白黒で表したもの（白が繊維。\nGUI01 がマスクを見せる配色）\n"
+          "Segmenter.__call__（skimage.morphology.closing）\n→ image.binarized_image",
+        faint="薄い繊維（%g nm）。\nlow_threshold より低い",
+        touch="マスクに触れていたが、\nマスクを除くと別の\nかたまりになる",
+        edge="高い繊維の縁に\n残った小さなかけら",
+        long="%.0f nm → 拾う",
+        short="%.0f nm →\n短いので拾わない",
+        found="拾い直した薄い繊維",
+        left_out="短いので入らない",
+        cbar="高さ (nm)",
+        legend=(("b：", "§2.5 までのマスク", "拾い直した画素", "短いので拾わない画素",
+                 "高い繊維の縁のかけら（これも短い）"),
+                ("b：薄い繊維ごとのスケルトン", "low_threshold（a のカラーバー）",
+                 "c：入らなかった候補の輪郭")),
+        note="合成の高さ画像。サンプリング間隔 %g nm/px"),
+}
+
+_CANDIDATE_COLOUR = "#b366ff"
+_SHORT_COLOUR = "#2f6bff"
+
+RIDGE_NM_PER_PX = 2.0
+
+
+def _ridge_scene():
+    """
+    The synthetic height image of the ridge-recovery figure.
+    リッジ回収の図の合成の高さ画像。
+
+    Returns ``(height, points)``. A fiber 2.2 nm high crosses the image; three
+    faint fibers 1.5 nm high, below the default ``low_threshold``, lie under
+    it: a long one ending a few pixels short of the tall fiber, a long one on
+    its own, and a short one. ``points`` maps each faint fiber to a pixel on
+    it, and the image carries Gaussian noise of 0.08 nm.
+    ``(height, points)`` を返す。高さ 2.2 nm の繊維が画像を横切り、その下に、既定の
+    ``low_threshold`` より低い高さ 1.5 nm の薄い繊維が 3 本ある。高い繊維の数画素
+    手前で終わる長い繊維、離れた長い繊維、短い繊維である。``points`` は、薄い繊維
+    ごとにその上の画素を返す。画像には 0.08 nm のガウス雑音を加える。
+    """
+    shape = (150, 200)
+    scale = 1.0 / RIDGE_HEIGHT_NM
+    faint = 1.5
+    height = np.maximum.reduce([
+        2.2 * scale * _ridge(shape, (30, 10), (30, 190), sigma=1.6),
+        faint * scale * _ridge(shape, (35, 130), (135, 175), sigma=1.6),
+        faint * scale * _ridge(shape, (65, 15), (135, 90), sigma=1.6),
+        faint * scale * _ridge(shape, (110, 115), (118, 135), sigma=1.6),
+    ])
+    height = height + np.random.default_rng(3).normal(0.0, 0.08, shape)
+    points = dict(touch=(85, 152), alone=(100, 52), short=(114, 125))
+    return height, points, faint
+
+
+def _draw_ridge_recovery(path, lang):
+    """
+    Draw the four steps of `Segmenter._recover_missed_ridges`.
+    `Segmenter._recover_missed_ridges` の 4 つの手順を描く。
+
+    Notes
+    -----
+    The real `Segmenter` with ``ridge_recovery`` on runs on the synthetic
+    height; the steps are repeated here with the calls the method makes, to
+    draw the result of each, and the figure is built only when their result
+    equals the method's and every outcome the labels state holds.
+    ``ridge_recovery`` を有効にした実際の `Segmenter` を合成の高さに通す。各手順の
+    結果を描くため、メソッドと同じ呼び出しでここでくり返し、その結果がメソッドの
+    結果と一致し、図の文が述べる結果がすべて成り立つときだけ図を作る。
+    """
+    from matplotlib.colors import to_rgba
+    from skimage.filters import (apply_hysteresis_threshold, frangi, threshold_otsu,
+                                 threshold_triangle)
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+    from scipy.ndimage import binary_dilation
+    from afm_nanofiber_analyzer.segmenter import _skeleton_path_length_px
+    text = _RIDGE_TEXT[lang]
+    nm = RIDGE_NM_PER_PX
+    height, points, faint = _ridge_scene()
+    segmenter = build_stages(ProcParams(ridge_recovery=True)).segmenter
+    image = ProcessedImage(height, "ridge")
+    image.calibrated_image = height
+    segmenter(image, nm_per_px=nm)
+    final = np.asarray(image.binarized_image, dtype=bool)
+    mask = np.asarray(segmenter.no_low_binary_image, dtype=bool)
+    lo = max(0.6, segmenter.ridge_min_width_nm / nm)
+    hi = max(lo * 1.5, segmenter.ridge_max_width_nm / nm)
+    response = np.nan_to_num(frangi(height, sigmas=np.geomspace(lo, hi, 5), black_ridges=False))
+    high, low = threshold_otsu(response), threshold_triangle(response)
+    if not low < high:
+        low = high * 0.3
+    candidate = apply_hysteresis_threshold(response, low, high)
+    outside = candidate & ~mask
+    n, labels, boxes, _ = cv2.connectedComponentsWithStats(outside.astype(np.uint8),
+                                                           connectivity=8)
+    skeleton = np.zeros_like(mask)
+    lengths = {}
+    for label in range(1, n):
+        x, y, w, h = boxes[label, :4]
+        component = np.pad(labels[y:y + h, x:x + w] == label, 1)
+        thinned = thin(component)
+        skeleton[y:y + h, x:x + w] |= thinned[1:-1, 1:-1]
+        lengths[label] = _skeleton_path_length_px(thinned) * nm
+    limit = segmenter.ridge_min_length_nm
+    keep = [label for label, length in lengths.items() if length >= limit]
+    recovered = np.isin(labels, keep)
+    whole_candidate = cv2.connectedComponents(candidate.astype(np.uint8), connectivity=8)[1]
+    touch = points["touch"]
+    # The labels say: no faint fiber is in the mask after §2.5; the candidate
+    # of the fiber ending near the tall one touches the mask, and removing the
+    # mask first leaves it as a component of its own; the two long faint
+    # fibers are at least ridge_min_length_nm long and recovered, the short
+    # one is shorter and is not, nor is any other piece; and these steps give
+    # the method's result.
+    # 図の文：§2.5 までのマスクに薄い繊維は入っていない。高い繊維の近くで終わる
+    # 繊維の候補はマスクに触れ、マスクを先に除くと別のかたまりとして残る。長い 2 本の
+    # 薄い繊維は ridge_min_length_nm 以上で拾い直され、短い 1 本は短く拾われない。
+    # ほかのかけらも拾われない。これらの手順がメソッドの結果を与える。
+    # The caption adds that the other pieces lie along the tall fiber: within
+    # 3 px of the mask after §2.5.
+    # キャプションはさらに、ほかのかけらが高い繊維の縁にある（§2.5 までのマスクから
+    # 3 画素以内）と述べる。
+    on = {name: labels[p] for name, p in points.items()}
+    pieces = [k for k in range(1, n) if k not in on.values()]
+    if not (np.array_equal(recovered, segmenter.ridge_recovered_image)
+            and not any(mask[p] for p in points.values())
+            and faint < segmenter.low_threshold
+            and (mask & (whole_candidate == whole_candidate[touch])).any()
+            and all(on.values()) and len(set(on.values())) == 3
+            and lengths[on["touch"]] >= limit and lengths[on["alone"]] >= limit
+            and lengths[on["short"]] < limit
+            and recovered[touch] and recovered[points["alone"]]
+            and not recovered[points["short"]]
+            and set(keep) == {on["touch"], on["alone"]} and n - 1 > 3
+            and final[touch] and final[points["alone"]]
+            and not (final & (labels == on["short"])).any()
+            and not ((mask | recovered) & ~final).any()
+            and all(lengths[k] < limit for k in pieces)
+            and not (np.isin(labels, pieces) & ~binary_dilation(mask, iterations=3)).any()):
+        raise RuntimeError("the ridge-recovery figure no longer matches its labels")
+
+    def overlay(ax, pixels, colour, alpha=0.75):
+        layer = np.zeros(height.shape + (4,))
+        layer[pixels] = to_rgba(colour, alpha)
+        ax.imshow(layer, interpolation="nearest")
+
+    with plt.rc_context(_font_context(lang)):
+        fig, axes = plt.subplots(1, 3, figsize=(30.0, 9.5),
+                                 gridspec_kw=dict(wspace=0.2))
+        for ax, title in zip(axes, (text["a"], text["b"] % limit, text["c"])):
+            if ax is axes[2]:
+                ax.imshow(final, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+            else:
+                image = ax.imshow(height, cmap="afmhot", vmin=-0.3, vmax=2.4)
+                if ax is axes[0]:
+                    _threshold_colourbar(fig, image, ax, segmenter.low_threshold,
+                                         text["cbar"], ls="--")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.set_title(title, fontsize=14, loc="left")
+        # The colour bar takes its room from a; b and c get the size a is left
+        # with, so the three images are drawn at one scale.
+        # カラーバーは a から場所をとるので、b と c を a に残った大きさにそろえ、3 枚を
+        # 同じ縮尺で描く。
+        box = axes[0].get_position()
+        for ax in axes[1:]:
+            ax.set_position([ax.get_position().x0, box.y0, box.width, box.height])
+        ax = axes[0]
+        _label(ax, (80.0, 52.0), text["faint"] % faint, ha="center", fontsize=15)
+        _arrow(ax, (62.0, 62.0), (points["alone"][1] + 4, points["alone"][0] - 6))
+        _arrow(ax, (112.0, 62.0), (points["touch"][1] - 5, points["touch"][0] - 4))
+        _arrow(ax, (96.0, 64.0), (points["short"][1] - 4, points["short"][0] - 4))
+        # b: steps 1-4 in one panel. The candidates are coloured by the verdict
+        # of step 4, and the faint fibers carry their skeleton and length.
+        # b：手順 1〜4 を 1 枚に描く。候補は手順 4 の判定で色分けし、薄い繊維には
+        # スケルトンと長さを付ける。
+        ax = axes[1]
+        overlay(ax, mask, _MASK_COLOUR, 0.8)
+        overlay(ax, outside & recovered, _KEEP_COLOUR, 0.8)
+        overlay(ax, np.isin(labels, [on["short"]]), _SHORT_COLOUR, 0.95)
+        overlay(ax, np.isin(labels, pieces), _CANDIDATE_COLOUR, 0.95)
+        overlay(ax, skeleton & np.isin(labels, list(on.values())), "black", 1.0)
+        _label(ax, (196.0, 62.0), text["touch"], ha="right", fontsize=14)
+        _arrow(ax, (168.0, 50.0), (137.0, 40.0))
+        # Point at the largest of the small pieces along the tall fiber.
+        # 高い繊維の縁のかけらのうち、いちばん大きいものを指す。
+        piece = max(pieces, key=lambda k: (labels == k).sum())
+        rows, cols = np.nonzero(labels == piece)
+        _label(ax, (max(cols.mean(), 30.0), 62.0), text["edge"], ha="center", fontsize=14)
+        _arrow(ax, (max(cols.mean(), 30.0), 54.0), (cols.mean(), rows.max() + 1.5))
+        places = dict(touch=((196.0, 100.0), "right", "center"),
+                      alone=((6.0, 112.0), "left", "center"),
+                      short=((125.0, 122.0), "center", "top"))
+        for name, ((x, y), ha, va) in places.items():
+            length = lengths[on[name]]
+            message = (text["long"] if length >= limit else text["short"]) % length
+            _label(ax, (x, y), message, ha=ha, va=va, fontsize=15)
+        # c: the final mask as GUI01 shows it, with the candidate left out
+        # outlined where it was.
+        # c：GUI01 と同じ見せ方の最終マスク。入らなかった候補は、あった場所に輪郭で示す。
+        ax = axes[2]
+        short_piece = labels == on["short"]
+        ax.contour(short_piece.astype(float), levels=[0.5], colors=[_GONE_OUTLINE],
+                   linewidths=1.8, linestyles="--")
+        rows, cols = np.nonzero(short_piece)
+        _label(ax, (cols.mean(), rows.max() + 5.0), text["left_out"], ha="center", va="top",
+               fontsize=15)
+        _label(ax, (80.0, 70.0), text["found"], ha="center", fontsize=15)
+        _arrow(ax, (64.0, 76.0), (points["alone"][1] + 4, points["alone"][0] - 6))
+        _arrow(ax, (100.0, 64.0), (points["touch"][1] - 5, points["touch"][0] - 4))
+        fig.suptitle(text["title"], fontsize=18, y=1.02)
+        first, second = text["legend"]
+        _swatch_legend(fig, [list(zip(("header",) + ("fill",) * 4,
+                                      (None, _MASK_COLOUR, _KEEP_COLOUR, _SHORT_COLOUR,
+                                       _CANDIDATE_COLOUR), first)),
+                             list(zip(("line", "dash", "dash"),
+                                      ("black", "black", _GONE_OUTLINE), second))],
+                       top=0.19)
+        fig.text(0.5, 0.06, text["note"] % nm, ha="center", va="top", fontsize=14)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_GUO_HALL_TEXT = {
+    "en": dict(
+        title="Thinning: which pixels the first half of one pass removes, and why the others "
+              "stay",
+        flow="a  Every fiber pixel P answers three questions in turn, from the 3 × 3 pixels "
+             "around it",
+        start="fiber pixel P",
+        questions=(
+            "question 1\nRemoving P, does the fiber\naround it stay in one piece?\n(G1: X_H = 1)",
+            "question 2\nDoes P have neither too few nor\ntoo many fiber neighbours?\n"
+            "(G2: 2 ≤ min(N₁, N₂) ≤ 3)",
+            "question 3\nIs P on the edge this half\nremoves?\n(G3)"),
+        yes="yes", no="no",
+        remove="removed",
+        outcomes=(
+            "kept: removing P\nwould split the fiber\n(inside pixels also stay here)",
+            "kept: the end of a line\nor the bottom of a dent",
+            "kept: the edge the\nother half removes"),
+        halves="One pass of thinning is split into a first and a second half, each removing "
+               "the edges on one side only: removed from both sides at once, a line 2 px "
+               "wide would vanish entirely.\nIn this mask the first half removes the top "
+               "edge (b), the second half the bottom edge (h).",
+        func1="skimage.morphology.thin (table G123_LUT)",
+        func2="skimage.morphology.thin (table G123P_LUT)",
+        sub1="b  First half: every fiber pixel coloured by its answer",
+        sub2="h  Second half, on what b leaves: the bottom edge kept in b goes now",
+        sub3="i  Final result: the passes repeated until nothing changes (%d passes here)",
+        func3="skimage.morphology.thin (until nothing changes)",
+        connected="still one piece",
+        end_kept="the end of the line stays",
+        middle="runs along the middle row of the band (1 px lower beside the notch)",
+        examples=dict(
+            removed=("c  Top edge", "yes to all three questions\n→ removed"),
+            g1=("d  Middle of a line 1 px wide", "no to question 1:\nthe fiber around P is in "
+                                                 "two pieces,\nleft and right (X_H = %d)\n"
+                                                 "→ kept, as removing P\nwould split it"),
+            g2_end=("e  End of a line", "no to question 2:\nonly 1 fiber neighbour\n"
+                                         "(min(N₁, N₂) = %d)\n→ kept, as removing P\n"
+                                         "would shorten the line"),
+            g2_notch=("f  Bottom of a notch 1 px wide", "no to question 2:\n7 of the 8 "
+                                                        "neighbours are fiber\n(min(N₁, N₂) = "
+                                                        "%d)\n→ kept, as removing P\n"
+                                                        "would deepen the notch"),
+            g3=("g  Bottom edge", "yes to questions 1 and 2,\nno to question 3:\nnot the edge the "
+                                  "first half removes\n→ removed in the second half (h)")),
+        legend=(("removed", "kept: removing P would split the fiber (question 1)",
+                 "kept: end of a line or bottom of a dent (question 2)",
+                 "kept: the edge the other half removes (question 3)"),
+                ("kept: inside pixel (fiber above, below, left and right; question 1)",
+                 "c–g, i: fiber pixels of the mask", "the pixel P being judged",
+                 "h: pixels removed in b"),
+                ("i: the line 1 px wide that remains",))),
+    "ja": dict(
+        title="細線化：1 回分の前半で消える画素と、残る画素が残る理由",
+        flow="a  どの繊維画素 P も、周りの 3×3 の画素から 3 つの問いに順に答える",
+        start="繊維の画素 P",
+        questions=(
+            "問い 1\nP を消しても、周りの繊維は\n切れずにひと続きか？\n（式 G1：X_H = 1）",
+            "問い 2\n周りの繊維画素の数は\n少なすぎも多すぎもしないか？\n"
+            "（式 G2：2 ≤ min(N₁, N₂) ≤ 3）",
+            "問い 3\nP は、今回の半分で\n削る側の縁か？\n（式 G3）"),
+        yes="はい", no="いいえ",
+        remove="消える",
+        outcomes=(
+            "残る：消すと\n繊維が切れる\n（内側の画素もここで残る）",
+            "残る：線の端か、\nへこみの底",
+            "残る：もう半分で\n削る側の縁"),
+        halves="細線化の 1 回分は前半と後半に分かれ、それぞれ片側の縁だけを削る。"
+               "両側を同時に削ると、幅 2 画素の線は丸ごと消えてしまうからである。\n"
+               "このマスクでは、前半（b）で上の縁が、後半（h）で下の縁が消える。",
+        func1="skimage.morphology.thin（一覧表 G123_LUT）",
+        func2="skimage.morphology.thin（一覧表 G123P_LUT）",
+        sub1="b  前半：すべての繊維画素を、答えの結果で色分けしたもの",
+        sub2="h  後半（b で消えた画素を除いた後）：b で残った下の縁が、ここで消える",
+        sub3="i  最終結果：変化がなくなるまでくり返したもの（この図では %d 回分で止まる）",
+        func3="skimage.morphology.thin（変化がなくなるまで）",
+        connected="1 本につながったまま",
+        end_kept="線の端は残る",
+        middle="帯の真ん中の行を通る（切り込みの横だけ 1 画素下にずれる）",
+        examples=dict(
+            removed=("c  上の縁", "3 つの問いすべてに「はい」\n→ 消える"),
+            g1=("d  幅 1 画素の線の途中", "問い 1 が「いいえ」：\n周りの繊維が左右の\n"
+                                        "2 か所に分かれている（X_H = %d）\n"
+                                        "→ 消すと切れるので残る"),
+            g2_end=("e  線の端", "問い 2 が「いいえ」：\n周りの繊維は 1 画素だけ\n"
+                                "（min(N₁, N₂) = %d）\n→ 消すと線が縮むので残る"),
+            g2_notch=("f  幅 1 画素の切り込みの底", "問い 2 が「いいえ」：\n周りの 8 画素中 7 画素が"
+                                                 "繊維\n（min(N₁, N₂) = %d）\n"
+                                                 "→ 消すと切り込みが深くなるので残る"),
+            g3=("g  下の縁", "問い 1・2 は「はい」、\n問い 3 が「いいえ」：\n前半で削る側の縁ではない\n"
+                            "→ 後半（h）で消える")),
+        legend=(("消える", "残る：消すと繊維が切れる（問い 1）", "残る：線の端か、へこみの底（問い 2）",
+                 "残る：もう半分で削る側の縁（問い 3）"),
+                ("残る：内側の画素（上下左右がすべて繊維。問い 1 で残る）",
+                 "c〜g・i：マスクの繊維の画素", "判定する画素 P", "h：b で消えた画素"),
+                ("i：最後に残る幅 1 画素の線",))),
+}
+
+# Neighbour weights of `skimage.morphology.thin`: x1 (east) = 1, then
+# counter-clockwise, x2 (north-east) = 2, ..., x8 (south-east) = 128.
+# `skimage.morphology.thin` の近傍の重み。x1（東）が 1 で、そこから反時計回りに
+# x2（北東）が 2、…、x8（南東）が 128。
+_GUO_HALL_WEIGHTS = np.array([[8, 4, 2], [16, 0, 1], [32, 64, 128]], dtype=np.uint8)
+_GUO_HALL_OFFSETS = ((0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1))
+
+
+def _guo_hall_terms(x):
+    """
+    X_H, min(N1, N2) and the G3 term of each sub-iteration for neighbours x1..x8.
+    近傍 x1..x8 の X_H、min(N1, N2)、サブ反復ごとの G3 の式の値。
+    """
+    x = [None] + [bool(v) for v in x] + [bool(x[0])]
+    xh = sum(1 for k in range(1, 5) if not x[2 * k - 1] and (x[2 * k] or x[2 * k + 1]))
+    n1 = sum(1 for k in range(1, 5) if x[2 * k - 1] or x[2 * k])
+    n2 = sum(1 for k in range(1, 5) if x[2 * k] or x[2 * k + 1])
+    g3 = ((x[2] or x[3] or not x[8]) and x[1], (x[6] or x[7] or not x[4]) and x[5])
+    return xh, min(n1, n2), g3
+
+
+# Inside pixels are grey-blue, not the grey of _MASK_GREY, which marks the
+# neighbours in the enlarged examples.
+# 内側の画素は灰青にする。拡大した例で周りの画素を示す _MASK_GREY の灰色と分けるため。
+_VERDICT_COLOURS = dict(removed="#d81b60", g1="#e07b00", g2="#7b3294", g3="#00a6a6",
+                        inside="#9fb3cc")
+
+
+def _guo_hall_scene():
+    """
+    The mask of the G1-G3 figure and the pixels its examples enlarge.
+    G1〜G3 の図のマスクと、例として拡大する画素。
+
+    Returns ``(mask, examples)``. The mask is a band five pixels thick with a
+    notch one pixel wide cut into its top edge and a line one pixel wide
+    leaving its right end. ``examples`` maps each example to its pixel
+    ``(row, col)``.
+    ``(mask, examples)`` を返す。マスクは太さ 5 画素の帯で、上の縁に幅 1 画素の
+    切り込みがあり、右端から幅 1 画素の線が伸びる。``examples`` は、例ごとに
+    その画素 ``(行, 列)`` を返す。
+    """
+    mask = np.zeros((9, 35), dtype=bool)
+    mask[2:7, 2:24] = True
+    mask[4, 24:32] = True
+    mask[2:4, 9] = False
+    examples = dict(removed=(2, 5), g1=(4, 27), g2_end=(4, 31), g2_notch=(4, 9), g3=(6, 14))
+    return mask, examples
+
+
+def _guo_hall_verdicts(mask, sub):
+    """
+    The verdict of one sub-iteration on every fiber pixel, from the formulas of §3.2.
+    §3.2 の式で求めた、サブ反復 1 回の各繊維画素の判定。
+
+    Returns an array of ``"inside"``, ``"g1"``, ``"g2"``, ``"g3"`` or
+    ``"removed"`` (empty for background): the first condition the pixel
+    fails, in the order G1, G2, G3, with the pixels that have no background
+    above, below, left or right (``X_H = 0``) apart as ``"inside"``.
+    ``"inside"``・``"g1"``・``"g2"``・``"g3"``・``"removed"`` の配列（背景は空）を
+    返す。画素が最初に満たさない条件を G1・G2・G3 の順に調べたもので、上下左右に
+    背景のない画素（``X_H = 0``）は ``"inside"`` として分ける。
+    """
+    verdict = np.full(mask.shape, "", dtype=object)
+    padded = np.pad(mask, 1)
+    for r, c in np.argwhere(mask):
+        x = [padded[1 + r + dr, 1 + c + dc] for dr, dc in _GUO_HALL_OFFSETS]
+        xh, nmin, g3 = _guo_hall_terms(x)
+        if all(x[k] for k in (0, 2, 4, 6)):
+            verdict[r, c] = "inside"
+        elif xh != 1:
+            verdict[r, c] = "g1"
+        elif not 2 <= nmin <= 3:
+            verdict[r, c] = "g2"
+        elif g3[sub]:
+            verdict[r, c] = "g3"
+        else:
+            verdict[r, c] = "removed"
+    return verdict
+
+
+def _draw_guo_hall(path, lang):
+    """
+    Draw which pixels one sub-iteration of thinning removes and which condition keeps the rest.
+    細線化のサブ反復 1 回で消える画素と、残る画素を残す条件を描く。
+
+    Notes
+    -----
+    The conditions are computed with the formulas of §3.2 and compared, for all
+    256 neighbourhoods, with the two tables `skimage.morphology.thin` uses. The
+    figure is built only when they agree; when the pixels the formulas remove
+    in each sub-iteration are exactly those the tables remove; when two sub-
+    iterations give `skimage.morphology.thin` stopped after one iteration; when
+    each enlarged example has the verdict, the values and the neighbour count
+    its label states; when this mask loses its top and right edges in the
+    first sub-iteration and its bottom and left edges in the second; and when removing both
+    sides at once, as the label says, would erase a line 2 px wide that
+    `skimage.morphology.thin` keeps.
+    §3.2 の式で条件を計算し、256 通りすべての近傍で `skimage.morphology.thin` が
+    使う 2 つの表と比べる。一致し、各サブ反復で式が消す画素が表の消す画素と同じで、
+    2 つのサブ反復の結果が反復 1 回で止めた `skimage.morphology.thin` と一致し、
+    拡大した例が図の文の判定・値・周りの繊維画素の数になり、このマスクが前半で上と右の縁を、
+    後半で下と左の縁を失い、図の文のとおり両側を同時に削ると `skimage.morphology.thin` なら
+    残る幅 2 画素の線が消える、ときだけ図を作る。
+    """
+    from matplotlib.colors import to_rgb
+    from matplotlib.patches import Rectangle
+    from scipy import ndimage as ndi
+    from skimage.morphology._skeletonize import G123_LUT, G123P_LUT
+    text = _GUO_HALL_TEXT[lang]
+    tables = (G123_LUT, G123P_LUT)
+    for code in range(256):
+        x = [(code >> k) & 1 for k in range(8)]
+        xh, nmin, g3 = _guo_hall_terms(x)
+        for sub in (0, 1):
+            expected = xh == 1 and 2 <= nmin <= 3 and not g3[sub]
+            if bool(tables[sub][code]) != expected:
+                raise RuntimeError("the formulas of §3.2 no longer match the tables of thin")
+    mask, examples = _guo_hall_scene()
+    states, verdicts = [mask], []
+    for sub, table in enumerate(tables):
+        current = states[-1]
+        verdict = _guo_hall_verdicts(current, sub)
+        code = ndi.correlate(current.astype(np.uint8), _GUO_HALL_WEIGHTS, mode="constant")
+        removed = np.take(table, code).astype(bool) & current
+        if not np.array_equal(removed, verdict == "removed"):
+            raise RuntimeError("the verdicts of the figure no longer match the tables of thin")
+        verdicts.append(verdict)
+        states.append(current & ~removed)
+    padded = np.pad(mask, 1)
+    values, neighbours = {}, {}
+    for name, (r, c) in examples.items():
+        x = [padded[1 + r + dr, 1 + c + dc] for dr, dc in _GUO_HALL_OFFSETS]
+        xh, nmin, _ = _guo_hall_terms(x)
+        values[name] = dict(g1=xh, g2_end=nmin, g2_notch=nmin).get(name)
+        neighbours[name] = int(sum(x))
+    # Removing both sides at once: every pixel that meets G1 and G2, whichever
+    # side it is on, from a line 2 px wide.
+    # 両側を同時に削る：幅 2 画素の線から、どちら側かに関係なく G1 と G2 を満たす
+    # 画素をすべて消す。
+    line = np.zeros((6, 16), dtype=bool)
+    line[2:4, 2:14] = True
+    line_padded = np.pad(line, 1)
+    both_sides = line.copy()
+    for r, c in np.argwhere(line):
+        xh, nmin, _ = _guo_hall_terms([line_padded[1 + r + dr, 1 + c + dc]
+                                       for dr, dc in _GUO_HALL_OFFSETS])
+        if xh == 1 and 2 <= nmin <= 3:
+            both_sides[r, c] = False
+    # The labels say: the top and right edges go in the first half and the
+    # bottom and left edges, kept there by G3, in the second; the middle of the line fails G1 with
+    # X_H = 2 and has 2 fiber neighbours, left and right; the line end fails
+    # G2 with min(N1, N2) = 1 and 1 neighbour, the notch bottom with 4 and 7
+    # of 8 neighbours; and a line 2 px wide vanishes when both sides are
+    # removed at once, while thin keeps it as one piece.
+    # 図の文：上と右の縁は前半で、前半では G3 で残る下と左の縁は後半で消える。線の途中は
+    # X_H = 2 で G1 を満たさず、周りの繊維は左右の 2 画素。線の端は min(N1, N2) = 1
+    # で周りの繊維は 1 画素、切り込みの底は 4 で 8 画素中 7 画素。幅 2 画素の線は、
+    # 両側を同時に削ると消え、thin なら 1 本で残る。
+    # The final result: thin repeated until nothing changes, and the number of
+    # passes that takes.
+    # 最終結果：変化がなくなるまでくり返した thin と、それにかかる回数。
+    final = thin(mask)
+    passes = 1
+    while not np.array_equal(thin(mask, max_num_iter=passes), final):
+        passes += 1
+    end = examples["g2_end"]
+    notch_col = examples["g2_notch"][1]
+    band_rows, band_cols = np.nonzero(final[:, 2:24])
+    band_cols = band_cols + 2
+    # The labels of i say: the passes stop after 2, the line is one piece,
+    # 1 px wide (no 2 x 2 block), keeps the end of the line, and runs along the
+    # middle row of the band (row 4), 1 px lower only within 3 columns of the
+    # notch.
+    # i の文：2 回分で止まり、線は 1 本で、幅 1 画素（2×2 のかたまりがない）、線の端が
+    # 残り、帯の真ん中の行（行 4）を通り、切り込みから 3 列以内でだけ 1 画素下にずれる。
+    middle_row = 4
+    final_ok = (passes == 2 and ndi.label(final, np.ones((3, 3)))[1] == 1 and final[end]
+                and not any(final[r:r + 2, c:c + 2].all()
+                            for r in range(final.shape[0] - 1)
+                            for c in range(final.shape[1] - 1))
+                and set(band_rows) <= {middle_row, middle_row + 1}
+                and all(abs(c - notch_col) <= 3
+                        for r, c in zip(band_rows, band_cols) if r == middle_row + 1))
+    expected = dict(removed="removed", g1="g1", g2_end="g2", g2_notch="g2", g3="g3")
+    top = [(2, c) for c in range(2, 24) if c != 9] + [(r, 23) for r in (3, 5, 6)]
+    bottom = [(6, c) for c in range(2, 23)] + [(r, 2) for r in (3, 4, 5)]
+    r1 = examples["g1"]
+    if not (np.array_equal(states[2], thin(mask, max_num_iter=1))
+            and all(verdicts[0][p] == expected[k] for k, p in examples.items())
+            and values["g1"] == 2 and values["g2_end"] == 1 and values["g2_notch"] == 4
+            and neighbours["g1"] == 2 and mask[r1[0], r1[1] - 1] and mask[r1[0], r1[1] + 1]
+            and neighbours["g2_end"] == 1 and neighbours["g2_notch"] == 7
+            and all(verdicts[0][p] == "removed" for p in top)
+            and all(verdicts[0][p] == "g3" and verdicts[1][p] == "removed" for p in bottom)
+            and not both_sides.any() and final_ok
+            and ndi.label(thin(line), np.ones((3, 3)))[1] == 1):
+        raise RuntimeError("the examples of the G1-G3 figure no longer match their labels")
+
+    def paint(ax, verdict):
+        for name, colour in _VERDICT_COLOURS.items():
+            _pixels(ax, verdict == name, colour)
+
+    def flow_box(ax, xy, label, edge, face="white", fontsize=14):
+        ax.text(xy[0], xy[1], label, ha="center", va="center", fontsize=fontsize, zorder=3,
+                bbox=dict(boxstyle="round,pad=0.6", fc=face, ec=edge, lw=2.6))
+
+    def flow_arrow(ax, start, stop, label=None):
+        ax.annotate("", xy=stop, xytext=start, zorder=2,
+                    arrowprops=dict(arrowstyle="-|>", color="black", lw=2.0, mutation_scale=20))
+        if label:
+            ax.text((start[0] + stop[0]) / 2 + (0.8 if start[0] == stop[0] else 0.0),
+                    (start[1] + stop[1]) / 2 + (0.0 if start[0] == stop[0] else 2.4),
+                    label, ha="left" if start[0] == stop[0] else "center", va="center",
+                    fontsize=13)
+
+    shape = mask.shape
+    order = ("removed", "g1", "g2_end", "g2_notch", "g3")
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(22.0, 28.5))
+        # The empty fourth row leaves room for the texts under the enlarged examples.
+        # 4 行目は空けて、拡大した例の下の文の場所にする。
+        grid = fig.add_gridspec(6, 5, height_ratios=(1.45, 1.1, 1.05, 0.42, 1.1, 1.1),
+                                hspace=0.5, wspace=0.35)
+        # a: the three questions.
+        # a：3 つの問い。
+        ax = fig.add_subplot(grid[0, :])
+        ax.set_xlim(0, 100)
+        ax.set_ylim(-9, 30)
+        ax.axis("off")
+        ax.set_title(text["flow"], fontsize=16, loc="left")
+        xs = (8.0, 29.0, 52.0, 75.0, 94.0)
+        flow_box(ax, (xs[0], 21.0), text["start"], "black")
+        for k, question in enumerate(text["questions"]):
+            flow_box(ax, (xs[k + 1], 21.0), question, "black", fontsize=13)
+        flow_box(ax, (xs[4], 21.0), text["remove"], _VERDICT_COLOURS["removed"],
+                 face=tuple(np.array(to_rgb(_VERDICT_COLOURS["removed"])) * 0.28 + 0.72),
+                 fontsize=16)
+        flow_arrow(ax, (xs[0] + 5.5, 21.0), (xs[1] - 9.5, 21.0))
+        for k in range(1, 4):
+            stop = xs[k + 1] - (9.5 if k < 3 else 4.5)
+            flow_arrow(ax, (xs[k] + 9.5, 21.0), (stop, 21.0), text["yes"])
+        for k, (outcome, colour) in enumerate(zip(text["outcomes"], ("g1", "g2", "g3"))):
+            flow_arrow(ax, (xs[k + 1], 13.4), (xs[k + 1], 8.6), text["no"])
+            # The box is tinted with the colour its pixels have in b and h.
+            # 箱は、その画素が b と h で塗られる色を薄くして塗る。
+            face = tuple(np.array(to_rgb(_VERDICT_COLOURS[colour])) * 0.28 + 0.72)
+            flow_box(ax, (xs[k + 1], 4.0), outcome, _VERDICT_COLOURS[colour], face=face,
+                     fontsize=13)
+        ax.text(0.0, -6.5, text["halves"], ha="left", va="center", fontsize=13.5,
+                linespacing=1.5)
+        # b: the first half.
+        # b：前半。
+        ax = fig.add_subplot(grid[1, :])
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixel_panel(ax, shape, text["sub1"] + "\n" + text["func1"], grid_colour="0.4")
+        ax.title.set_fontsize(16)
+        paint(ax, verdicts[0])
+        for k, name in enumerate(order):
+            r, c = examples[name]
+            ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1.0, 1.0, fill=False, ec="black", lw=3.0))
+            above = name in ("removed", "g2_notch")
+            _label(ax, (c, r - 1.3 if above else r + 1.3), "cdefg"[k], ha="center",
+                   va="bottom" if above else "top", fontsize=18)
+        # c-g: the enlarged examples.
+        # c〜g：拡大した例。
+        for k, name in enumerate(order):
+            ax = fig.add_subplot(grid[2, k])
+            r, c = examples[name]
+            window = padded[r:r + 3, c:c + 3]
+            ax.imshow(np.ones((3, 3)), cmap="gray", vmin=0, vmax=1)
+            title, label = text["examples"][name]
+            _pixel_panel(ax, (3, 3), title, grid_colour="0.2")
+            ax.title.set_fontsize(14)
+            _pixels(ax, window, _MASK_GREY)
+            colour = _VERDICT_COLOURS[expected[name]]
+            ax.add_patch(Rectangle((0.5, 0.5), 1.0, 1.0, color=colour))
+            ax.add_patch(Rectangle((0.5, 0.5), 1.0, 1.0, fill=False, ec="black", lw=4.0))
+            ax.text(1.0, 1.0, "P", ha="center", va="center", fontsize=18, path_effects=_outline())
+            message = label % values[name] if values[name] is not None else label
+            ax.text(1.0, 2.75, message, ha="center", va="top", fontsize=13)
+        # h: the second half.
+        # h：後半。
+        ax = fig.add_subplot(grid[4, :])
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixel_panel(ax, shape, text["sub2"] + "\n" + text["func2"], grid_colour="0.4")
+        ax.title.set_fontsize(16)
+        _pixel_boxes(ax, mask & ~states[1], _VERDICT_COLOURS["removed"], lw=1.2)
+        paint(ax, verdicts[1])
+        # i: the final result over the mask.
+        # i：マスクの上に重ねた最終結果。
+        ax = fig.add_subplot(grid[5, :])
+        ax.imshow(np.ones(shape), cmap="gray", vmin=0, vmax=1)
+        _pixel_panel(ax, shape, text["sub3"] % passes + "\n" + text["func3"], grid_colour="0.4")
+        ax.title.set_fontsize(16)
+        _pixels(ax, mask, _MASK_GREY)
+        _pixels(ax, final, "black")
+        _label(ax, (15.5, 0.8), text["middle"], ha="center", va="center", fontsize=14)
+        _arrow(ax, (15.5, 1.4), (15.5, middle_row - 0.6))
+        _label(ax, (27.5, 6.9), text["connected"], ha="center", va="center", fontsize=14)
+        _arrow(ax, (27.5, 6.2), (27.0, middle_row + 0.6))
+        _label(ax, (end[1] + 1.0, 1.6), text["end_kept"], ha="center", va="center", fontsize=14)
+        _arrow(ax, (end[1] + 0.6, 2.3), (end[1], end[0] - 0.6))
+        fig.suptitle(text["title"], fontsize=19, y=0.93)
+        first, second = text["legend"][:2]
+        _swatch_legend(fig, [list(zip(("fill",) * 4,
+                                      [_VERDICT_COLOURS[k] for k in ("removed", "g1", "g2", "g3")],
+                                      first)),
+                             list(zip(("fill", "fill", "outline", "outline"),
+                                      (_VERDICT_COLOURS["inside"], _MASK_GREY, "black",
+                                       _VERDICT_COLOURS["removed"]), second)),
+                             list(zip(("fill",), ("black",), text["legend"][2]))],
+                       top=0.085, fontsize=14)
         fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -6531,7 +7883,8 @@ def main() -> None:
     # §3.2 の細線化の例と §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに
     # 通した合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
-        for name, draw in (("thin_example", _draw_thin_example),
+        for name, draw in (("thin_conditions", _draw_guo_hall),
+                           ("thin_example", _draw_thin_example),
                            ("skeleton_hook_apex", _draw_hook_apex),
                            ("skeleton_branch_pruning", _draw_branch_pruning),
                            ("skeleton_loop_split", _draw_loop_split),
@@ -6584,18 +7937,22 @@ def main() -> None:
         _draw_tophat_tilt(os.path.join(OUT_DIR, "tophat_tilt%s.png" % suffix), lang)
 
     # What each stage writes, on part of a bundled scan; the gradient marks of
-    # the background-correction mask and its cleaning and dilation, the two
-    # thresholds, the linearity filter and the closing of binarization, and the
+    # the background-correction mask and its cleaning and dilation, the
+    # thresholds, filters, ridge recovery and closing of binarization, and the
     # placing of the centerline, on synthetic images.
     # 同梱スキャンの一部で各段階が書き出すもの。背景補正マスクの勾配の印とその
-    # 小さなかたまりの削除・膨張、二値化の 2 つのしきい値と直線性フィルタと
+    # 小さなかたまりの削除・膨張、二値化のしきい値・各フィルタ・リッジ回収・
     # クロージング、中心線の置き方を合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("pipeline_overview", _draw_pipeline_overview),
                            ("bg_gradient_marks", _draw_gradient_marks),
                            ("bg_mask_cleanup", _draw_mask_cleanup),
                            ("binarize_thresholds", _draw_two_thresholds),
+                           ("binarize_area_filter", _draw_area_filter),
                            ("binarize_linearity", _draw_linearity),
+                           ("binarize_connecting", _draw_connecting),
+                           ("binarize_height_filter", _draw_height_filter),
+                           ("binarize_ridge_recovery", _draw_ridge_recovery),
                            ("binarize_closing", _draw_closing),
                            ("centerline_placement", _draw_centerline)):
             draw(os.path.join(OUT_DIR, "%s%s.png" % (name, suffix)), lang)
