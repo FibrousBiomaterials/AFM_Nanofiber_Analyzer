@@ -833,8 +833,8 @@ bg_trend = self._fit_trend_surface(crop, valid_mask)
 
 **Fitting the trend.** `_fit_trend_surface` fits a **second-order** surface, not a plane, because real
 scans can be bowl-shaped as well as tilted (§1.1). Coordinates are
-normalised to $[-1, 1]$ before the quadratic terms are formed, which keeps the
-design matrix well-conditioned. If the background pixels are degenerate — all
+normalised to $[-1, 1]$ before the quadratic terms are formed (the comments in
+the code below say why). If the background pixels are degenerate — all
 on one row, say — `numpy.linalg.lstsq` would silently return a rank-deficient
 solution, so the rank is checked explicitly and the fit falls back from
 quadratic to plane to the mean background level.
@@ -855,9 +855,13 @@ pixel (§1.5) and `spline1d` the pixels outside the background-correction mask
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._fit_trend_surface
 h, w = image.shape
-# Arrays of the image's shape holding each pixel's row number (y_grid) and column number (x_grid)
+# The lines from y_grid to y_n make the x and y of the quadratic surface T(x, y), that is, the position of each pixel. The heights are in image, so the positions are prepared as arrays of the same shape.
+# First, arrays holding each pixel's row number (y_grid) and column number (x_grid): x_grid[i, j] is the x coordinate of pixel image[i, j]
 y_grid, x_grid = np.mgrid[0:h, 0:w]
-# Normalise the coordinates so that the first pixel is -1 and the last is 1 (x and y each): these are x_n and y_n of the formula
+# Rescale the coordinates so that the first pixel is -1 and the last is 1 (x and y each): these are x_n and y_n of the formula.
+# Rescaling the coordinates does not change the surface that is fitted, only the values of its coefficients.
+# Left as pixel numbers, x_grid would reach w - 1 and x_grid * x_grid its square, many orders of magnitude above the constant term ones, which is 1 everywhere.
+# Columns of such different sizes in design below make the answer of lstsq more sensitive to rounding errors, so every term is kept near 1
 x_n = x_grid / max(w - 1, 1) * 2.0 - 1.0
 y_n = y_grid / max(h - 1, 1) * 2.0 - 1.0
 # The term the constant g of the formula multiplies: 1 at every pixel
