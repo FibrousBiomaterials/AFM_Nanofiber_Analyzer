@@ -4292,6 +4292,139 @@ def synthetic_background_match() -> dict:
     return values
 
 
+# The ground-truth benchmark of scripts/ground_truth_benchmark.py: the drawn
+# fibers whose loss was traced through the binarization steps, by condition,
+# main-set seed and index among the scene's fibers. Both lie in the image with
+# no fragment on them on the review overlays of the first run (2026-12-22).
+# Coverage by thickness is grouped by GT_THICKNESS_BINS_NM (nm).
+# scripts/ground_truth_benchmark.py の真値ベンチマーク。二値化の段ごとに失われ方を
+# たどった描画繊維を、条件・主表のシード・シーン内の繊維の番号で挙げる。どちらも
+# 初回の実行の確認用重ね描きで、画像内にありながら断片が 1 つも載っていなかった
+# （2026-12-22）。厚さ別の被覆は GT_THICKNESS_BINS_NM（nm）で区切る。
+GT_TRACED_FIBERS = (("hplantTOC", 0, 4), ("NDTOC", 0, 18))
+GT_TRACE_RADIUS_PX = 2
+GT_THICKNESS_BINS_NM = (0.0, 1.4, 1.6, 1.8, 2.0, 2.4, 3.0, 5.0, 8.0, 11.0)
+GT_WORKERS = 6
+
+
+@experiment(
+    "ground_truth_benchmark",
+    ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/measure.py"],
+    "The pre-registered ground-truth benchmark of scripts/ground_truth_benchmark.py: "
+    "every scene of its main, sweep and control sets rendered, analyzed with the "
+    "default settings and scored against the truth, in GT_WORKERS processes. Reported "
+    "per group of scenes (ground_truth_benchmark.summarize): the scene and failure "
+    "counts, the covered and on-truth fractions, false fragments per square micrometer, "
+    "the fragments' apparent width, the errors of height, apparent width, length (by how "
+    "the piece ends) and kink angle, kink recall per angle bin and false kinks per "
+    "micrometer. For the main set, the covered fraction of the truth points by fiber "
+    "thickness (GT_THICKNESS_BINS_NM). For each fiber of GT_TRACED_FIBERS, its "
+    "thickness and, within GT_TRACE_RADIUS_PX of its centerline outside its contact "
+    "zones with other fibers, the pixels left after each "
+    "binarization step and the largest height the height filter reads.",
+)
+def ground_truth_benchmark() -> dict:
+    import numpy as np
+    from scipy import ndimage as ndi
+    import ground_truth_benchmark as gtb
+    from afm_nanofiber_analyzer.afm_io import load_afm_text
+    from afm_nanofiber_analyzer.bundle_schema import pixel_size_nm
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+
+    out = cache_dir("ground_truth_benchmark")
+    out.mkdir(parents=True, exist_ok=True)
+    sets = gtb.scene_sets()
+    for name in sets:
+        gtb.run_set(name, out, GT_WORKERS)
+
+    def stat(prefix, x):
+        if not x or not x.get("n"):
+            return {f"{prefix}.n": 0}
+        return {f"{prefix}.n": x["n"], f"{prefix}.median": x["median"],
+                f"{prefix}.q25": x["q25"], f"{prefix}.q75": x["q75"]}
+
+    values: dict = {}
+    for name, specs in sets.items():
+        groups: Dict[str, list] = {}
+        for spec in specs:
+            groups.setdefault(spec.group, []).append(
+                json.loads((out / f"{spec.tag}.json").read_text(encoding="utf-8")))
+        for group, scores in groups.items():
+            s = gtb.summarize(scores)
+            key = f"{name}.{group}"
+            values[f"{key}.scenes"] = s["scenes"]
+            values[f"{key}.failed"] = len(s["failed"])
+            values[f"{key}.covered_fraction"] = s["covered_fraction"]
+            values[f"{key}.on_truth_fraction"] = s["on_truth_fraction"]
+            values[f"{key}.false_fragments_per_um2.on_particle"] = s["false_fragments_per_um2"]["on_particle"]
+            values[f"{key}.false_fragments_per_um2.elsewhere"] = s["false_fragments_per_um2"]["elsewhere"]
+            for field in ("fragment_width_px", "height_error_nm", "height_error_rel",
+                          "width_error_nm", "kink_angle_error_deg"):
+                values.update(stat(f"{key}.{field}", s[field]))
+            for ends, x in s["length_error_nm"].items():
+                values.update(stat(f"{key}.length_error_nm.{ends}", x))
+            for b in s["kink_recall_by_angle"]:
+                lo, hi = (int(v) for v in b["range"])
+                values[f"{key}.kink_recall.{lo}-{hi}"] = [b["found"], b["assessable"]]
+            below = [b for b in s["kink_recall_by_angle"] if b["range"][1] <= 150.0]
+            above = [b for b in s["kink_recall_by_angle"] if b["range"][0] >= 150.0]
+            values[f"{key}.kink_recall.below_150"] = [sum(b["found"] for b in below),
+                                                      sum(b["assessable"] for b in below)]
+            values[f"{key}.kink_recall.above_150"] = [sum(b["found"] for b in above),
+                                                      sum(b["assessable"] for b in above)]
+            values[f"{key}.kink_truth_classes"] = s["kink_truth_classes"]
+            values[f"{key}.false_kinks_per_um.kinked"] = s["false_kinks_per_um_kinked"]
+            values[f"{key}.false_kinks_per_um.smooth"] = s["false_kinks_per_um_smooth"]
+            if name != "main":
+                continue
+            bins = GT_THICKNESS_BINS_NM
+            tot = np.zeros(len(bins) - 1)
+            cov = np.zeros(len(bins) - 1)
+            for sc in scores:
+                for f in sc["fibers"]:
+                    if f["height_nm"] is None:
+                        continue
+                    k = int(np.searchsorted(bins, f["height_nm"])) - 1
+                    tot[k] += f["inside"]
+                    cov[k] += f["covered"]
+            for i in range(len(tot)):
+                if tot[i]:
+                    values[f"{key}.covered_by_thickness.{bins[i]:g}-{bins[i + 1]:g}"] = float(cov[i] / tot[i])
+
+    for cond, seed, idx in GT_TRACED_FIBERS:
+        spec = gtb.SceneSpec(cond, seed)
+        scene = gtb.build_scene(spec)
+        fiber = scene.fibers[idx]
+        img = ProcessedImage(original_AFM=load_afm_text(str(out / f"{spec.tag}.txt")), name=spec.tag)
+        stages = build_stages(ProcParams())
+        stages.bg_calibrator(img)
+        heights = np.asarray(img.calibrated_image)
+        seg = stages.segmenter
+        seg(img, nm_per_px=pixel_size_nm(scene.nm_per_px * gtb.FIELD_PX / 1000.0, heights.shape[1]),
+            pixel_aspect=1.0)
+        # Points in a contact zone with another fiber are left out, so the
+        # pixels counted are this fiber's own.
+        # 別の繊維との接触域にある点は除き、数える画素をこの繊維自身のものにする。
+        own = fiber.inside & ~gtb.contact_flags(scene.fibers, scene.nm_per_px)[idx]
+        near = np.zeros(heights.shape, bool)
+        rows = np.clip(np.rint(fiber.y[own]).astype(int), 0, heights.shape[0] - 1)
+        cols = np.clip(np.rint(fiber.x[own]).astype(int), 0, heights.shape[1] - 1)
+        near[rows, cols] = True
+        near = ndi.binary_dilation(near, iterations=GT_TRACE_RADIUS_PX)
+        detection = getattr(img, "detection_image", None)
+        detection = heights if detection is None else np.asarray(detection)
+        key = f"traced.{spec.tag}.fiber{idx}"
+        values[f"{key}.thickness_nm"] = float(np.median(fiber.height_nm[fiber.inside]))
+        values[f"{key}.max_height_nm"] = float(detection[near].max())
+        values[f"{key}.low_threshold_nm"] = float(seg.low_threshold)
+        for step in ("binary_image", "no_small_binary_image", "no_linear_binary_image",
+                     "no_connecting_binary_image", "no_low_binary_image", "ridge_recovered_image"):
+            values[f"{key}.pixels.{step}"] = int(np.count_nonzero(np.asarray(getattr(seg, step))[near]))
+        values[f"{key}.pixels.binarized"] = int(np.count_nonzero(np.asarray(img.binarized_image)[near]))
+    return values
+
+
 # The fiber on the tunicate scan that loses the most reliable points when the
 # cross-section width limit is applied to each half instead of the full width,
 # by its anchor, as judged when rendered over the calibrated height image with

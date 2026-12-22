@@ -453,6 +453,22 @@
    "doi": "10.5566/ias.1889",
    "record_status": "verified",
    "record_source": "Crossref record of doi:10.5566/ias.1889 (title, authors, journal, volume 38, issue 2, first page 121); last page 130 from the PDF's running head 'Image Anal Stereol 2019;38:121-130' (PDF of the article read on 2026-12-01 (not in the repository))"
+  },
+  "Jiang2013": {
+   "authors": [
+    "Jiang",
+    "Han",
+    "Hsieh"
+   ],
+   "year": 2013,
+   "title": "Controlled defibrillation of rice straw cellulose and self-assembly of cellulose nanofibrils into highly crystalline fibrous materials",
+   "venue": "RSC Advances",
+   "volume": "3",
+   "issue": "30",
+   "pages": "12366–12375",
+   "doi": "10.1039/c3ra41646a",
+   "record_status": "verified",
+   "record_source": "the article's text, author manuscript on eScholarship (https://escholarship.org/uc/item/8r26h73f), read on 2026-12-22: title, authors and DOI 10.1039/c3ra41646a on the first page, running head 'RSC Adv., 2013, 3, 12366–12375', issue 30 from the eScholarship cover page ('RSC Advances, 3(30)')"
   }
  },
  "occurrences": [
@@ -1731,6 +1747,40 @@
      "claim": "the minimized sum of squared terms (power 2); the first-order difference and the 0/1 weights are this code's choices",
      "source": "afm_nanofiber_analyzer/centerline.py::_whittaker_first_order",
      "observed": "least squares minimizes squared residuals; the code penalizes first differences"
+    }
+   ]
+  },
+  {
+   "file": "docs/validation.md",
+   "key": "Jiang2013",
+   "context": "ant and NDTOC conditions it is a rectangle lying on its wide face, 1.3 times as wide as it is thick, the middle of the width-to-thickness ratios that Jiang et al. (2013, *RSC Adv.* 3(30), 12366–12375) report for TEMPO-oxidized rice-straw nanofibrils as TEM width over AFM thickness, 1.24 to 1.38. For the tunicate condition it i",
+   "supports": "the ratio of TEM width to AFM thickness of TEMPO-oxidized rice-straw nanofibrils, 1.24 to 1.38, from which the benchmark's rectangle section (1.3) is taken",
+   "status": "verified",
+   "evidence": [
+    {
+     "claim": "TEMPO-oxidized and mechanically defibrillated rice-straw cellulose nanofibrils",
+     "source": "Jiang, Han and Hsieh (2013), author manuscript on eScholarship (https://escholarship.org/uc/item/8r26h73f), abstract, p. 12366",
+     "quote": "from rice straw cellulose. Under the optimized TEMPO mediated oxidation"
+    },
+    {
+     "claim": "the widths are measured on TEM images",
+     "source": "Jiang, Han and Hsieh (2013), author manuscript on eScholarship (https://escholarship.org/uc/item/8r26h73f), p. 12368 (Experimental) and p. 12370",
+     "quote": "The width of CNFs was measured from ca. 200 individual nanofibrils using an image analyzer (ImageJ, NIH, USA). [...] TEM images showed individual CNF1.5 and CNF3 nanofibrils to be 2 to 5 nm wide"
+    },
+    {
+     "claim": "the widths are compared with thicknesses from AFM height images",
+     "source": "Jiang, Han and Hsieh (2013), author manuscript on eScholarship (https://escholarship.org/uc/item/8r26h73f), p. 12370",
+     "quote": "The widths of CNF1.5 and CNF3 were approximately 24 and 36% higher than their thickness values determined from AFM height images."
+    },
+    {
+     "claim": "width-to-thickness ratios of 1.24 to 1.38",
+     "source": "Jiang, Han and Hsieh (2013), author manuscript on eScholarship (https://escholarship.org/uc/item/8r26h73f), p. 12370–12371",
+     "quote": "approximately 38% higher than its thickness. The 1.24 to 1.38 width-to-thickness ratios indicate the anisotropic lateral dimensions of these CNFs"
+    },
+    {
+     "claim": "1.3, the middle of 1.24 to 1.38, is this project's choice, not a value of the work",
+     "source": "docs/validation.md §7.1; scripts/ground_truth_benchmark.py::SECTION_LEVELS (rect1.3)",
+     "observed": "(1.24 + 1.38) / 2 = 1.31, written as 1.3; the sentence presents it as the middle of the reported range"
     }
    ]
   },

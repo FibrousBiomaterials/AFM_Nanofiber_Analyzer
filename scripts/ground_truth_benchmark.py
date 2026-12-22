@@ -219,6 +219,23 @@ of every condition and for the extreme levels of every sweep.
 - 1 節のシーンの設定は解析が実スキャンについて報告する値なので、解析自身の誤差を
   含む。
 
+9. Changes after the first run
+------------------------------
+- The fiber-free controls (``background_only``, ``background_particles``)
+  failed in the first run, because `synthetic_fibers.render_scan` requires a
+  centerline; `run_scene` now passes one lying outside the image, which draws
+  nothing.
+- Each score also lists, per drawn fiber, its median truth height and how many
+  of its in-image points are covered (``fibers``). It was added after the
+  first results showed whole fibers missing, to report coverage by thickness;
+  no other quantity changed.
+- 繊維の無い対照（``background_only``、``background_particles``）は、
+  `synthetic_fibers.render_scan` が中心線を要するため初回の実行で失敗した。
+  `run_scene` は画像の外にある中心線を 1 本渡すようになり、それは何も描かない。
+- 各採点は、描いた繊維ごとの真値の高さの中央値と、画像内の点のうち覆われた点の
+  数も挙げる（``fibers``）。最初の結果で繊維が丸ごと漏れていたため、厚さ別の
+  被覆を報告するよう後から加えた。他の量は変えていない。
+
 Usage
 -----
 ``.venv\\Scripts\\python.exe scripts\\ground_truth_benchmark.py design``
@@ -1090,7 +1107,11 @@ def evaluate(scene: Scene, detections: Sequence[Detection]) -> dict:
         matched_fragments=sum(a is not None for a in assign), false_fragments=false_frag,
         widths_px=[d.width_nm / nm_px for d in detections if d.width_nm is not None],
         pieces=len(pieces), one_to_one=len(lengths), lengths=lengths, heights=heights,
-        widths=widths, truth_kinks=truth_kinks, detected_kinks=det_kinks)
+        widths=widths, truth_kinks=truth_kinks, detected_kinks=det_kinks,
+        fibers=[dict(height_nm=float(np.median(f.height_nm[f.inside])) if np.any(f.inside) else None,
+                     inside=int(np.count_nonzero(f.inside)),
+                     covered=int(np.count_nonzero(c & f.inside)))
+                for f, c in zip(fibers, covered)])
 
 
 # ===== Running =====
