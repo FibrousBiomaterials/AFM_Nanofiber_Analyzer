@@ -335,13 +335,14 @@ return dif_x, dif_y
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_fit
 # 横方向の差のヒストグラム。範囲はノイズの範囲だけ
+# np.histogram は、範囲を bin_n 個の区間に分けて値を数え、各区間の個数（histx[0]）と区間の境目（histx[1]）を返す
 histx = np.histogram(np.ravel(dif_x), bins=bin_n,
                      range=BGCalibrator._noise_range(dif_x))
 ...
 # 各区間の中心の値
 h_arrayx = (histx[1][1:] + histx[1][:-1]) / 2
 ...
-# 当てはめるモデル：ガウス関数（山）＋直線（山の下の土台）
+# 当てはめるモデル：ガウス関数（山）＋直線（山の下の土台）。どちらも lmfit のモデルで、+ で足すと、二つの和を当てはめるモデルになる
 bg = PolynomialModel(prefix='bg_', degree=1)
 pV1 = GaussianModel(prefix='pv1_')
 model = pV1 + bg
@@ -352,7 +353,7 @@ pars_x['bg_c1'].set(0)
 pars_x['pv1_amplitude'].set(dif_x.size / 10)
 pars_x['pv1_center'].set(np.median(dif_x))
 pars_x['pv1_sigma'].set((np.percentile(dif_x, 75) - np.percentile(dif_x, 25)) / 1.349)
-# ヒストグラムに当てはめる
+# ヒストグラムに当てはめる。lmfit の Model.fit は、既定では非線形最小二乗法（leastsq）で、パラメータを初期値から動かして当てはめる
 outx = model.fit(histx[0], pars_x, x=h_arrayx)
 ```
 
@@ -543,6 +544,7 @@ if not short.any():
     return keep
 # 採った印と短い印を合わせて、斜めの隣も含めたかたまりに分ける
 union = ((fill > 0) | short).astype(np.uint8)
+# connectedComponentsWithStats は、つながった画素に番号を付け、番号の数（背景にも番号が一つ付き、数に入る）、画素ごとの番号、番号ごとの表（囲む長方形の左端・上端・幅・高さと画素数）、重心を返す
 n_cc, labels, stats, _centroids = cv2.connectedComponentsWithStats(union, connectivity=8)
 limit = self.noise_detect_factor
 accepted = np.zeros(n_cc, dtype=bool)
@@ -644,6 +646,7 @@ calibrator が背景の候補から外した穴そのものである。f: 補正
 raw_mask = (np.abs(tri_difx_fill[1:, :]) + np.abs(tri_dify_fill[:, 1:])) > 0
 # 膨張するときだけ、小さなかたまりを消す
 if self.mask_dilation > 0 and self.min_mask_component_area > 1:
+    # connectedComponentsWithStats は、つながった画素に番号を付け、番号の数（背景にも番号が一つ付き、数に入る）、画素ごとの番号、番号ごとの表（囲む長方形の左端・上端・幅・高さと画素数）、重心を返す
     n_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(
         raw_mask.astype(np.uint8), connectivity=8,
     )
@@ -658,6 +661,7 @@ if self.mask_dilation > 0:
         (self.mask_dilation * 2 + 1, self.mask_dilation * 2 + 1),
         dtype=np.uint8,
     )
+    # dilate は、窓の中に一つでも繊維の画素があれば、窓の中心の画素を繊維にする
     fiber_mask = cv2.dilate(raw_mask.astype(np.uint8), kernel).astype(bool)
 else:
     fiber_mask = raw_mask
@@ -821,6 +825,7 @@ nearest_idx = distance_transform_edt(
 # 穴を、その画素の値で埋める。上の図の c
 bg_int = detrended[tuple(nearest_idx)]
 # X 方向になめらかにし（§1.2。上の図の d）、トレンドを戻したものが背景（上の図の e）
+# savgol_filter（Savitzky–Golay フィルタ）は、各行に沿って savgol_window 画素の窓ごとに savgol_polyorder 次の多項式を最小二乗で当てはめ、窓の中心の値をその多項式の値に置き換える
 bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
@@ -851,6 +856,7 @@ return height_bgcalib
 # 保存用の高さには、中央値フィルタをかけない
 image.calibrated_image = calibrated_image
 # 二値化と細線化が読む高さ。apply_median が有効なときだけ中央値フィルタをかける
+# medianBlur は、各画素を、その画素を中心とする 3×3 の窓の値の中央値に置き換える
 image.detection_image = (
     cv2.medianBlur(np.asarray(calibrated_image, dtype=np.float32), ksize=3)
     if self.apply_median else calibrated_image
@@ -917,7 +923,7 @@ white top-hat と呼ばれる操作にあたる。
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._call_tophat
-# 直径 tophat_se_size の円盤
+# 直径 tophat_se_size の円盤。getStructuringElement に MORPH_ELLIPSE を渡すと、その大きさの正方形に内接する円盤の形の窓になる（円周付近のどの画素を含めるかは OpenCV の描き方で決まる）
 se = cv2.getStructuringElement(
     cv2.MORPH_ELLIPSE,
     (self.tophat_se_size, self.tophat_se_size),
@@ -927,6 +933,7 @@ bg_trend = self._fit_trend_surface(
     original, np.ones(original.shape, dtype=bool),
 )
 # トレンドを引いた画像にオープニングをかける（下の一つ目のポイント）。上の図の c〜e
+# morphologyEx の MORPH_OPEN がオープニング：各画素を窓の中の最小値にし、その結果の各画素を窓の中の最大値にする
 opened_detrended = cv2.morphologyEx(
     (original - bg_trend).astype(np.float32), cv2.MORPH_OPEN, se,
 ).astype(np.float64)
@@ -1091,6 +1098,7 @@ self.bg_sm = signal.savgol_filter(
 # 元の画像から背景を引く（表記規則）。上の図の f
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
+# savgol_filter（Savitzky–Golay フィルタ）は、各行に沿って savgol_window 画素の窓ごとに savgol_polyorder 次の多項式を最小二乗で当てはめ、窓の中心の値をその多項式の値に置き換える
 
 `_spline1d_fill` は、行（列）1<!--n:count--> 本ごとに次のように埋める。コードの `line` が、その 1<!--n:count--> 本の値である。
 
@@ -1113,7 +1121,7 @@ for c in range(work.shape[1]):
     else:
         filled = s.interpolate(method='linear', limit_direction='both')
     filled = filled.to_numpy(copy=True)
-    # 最初と最後の有効サンプルの位置
+    # 最初と最後の有効サンプルの位置。np.flatnonzero は、valid が真の位置の番号を小さい順に並べる
     valid_pos = np.flatnonzero(valid)
     first, last = valid_pos[0], valid_pos[-1]
     # 両端の外側を、端にいちばん近い背景の値を平均した一定の高さで置き換える（外挿しない）
@@ -1201,6 +1209,7 @@ image.binarized_image = no_small_binary_image4
 
 高さ（`heights`）を読むのは手順 1<!--n:label-->・5<!--n:label-->・6<!--n:label--> だけで、ほかの手順は前の手順のマスクだけを
 受け取る。最後の**クロージング**は、マスクを太らせ（膨張）、その結果をすぐに同じだけ
+# closing はクロージング：膨張してから収縮する。窓を指定していないので、中心と上下左右の隣だけの十字形の窓を使う
 細らせる（収縮）処理である。これで、繊維の中や繊維の間の細い隙間と小さな穴が埋まる
 （仕組みは §2.7 の図 14<!--n:label-->）。
 
@@ -1305,7 +1314,8 @@ e: 両方の判定、つまりこの処理のマスク。近くの 2<!--n:count-
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_small_fragments
 out_binary_image = binary_image.copy()
 # 印の付いた画素をかたまりに分け、かたまりごとに番号（ラベル）を付ける
-# label_image は画素ごとのラベル、stats はラベルごとの表
+# label_image は画素ごとのラベル、stats はラベルごとの表（囲む長方形の左端・上端・幅・高さと画素数）、n_labels はラベルの数（背景にもラベルが一つ付き、数に入る）
+# 最後の引数 8 は、斜めの隣もつながりとみなす指定
 n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
     np.uint8(out_binary_image), 8
 )
@@ -1313,7 +1323,7 @@ n_labels, label_image, stats, centers = cv2.connectedComponentsWithStats(
 areas = stats[:, cv2.CC_STAT_AREA]
 # 面積が area_min 以下のラベル
 small_labels = np.where(areas <= area_min)[0]
-# それらのラベルに属する画素を偽（繊維でない）にする
+# それらのラベルに属する画素を偽（繊維でない）にする。np.isin は、画素のラベルが small_labels のどれかなら真
 mask_remove = np.isin(label_image, small_labels)
 out_binary_image[mask_remove] = 0
 ```
@@ -1327,7 +1337,7 @@ out_binary_image[mask_remove] = 0
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_small_fragments
-# 中央値フィルタ。真偽値を数値にしてからかける
+# 中央値フィルタ（各画素を、その画素を中心とする 3×3 の窓の値の中央値に置き換える）。真偽値を数値にしてからかける
 out_binary_image = cv2.medianBlur(out_binary_image.astype(np.float32), ksize=3)
 # 真偽値に戻す
 return out_binary_image.astype(bool)
@@ -1458,7 +1468,7 @@ ys, xs = np.nonzero(mask)
 corners = np.concatenate(
     [np.column_stack((xs + dx, ys + dy)) for dx in (0, 1) for dy in (0, 1)]
 ).astype(np.float32)
-# すべての角を囲む凸包の頂点
+# すべての角を囲む凸包（すべての点を内側に含む最小の凸多角形）の頂点
 hull = cv2.convexHull(corners).reshape(-1, 2).astype(float)
 # 頂点のすべての組の、座標の差
 gaps = hull[:, None, :] - hull[None, :, :]
@@ -1491,6 +1501,7 @@ return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 ```
 
 `skimage.feature.canny` の引数 low_threshold と high_threshold は、勾配の大きさに当てる
+    # canny（Canny 法）は、勾配の大きさが勾配の向きで極大になる画素を輪郭の候補とし、low_threshold で候補をつながりに分けて、勾配の大きさが high_threshold 以上の画素を含むつながりだけを真にする
 2<!--n:count--> つのしきい値（縁をつなぐヒステリシスのしきい値）である。
 
 直線の投票数は、その直線に乗る輪郭の画素の数である。決まった長さの直線が何画素に
@@ -1519,9 +1530,11 @@ $h_{\text{length}} / \sqrt{2}$（45<!--n:definition--> 度の直線）を渡し�
     accums, angles, _ = hough_line_peaks(
         h, theta, d,
         min_distance=max(1, linegap),
+    # hough_line（Hough 変換）では、輪郭の各画素が、その画素を通るすべての直線に一票ずつ入れる。直線は、法線の角度と原点からの距離で表す
         min_angle=1,
         threshold=h_length / np.sqrt(2),
     )
+    # min_distance と min_angle は、選ぶピークどうしが、距離と角度の目盛りでそれぞれ少なくともいくつ離れているか
     # 式の max(|cos θ|, |sin θ|)
     pixels_per_length = np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
     # 上の不等式を満たすピークだけが真
@@ -1603,12 +1616,13 @@ _CROSS_FOOTPRINT = generate_binary_structure(2, 1)
 収縮（`scipy.ndimage.binary_erosion`）では画像の外の画素を繊維とみなす（`border_value=1`
 の指定）。そのため、画像の縁に触れたかたまりは、縁の側からは削られず、実際に背景と
 接する側だけが削られる。膨張（`scipy.ndimage.binary_dilation`）では、画像の外の画素を
+# generate_binary_structure は、つながりを表す窓を作る。第一引数が次元の数で、第二引数の値で、中心と上下左右の隣だけの三×三の十字形になる
 繊維でないとみなす（この関数の既定）。
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_connecting_fragments
 out_binary_image = binary_image.copy()
-# 収縮：十字形の窓で一回り削る。画像の外は繊維とみなす
+# 収縮：十字形の窓で一回り削る（窓の中がすべて繊維である画素だけを残す）。画像の外は繊維とみなす
 out_binary_image = binary_erosion(
     out_binary_image, structure=_CROSS_FOOTPRINT, border_value=1
 )
@@ -1622,7 +1636,7 @@ for i in range(1, n_labels):
     # 画素数が area_min_connecting 以下のかたまりを消す
     if area <= self.area_min_connecting:
         out_binary_image[label_image == i] = 0
-# 膨張：同じ窓で元の太さに戻す。画像の外は繊維でないとみなす
+# 膨張：同じ窓で元の太さに戻す（窓の中に一つでも繊維の画素があれば繊維にする）。画像の外は繊維でないとみなす
 out_binary_image = binary_dilation(out_binary_image, structure=_CROSS_FOOTPRINT)
 # クロージング（§2.7 と同じ）
 out_binary_image = closing(out_binary_image).astype(bool)
@@ -1682,7 +1696,7 @@ labels = np.arange(1, n_labels)
 max_heights = ndi_maximum(height_image, labels=label_image, index=labels)
 # 最大値が low_threshold に届かないラベル
 low_labels = labels[np.asarray(max_heights) < self.low_threshold]
-# そのラベルの画素を偽にする
+# そのラベルの画素を偽にする。np.isin は、画素のラベルが low_labels のどれかなら真
 if low_labels.size > 0:
     out_binary_image[np.isin(label_image, low_labels)] = 0
 return out_binary_image
@@ -1811,6 +1825,7 @@ response = np.nan_to_num(
 # 出力がどこも正でなければ、何も回収しない
 if not np.any(response > 0):
     return empty
+# frangi（Frangi フィルタ）は、sigmas の各スケールでぼかした高さの二階微分（ヘッセ行列の固有値）から細長い尾根らしさを画素ごとに求め、スケールのうち最も大きい値を返す
 ```
 
 **手順 2<!--n:label-->（ヒステリシス）。** 三角法のしきい値が大津法のしきい値と同じか、それより
@@ -1828,6 +1843,7 @@ except ValueError:
     # しきい値を決められなければ、何も回収しない
     return empty
 # 低いしきい値が高いしきい値に届いてしまったら、高いしきい値の一定の割合に置き換える
+    # 大津法は、値を二つの組に分けたとき組の間の分散が最も大きくなる値、三角法は、ヒストグラムの山の頂上と分布の端を結ぶ直線からヒストグラムがいちばん離れる値を返す
 if not low < high:
     low = high * 0.3
 # low を超える画素のつながりのうち、high を超える画素を含むものを真にする
@@ -1865,11 +1881,13 @@ for label in range(1, n_labels):
 if not keep:
     return empty
 recovered = np.isin(labels, keep)
+    # thin は、かたまりを外側から一層ずつ削って、幅一画素の線にする（§3.2）
 # 画素を描き直していたときは、走査の行へ戻し、採用済みの画素を除く
 if resampled:
     recovered = _from_square_pixels(recovered, rows, pixel_aspect) & ~original_binary
 return recovered
 ```
+# keep のどれかの番号の画素を真にする（np.isin は、画素の番号が keep のどれかなら真）
 
 手順 4<!--n:label--> の長さ `_skeleton_path_length_px` は、3<!--n:count--> つの部分からなる。
 
@@ -1883,7 +1901,7 @@ return recovered
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
 s = np.asarray(skeleton, dtype=bool)
-# 斜めの隣も含めて、つながった部分に分ける
+# 斜めの隣も含めて（3×3 がすべて真の structure）、つながった部分に分ける。ndi_label は、画素ごとの番号と部分の数を返す
 labels, n_pieces = ndi_label(s, structure=np.ones((3, 3), dtype=bool))
 longest = 0.0
 for piece in range(1, n_pieces + 1):
@@ -1906,7 +1924,7 @@ for piece in range(1, n_pieces + 1):
         # 辺の重みは、隣の画素までの距離
         weights.append(np.full(int(joined.sum()), float(np.hypot(dy, dx))))
     r, c, w = np.concatenate(rows), np.concatenate(cols), np.concatenate(weights)
-    # 辺を両向きに入れたグラフ
+    # 辺を両向きに入れたグラフ。csr_matrix は疎行列（値のある要素だけを記録する行列）で、i 行 j 列の値が、節点 i と節点 j を結ぶ辺の重みになる
     graph = csr_matrix((np.concatenate([w, w]), (np.concatenate([r, c]), np.concatenate([c, r]))),
                        shape=(ys.size, ys.size))
 ```
@@ -1920,10 +1938,11 @@ for piece in range(1, n_pieces + 1):
 # source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
     # 一回目の探索：最初の節点から最も遠い節点
     start = int(np.argmax(dijkstra(graph, indices=0)))
-    # 二回目の探索：start からの距離と、各節点の一つ手前の節点
+    # 二回目の探索：start からの距離と、各節点の一つ手前の節点（return_predecessors を付けると、最短経路で一つ手前の節点も返す）
     distance, previous = dijkstra(graph, indices=start, return_predecessors=True)
     # 最も遠い節点から start までたどる
     node = int(np.argmax(distance))
+    # dijkstra（ダイクストラ法）は、指定した節点から各節点までの、辺の重みの和が最小になる経路の長さを返す
     path = [node]
     while node != start:
         node = int(previous[node])
@@ -2010,6 +2029,7 @@ image.binarized_image = no_small_binary_image4
 
 リッジ回収（§2.6）は、わざとクロージングの「前」に行う。回収した線が、すでにある
 かたまりのすぐ隣で終わっていることがある。その線が別の短い繊維として残らず、
+# closing はクロージング：膨張してから収縮する。窓を指定していないので、中心と上下左右の隣だけの十字形の窓を使う
 クロージングで隣のかたまりとつながるようにするためである。
 
 ---
@@ -2060,6 +2080,7 @@ nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
 # §3.4：偽物の輪をつぶす
 cleaned_skeleton_image = collapse_skeleton_loops(
     nobranch_skeleton_image, self.max_loop_area, heights
+# skeletonize は、thin と別の規則でかたまりを幅一画素の線にする（違いは §3.3）
 )
 # §3.5：短いとげを刈る
 cleaned_skeleton_image = prune_short_spurs(
@@ -2176,12 +2197,15 @@ if pad <= 0:
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
 # 手順 3：マスクのかたまりごとに、padded に残ったスケルトンの画素を数える
+# thin は、かたまりを外側から一層ずつ削って、幅一画素の線にする（§3.2）
 n_labels, labels = cv2.connectedComponents(mask)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
 # 一画素も残らなかったかたまり（背景の番号は除く）
 lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
-# それらのかたまりだけを拡張せずに細線化し、その結果に戻す
+# それらのかたまりだけを拡張せずに細線化し、その結果に戻す。np.isin は、画素の番号が lost のどれかなら真
+# connectedComponents は、斜めの隣も含めてつながった画素に番号を付け、番号の数（背景にも番号が一つ付き、数に入る）と画素ごとの番号を返す
+# np.bincount は番号ごとに個数を数える。minlength を渡すと、一つも無い番号も個数零として並べる
 if lost.size:
     in_lost = np.isin(labels, lost)
     plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
@@ -2384,6 +2408,7 @@ dilated_low_bps = maximum_filter(
 )
 # その範囲に入る端点だけを、探索の出発点にする
 close_eps = all_eps_image & (dilated_low_bps > 0).astype(np.uint8)
+# maximum_filter は、各画素を、周りの一辺 size の正方形の中の最大値にする（画像の外は cval の値とみなす）
 self._coor_close_eps = np.where(close_eps)
 ```
 
@@ -2574,6 +2599,7 @@ n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
 )
 height, width = skel.shape
 fill_labels = []
+# connectedComponentsWithStats は、つながった画素に番号を付け、番号の数（値が零の画素、ここではスケルトンにも番号が一つ付き、数に入る）、画素ごとの番号、番号ごとの表（囲む長方形の左端・上端・幅・高さと画素数）、重心を返す
 for i in range(1, n_labels):
     # 囲む長方形と面積
     x, y, cw, ch, area = stats[i]
@@ -2587,7 +2613,7 @@ for i in range(1, n_labels):
         x0, y0 = max(0, x - 2), max(0, y - 2)
         x1, y1 = min(width, x + cw + 2), min(height, y + ch + 2)
         hole_local = labels[y0:y1, x0:x1] == i
-        # 周りの尾根：穴を膨らませた範囲に入るスケルトンの画素
+        # 周りの尾根：穴を膨らませた範囲に入るスケルトンの画素。dilate は、5×5 の窓の中に穴の画素が一つでもあれば真にする
         dilated = cv2.dilate(
             hole_local.astype(np.uint8), np.ones((5, 5), np.uint8)
         )
@@ -2610,6 +2636,7 @@ return skeletonize(filled).astype(np.uint8)
 
 コードの `min_height_ratio` は `collapse_skeleton_loops` の引数で、既定は
 `DEFAULT_LOOP_HEIGHT_RATIO` である。`Skeletonizer.__call__` はこの引数を渡さないので、
+# np.isin で選んだ番号の画素を真にし、skeletonize で細線化する（§3.3）
 いつもこの既定値が使われる。
 
 ### 3.5 短いとげ（スパー）を刈る
@@ -2890,13 +2917,14 @@ for sy, sx in zip(*np.where(ep_mask)):
 returned_image = np.copy(skeleton_image)
 # スケルトンをつながったかたまりに分ける
 nLabels, label_Images, data, center = cv2.connectedComponentsWithStats(returned_image)
-# 端点を一つも持たないかたまり（閉じた輪）
+# 端点を一つも持たないかたまり（閉じた輪）。背景を除くすべての番号から、端点のある番号を除いた残り
 ep = imp_tools.endPoints(returned_image)
 ring_frac_label = np.setdiff1d(np.arange(1, nLabels), label_Images[ep > 0])
 # 画素数が min_area より少ないかたまり
 areas = np.array([data[i][4] for i in range(1, nLabels)])
+# connectedComponentsWithStats は、斜めの隣も含めてつながった画素に番号を付け（既定）、番号の数（背景にも番号が一つ付き、数に入る）、画素ごとの番号、番号ごとの表（囲む長方形の左端・上端・幅・高さと画素数）、重心を返す
 small_labels = np.nonzero(areas < self.min_area)[0] + 1
-# どちらかに当たるかたまりを取り除く
+# どちらかに当たるかたまりを取り除く。二つの番号の一覧を重複を除いて合わせ、np.isin は、画素の番号がその一覧のどれかなら真
 remove_labels = np.union1d(small_labels, ring_frac_label)
 if remove_labels.size > 0:
     returned_image[np.isin(label_Images, remove_labels)] = 0
@@ -2990,7 +3018,7 @@ tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 
 cells = np.zeros((5, 512, 4), dtype=np.uint8)
 cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
 canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
-# ひな形と一度だけ照らし合わせる
+# ひな形と一度だけ照らし合わせる。morphologyEx の MORPH_HITMISS はヒット・オア・ミス変換で、三×三の近傍が、ひな形の「どちらでもよい」所を除いて一致する画素を真にする
 hits = np.zeros_like(canvas)
 for p in patterns:
     hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
@@ -3003,9 +3031,9 @@ _NEIGHBOURHOOD_WEIGHTS = (1 << np.arange(9)).reshape(3, 3).astype(np.float32)
 # _hitmiss_union：スケルトンの外側を背景の画素で囲む（画像の縁ではスキャンが終わっているとみなす）
 padded = np.pad(skel, pad_width=1, mode='constant', constant_values=0).astype(np.uint8)
 foreground = (padded != 0).astype(np.float32)
-# 各画素の近傍に番号を付ける
+# 各画素の近傍に番号を付ける。近傍の各画素の値に、同じ位置の重みを掛けて足す（-1 は、出力を入力と同じ型にする指定）
 codes = cv2.filter2D(foreground, -1, _NEIGHBOURHOOD_WEIGHTS)[1:-1, 1:-1]
-# その番号で表から結果を読む
+# その番号で表から結果を読む（np.ascontiguousarray は配列をメモリ上に連続して並べ直すだけで、値は変えない）
 return np.ascontiguousarray(table[codes.astype(np.uint16)])
 ...
 # branchedPoints：分岐点のひな形で分類する
@@ -3058,6 +3086,7 @@ branch_points = getattr(image, "bp", None)
 if branch_points is None:
     branch_points = imp_tools.branchedPoints(image.skeleton_image)
 # 省略：結果を集める一覧を用意する
+# connectedComponentsWithStats は、斜めの隣も含めてつながった画素に番号を付け（既定）、番号の数（背景にも番号が一つ付き、数に入る）、画素ごとの番号、番号ごとの表（囲む長方形の左端・上端・幅・高さと画素数）、重心を返す
 ...
 # かたまりを一つずつ処理する
 for label in range(1, nLabels):
@@ -3125,7 +3154,7 @@ for bp_x, bp_y in zip(bp_coor[0], bp_coor[1]):
     max(int(bp_x) - remove_size, 0): bp_x + remove_size + 1,
     max(int(bp_y) - remove_size, 0): bp_y + remove_size + 1,
     ] = 0
-# 面積が min_area より小さいかたまりを捨てる
+# 面積が min_area より小さいかたまりを捨てる。connectedComponents でかたまりに番号を付け（斜めの隣もつながりとみなす）、np.bincount で番号ごとの画素数を数える
 if min_area != 0:
     tmp_nlabels, tmp_label_image = cv2.connectedComponents(np.uint8(imgcopy))
     sizes = np.bincount(tmp_label_image.ravel())
@@ -3141,7 +3170,7 @@ corner = np.array([[0, 1, 0],
                    [1, 1, 0],
                    [0, 0, 0]])
 ...
-# 四つのひな形のどれかに当たる画素を、角として印を付ける
+# 四つのひな形のどれかに当たる画素を、角として印を付ける。morphologyEx の MORPH_HITMISS は、三×三の近傍がひな形と一致する画素を真にする
 for corner_pattern in [corner, corner2, corner3, corner4]:
     h = cv2.morphologyEx(src, cv2.MORPH_HITMISS, _to_cv2_hitmiss_kernel(corner_pattern))
     hits += np.where(h > 0, 1, 0).astype(np.uint8)
@@ -4108,6 +4137,7 @@ yu = np.interp(su, s, y)
 theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
 # その向きの位置は、隣どうしの点の中間
 sm = su[:-1] + 0.5 * _HEADING_STEP_PX
+# np.interp は、弧長 s の点の座標を直線で結び、弧長 su での値を読む
 # 向きをガウス関数でならす
 heading = _smooth_extrapolated(
     theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
@@ -4132,14 +4162,14 @@ orig, s, length, sm, heading = profile
 # 超過回転で表したしきい値と、探索の下限 F
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)
 search = min(np.radians(_SEARCH_FLOOR_DEG), turn_threshold)
-# 曲率と、候補に採る曲率の下限
+# 曲率と、候補に採る曲率の下限。np.gradient は向きを弧長で微分する（両端以外では、前後の点の差を間隔の二倍で割る）
 curvature = np.abs(np.gradient(heading, _HEADING_STEP_PX))
 curvature_floor = _CURVATURE_FLOOR_FRAC * search / (2.0 * c)
 # この距離より近い候補どうしは、一つの折れとみなす
 radius = _SUPPRESS_WIDTHS * width
 # 位置 p での、折れの区間の回転 T と超過回転 E
 def excess_profile(p: NDArray) -> Tuple[NDArray, NDArray]:
-    # 折れの区間の回転 T
+    # 折れの区間の回転 T。np.interp は、sm の位置の向きを直線で結び、指定した位置での値を読む（sm の範囲の外では端の値）
     core = np.interp(p + c, sm, heading) - np.interp(p - c, sm, heading)
     sense = np.sign(core)
     # 前後の区間の回転率（中心線の端で短くなった区間も f で割る）
@@ -4625,7 +4655,7 @@ angles = np.arccos(dot / (norm1 * norm2))
 mask = angles <= threshold_angle
 # 短いほうの腕の長さ A
 arm = np.minimum(norm1, norm2)
-# 頂点の位置の誤差から来る角度の誤差（式の右辺）
+# 頂点の位置の誤差から来る角度の誤差（式の右辺）。np.errstate で、arm が零の所での割り算の警告を止める（そこは np.where で無限大にする）
 with np.errstate(divide="ignore", invalid="ignore"):
     angular_error = np.where(arm > 0.0,
                              2.0 * self.threshold_distance / arm,
