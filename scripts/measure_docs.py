@@ -1685,6 +1685,47 @@ def spline1d_trend_order() -> dict:
 
 
 @experiment(
+    "spline1d_spline_knots",
+    ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/bg_calibrator.py"],
+    "Every test input calibrated by spline1d at the defaults, recording each "
+    "scipy.interpolate.UnivariateSpline that pandas builds for a row: the number of rows "
+    "filled by a spline, how many of those splines have no interior knot, the largest "
+    "number of interior knots, and the largest root-mean-square residual of a spline "
+    "(nm) over the row's valid samples.",
+)
+def spline1d_spline_knots() -> dict:
+    import numpy as np
+    from dataclasses import replace
+    from scipy import interpolate as scipy_interpolate
+    from afm_nanofiber_analyzer.afm_io import load_afm_image
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.processed_image import ProcessedImage
+
+    real = scipy_interpolate.UnivariateSpline
+    records: list = []
+
+    def recording(x, y, *args, **kwargs):
+        spline = real(x, y, *args, **kwargs)
+        records.append((len(spline.get_knots()) - 2,
+                        float(np.sqrt(spline.get_residual() / len(x)))))
+        return spline
+
+    params = replace(ProcParams(), bg_method="spline1d")
+    values: dict = {}
+    for name, rel in _all_test_inputs().items():
+        arr = np.asarray(load_afm_image(str(ROOT / rel)), float)
+        records.clear()
+        with patched(scipy_interpolate, UnivariateSpline=recording):
+            build_stages(params).bg_calibrator(ProcessedImage(arr.copy(), name))
+        knots = np.array([r[0] for r in records])
+        values[f"{name}.spline_rows"] = int(knots.size)
+        values[f"{name}.no_interior_knot_rows"] = int(np.count_nonzero(knots == 0))
+        values[f"{name}.max_interior_knots"] = int(knots.max()) if knots.size else 0
+        values[f"{name}.max_rms_residual_nm"] = max((r[1] for r in records), default=0.0)
+    return values
+
+
+@experiment(
     "linearity_large_exemption",
     ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/segmenter.py"],
     "The linearity filter of every test input as in the code (components of 1000 px or "

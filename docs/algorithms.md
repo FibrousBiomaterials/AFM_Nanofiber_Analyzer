@@ -474,7 +474,7 @@ crossing the scan line produces. What is searched for is a ridge (a crest higher
 than its surroundings; the ridge of the comments in `_extract_fiber`), so both
 patterns start with a rise (+1<!--n:label-->), and a valley (−1<!--n:label--> followed by +1<!--n:label-->) is not
 searched for. Every row and every column is read from end to end. A row
-(column) with fewer than 4<!--n:literal in _extract_fiber--> runs is skipped, and both patterns are looked
+(column) with fewer than 3<!--n:literal in _extract_fiber--> runs, which neither pattern can match, is skipped, and both patterns are looked
 for only when another run follows them, so a pattern whose fall ends at the end
 of the row (column) leaves no mark in that map.
 
@@ -543,8 +543,8 @@ for j in range(tri_difx.shape[0]):
     arg_arr[0] = 0
     arg_arr[1:] = change_pos + 1
     n = len(l_arr)
-    # A row of fewer than four runs is skipped unexamined
-    if n < 4:
+    # A row of fewer than three runs, which neither pattern can match, is skipped unexamined
+    if n < 3:
         continue
     # Pattern one: a rise, a flat and a fall in a row
     mask1 = (l_arr[:-3] == 1) & (l_arr[1:-2] == 0) & (l_arr[2:-1] == -1)
@@ -1102,7 +1102,11 @@ through the points but a smooth curve passing near them (a smoothing spline):
 the code calls pandas' `interpolate(method='spline')`, which hands the values to
 `scipy.interpolate.UnivariateSpline` without a smoothing factor `s`, so scipy's
 default (the number of points) applies and the curve can deviate from the
-points. Only the hole pixels are filled; at this step the background pixels
+points. That default amounts to a root-mean-square deviation of at most
+1<!--n:definition--> nm, so whether knots enter is decided by the size of the deviations with
+heights measured in nm. On the 3<!--n:count--> bundled scans no row received an interior
+knot, and the fill was a least-squares quadratic (degree 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree-->) fitted to each
+row ([Evaluation on particular data](validation.md) §1.13). Only the hole pixels are filled; at this step the background pixels
 keep their values. Rows (columns) do not affect one another: each is filled
 from its own samples only, so the filled background keeps the level specific to
 that row (column). In the usual geometry, where the rows are the fast-scan
@@ -1132,7 +1136,10 @@ Its size on the test inputs is in [Evaluation on particular data](validation.md)
 The default axis is `'x'` (the two axes are compared on the test inputs in
 [Evaluation on particular data](validation.md) §1.5). A row (column) with fewer than `spline1d_degree` + 1<!--n:literal in the quoted code--> valid
 samples (values not hidden by fibers), or a degree below 2<!--n:literal in the quoted code-->, is filled
-linearly instead.
+linearly instead: by the straight line joining the nearest valid samples on
+either side of the hole, which passes through them and smooths nothing.
+Choosing degree 1<!--n:parameter value named in the text--> therefore fills every row (column) this way, and no
+smoothing spline is used.
 
 The ends of a row (column) are deliberately **not extrapolated with a shape**.
 Beyond its first or last valid sample there is background data on one side only.

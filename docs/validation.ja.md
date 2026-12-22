@@ -303,6 +303,28 @@ zoomed_background）。各同梱スキャンについて、既定の補正後の
 繊維の軸上の画素の 1.00<!--m:narrow_axis_fibers.mask_min--> 以上を覆い、軸上の補正後の高さの中央値は、真の高さの
 `trendfill` で 0.985<!--m:narrow_axis_fibers.trendfill.height_min--> 以上、`spline1d` で 0.950<!--m:narrow_axis_fibers.spline1d.height_min--> 以上であった。
 
+### 1.13 `spline1d` の平滑化スプラインの節点
+
+`spline1d` の穴埋めは、pandas の `interpolate(method='spline')` を通して、行（列）ごとに
+`scipy.interpolate.UnivariateSpline` を作る。平滑化の強さ `s` を渡さないので、scipy の既定値、
+つまりその行の有効サンプルの数が使われる。scipy は、有効サンプルでのずれの二乗の和が `s` 以下に
+なるまで内側の節点を増やす。そのため、行全体に 1<!--n:count--> つの多項式を当てはめたときの、ずれの二乗平均の平方根が
+1<!--n:definition--> nm 以下なら、内側の節点は置かれず、その多項式（既定では
+2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree--> 次式）が最小二乗法で当てはめられる。節点が入るかどうかは、高さを nm で
+測ったときのずれの大きさで決まる。
+
+各テスト入力を既定の設定の `spline1d` で補正し、pandas が作るスプラインを記録した（実験
+spline1d_spline_knots）。
+
+| 入力 | スプラインで埋めた行 | 内側の節点の無い行 | 内側の節点の最大数 | ずれの二乗平均の平方根の最大 (nm) |
+|---|---|---|---|---|
+| チュニケート CNF | 1023<!--m:spline1d_spline_knots.tunicate.spline_rows--> | 1023<!--m:spline1d_spline_knots.tunicate.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.tunicate.max_interior_knots--> | 0.810<!--m:spline1d_spline_knots.tunicate.max_rms_residual_nm--> |
+| 高等植物 TOC | 1023<!--m:spline1d_spline_knots.hplantTOC.spline_rows--> | 1023<!--m:spline1d_spline_knots.hplantTOC.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.hplantTOC.max_interior_knots--> | 0.142<!--m:spline1d_spline_knots.hplantTOC.max_rms_residual_nm--> |
+| Bruker NDTOC | 1023<!--m:spline1d_spline_knots.NDTOC.spline_rows--> | 1023<!--m:spline1d_spline_knots.NDTOC.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.NDTOC.max_interior_knots--> | 0.381<!--m:spline1d_spline_knots.NDTOC.max_rms_residual_nm--> |
+
+どの入力でも、スプラインで埋めたすべての行に内側の節点は無かった。つまり、これらの入力では、
+`spline1d` の穴埋めは、行ごとに 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree--> 次式を最小二乗法で当てはめたものになっている。
+
 ## 2. 二値化
 
 [解析アルゴリズム](algorithms.ja.md) §2 を参照。

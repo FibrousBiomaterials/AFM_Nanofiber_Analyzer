@@ -1289,7 +1289,11 @@ class BGCalibrator:
             arg_arr[1:] = change_pos + 1
 
             n = len(l_arr)
-            if n < 4:
+            # Pattern 2 needs three runs (rising, falling and one after them),
+            # the fewest either pattern needs; pattern 1 needs four.
+            # パターン 2 は 3 つの区間（上り・下りとその後の 1 区間）で足り、これが
+            # どちらのパターンにも要る最少の数である。パターン 1 は 4 つ要る。
+            if n < 3:
                 continue
 
             # Pattern 1: [1, 0, -1] with small inner gap.
@@ -1329,7 +1333,11 @@ class BGCalibrator:
             arg_arr[1:] = change_pos + 1
 
             n = len(l_arr)
-            if n < 4:
+            # Pattern 2 needs three runs (rising, falling and one after them),
+            # the fewest either pattern needs; pattern 1 needs four.
+            # パターン 2 は 3 つの区間（上り・下りとその後の 1 区間）で足り、これが
+            # どちらのパターンにも要る最少の数である。パターン 1 は 4 つ要る。
+            if n < 3:
                 continue
 
             # Pattern 1: [1, 0, -1] with small inner gap.

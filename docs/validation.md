@@ -335,6 +335,31 @@ least 1.00<!--m:narrow_axis_fibers.mask_min--> of the pixels on the fibers' axes
 and the median calibrated height on the axes was at least 0.985<!--m:narrow_axis_fibers.trendfill.height_min--> of the true
 height with `trendfill` and 0.950<!--m:narrow_axis_fibers.spline1d.height_min--> with `spline1d`.
 
+### 1.13 Knots of the `spline1d` smoothing spline
+
+`spline1d` fills its holes through pandas' `interpolate(method='spline')`,
+which builds one `scipy.interpolate.UnivariateSpline` per row (column). No
+smoothing factor `s` is passed, so scipy's default applies: the number of
+valid samples in the row. scipy adds interior knots until the sum of squared
+deviations at the valid samples is at most `s`. So when 1<!--n:count--> polynomial over the whole
+row deviates from them by a root mean square of at most 1<!--n:definition--> nm, no interior
+knot is placed and that polynomial (of degree 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree--> at the default) is fitted
+by least squares. Whether knots enter is decided by the size of the
+deviations with heights measured in nm.
+
+Every test input was calibrated by `spline1d` at the defaults, and the splines
+pandas built were recorded (experiment spline1d_spline_knots).
+
+| Input | Rows filled by a spline | Rows with no interior knot | Most interior knots | Largest root-mean-square deviation (nm) |
+|---|---|---|---|---|
+| tunicate CNF | 1023<!--m:spline1d_spline_knots.tunicate.spline_rows--> | 1023<!--m:spline1d_spline_knots.tunicate.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.tunicate.max_interior_knots--> | 0.810<!--m:spline1d_spline_knots.tunicate.max_rms_residual_nm--> |
+| higher-plant TOC | 1023<!--m:spline1d_spline_knots.hplantTOC.spline_rows--> | 1023<!--m:spline1d_spline_knots.hplantTOC.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.hplantTOC.max_interior_knots--> | 0.142<!--m:spline1d_spline_knots.hplantTOC.max_rms_residual_nm--> |
+| Bruker NDTOC | 1023<!--m:spline1d_spline_knots.NDTOC.spline_rows--> | 1023<!--m:spline1d_spline_knots.NDTOC.no_interior_knot_rows--> | 0<!--m:spline1d_spline_knots.NDTOC.max_interior_knots--> | 0.381<!--m:spline1d_spline_knots.NDTOC.max_rms_residual_nm--> |
+
+On every input, no row filled by a spline had an interior knot: on these
+inputs, the `spline1d` fill is a least-squares polynomial of degree 2<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spline1d_degree--> fitted
+to each row.
+
 ## 2. Binarization
 
 See [Analysis algorithms](algorithms.md) §2.

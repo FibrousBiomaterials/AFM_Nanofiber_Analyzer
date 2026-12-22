@@ -93,7 +93,11 @@ class ProcParams:
         1D スプライン背景モデルで補間する方向。
     spline1d_degree
         Spline degree used by `spline1d`; the practical range is 1 to 3.
-        `spline1d` で用いるスプライン次数。実用範囲は 1〜3。
+        Degree 1 uses no spline: each line is filled by straight lines between
+        the nearest background samples on either side of a hole.
+        `spline1d` で用いるスプライン次数。実用範囲は 1〜3。次数 1 では
+        スプラインを使わず、各ラインを、穴の両側でいちばん近い背景サンプルを
+        結ぶ直線で埋める。
     threshold_factor
         Sigma multiplier used to define the background range.
         背景範囲を定める sigma 係数。
