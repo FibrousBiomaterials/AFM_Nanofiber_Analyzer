@@ -1406,10 +1406,8 @@ return binary_final
 
 Requiring both is deliberate: the local test alone would promote noise in an
 empty region (where it only has noise to compare against), which the global
-test removes. Because the two are ANDed, the local test can only remove pixels
-that passed the global test, never add one: what survives is higher than the
-global threshold above the substrate and higher than the weighted mean of its
-surroundings.
+test removes. What survives is higher than the global threshold above the
+substrate and higher than the weighted mean of its surroundings.
 
 The local test is there to narrow the mask to the upper part of each fiber's
 cross-section. A fiber's cross-section is a hill, so a pixel low on its flank lies

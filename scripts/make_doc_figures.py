@@ -5295,16 +5295,16 @@ _THRESHOLD_TEXT = {
         a="a  高さ（合成）と b で読む行",
         cbar="高さ (nm)",
         b="b  その行：高さと 2 つのしきい値",
-        c="c  全体のしきい値だけ：h > global_threshold",
+        c="c  全体のしきい値だけ：h > 全体しきい値",
         d="d  局所のしきい値だけ：h > 局所しきい値",
         e="e  両方（§2.1 のマスク）",
         row="b で読む行", pair="近接した\n2 本の繊維", lone="1 本の繊維",
         empty="何もない基板",
-        height="高さ", global_t="global_threshold", local_t="局所しきい値",
+        height="高さ", global_t="全体しきい値", local_t="局所しきい値",
         column="列（画素）", ylabel="高さ（nm）",
         s_global="h > 全体", s_local="h > 局所", s_both="両方",
         joined="つながる", apart="分かれる", noise="ノイズに印",
-        legend=("global_threshold を超える画素", "局所しきい値を超える画素",
+        legend=("全体しきい値を超える画素", "局所しきい値を超える画素",
                 "両方を超える画素（マスク）", "b で読む行")),
 }
 
@@ -5382,7 +5382,7 @@ def _draw_two_thresholds(path, lang):
         ax.set_yticks([])
         ax.set_title(text["a"], fontsize=13, loc="left")
         _threshold_colourbar(fig, image, ax, params.global_threshold, text["cbar"],
-                             name="global_threshold", colour=_GLOBAL_TEST_COLOUR, ls="--")
+                             name=text["global_t"], colour=_GLOBAL_TEST_COLOUR, ls="--")
         ax.axhline(row, color=_ROW_LINE_COLOUR, lw=2.4, ls="--")
         _label(ax, (97, row - 2), text["row"], colour="#137a3a", ha="right", va="bottom",
                fontsize=12)
