@@ -194,7 +194,7 @@
    "ja": "Gwyddion [@Necas2012] のような汎用の走査型プローブ顕微鏡ソフトウェアは、グレインおよび粒子の解析を含む画像単位の処理を提供する。"
   },
   {
-   "sentence": "Dedicated fiber-tracking software does exist — most prominently FiberApp [@Usov2015] — but it runs on the proprietary MATLAB platform and is built around semi-automatic tracking in which the user initializes each fiber.",
+   "sentence": "Dedicated fiber-tracking software does exist — for example, FiberApp [@Usov2015] — but it runs on the MATLAB platform and is built around semi-automatic tracking in which the user initializes each fiber.",
    "status": "verified",
    "sources": [
     {
@@ -216,7 +216,7 @@
      "quote": "%GETFIBER Get line coordinates from a mouse input"
     }
    ],
-   "ja": "繊維追跡に特化したソフトウェアも存在し、その代表は FiberApp [@Usov2015] であるが、これはプロプライエタリな MATLAB 上で動作し、ユーザーが繊維ごとに追跡を初期化する半自動追跡を中心に作られている。"
+   "ja": "繊維追跡に特化したソフトウェアも存在し、例えば FiberApp [@Usov2015] があるが、これは MATLAB 上で動作し、ユーザーが繊維ごとに追跡を初期化する半自動追跡を中心に作られている。"
   },
   {
    "sentence": "`AFM Nanofiber Analyzer` analyzes whole scans without per-fiber input and measures the height and kinks along each traced fiber segment; segments split at crossings and junctions can then be joined or excluded in the Fiber Tracker.",

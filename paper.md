@@ -56,8 +56,8 @@ well: preparations differ in how many and how large defects their fibers carry
 [@Ito2025], and deep dents on the fiber surface induce kinking and fragmentation
 [@Ito2022]. General-purpose scanning-probe software such as Gwyddion
 [@Necas2012] provides image-level processing, including grain and particle
-analysis. Dedicated fiber-tracking software does exist — most prominently
-FiberApp [@Usov2015] — but it runs on the proprietary MATLAB platform and is
+analysis. Dedicated fiber-tracking software does exist — for example,
+FiberApp [@Usov2015] — but it runs on the MATLAB platform and is
 built around semi-automatic tracking in which the user initializes each fiber.
 
 `AFM Nanofiber Analyzer` analyzes whole scans without per-fiber input and
