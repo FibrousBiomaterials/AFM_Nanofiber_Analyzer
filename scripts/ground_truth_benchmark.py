@@ -1109,7 +1109,17 @@ def run_scene(spec: SceneSpec, out_dir: Path) -> dict:
     scene = build_scene(spec)
     try:
         if not (out_dir / f"{spec.tag}.b2z").is_file():
-            scan = sf.render_scan(scene.centerlines, **scene.render_kwargs)
+            lines, kwargs = list(scene.centerlines), dict(scene.render_kwargs)
+            if not lines:
+                # render_scan needs a centerline; one lying wholly outside the
+                # image draws nothing in it, so the scene is its background alone.
+                # render_scan は中心線を要する。画像の完全に外にある中心線は画像内に
+                # 何も描かないので、シーンは背景だけになる。
+                far = np.array([-1.0e4, -1.0e4 + 10.0])
+                lines = [sf.Centerline(far, np.full(2, -1.0e4), np.zeros(0, np.int64),
+                                       np.zeros(0), "smooth", float("inf"))]
+                kwargs["sections"] = (SECTION_LEVELS["round"].section(1.0),)
+            scan = sf.render_scan(lines, **kwargs)
             txt = out_dir / f"{spec.tag}.txt"
             sf.write_afm_text(scan, str(txt))
             process_file(str(txt), ProcParams(), scan_size_um=scan.scan_size_um,
