@@ -146,6 +146,29 @@ class SyntheticScan:
     seed
         Seed of the generator that produced the noise.
         ノイズ生成に用いた乱数シード。
+    tip_half_angle_deg
+        Half angle of the cone that continues the spherical apex, or ``None``
+        for a sphere alone.
+        球状の先端に続く円錐の半頂角。``None`` なら球のみ。
+    bowl_nm
+        Peak-to-peak of the second-order background bowl; negative for a dome.
+        2 次の背景の椀形の山から谷までの高さ。負なら上に凸。
+    particles
+        Particles drawn as spheres on the substrate, ``(x_px, y_px,
+        diameter_nm)`` each, in the coordinates of the centerlines.
+        基板上の球として描いた粒子。各要素は中心線と同じ座標系の
+        ``(x_px, y_px, 直径_nm)``。
+    glitch_bands
+        Scan-line bands displaced as by a lost feedback loop,
+        ``(first_row, stop_row, offset_nm)`` each, rows half-open.
+        フィードバックが外れたときのようにずらした走査線の帯。各要素は
+        ``(先頭行, 終了行, オフセット_nm)`` で、行は半開区間。
+    sections
+        Cross-section of each fiber when one other than a cylinder was drawn
+        (`FiberSection`); ``None`` when every fiber is a cylinder of its
+        diameter.
+        円柱以外の断面を描いたときの各繊維の断面（`FiberSection`）。すべての
+        繊維が直径どおりの円柱なら ``None``。
     """
 
     image: NDArray[np.float64]
@@ -162,6 +185,11 @@ class SyntheticScan:
     roughness_corr_nm: float
     roughness_hurst: float
     seed: int
+    tip_half_angle_deg: Optional[float] = None
+    bowl_nm: float = 0.0
+    particles: Tuple[Tuple[float, float, float], ...] = ()
+    glitch_bands: Tuple[Tuple[int, int, float], ...] = ()
+    sections: Optional[Tuple["FiberSection", ...]] = None
 
     @property
     def scan_size_um(self) -> Tuple[float, float]:
@@ -463,6 +491,415 @@ def _tip_reach_nm(tip_radius_nm: float, max_height_nm: float) -> float:
     return float(np.sqrt(2.0 * r * h - h * h))
 
 
+def dilated_round_section(
+    radius_nm: NDArray | float,
+    distance_nm: NDArray | float,
+    tip_radius_nm: float,
+    half_angle_deg: Optional[float] = None,
+) -> NDArray[np.float64]:
+    """
+    Apex height over a round section lying on the substrate, for a sphere-capped cone.
+    基板上の円形断面の上を、球で終わる円錐の探針がなぞったときの先端の高さ。
+
+    Parameters
+    ----------
+    radius_nm
+        Radius of the section, whose centre stands at that height above the
+        substrate: a cylinder seen across its axis, or a sphere.
+        断面の半径。中心は基板からその高さにある。軸に垂直に見た円柱、または球。
+    distance_nm
+        Lateral distance of the apex from the section's centre.
+        断面の中心から先端までの横方向の距離。
+    tip_radius_nm
+        Radius of the spherical apex; ``0`` gives a sharp cone.
+        球状の先端の半径。``0`` なら尖った円錐。
+    half_angle_deg
+        Half angle of the cone, measured from the probe axis; ``None`` gives
+        a sphere with vertical sides beyond its equator, as `render_scan`
+        draws when no cone is given.
+        探針の軸から測った円錐の半頂角。``None`` なら赤道より外側が垂直な球
+        （円錐を指定しないときの `render_scan` の描画）。
+
+    Returns
+    -------
+    ndarray
+        Apex height in nanometers, ``0`` where the apex reaches the substrate.
+        先端の高さ（nm）。先端が基板に届く位置では ``0``。
+
+    Notes
+    -----
+    The probe is axisymmetric, so a cylinder, which does not change along its
+    axis, and a sphere are both met in the plane through the apex and the
+    section's centre, and the problem is two-dimensional. The apex follows a
+    circle of radius ``r + R`` about the section's centre while the sphere
+    touches it, up to the lateral distance ``(r + R) cos(alpha)`` where the
+    sphere meets the cone; beyond it the cone's flank stays tangent to the
+    section and the apex falls along a line of slope ``cot(alpha)``. The two
+    pieces meet with equal height and slope. A curved or tapering fiber is
+    drawn with the radius and distance of its nearest centerline point, the
+    same local approximation as the sphere-only drawing.
+    探針は軸対称なので、軸方向に変わらない円柱も球も、先端と断面中心を通る面の
+    中で接し、問題は 2 次元になる。球が断面に触れている間、先端は断面中心の
+    周りの半径 ``r + R`` の円をたどる。これは球と円錐の境目にあたる横方向距離
+    ``(r + R) cos(alpha)`` までで、その外では円錐の側面が断面に接したまま、
+    先端は傾き ``cot(alpha)`` の直線に沿って下がる。2 つの部分は高さも傾きも
+    連続につながる。曲がった繊維や先細りの繊維は、最も近い中心線上の点の半径と
+    距離で描く。球のみの描画と同じ局所近似である。
+    """
+    r = np.asarray(radius_nm, dtype=np.float64)
+    d = np.abs(np.asarray(distance_nm, dtype=np.float64))
+    tip = float(tip_radius_nm)
+    reach = r + tip
+    if half_angle_deg is None:
+        height = r + np.sqrt(np.maximum(reach ** 2 - d ** 2, 0.0)) - tip
+        return np.where(d >= reach, 0.0, np.maximum(height, 0.0))
+    alpha = np.radians(float(half_angle_deg))
+    d0 = reach * np.cos(alpha)
+    on_sphere = r + np.sqrt(np.maximum(reach ** 2 - d ** 2, 0.0)) - tip
+    h0 = r + reach * np.sin(alpha) - tip
+    on_cone = h0 - (d - d0) / np.tan(alpha)
+    return np.maximum(np.where(d <= d0, on_sphere, on_cone), 0.0)
+
+
+def _round_section_extent_nm(radius_nm: float, tip_radius_nm: float,
+                             half_angle_deg: Optional[float]) -> float:
+    """
+    Lateral distance beyond which `dilated_round_section` is zero.
+    `dilated_round_section` が 0 になる横方向の距離。
+    """
+    reach = float(radius_nm) + float(tip_radius_nm)
+    if half_angle_deg is None:
+        return reach
+    alpha = np.radians(float(half_angle_deg))
+    h0 = float(radius_nm) + reach * np.sin(alpha) - float(tip_radius_nm)
+    return reach * float(np.cos(alpha)) + max(h0, 0.0) * float(np.tan(alpha))
+
+
+# ===== Faceted sections =====
+
+SECTION_KINDS = ("round", "rectangle", "parallelogram", "twisted")
+# Sampling of the outline and of the drawn profile across a faceted section,
+# and the number of turning angles a twisted section is tabulated at. The
+# outline's corners are added to its samples, so the probe meets them exactly.
+# 角のある断面の輪郭と、描いた断面像の標本化間隔、およびねじれた断面を表にする
+# 回転角の数。輪郭の角は標本に加えるので、探針は角に厳密に触れる。
+OUTLINE_STEP_NM = 0.02
+PROFILE_STEP_NM = 0.05
+TWIST_TABLE_ANGLES = 36
+
+
+@dataclass(frozen=True)
+class FiberSection:
+    """
+    Cross-section of one fiber lying on the substrate.
+    基板に横たわる繊維 1 本の断面。
+
+    Attributes
+    ----------
+    kind
+        ``"round"``: a cylinder of diameter `thickness_nm`.
+        ``"rectangle"``: lying on a face `width_nm` wide, `thickness_nm` high.
+        ``"parallelogram"``: lying on a face `width_nm` wide, `thickness_nm`
+        high, its sides at `angle_deg` to that face, so its top is shifted
+        sideways and its image is not symmetric.
+        ``"twisted"``: the rectangle turning about the fiber axis, so it lies
+        flat and stands on edge in turn.
+        ``"round"``: 直径 `thickness_nm` の円柱。
+        ``"rectangle"``: 幅 `width_nm` の面を下にして横たわる、高さ
+        `thickness_nm` の長方形。
+        ``"parallelogram"``: 幅 `width_nm` の面を下にして横たわる高さ
+        `thickness_nm` の平行四辺形。側面はその面と `angle_deg` をなすので、上面が
+        横にずれ、像は左右対称でない。
+        ``"twisted"``: 繊維の軸の周りに回る長方形。平らに寝る所と縁で立つ所が
+        交互に来る。
+    width_nm
+        Width of the face lying on the substrate (unused for ``"round"``).
+        基板に接する面の幅（``"round"`` では使わない）。
+    thickness_nm
+        Height of the section above that face; the diameter of ``"round"``.
+        その面からの断面の高さ。``"round"`` では直径。
+    angle_deg
+        Interior angle between the bottom face and the sides of
+        ``"parallelogram"``; 90 is the rectangle.
+        ``"parallelogram"`` の底面と側面のなす内角。90 なら長方形。
+    twist_period_nm
+        Length along the fiber over which ``"twisted"`` turns half a
+        revolution, the distance between two places where it lies flat.
+        ``"twisted"`` が半回転する繊維沿いの長さ。平らに寝る 2 つの場所の間隔。
+    twist_phase_deg
+        Turning angle of ``"twisted"`` at the start of its centerline.
+        中心線の始点での ``"twisted"`` の回転角。
+    """
+
+    kind: str
+    width_nm: float
+    thickness_nm: float
+    angle_deg: float = 90.0
+    twist_period_nm: float = 0.0
+    twist_phase_deg: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.kind not in SECTION_KINDS:
+            raise ValueError(f"kind must be one of {SECTION_KINDS}, not {self.kind!r}")
+        if self.thickness_nm <= 0 or (self.kind != "round" and self.width_nm <= 0):
+            raise ValueError("a section needs a positive width and thickness")
+        if not 0.0 < self.angle_deg < 180.0:
+            raise ValueError("angle_deg must lie strictly between 0 and 180")
+        if self.kind == "twisted" and self.twist_period_nm <= 0:
+            raise ValueError("a twisted section needs a positive twist_period_nm")
+
+
+def section_outline(section: FiberSection, turn_rad: float = 0.0) -> NDArray[np.float64]:
+    """
+    Corners ``(u, z)`` of a faceted section resting on the substrate.
+    基板に載った角のある断面の頂点 ``(u, z)``。
+
+    Parameters
+    ----------
+    section
+        A section other than ``"round"``.
+        ``"round"`` 以外の断面。
+    turn_rad
+        Turning angle about the fiber axis (``"twisted"`` only).
+        繊維の軸の周りの回転角（``"twisted"`` のみ）。
+
+    Returns
+    -------
+    ndarray
+        Corners in order, lateral position ``u`` with the centroid at 0 and
+        height ``z`` with the lowest corner at 0 (nm).
+        順に並んだ頂点。横方向の位置 ``u`` は図心を 0、高さ ``z`` は最も低い
+        頂点を 0 とする（nm）。
+
+    Notes
+    -----
+    The fiber's axis passes through the centroid, so the truth centerline of
+    an asymmetric section lies under its centroid, not under its crest.
+    繊維の軸は図心を通る。そのため非対称な断面の真の中心線は、稜線ではなく
+    図心の下にある。
+    """
+    b, h = float(section.width_nm), float(section.thickness_nm)
+    shift = h / np.tan(np.radians(section.angle_deg)) if section.kind == "parallelogram" else 0.0
+    pts = np.array([[-b / 2, 0.0], [b / 2, 0.0], [b / 2 + shift, h], [-b / 2 + shift, h]])
+    # The centroid of a parallelogram is the mean of its corners.
+    # 平行四辺形の図心は頂点の平均である。
+    pts = pts - pts.mean(axis=0)
+    if section.kind == "twisted":
+        c, s = np.cos(turn_rad), np.sin(turn_rad)
+        pts = pts @ np.array([[c, s], [-s, c]])
+    pts[:, 1] -= pts[:, 1].min()
+    return pts
+
+
+def _upper_envelope(pts: NDArray, u: NDArray) -> NDArray[np.float64]:
+    """
+    Height of the top of a convex outline at lateral positions `u` (``-inf`` outside it).
+    凸な輪郭の上端の高さを横方向の位置 `u` で返す（外側では ``-inf``）。
+    """
+    z = np.full(u.shape, -np.inf)
+    for i in range(len(pts)):
+        (u1, z1), (u2, z2) = pts[i], pts[(i + 1) % len(pts)]
+        if u1 == u2:
+            continue
+        on = (u >= min(u1, u2)) & (u <= max(u1, u2))
+        z[on] = np.maximum(z[on], z1 + (z2 - z1) * (u[on] - u1) / (u2 - u1))
+    return z
+
+
+def _tip_lift_nm(offset_nm: NDArray, tip_radius_nm: float,
+                 half_angle_deg: Optional[float]) -> NDArray[np.float64]:
+    """
+    Height of the probe's surface above its apex at a lateral offset.
+    横方向のずれにおける、探針の表面の先端からの高さ。
+    """
+    q = np.abs(offset_nm)
+    r = float(tip_radius_nm)
+    if half_angle_deg is None:
+        return np.where(q <= r, r - np.sqrt(np.maximum(r * r - q * q, 0.0)), np.inf)
+    alpha = np.radians(float(half_angle_deg))
+    q0 = r * np.cos(alpha)
+    on_sphere = r - np.sqrt(np.maximum(r * r - q * q, 0.0))
+    on_cone = r * (1.0 - np.sin(alpha)) + (q - q0) / np.tan(alpha)
+    return np.where(q <= q0, on_sphere, on_cone)
+
+
+def _lift_reach_nm(height_nm: float, tip_radius_nm: float,
+                   half_angle_deg: Optional[float]) -> float:
+    """
+    Lateral offset at which the probe's surface rises `height_nm` above its apex.
+    探針の表面が先端から `height_nm` だけ上がる横方向のずれ。
+    """
+    r, h = float(tip_radius_nm), float(height_nm)
+    if half_angle_deg is None:
+        return _tip_reach_nm(r, h)
+    alpha = np.radians(float(half_angle_deg))
+    lift0 = r * (1.0 - np.sin(alpha))
+    if h <= lift0:
+        return float(np.sqrt(max(2.0 * r * h - h * h, 0.0)))
+    return float(r * np.cos(alpha) + (h - lift0) * np.tan(alpha))
+
+
+def dilated_section_profile(
+    section: FiberSection,
+    tip_radius_nm: float,
+    half_angle_deg: Optional[float] = None,
+    turn_rad: float = 0.0,
+) -> Tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """
+    Apex height across a faceted section, for a sphere-capped cone.
+    角のある断面を横切るときの、球で終わる円錐の探針の先端の高さ。
+
+    Parameters
+    ----------
+    section
+        A section other than ``"round"``.
+        ``"round"`` 以外の断面。
+    tip_radius_nm
+        Radius of the spherical apex.
+        球状の先端の半径。
+    half_angle_deg
+        Half angle of the cone from the probe axis; ``None`` for the sphere
+        alone.
+        探針の軸から測った円錐の半頂角。``None`` なら球のみ。
+    turn_rad
+        Turning angle of a ``"twisted"`` section.
+        ``"twisted"`` の断面の回転角。
+
+    Returns
+    -------
+    tuple of ndarray
+        Lateral offset from the centroid (nm), every `PROFILE_STEP_NM`, and the
+        apex height there (nm), zero on the substrate.
+        図心からの横方向のずれ（nm、`PROFILE_STEP_NM` ごと）と、そこでの先端の
+        高さ（nm、基板上では 0）。
+
+    Notes
+    -----
+    A fiber that does not change along its axis is met by the axisymmetric
+    probe in the plane across it, so the apex height at offset ``d`` is the
+    largest ``top(u) - lift(d - u)`` over the outline's top ``top`` and the
+    probe's surface ``lift``, searched over the outline sampled every
+    `OUTLINE_STEP_NM` with its corners. A curved fiber and a twisted one,
+    whose section turns along it, are drawn with the section at the nearest
+    point of the centerline, the approximation the round section uses; the
+    turn is slow on the probe's scale when the half turn is long beside the
+    probe's footprint.
+    軸方向に変わらない繊維には、軸対称な探針がそれを横切る面内で接する。
+    したがってずれ ``d`` での先端の高さは、輪郭の上端 ``top`` と探針の表面
+    ``lift`` についての ``top(u) - lift(d - u)`` の最大値であり、輪郭を
+    `OUTLINE_STEP_NM` ごとに角も含めて標本化して探す。曲がった繊維や、断面が
+    沿って回るねじれた繊維は、中心線上の最近点での断面で描く。円形断面と同じ
+    近似であり、半回転の長さが探針の接触範囲より十分長ければ、回転は探針の
+    尺度で緩やかである。
+    """
+    if section.kind == "round":
+        raise ValueError("a round section has the closed form dilated_round_section")
+    pts = section_outline(section, turn_rad)
+    lo, hi = float(pts[:, 0].min()), float(pts[:, 0].max())
+    n = max(int(np.ceil((hi - lo) / OUTLINE_STEP_NM)), 1) + 1
+    u = np.unique(np.concatenate([np.linspace(lo, hi, n), pts[:, 0]]))
+    top = _upper_envelope(pts, u)
+    extent = max(abs(lo), abs(hi)) + _lift_reach_nm(float(top.max()), tip_radius_nm,
+                                                   half_angle_deg)
+    m = int(np.ceil(extent / PROFILE_STEP_NM)) + 1
+    d = np.arange(-m, m + 1) * PROFILE_STEP_NM
+    height = np.empty(d.shape)
+    for a in range(0, len(d), 256):
+        block = d[a:a + 256]
+        lift = _tip_lift_nm(block[:, None] - u[None, :], tip_radius_nm, half_angle_deg)
+        height[a:a + 256] = np.max(top[None, :] - lift, axis=1)
+    return d, np.maximum(height, 0.0)
+
+
+def _signed_offset_to_line(line: Centerline, qx: NDArray,
+                           qy: NDArray) -> Tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """
+    Signed distance (pixels) from query points to a centerline, and the arc position of the foot.
+    問い合わせ点から中心線までの符号付き距離（画素）と、垂線の足の弧長位置。
+
+    Notes
+    -----
+    Positive on the left of the direction the samples run in, as in
+    `_distance_to_line` measured to the two segments beside the nearest
+    sample. The arc position is in pixels from the first sample.
+    サンプルの並ぶ向きの左側が正。`_distance_to_line` と同じく最近傍サンプルの
+    両隣の線分まで測る。弧長位置は最初のサンプルからの画素数。
+    """
+    x = np.asarray(line.x, dtype=np.float64)
+    y = np.asarray(line.y, dtype=np.float64)
+    n = x.size
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    _d, k = cKDTree(np.column_stack([x, y])).query(np.column_stack([qx, qy]))
+    best_d = np.full(qx.shape, np.inf)
+    best_signed = np.zeros(qx.shape)
+    best_s = np.zeros(qx.shape)
+    for offset in (-1, 0):
+        i0 = np.clip(k + offset, 0, n - 2)
+        i1 = i0 + 1
+        vx, vy = x[i1] - x[i0], y[i1] - y[i0]
+        seg = np.maximum(vx * vx + vy * vy, 1e-12)
+        t = np.clip(((qx - x[i0]) * vx + (qy - y[i0]) * vy) / seg, 0.0, 1.0)
+        rx, ry = qx - x[i0] - t * vx, qy - y[i0] - t * vy
+        d = np.hypot(rx, ry)
+        side = np.where(vx * ry - vy * rx >= 0.0, 1.0, -1.0)
+        better = d < best_d
+        best_d = np.where(better, d, best_d)
+        best_signed = np.where(better, side * d, best_signed)
+        best_s = np.where(better, s[i0] + t * np.sqrt(seg), best_s)
+    return best_signed, best_s
+
+
+def _faceted_fiber_surface(line: Centerline, section: FiberSection, gx: NDArray, gy: NDArray,
+                           nm_per_px: float, tip_radius_nm: float,
+                           half_angle_deg: Optional[float]) -> NDArray[np.float64]:
+    """
+    Image of one fiber of a faceted section at pixel centres ``(gx + 0.5, gy + 0.5)``.
+    角のある断面の繊維 1 本の像を、画素中心 ``(gx + 0.5, gy + 0.5)`` で返す。
+    """
+    off_px, arc_px = _signed_offset_to_line(line, gx + 0.5, gy + 0.5)
+    off_nm = off_px * nm_per_px
+    if section.kind != "twisted":
+        d, prof = dilated_section_profile(section, tip_radius_nm, half_angle_deg)
+        return np.interp(off_nm, d, prof, left=0.0, right=0.0)
+    k_tab = TWIST_TABLE_ANGLES
+    tables = [dilated_section_profile(section, tip_radius_nm, half_angle_deg, np.pi * j / k_tab)
+              for j in range(k_tab)]
+    # A half turn brings the rectangle back to the same outline, so the turning
+    # angle is taken modulo pi and interpolated between the tabulated angles.
+    # 半回転で長方形は同じ輪郭に戻るので、回転角は pi を法として取り、表にした
+    # 角度の間で補間する。
+    turn = (np.pi * arc_px * nm_per_px / float(section.twist_period_nm)
+            + np.radians(section.twist_phase_deg)) % np.pi
+    pos = turn / (np.pi / k_tab)
+    j0 = np.floor(pos).astype(int) % k_tab
+    frac = pos - np.floor(pos)
+    out = np.zeros(off_nm.shape)
+    for j in range(k_tab):
+        sel = j0 == j
+        if not np.any(sel):
+            continue
+        d0, p0 = tables[j]
+        d1, p1 = tables[(j + 1) % k_tab]
+        out[sel] = ((1.0 - frac[sel]) * np.interp(off_nm[sel], d0, p0, left=0.0, right=0.0)
+                    + frac[sel] * np.interp(off_nm[sel], d1, p1, left=0.0, right=0.0))
+    return out
+
+
+def _section_extent_nm(section: FiberSection, tip_radius_nm: float,
+                       half_angle_deg: Optional[float]) -> float:
+    """
+    Lateral distance from the axis beyond which a faceted fiber's image is zero.
+    それより外では角のある繊維の像が 0 になる、軸からの横方向の距離。
+    """
+    b, h = float(section.width_nm), float(section.thickness_nm)
+    # The diagonal bounds every corner's distance from the centroid and every
+    # height the outline can reach, at any turn.
+    # 対角線は、どの回転でも、各頂点の図心からの距離と輪郭が届く高さを上から抑える。
+    shift = abs(h / np.tan(np.radians(section.angle_deg))) if section.kind == "parallelogram" else 0.0
+    diag = float(np.hypot(b + shift, h))
+    return diag + _lift_reach_nm(diag, tip_radius_nm, half_angle_deg)
+
+
 def dilate_analytic(
     surface_at,
     *,
@@ -711,6 +1148,11 @@ def render_scan(
     roughness_corr_nm: float = 60.0,
     roughness_hurst: float = 0.5,
     seed: int = 0,
+    tip_half_angle_deg: Optional[float] = None,
+    bowl_nm: float = 0.0,
+    particles: Sequence[Tuple[float, float, float]] = (),
+    glitch_bands: Sequence[Tuple[int, int, float]] = (),
+    sections: Optional[Sequence["FiberSection"]] = None,
 ) -> SyntheticScan:
     """
     Render centerlines into an AFM-like height image.
@@ -786,6 +1228,48 @@ def render_scan(
     seed
         Seed for the noise generator.
         ノイズ生成の乱数シード。
+    tip_half_angle_deg
+        Half angle of a cone continuing the spherical apex, measured from the
+        probe axis (`dilated_round_section`). ``None`` draws the sphere alone.
+        A fiber taller than ``R (1 - sin(alpha))`` meets the cone with its
+        lower flanks, so the cone widens its image beyond the sphere's.
+        球状の先端に続く円錐の半頂角。探針の軸から測る
+        （`dilated_round_section`）。``None`` なら球のみで描く。高さが
+        ``R (1 - sin(alpha))`` を超える繊維は裾が円錐に当たるため、円錐は像を
+        球のみの場合より太くする。
+    bowl_nm
+        Peak-to-peak of a second-order bowl added to the background,
+        ``bowl_nm * (0.6 xn^2 + 0.4 yn^2)`` with ``xn`` and ``yn`` running from
+        -1 to 1 across the image; negative for a dome. The unequal weights
+        keep the bowl from being symmetric about the diagonal. The tilt is a
+        plane, and a real scan can carry a bowl much larger than its tilt.
+        背景に加える 2 次の椀形の山から谷までの高さ。
+        ``bowl_nm * (0.6 xn^2 + 0.4 yn^2)``（``xn``・``yn`` は画像の端から端まで
+        -1〜1）で、負なら上に凸。重みを変えてあるのは、椀形が対角線に対して
+        対称にならないようにするためである。傾きは平面であり、実スキャンは
+        傾きよりずっと大きな椀形を持ち得る。
+    particles
+        Spheres on the substrate, ``(x_px, y_px, diameter_nm)`` each, in the
+        coordinates of the centerlines, imaged by the same probe as the
+        fibers. Their true height is the diameter.
+        基板上の球。各要素は中心線と同じ座標系の ``(x_px, y_px, 直径_nm)`` で、
+        繊維と同じ探針で描く。真の高さは直径である。
+    glitch_bands
+        Bands of scan lines displaced by a constant height,
+        ``(first_row, stop_row, offset_nm)`` each, rows half-open: the
+        displacement `stripe_noise.evaluate_scan_lines` screens for, left
+        when the feedback loop settles at a wrong height for a few lines.
+        一定の高さだけずらした走査線の帯。各要素は
+        ``(先頭行, 終了行, オフセット_nm)`` で、行は半開区間。フィードバックが
+        数ラインの間誤った高さで整定したときに残るずれで、
+        `stripe_noise.evaluate_scan_lines` が検出する対象である。
+    sections
+        One `FiberSection` per centerline, replacing `fiber_diameter_nm` for
+        that fiber; ``None`` draws every fiber as a cylinder. A faceted
+        section is drawn without taper (`dilated_section_profile`).
+        中心線ごとの `FiberSection`。その繊維については `fiber_diameter_nm` に
+        代わる。``None`` ならすべての繊維を円柱で描く。角のある断面は先細り
+        なしで描く（`dilated_section_profile`）。
 
     Returns
     -------
@@ -819,17 +1303,48 @@ def render_scan(
         np.atleast_1d(np.asarray(fiber_diameter_nm, dtype=float)),
         (len(centerlines),),
     )
-    gy, gx = np.mgrid[0:h, 0:w]
-    qx = gx.ravel() + 0.5
-    qy = gy.ravel() + 0.5
+    if sections is not None:
+        if len(sections) != len(centerlines):
+            raise ValueError("sections needs one FiberSection per centerline")
+        diameters = np.array([float(s.thickness_nm) for s in sections])
     tip = float(tip_radius_nm)
     image = np.zeros((h, w), np.float64)
-    for line, diameter in zip(centerlines, diameters):
+    for i_fiber, (line, diameter) in enumerate(zip(centerlines, diameters)):
+        section = None if sections is None else sections[i_fiber]
+        if section is not None and section.kind != "round":
+            extent = _section_extent_nm(section, tip, tip_half_angle_deg) / nm_per_px
+            r0 = max(0, int(np.floor(np.min(line.y) - extent)) - 1)
+            r1 = min(h, int(np.ceil(np.max(line.y) + extent)) + 1)
+            c0 = max(0, int(np.floor(np.min(line.x) - extent)) - 1)
+            c1 = min(w, int(np.ceil(np.max(line.x) + extent)) + 1)
+            if r0 >= r1 or c0 >= c1:
+                continue
+            gy, gx = np.mgrid[r0:r1, c0:c1]
+            surface = _faceted_fiber_surface(line, section, gx.ravel(), gy.ravel(), nm_per_px,
+                                             tip, tip_half_angle_deg)
+            image[r0:r1, c0:c1] = np.maximum(image[r0:r1, c0:c1],
+                                             surface.reshape(r1 - r0, c1 - c0))
+            continue
         radii = _per_sample_radii([line], np.array([diameter]), nm_per_px,
                                   taper_nm, taper_end_ratio)
-        dist_px, r = _distance_to_line(line, radii, qx, qy)
-        d_nm = (dist_px * nm_per_px).reshape(h, w)
-        r = r.reshape(h, w)
+        # Only the pixels the fiber's image can reach are evaluated: beyond the
+        # extent of its widest section the image is zero, as it would be if
+        # every pixel were evaluated, so the result is the same, only faster.
+        # 繊維の像が届き得る画素だけを評価する。最も太い断面の到達距離より外では
+        # 像は 0 であり、全画素を評価した場合と同じなので、結果は変わらず速くなる。
+        extent = _round_section_extent_nm(float(np.max(radii)), tip,
+                                          tip_half_angle_deg) / nm_per_px
+        r0 = max(0, int(np.floor(np.min(line.y) - extent)) - 1)
+        r1 = min(h, int(np.ceil(np.max(line.y) + extent)) + 1)
+        c0 = max(0, int(np.floor(np.min(line.x) - extent)) - 1)
+        c1 = min(w, int(np.ceil(np.max(line.x) + extent)) + 1)
+        if r0 >= r1 or c0 >= c1:
+            continue
+        gy, gx = np.mgrid[r0:r1, c0:c1]
+        win = (r1 - r0, c1 - c0)
+        dist_px, r = _distance_to_line(line, radii, gx.ravel() + 0.5, gy.ravel() + 0.5)
+        d_nm = (dist_px * nm_per_px).reshape(win)
+        r = r.reshape(win)
         # A cylinder of radius r lies on the substrate with its axis at height
         # r, so its ridge stands at the diameter. A sphere of radius R touching
         # it has its centre r + R from the axis, so the apex at lateral
@@ -843,22 +1358,46 @@ def render_scan(
         # r + sqrt((r + R)^2 - d^2) - R である。R = 0 なら円柱そのもの。半径は
         # 中心線上の最近点から取るので、先細りする繊維に沿って細くしたり、
         # 交差する 2 本で変えたりできる。
-        surface = r + np.sqrt(np.maximum((r + tip) ** 2 - d_nm ** 2, 0.0)) - tip
-        surface[d_nm >= r + tip] = 0.0
+        # With a cone, the flank takes over from the sphere further out
+        # (`dilated_round_section`).
+        # 円錐があると、外側では球に代わって円錐の側面が接する
+        # （`dilated_round_section`）。
+        surface = dilated_round_section(r, d_nm, tip, tip_half_angle_deg)
         # Scanning the union of the fibers gives the higher of their images.
         # 繊維の和集合を走査すると、それぞれの像の高い方になる。
-        image = np.maximum(image, np.maximum(surface, 0.0))
+        image[r0:r1, c0:c1] = np.maximum(image[r0:r1, c0:c1], surface)
+    particle_list = tuple((float(px), float(py), float(pd)) for px, py, pd in particles)
+    for px, py, pd in particle_list:
+        # Only the window the particle's image can reach is evaluated.
+        # 粒子の像が届き得る範囲だけを評価する。
+        extent = _round_section_extent_nm(0.5 * pd, tip, tip_half_angle_deg) / nm_per_px
+        r0, r1 = max(0, int(np.floor(py - extent)) - 1), min(h, int(np.ceil(py + extent)) + 1)
+        c0, c1 = max(0, int(np.floor(px - extent)) - 1), min(w, int(np.ceil(px + extent)) + 1)
+        if r0 >= r1 or c0 >= c1:
+            continue
+        wy, wx = np.mgrid[r0:r1, c0:c1]
+        d_nm = np.hypot(wx + 0.5 - px, wy + 0.5 - py) * nm_per_px
+        blob = dilated_round_section(0.5 * pd, d_nm, tip, tip_half_angle_deg)
+        image[r0:r1, c0:c1] = np.maximum(image[r0:r1, c0:c1], blob)
 
     rng = np.random.default_rng(seed)
     if tilt_nm:
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
         image = image + tilt_nm * (0.66 * xx / max(w - 1, 1) + 0.34 * yy / max(h - 1, 1))
+    if bowl_nm:
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+        xn = xx / max(w - 1, 1) * 2.0 - 1.0
+        yn = yy / max(h - 1, 1) * 2.0 - 1.0
+        image = image + bowl_nm * (0.6 * xn * xn + 0.4 * yn * yn)
     if roughness_nm > 0:
         field = self_affine_field(shape, nm_per_px, roughness_corr_nm,
                                   roughness_hurst, rng)
         image = image + field * roughness_nm
     if line_noise_nm:
         image = image + rng.normal(0.0, line_noise_nm, (h, 1))
+    band_list = tuple((int(a), int(b), float(o)) for a, b, o in glitch_bands)
+    for first, stop, offset in band_list:
+        image[max(first, 0):min(stop, h)] += offset
     if noise_nm:
         image = image + rng.normal(0.0, noise_nm, (h, w))
 
@@ -877,6 +1416,11 @@ def render_scan(
         roughness_corr_nm=float(roughness_corr_nm),
         roughness_hurst=float(roughness_hurst),
         seed=int(seed),
+        tip_half_angle_deg=None if tip_half_angle_deg is None else float(tip_half_angle_deg),
+        bowl_nm=float(bowl_nm),
+        particles=particle_list,
+        glitch_bands=band_list,
+        sections=None if sections is None else tuple(sections),
     )
 
 

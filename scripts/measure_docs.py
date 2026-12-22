@@ -3958,6 +3958,299 @@ def stripe_threshold() -> dict:
     return values
 
 
+# Probe of the laboratory's cantilever, Olympus OMCL-AC240TS-C3, from the
+# manufacturer's specification sheet (Ver.1.2, Nov. 16, 2009): tip radius
+# typically 7 nm (range 4-10 nm); tip half angle less than 17.5 degrees both
+# along the lever axis and sideways.
+# 研究室のカンチレバー Olympus OMCL-AC240TS-C3 の探針。メーカー仕様書
+# （Ver.1.2、2009 年 11 月 16 日）による。先端半径は代表値 7 nm（範囲 4〜10 nm）、
+# 半頂角はレバー軸方向・横方向ともに 17.5 度未満。
+AC240TS_TIP_RADIUS_NM = 7.0
+AC240TS_TIP_RADIUS_RANGE_NM = (4.0, 10.0)
+AC240TS_HALF_ANGLE_DEG = 17.5
+
+# What counts as a particle candidate on a bundled scan: a connected region of
+# the calibrated image above the background median by PARTICLE_SIGMAS robust
+# standard deviations (taken away from the binarized fibers), of at least
+# PARTICLE_MIN_AREA_PX pixels, not within 2 px of the skeleton, not within
+# PARTICLE_BORDER_PX of the image edge and not on a scan line stripe_noise
+# flags. A candidate whose minor axis is at least PARTICLE_ROUND_RATIO of its
+# major axis is called round. Rendered on all three scans (2026-12-22), the
+# round candidates include distinct bright dots several nm high and many faint
+# bumps under 1 nm; on the NDTOC scan some small round candidates are short
+# fiber pieces, so the split is not reliable for the smallest candidates.
+# 同梱スキャン上の粒子候補の定義。補正後画像で、背景の中央値より頑健標準偏差の
+# PARTICLE_SIGMAS 倍（二値化した繊維から離れた所で取る）高く、PARTICLE_MIN_AREA_PX
+# 画素以上の連結領域のうち、スケルトンから 2 px 以内、画像の縁から
+# PARTICLE_BORDER_PX 以内、stripe_noise が不良とする走査線上のいずれにも無いもの。
+# 短軸が長軸の PARTICLE_ROUND_RATIO 倍以上なら丸いとする。3 枚を描いて見たところ
+# （2026-12-22）、丸い候補には高さ数 nm のはっきりした明るい点と、1 nm 未満の淡い
+# 盛り上がりが多数含まれる。NDTOC では小さい丸い候補の一部が短い繊維片であり、
+# 最も小さい候補ではこの分け方は信頼できない。
+PARTICLE_SIGMAS = 5.0
+PARTICLE_MIN_AREA_PX = 3
+PARTICLE_BORDER_PX = 3
+PARTICLE_ROUND_RATIO = 0.5
+
+
+@experiment(
+    "bundled_scene_stats",
+    ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/measure.py",
+     "afm_nanofiber_analyzer/stripe_noise.py", "afm_nanofiber_analyzer/centerline.py"],
+    "Per bundled scan, the quantities a synthetic scan has to match: the pixel size "
+    "from the scan size recorded in the testdata bundle (and whether it came from the "
+    "input header); the bands of scan lines between line boundaries stripe_noise flags "
+    "on the raw heights, with their row count and the offset of their median height "
+    "from the five rows on each side; particle candidates (PARTICLE_* constants) split "
+    "into round and elongated, with their density, peak height above the background "
+    "median and equivalent diameter; the fiber fragments of the default analysis, "
+    "unconnected, with their count, density, length and median height, and the density "
+    "of branch-point regions; and the median apparent width the default analysis "
+    "records in the bundle.",
+)
+def bundled_scene_stats() -> dict:
+    import numpy as np
+    from scipy import ndimage as ndi
+    from skimage.measure import label, regionprops
+    import kink_reference_score as krs
+    from afm_nanofiber_analyzer import measure
+    from afm_nanofiber_analyzer.blosc2_io import load_bundle_meta
+    from afm_nanofiber_analyzer.bundle_schema import APPARENT_WIDTH_KEY, SPATIAL_CALIBRATION_KEY
+    from afm_nanofiber_analyzer.stripe_noise import evaluate_scan_lines
+
+    def quantiles(arr, qs=(0.1, 0.5, 0.9)):
+        return [float(v) for v in np.quantile(arr, qs)] if len(arr) else None
+
+    values: dict = {}
+    for name, rel in krs.SCANS.items():
+        recorded = ROOT / Path(rel).with_suffix(".b2z")
+        scan_um = measure.read_scan_size_from_bundle(str(recorded))
+        source = load_bundle_meta(str(recorded))[SPATIAL_CALIBRATION_KEY]["source"]
+        raw = np.asarray(_raw_scan(rel), float)
+        data = _default_bundle(rel)
+        cal = np.asarray(data["calibrated"], float)
+        h, w = cal.shape
+        # The calibrated arrays are raw[1:, 1:], as in measure.measure_bundle.
+        # 補正後の配列は raw[1:, 1:] であり、measure.measure_bundle と同じ扱い。
+        nm_x = scan_um[0] * 1000.0 / (w + 1)
+        nm_y = scan_um[1] * 1000.0 / (h + 1)
+        area_um2 = (w * nm_x / 1000.0) * (h * nm_y / 1000.0)
+        values[f"{name}.scan_um"] = [float(scan_um[0]), float(scan_um[1])]
+        values[f"{name}.scan_size_source"] = source
+        values[f"{name}.nm_per_px"] = float(nm_x)
+
+        # Glitch bands on the raw heights.
+        # 生の高さ上のグリッチ帯。
+        quality = evaluate_scan_lines(raw)
+        flagged = np.flatnonzero(quality.step_nm > quality.threshold_nm)
+        row_med = np.median(raw, axis=1)
+        bands = []
+        for a, b in zip(flagged[::2], flagged[1::2]):
+            rows = np.arange(a + 1, b + 1)
+            around = np.r_[np.arange(max(a - 4, 0), a + 1), np.arange(b + 1, min(b + 6, raw.shape[0]))]
+            bands.append(dict(rows=int(rows.size),
+                              offset_nm=float(np.median(row_med[rows]) - np.median(row_med[around]))))
+        values[f"{name}.glitch.flagged_boundaries"] = int(flagged.size)
+        values[f"{name}.glitch.bands"] = bands
+
+        # Particle candidates on the calibrated image.
+        # 補正後画像上の粒子候補。
+        skel = np.asarray(data["skeletonized"]) > 0
+        binar = np.asarray(data["binarized"]) > 0
+        bad = quality.bad_lines[1:]
+        far = ~ndi.binary_dilation(binar, iterations=5)
+        med = float(np.median(cal[far]))
+        sigma = float(1.4826 * np.median(np.abs(cal[far] - med)))
+        lab = label(cal > med + PARTICLE_SIGMAS * sigma)
+        touching = set(np.unique(lab[ndi.binary_dilation(skel, iterations=2)]).tolist())
+        rnd, elong = [], []
+        for rp in regionprops(lab, intensity_image=cal):
+            if rp.label in touching or rp.area < PARTICLE_MIN_AREA_PX:
+                continue
+            r0, c0, r1, c1 = rp.bbox
+            if (r0 < PARTICLE_BORDER_PX or c0 < PARTICLE_BORDER_PX
+                    or r1 > h - PARTICLE_BORDER_PX or c1 > w - PARTICLE_BORDER_PX or bad[r0:r1].any()):
+                continue
+            ratio = rp.axis_minor_length / max(rp.axis_major_length, 1e-9)
+            rec = (rp.intensity_max - med, rp.equivalent_diameter_area * nm_x, rp.axis_major_length * nm_x)
+            (rnd if ratio >= PARTICLE_ROUND_RATIO else elong).append(rec)
+        rnd_a = np.array(rnd).reshape(-1, 3)
+        elong_a = np.array(elong).reshape(-1, 3)
+        values[f"{name}.background_sigma_nm"] = sigma
+        values[f"{name}.particles.round"] = len(rnd)
+        values[f"{name}.particles.round_per_um2"] = len(rnd) / area_um2
+        values[f"{name}.particles.round_peak_nm_q10_50_90"] = quantiles(rnd_a[:, 0])
+        values[f"{name}.particles.round_peak_max_nm"] = float(rnd_a[:, 0].max()) if len(rnd) else None
+        values[f"{name}.particles.round_eq_diameter_nm_q10_50_90"] = quantiles(rnd_a[:, 1])
+        values[f"{name}.particles.elongated"] = len(elong)
+        values[f"{name}.particles.elongated_per_um2"] = len(elong) / area_um2
+        values[f"{name}.particles.elongated_major_nm_q10_50_90"] = quantiles(elong_a[:, 2])
+
+        # Fiber fragments of the default analysis, not connected.
+        # 既定の解析の繊維断片（連結しない）。
+        bundle = cache_dir("kink_reference_half_max_025w") / (Path(rel).stem + ".b2z")
+        result = measure.measure_bundle(str(bundle), scale_um=float(scan_um[0]),
+                                        scale_y_um=float(scan_um[1]))
+        lengths = np.array([s.length_nm for s in result.stats])
+        heights = np.array([s.height_median_nm for s in result.stats])
+        heights = heights[np.isfinite(heights)]
+        values[f"{name}.fibers.fragments"] = int(lengths.size)
+        values[f"{name}.fibers.fragments_per_um2"] = float(lengths.size / area_um2)
+        values[f"{name}.fibers.length_nm_q10_50_90"] = quantiles(lengths)
+        values[f"{name}.fibers.total_length_um_per_um2"] = float(lengths.sum() / 1000.0 / area_um2)
+        values[f"{name}.fibers.height_nm_q10_50_90"] = quantiles(heights)
+        bp_regions = int(label(np.asarray(data["bp"]) > 0).max())
+        values[f"{name}.fibers.branch_regions_per_um2"] = float(bp_regions / area_um2)
+
+        # Apparent width the default analysis records.
+        # 既定の解析が記録する見かけ幅。
+        meta = load_bundle_meta(str(bundle))
+        values[f"{name}.width.analysis_px"] = float(meta[APPARENT_WIDTH_KEY]["median_px"])
+    return values
+
+
+# Scene the background of a synthetic scan is matched on: the size of the
+# bundled scans, five parallel straight fibers of BG_MATCH_FIBER_LENGTH_PX at
+# 23 degrees with the scan's main-table section of
+# scripts/ground_truth_benchmark.py, and the roughness amplitudes tried. The correlation length and
+# exponent of the roughness are those of scripts/kink_rule_sweep.py, which were
+# matched to the bundled specimens there; only the amplitude is matched here.
+# 合成走査の背景を合わせる場面。同梱スキャンと同じ大きさの画像に、長さ
+# BG_MATCH_FIBER_LENGTH_PX の平行な直線繊維 5 本を 23 度で置く。断面は
+# scripts/ground_truth_benchmark.py の主表のそのスキャンの断面とする。試す粗さの振幅も
+# ここで決める。粗さの相関長と指数は scripts/kink_rule_sweep.py の値で、そこで
+# 同梱試料に合わせたものである。ここで合わせるのは振幅だけである。
+BG_MATCH_FIELD_PX = 1024
+BG_MATCH_FIBER_LENGTH_PX = 600.0
+BG_MATCH_ROUGHNESS_NM = tuple(0.025 * k for k in range(17))
+
+
+@experiment(
+    "synthetic_background_match",
+    ["afm_nanofiber_analyzer/pipeline.py", "afm_nanofiber_analyzer/bg_calibrator.py"],
+    "For each bundled scan, the background of a synthetic scan of the same size and "
+    "pixel size that the default analysis leaves with the same robust spread as the "
+    "scan's (read as bundled_scene_stats reads it). Taken from the scan directly: the "
+    "white noise (estimated as zoomed_background estimates it), the scan-line offset "
+    "(the median row-to-row step as line_steps reads it on the raw heights, divided by "
+    "sqrt(2) times 0.6745, the median absolute difference of two normal deviates of unit "
+    "spread), the tilt of the least-squares plane and the peak-to-peak of the "
+    "quadratic part after it (as bg_stats reads them). Searched: the roughness amplitude "
+    "(BG_MATCH_ROUGHNESS_NM), with five straight fibers as thick as the scan's median "
+    "skeleton height, of the scan's main-table section in ground_truth_benchmark, under "
+    "the AC240TS typical tip. Reported per scan: those settings, the "
+    "spread after calibration at every amplitude tried, the smallest amplitude whose "
+    "spread reaches the scan's, and the raw row-to-row step of the synthetic scan "
+    "there beside the scan's.",
+)
+def synthetic_background_match() -> dict:
+    import numpy as np
+    from scipy import ndimage as ndi
+    import ground_truth_benchmark as gtb
+    import kink_reference_score as krs
+    import kink_rule_sweep as sweep
+    import synthetic_fibers as sf
+    from afm_nanofiber_analyzer import measure
+    from afm_nanofiber_analyzer.blosc2_io import load_bundle
+    from afm_nanofiber_analyzer.pipeline import ProcParams, process_file
+
+    def spread(cal_img, binar):
+        # The robust spread bundled_scene_stats reads away from the fibers.
+        # bundled_scene_stats が繊維から離れた所で読む頑健なばらつき。
+        far = ~ndi.binary_dilation(binar, iterations=5)
+        med = float(np.median(cal_img[far]))
+        return float(1.4826 * np.median(np.abs(cal_img[far] - med)))
+
+    def row_step(img):
+        # The row-to-row step of line_steps.
+        # line_steps の行間段差。
+        h, w = img.shape
+        yy, xx = np.mgrid[0:h, 0:w].astype(float)
+        design = np.column_stack([xx.ravel(), yy.ravel(), np.ones(h * w)])
+        coef, *_ = np.linalg.lstsq(design, img.ravel(), rcond=None)
+        flat = img - (design @ coef).reshape(h, w)
+        top = np.quantile(flat, 0.6, axis=1)
+        rows = np.array([np.median(r[r <= t]) for r, t in zip(flat, top)])
+        return float(np.median(np.abs(np.diff(rows))))
+
+    out = cache_dir("synthetic_background_match")
+    out.mkdir(parents=True, exist_ok=True)
+    n = BG_MATCH_FIELD_PX
+    values: dict = {}
+    for name, rel in krs.SCANS.items():
+        scan_um = measure.read_scan_size_from_bundle(str(ROOT / Path(rel).with_suffix(".b2z")))
+        raw = np.asarray(_raw_scan(rel), float)
+        data = _default_bundle(rel)
+        cal = np.asarray(data["calibrated"], float)
+        binar = np.asarray(data["binarized"]) > 0
+        nm_x = scan_um[0] * 1000.0 / (cal.shape[1] + 1)
+        thickness = float(np.median(cal[np.asarray(data["skeletonized"]) > 0]))
+        section = gtb.condition_section(name, thickness)
+        target = spread(cal, binar)
+        # White noise, as zoomed_background estimates it.
+        # 白色ノイズ。zoomed_background と同じ推定。
+        resid = cal - ndi.gaussian_filter(cal, 1.0)
+        far = ~ndi.binary_dilation(binar, iterations=6)
+        mad = np.median(np.abs(resid[far] - np.median(resid[far])))
+        white = float(1.4826 * mad / np.sqrt(1 - 1 / np.pi + 1 / (4 * np.pi)))
+        step = row_step(raw[1:, 1:])
+        line_noise = step / (np.sqrt(2.0) * 0.6745)
+        # Plane and bowl, as bg_stats reads them; the synthetic tilt rises by
+        # tilt_nm * hypot(0.66, 0.34) / (n - 1) per pixel along its gradient.
+        # 平面と椀形。bg_stats と同じ読み方。合成の傾きは勾配方向に 1 画素あたり
+        # tilt_nm * hypot(0.66, 0.34) / (n - 1) 上がる。
+        h, w = raw.shape
+        yy, xx = np.mgrid[0:h, 0:w].astype(float)
+        design = np.column_stack([xx.ravel(), yy.ravel(), np.ones(h * w)])
+        coef, *_ = np.linalg.lstsq(design, raw.ravel(), rcond=None)
+        slope = float(np.hypot(coef[0], coef[1]))
+        plane_resid = raw - (design @ coef).reshape(h, w)
+        xn = xx / (w - 1) * 2 - 1
+        yn = yy / (h - 1) * 2 - 1
+        terms = np.column_stack([t.ravel() for t in (xn * xn, yn * yn, xn * yn, xn, yn, np.ones_like(xn))])
+        qc, *_ = np.linalg.lstsq(terms, plane_resid.ravel(), rcond=None)
+        quad = (terms[:, :3] @ qc[:3]).reshape(h, w)
+        bowl = float(quad.max() - quad.min()) * (1.0 if qc[0] + qc[1] >= 0 else -1.0)
+        tilt = slope * (n - 1) / float(np.hypot(0.66, 0.34))
+        values[f"{name}.target_spread_nm"] = target
+        values[f"{name}.white_noise_nm"] = white
+        values[f"{name}.line_noise_nm"] = float(line_noise)
+        values[f"{name}.tilt_nm"] = tilt
+        values[f"{name}.bowl_nm"] = bowl
+        lines = [sf.straight_centerline(BG_MATCH_FIBER_LENGTH_PX * nm_x, shape=(n, n), nm_per_px=nm_x,
+                                        angle_deg=23.0, center_px=(n / 2 + k * 60.0, n / 2 - k * 140.0))
+                 for k in (-2, -1, 0, 1, 2)]
+        spreads, steps = [], []
+        for rough in BG_MATCH_ROUGHNESS_NM:
+            tag = f"{name}_{gtb.CONDITIONS[name].section}_rough{rough:.4f}"
+            path = out / f"{tag}.b2z"
+            txt_path = out / f"{tag}.txt"
+            if not path.is_file():
+                scan = sf.render_scan(lines, shape=(n, n), nm_per_px=nm_x,
+                                      sections=[section] * len(lines),
+                                      tip_radius_nm=AC240TS_TIP_RADIUS_NM,
+                                      tip_half_angle_deg=AC240TS_HALF_ANGLE_DEG,
+                                      noise_nm=white, line_noise_nm=float(line_noise), tilt_nm=tilt,
+                                      bowl_nm=bowl, roughness_nm=rough,
+                                      roughness_corr_nm=sweep.BACKGROUND["roughness_corr_nm"],
+                                      roughness_hurst=sweep.BACKGROUND["roughness_hurst"], seed=0)
+                sf.write_afm_text(scan, str(txt_path))
+                process_file(str(txt_path), ProcParams(), scan_size_um=scan.scan_size_um,
+                             scan_size_source="manual", output_dir=str(out))
+            loaded = load_bundle(str(path))
+            loaded = loaded[0] if isinstance(loaded, tuple) else loaded
+            spreads.append(spread(np.asarray(loaded["calibrated"], float),
+                                  np.asarray(loaded["binarized"]) > 0))
+            steps.append(row_step(np.loadtxt(txt_path, delimiter=",")[1:, 1:]))
+        values[f"{name}.spreads_nm"] = spreads
+        chosen = next((i for i, s in enumerate(spreads) if s >= target), None)
+        values[f"{name}.roughness_nm"] = None if chosen is None else BG_MATCH_ROUGHNESS_NM[chosen]
+        values[f"{name}.spread_reached_nm"] = None if chosen is None else spreads[chosen]
+        values[f"{name}.raw_row_step_nm"] = step
+        values[f"{name}.synthetic_raw_row_step_nm"] = None if chosen is None else steps[chosen]
+    return values
+
+
 # The fiber on the tunicate scan that loses the most reliable points when the
 # cross-section width limit is applied to each half instead of the full width,
 # by its anchor, as judged when rendered over the calibrated height image with
