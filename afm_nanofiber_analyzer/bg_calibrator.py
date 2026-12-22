@@ -882,14 +882,14 @@ class BGCalibrator:
         self.bg_spline1d = bg_int + bg_trend
 
         # Smooth the detrended fill and restore the trend afterwards, as
-        # `_bg_generate` and `_call_tophat` do: at `savgol_polyorder <= 1` the
+        # `_bg_generate` does: at `savgol_polyorder <= 1` the
         # filter does not reproduce a quadratic along X, so smoothing the
         # trend-restored surface would shift the background estimate by an
         # amount proportional to the trend's curvature along X: the same
         # everywhere inside a row, and varying with position within the window
         # at each row end. Then subtract in full (no exact restore of
         # background-candidate pixels).
-        # `_bg_generate` や `_call_tophat` と同じく、デトレンドした充填結果を
+        # `_bg_generate` と同じく、デトレンドした充填結果を
         # 平滑化してからトレンドを戻す。`savgol_polyorder <= 1` のこのフィルタは
         # X 方向の 2 次曲線を再現しないため、トレンドを戻した曲面を平滑化すると、
         # 背景推定がトレンドの X 方向の曲率に比例する量だけずれる。ずれは行の
