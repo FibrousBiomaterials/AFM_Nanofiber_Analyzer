@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 15:08+0900\n"
+"POT-Creation-Date: 2026-12-22 17:11+0900\n"
 "PO-Revision-Date: 2026-04-27 14:35+0900\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh\n"
@@ -1219,8 +1219,12 @@ msgstr ""
 "对各列纵向插值，不去除横向条纹。"
 
 #: guis/GUI01_Image_Preprocessor.py:4829 guis/GUI06_Bundle_Editor.py:1114
-msgid "[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"
-msgstr "[仅 spline1d] 行/列样条 order。实用范围 1-3（2=旧 pandas 兼容）。点数不足的行会自动回退为线性。"
+msgid ""
+"[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。1 "
+"はスプラインを使わず、穴の両側の背景点を直線で結んで埋める。点数不足の行は線形に自動フォールバック"
+msgstr ""
+"[仅 spline1d] 行/列样条 order。实用范围 1-3（2=旧 pandas 兼容）。为 1 "
+"时不使用样条，而是用连接孔两侧背景点的直线填补。点数不足的行会自动回退为线性。"
 
 #: guis/GUI01_Image_Preprocessor.py:4832 guis/GUI06_Bundle_Editor.py:1093
 msgid "[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"
@@ -5355,4 +5359,3 @@ msgstr ""
 "\n"
 "编辑结果另存为一个数据包，并记录其经过手动编辑。打开已编辑的数据包时，也可以覆盖保存。不会覆盖由分析写出的数据包。\n"
 "如果数据包中不含原始数据，则从数据包所在文件夹中的原始文件读取。背景校正掩膜根据原始数据和所记录的解析条件重新计算后显示。"
-

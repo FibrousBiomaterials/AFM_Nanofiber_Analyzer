@@ -4826,7 +4826,7 @@ class SettingsDialog(tk.Toplevel):
              _("[spline1d時のみ] 補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"),
              {"choices": ["x", "y"]}),
             ("field", "spline1d_degree", "spline1d_degree",
-             _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"), {"width": 10}),
+             _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。1 はスプラインを使わず、穴の両側の背景点を直線で結んで埋める。点数不足の行は線形に自動フォールバック"), {"width": 10}),
             # Mask and threshold parameters shared by trendfill and spline1d.
             ("field", "threshold_factor", "threshold_factor",
              _("[trendfill, spline1d時] 背景範囲（中心±sigma*係数）を決める係数"), {}),

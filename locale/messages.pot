@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 15:08+0900\n"
+"POT-Creation-Date: 2026-12-22 17:11+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1172,7 +1172,9 @@ msgid ""
 msgstr ""
 
 #: guis/GUI01_Image_Preprocessor.py:4829 guis/GUI06_Bundle_Editor.py:1114
-msgid "[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"
+msgid ""
+"[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。1 "
+"はスプラインを使わず、穴の両側の背景点を直線で結んで埋める。点数不足の行は線形に自動フォールバック"
 msgstr ""
 
 #: guis/GUI01_Image_Preprocessor.py:4832 guis/GUI06_Bundle_Editor.py:1093

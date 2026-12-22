@@ -320,12 +320,16 @@ class BGCalibrator:
         spline1d_degree : int, optional
             Polynomial order of the per-line ``pandas`` spline used when
             ``bg_method='spline1d'``. Practical range is 1-3; must be a
-            positive integer. Lines with fewer valid points than the spline
+            positive integer. Order 1 uses no spline: each line is filled by
+            straight lines between the nearest valid samples on either side
+            of a hole. Lines with fewer valid points than the spline
             order fall back to linear (or nearest) interpolation
             automatically.
             ``bg_method='spline1d'`` のときの行/列ごと ``pandas`` スプライン
             の多項式 order。実用
-            範囲は 1〜3 で正の整数のみ。スプライン order に満たない有効点数
+            範囲は 1〜3 で正の整数のみ。order 1 ではスプラインを使わず、各
+            ラインを、穴の両側でいちばん近い有効サンプルを結ぶ直線で埋める。
+            スプライン order に満たない有効点数
             のラインは自動的に線形 (または最近傍) 補間にフォールバックする。
 
         Raises
@@ -948,14 +952,15 @@ class BGCalibrator:
         Notes
         -----
         Per line, NaNs are filled by the pandas spline of the given order,
-        falling back to linear when there are too few valid points, and that
-        result is kept only between the first and the last valid sample.
+        or linearly when the order is 1 or there are too few valid points,
+        and that result is kept only between the first and the last valid
+        sample.
         Outside that span a line carries background data on one side only;
         those runs hold the mean of the line's nearest ``end_window`` valid
         samples, and averaging keeps pixel noise out of that level; see
         `_call_spline1d`.
-        各ラインの NaN は指定 order の pandas スプライン (有効点が少ない場合は
-        線形へフォールバック) で埋め、その結果は最初と最後の有効サンプルの間
+        各ラインの NaN は指定 order の pandas スプライン (order が 1 のとき、
+        または有効点が少ない場合は線形) で埋め、その結果は最初と最後の有効サンプルの間
         だけ採用する。この範囲の外側はラインの片側にしか背景データが無い。この
         区間には、そのラインの最近傍 ``end_window`` 個の有効サンプルの平均を
         保持し、平均を取ることでその水準に画素ノイズが入らない
@@ -998,10 +1003,11 @@ class BGCalibrator:
                 filled = s.interpolate(method='spline', order=order,
                                        limit_direction='both')
             else:
-                # Not enough points for the requested spline; linear is the
-                # robust fallback (pandas 'index'/'linear' on a default
-                # RangeIndex are equivalent here).
-                # 要求スプラインには点数不足。線形を頑健なフォールバックに使う。
+                # Order 1, or not enough points for the requested spline:
+                # fill linearly, which is also the robust fallback (pandas
+                # 'index'/'linear' on a default RangeIndex are equivalent here).
+                # order 1 のとき、または要求スプラインには点数不足のときは線形で
+                # 埋める。線形は頑健なフォールバックでもある。
                 filled = s.interpolate(method='linear', limit_direction='both')
             # ``copy=True`` guarantees a writable array; some pandas versions
             # return a read-only view from ``to_numpy()``.

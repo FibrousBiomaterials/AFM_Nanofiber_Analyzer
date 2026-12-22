@@ -1111,7 +1111,7 @@ def stage_fields(stage: str) -> List[Tuple[str, str, Tuple[str, ...]]]:
              _("[spline1d時のみ] 補間の向き。'x'=各行を横に補間し、画像の行が走査ラインのときは走査ラインごとの上下のずれ(横縞)も除去。'y'=各列を縦に補間し、横縞は除去しない"),
              ("x", "y")),
             ("spline1d_degree",
-             _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。点数不足の行は線形に自動フォールバック"), ()),
+             _("[spline1d時のみ] 行/列スプライン order。実用範囲1〜3 (2=旧pandas互換)。1 はスプラインを使わず、穴の両側の背景点を直線で結んで埋める。点数不足の行は線形に自動フォールバック"), ()),
             ("savgol_window",
              _("[trendfill, spline1d時] Savitzky-Golayフィルタの窓幅（平滑化範囲）。spline1d ではライン端に保持する水準の平均本数も兼ねる") + " (px)", ()),
             ("savgol_polyorder",
