@@ -1222,6 +1222,7 @@ if unfilled.any():
 # Omitted: keep the background before smoothing (trend restored) as an intermediate result
 ...
 # Smoothed along X (§1.2; d in the figure above), then with the trend added back, this is the background (e in the figure above)
+# savgol_filter (the Savitzky–Golay filter) fits, along each row, a polynomial of degree savgol_polyorder by least squares to every window of savgol_window pixels and replaces the window's centre value by the polynomial's value there
 self.bg_sm = signal.savgol_filter(
     bg_int, self.savgol_window, self.savgol_polyorder,
 ) + bg_trend
@@ -1229,7 +1230,6 @@ self.bg_sm = signal.savgol_filter(
 calibrated_image = original[1:, 1:] - self.bg_sm
 ```
 
-# savgol_filter (the Savitzky–Golay filter) fits, along each row, a polynomial of degree savgol_polyorder by least squares to every window of savgol_window pixels and replaces the window's centre value by the polynomial's value there
 `_spline1d_fill` fills each row (column) as follows; `line` in the code holds
 its values:
 
@@ -1337,6 +1337,7 @@ self.ridge_recovered_image = self._recover_missed_ridges(
 recovered_union = self.no_low_binary_image | self.ridge_recovered_image
 # Step 7: fill small gaps with a closing (§2.7)
 # Despite its name, this is the stage's final result, handed to the next stage
+# closing applies a closing, a dilation followed by an erosion. No window is given, so it uses the cross of the centre and its upper, lower, left and right neighbours
 no_small_binary_image4 = closing(recovered_union).astype(bool)
 image.binarized_image = no_small_binary_image4
 ```
@@ -1344,7 +1345,6 @@ image.binarized_image = no_small_binary_image4
 Only steps 1<!--n:label-->, 5<!--n:label--> and 6<!--n:label--> read the heights (`heights`); the other steps receive only
 the mask of the step before. The final **closing** thickens the mask (dilation)
 and then thins the result by the same amount (erosion). This fills narrow gaps
-# closing applies a closing, a dilation followed by an erosion. No window is given, so it uses the cross of the centre and its upper, lower, left and right neighbours
 and small holes in and between fibers (Figure 14<!--n:label--> in §2.7 shows how).
 
 `nm_per_px` (the X pixel size) is computed by the caller from the scan size and
@@ -1658,6 +1658,7 @@ would be removed although it is straight.
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
     # Pad with an empty margin, then find the outline; the sigma given means no Gaussian blur before it
+    # canny (the Canny method) takes as outline candidates the pixels where the gradient magnitude is a maximum along the gradient direction, groups the candidates into connected sets by low_threshold, and makes true only the sets holding a pixel whose magnitude is at least high_threshold
     target_edge = canny(
         np.pad(target, 1), sigma=0, low_threshold=0, high_threshold=1
     )
@@ -1665,7 +1666,6 @@ would be removed although it is straight.
 
 The arguments low_threshold and high_threshold of `skimage.feature.canny` are
 the 2<!--n:count--> thresholds applied to the gradient magnitude (the hysteresis
-    # canny (the Canny method) takes as outline candidates the pixels where the gradient magnitude is a maximum along the gradient direction, groups the candidates into connected sets by low_threshold, and makes true only the sets holding a pixel whose magnitude is at least high_threshold
 thresholds that link edges).
 
 A line's votes are the number of outline pixels on it, and the number of pixels
@@ -1690,18 +1690,18 @@ is measured in [Evaluation on particular data](validation.md) §2.5.
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
+    # In hough_line (the Hough transform), every outline pixel gives one vote to every straight line through it; a line is described by the angle of its normal and its distance from the origin
     # The table of votes h, and its steps (angle of the normal theta, distance from the origin d)
     h, theta, d = hough_line(target_edge)
     # Pick the peaks of the table with their votes and angles; threshold is the smallest of the per-angle thresholds
+    # min_distance and min_angle are how many steps of distance and of angle, at least, separate the peaks picked
     accums, angles, _ = hough_line_peaks(
         h, theta, d,
         min_distance=max(1, linegap),
         min_angle=1,
-    # In hough_line (the Hough transform), every outline pixel gives one vote to every straight line through it; a line is described by the angle of its normal and its distance from the origin
         threshold=h_length / np.sqrt(2),
     )
     # max(|cos θ|, |sin θ|) of the formula
-    # min_distance and min_angle are how many steps of distance and of angle, at least, separate the peaks picked
     pixels_per_length = np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
     # True for the peaks that satisfy the inequality above
     long_enough = accums > h_length * pixels_per_length
@@ -1789,6 +1789,7 @@ connectivity 1<!--n:literal in the quoted code-->):
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::_CROSS_FOOTPRINT
+# generate_binary_structure makes a window describing connectivity: the first argument is the number of dimensions, and the value of the second gives the three-by-three cross of the centre and its upper, lower, left and right neighbours
 _CROSS_FOOTPRINT = generate_binary_structure(2, 1)
 ```
 
@@ -1796,7 +1797,6 @@ The erosion (`scipy.ndimage.binary_erosion`) counts the pixels outside the image
 as fiber (`border_value=1`), so a component touching the image border is not
 eroded from the border, only where it meets real background. The dilation
 (`scipy.ndimage.binary_dilation`) counts them as background (this function's
-# generate_binary_structure makes a window describing connectivity: the first argument is the number of dimensions, and the value of the second gives the three-by-three cross of the centre and its upper, lower, left and right neighbours
 default).
 
 ```python
@@ -2024,6 +2024,7 @@ hi = max(lo * 1.5, self.ridge_max_width_nm / nm_per_px)
 # Geometrically spaced scales over the range, both ends included
 sigmas = np.geomspace(lo, hi, 5)
 # Look for bright (high) ridges; a NaN or an infinity in the output becomes a finite value
+# frangi (the Frangi filter) computes, for each pixel, how much it looks like an elongated ridge from the second derivatives of the heights blurred at each scale of sigmas (the eigenvalues of the Hessian matrix), and returns the largest value over the scales
 response = np.nan_to_num(
     frangi(calibrated_image, sigmas=sigmas, black_ridges=False)
 )
@@ -2031,7 +2032,6 @@ response = np.nan_to_num(
 if not np.any(response > 0):
     return empty
 ```
-# frangi (the Frangi filter) computes, for each pixel, how much it looks like an elongated ridge from the second derivatives of the heights blurred at each scale of sigmas (the eigenvalues of the Hessian matrix), and returns the largest value over the scales
 
 **Step 2<!--n:label--> (hysteresis).** When the triangle level is not below the Otsu
 level, the low level falls back to 0.3<!--n:literal in the quoted code--> of the high one.
@@ -2042,6 +2042,7 @@ written, not chosen by measurement.
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._recover_missed_ridges
 try:
     # The high level from Otsu's method and the low level from the triangle method
+    # Otsu's method returns the value that, splitting the values into two groups, makes the variance between the groups largest; the triangle method the value where the histogram lies farthest from the straight line joining its peak to the end of the distribution
     high = threshold_otsu(response)
     low = threshold_triangle(response)
 except ValueError:
@@ -2049,7 +2050,6 @@ except ValueError:
     return empty
 # When the low level is not below the high one, replace it by a fixed fraction of the high one
 if not low < high:
-    # Otsu's method returns the value that, splitting the values into two groups, makes the variance between the groups largest; the triangle method the value where the histogram lies farthest from the straight line joining its peak to the end of the distribution
     low = high * 0.3
 # True for the connected regions above low that contain a pixel above high
 candidate = apply_hysteresis_threshold(response, low, high)
@@ -2080,20 +2080,20 @@ for label in range(1, n_labels):
     x, y, w, h = boxes[label, :4]
     # This component's pixels inside the box, with an empty margin
     component = np.pad(labels[y:y + h, x:x + w] == label, 1)
+    # thin shaves the component layer by layer from outside until it is a line one pixel wide (§3.2)
     # Keep it when the length of its thinned skeleton, in nm, is at least ridge_min_length_nm
     if _skeleton_path_length_px(thin(component)) * nm_per_px >= self.ridge_min_length_nm:
         keep.append(label)
 if not keep:
     return empty
+# Make true the pixels whose label is in keep (np.isin is true where a pixel's label is one of keep)
 recovered = np.isin(labels, keep)
 # If the pixels were resampled, map back onto the scan's rows, less the accepted pixels
-    # thin shaves the component layer by layer from outside until it is a line one pixel wide (§3.2)
 if resampled:
     recovered = _from_square_pixels(recovered, rows, pixel_aspect) & ~original_binary
 return recovered
 ```
 
-# Make true the pixels whose label is in keep (np.isin is true where a pixel's label is one of keep)
 The length of step 4<!--n:label-->, `_skeleton_path_length_px`, has 3<!--n:count--> parts.
 
 First the skeleton is split into 8<!--n:literal in the quoted code-->-connected pieces (`ndi_label(...)`, that is
@@ -2145,6 +2145,7 @@ choose this path.
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::_skeleton_path_length_px
+    # dijkstra (Dijkstra's algorithm) returns, for every node, the length of the path from the given node with the smallest sum of edge weights
     # First sweep: the node farthest from the first node
     start = int(np.argmax(dijkstra(graph, indices=0)))
     # Second sweep: the distances from start, and the node before each node (with return_predecessors, it also returns the node before each node on its shortest path)
@@ -2152,7 +2153,6 @@ choose this path.
     # Follow back from the farthest node to start
     node = int(np.argmax(distance))
     path = [node]
-    # dijkstra (Dijkstra's algorithm) returns, for every node, the length of the path from the given node with the smallest sum of edge weights
     while node != start:
         node = int(previous[node])
         path.append(node)
@@ -2244,6 +2244,7 @@ erosion and that every outcome the figure states holds.)
 # The OR of the mask up to §2.5 and the pixels recovered in §2.6
 recovered_union = self.no_low_binary_image | self.ridge_recovered_image
 # The closed mask is this stage's final result, handed to the next stage
+# closing applies a closing, a dilation followed by an erosion. No window is given, so it uses the cross of the centre and its upper, lower, left and right neighbours
 no_small_binary_image4 = closing(recovered_union).astype(bool)
 image.binarized_image = no_small_binary_image4
 ```
@@ -2251,7 +2252,6 @@ image.binarized_image = no_small_binary_image4
 Ridge recovery (§2.6) runs *before* the closing deliberately. A recovered
 segment can end right next to an existing component; this way the closing
 bridges it into that component rather than leaving it as a separate short
-# closing applies a closing, a dilation followed by an erosion. No window is given, so it uses the cross of the centre and its upper, lower, left and right neighbours
 fiber.
 
 ---
@@ -2295,6 +2295,7 @@ nobranch_image = self.prune_branches(init_skeleton_image)
 # Omitted: keep the intermediate result
 ...
 # End of §3.3: thin again so the pruned places are one pixel wide
+# skeletonize turns the components into lines one pixel wide by rules other than thin's (the difference is in §3.3)
 nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
 # Omitted: keep the intermediate result
 ...
@@ -2302,7 +2303,6 @@ nobranch_skeleton_image = skeletonize(nobranch_image).astype(np.uint8)
 cleaned_skeleton_image = collapse_skeleton_loops(
     nobranch_skeleton_image, self.max_loop_area, heights
 )
-# skeletonize turns the components into lines one pixel wide by rules other than thin's (the difference is in §3.3)
 # §3.5: prune the short spurs
 cleaned_skeleton_image = prune_short_spurs(
     cleaned_skeleton_image, self.spur_length
@@ -2424,22 +2424,22 @@ pixels higher than half the fiber height, for illustration.
 # Make the mask plain fiber or background
 mask = (np.asarray(binary_image) > 0).astype(np.uint8)
 # Step 1: with no padding, thin the mask as it is and stop
+# thin shaves the components layer by layer from outside until they are lines one pixel wide (§3.2)
 if pad <= 0:
     return thin(mask).astype(np.uint8)
 # Step 2: repeat the border pixels outwards, thin, then cut the padding off
 extended = np.pad(mask, pad, mode='edge')
 padded = thin(extended).astype(np.uint8)[pad:-pad, pad:-pad]
 # Step 3: count, for each component of the mask, the skeleton pixels left in padded
+# connectedComponents numbers the pixels connected, diagonal neighbours included, and returns the number of labels (the background gets one too and is counted) and each pixel's label
+# np.bincount counts the occurrences of each label; with minlength, a label with none is listed with a count of zero
 n_labels, labels = cv2.connectedComponents(mask)
-# thin shaves the components layer by layer from outside until they are lines one pixel wide (§3.2)
 padded_counts = np.bincount(labels[padded > 0], minlength=n_labels)
 # The components left with no pixel (the background label aside)
 lost = np.nonzero(padded_counts == 0)[0]
 lost = lost[lost != 0]
 # Thin only those components without padding, and put that result back. np.isin is true where a pixel's label is one of lost
 if lost.size:
-# connectedComponents numbers the pixels connected, diagonal neighbours included, and returns the number of labels (the background gets one too and is counted) and each pixel's label
-# np.bincount counts the occurrences of each label; with minlength, a label with none is listed with a count of zero
     in_lost = np.isin(labels, lost)
     plain = thin(np.where(in_lost, mask, 0).astype(np.uint8)).astype(np.uint8)
     padded = np.where(in_lost, plain, padded).astype(np.uint8)
@@ -2654,6 +2654,7 @@ all_eps_image = imp_tools.endPoints(self._init_skeleton_image)
 _low_bps_image = np.zeros_like(self._init_skeleton_image, dtype=np.uint8)
 _low_bps_image[self._coor_low_bps] = 1
 # Widen each mark to a square of side twice branch_length
+# maximum_filter sets each pixel to the largest value in the square of side size around it (outside the image counts as cval)
 k = self.branch_length
 dilated_low_bps = maximum_filter(
     _low_bps_image.astype(float), size=2 * k, mode='constant', cval=0, origin=0
@@ -2661,7 +2662,6 @@ dilated_low_bps = maximum_filter(
 # Only the endpoints inside it are where the walks start
 close_eps = all_eps_image & (dilated_low_bps > 0).astype(np.uint8)
 self._coor_close_eps = np.where(close_eps)
-# maximum_filter sets each pixel to the largest value in the square of side size around it (outside the image counts as cval)
 ```
 
 `track_branches` walks the skeleton from each such endpoint, up to
@@ -2877,6 +2877,7 @@ medians:
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::collapse_skeleton_loops
 # Split the pixels off the skeleton into components joined up, down, left and right only
+# connectedComponentsWithStats numbers the connected pixels and returns the number of labels (the zero pixels, here the skeleton, get one too and are counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
 inv = (skel == 0).astype(np.uint8)
 n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
     inv, connectivity=4
@@ -2884,7 +2885,6 @@ n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
 height, width = skel.shape
 fill_labels = []
 for i in range(1, n_labels):
-# connectedComponentsWithStats numbers the connected pixels and returns the number of labels (the zero pixels, here the skeleton, get one too and are counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
     # The bounding box and the area
     x, y, cw, ch, area = stats[i]
     # Skip those larger than max_loop_area and those whose box touches the image border
@@ -2914,6 +2914,7 @@ for i in range(1, n_labels):
 if not fill_labels:
     return skel
 # Fill the chosen holes and thin again, turning the double path back into one line
+# np.isin makes true the pixels of the chosen labels, and skeletonize thins the result (§3.3)
 filled = (skel > 0) | np.isin(labels, fill_labels)
 return skeletonize(filled).astype(np.uint8)
 ```
@@ -2921,7 +2922,6 @@ return skeletonize(filled).astype(np.uint8)
 `min_height_ratio` in the code is an argument of `collapse_skeleton_loops`,
 whose default is `DEFAULT_LOOP_HEIGHT_RATIO`. `Skeletonizer.__call__` does not
 pass this argument, so the default is always used.
-# np.isin makes true the pixels of the chosen labels, and skeletonize thins the result (§3.3)
 
 ### 3.5 Prune short spurs
 
@@ -3222,6 +3222,7 @@ same skeleton.)
 # source: afm_nanofiber_analyzer/skeletonizer.py::Skeletonizer.remove_small_and_ring
 returned_image = np.copy(skeleton_image)
 # Split the skeleton into connected components
+# connectedComponentsWithStats numbers the pixels connected, diagonal neighbours included (the default), and returns the number of labels (the background gets one too and is counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
 nLabels, label_Images, data, center = cv2.connectedComponentsWithStats(returned_image)
 # The components with no endpoint (closed rings): all labels but the background, less those that hold an endpoint
 ep = imp_tools.endPoints(returned_image)
@@ -3229,7 +3230,6 @@ ring_frac_label = np.setdiff1d(np.arange(1, nLabels), label_Images[ep > 0])
 # The components of fewer than min_area pixels
 areas = np.array([data[i][4] for i in range(1, nLabels)])
 small_labels = np.nonzero(areas < self.min_area)[0] + 1
-# connectedComponentsWithStats numbers the pixels connected, diagonal neighbours included (the default), and returns the number of labels (the background gets one too and is counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
 # Remove the components of either kind: join the two lists of labels without repeats; np.isin is true where a pixel's label is in that list
 remove_labels = np.union1d(small_labels, ring_frac_label)
 if remove_labels.size > 0:
@@ -3404,6 +3404,7 @@ kinks on it. Each centerline point corresponds one-to-one to a skeleton point
 # §4.1: erase around the branch points, remove the L corners, and split into unbranched components
 no_bp_skel = imp_tools.remove_bp(image.skeleton_image)
 no_Lcorner_skel = imp_tools.remove_Lcorner(no_bp_skel)
+# connectedComponentsWithStats numbers the pixels connected, diagonal neighbours included (the default), and returns the number of labels (the background gets one too and is counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
 nLabels, label_image, data, center = cv2.connectedComponentsWithStats(no_Lcorner_skel)
 # The branch-point map (the centerline is not measured next to a branch point, §4.2)
 branch_points = getattr(image, "bp", None)
@@ -3411,7 +3412,6 @@ if branch_points is None:
     branch_points = imp_tools.branchedPoints(image.skeleton_image)
 # Omitted: prepare the lists that collect the results
 ...
-# connectedComponentsWithStats numbers the pixels connected, diagonal neighbours included (the default), and returns the number of labels (the background gets one too and is counted), each pixel's label, a table with one row per label (left, top, width and height of the bounding box, and the pixel count), and the centroids
 # Take the components one at a time
 for label in range(1, nLabels):
     # Cut out the bounding box of the component
@@ -4600,6 +4600,7 @@ length = float(s[-1])
 su = np.arange(0.0, length + 1e-9, _HEADING_STEP_PX)
 if su.size < 2:
     return None
+# np.interp joins the coordinates of the points at arc lengths s by straight lines and reads the value at arc lengths su
 xu = np.interp(su, s, x)
 yu = np.interp(su, s, y)
 # The heading between neighbouring points (unwrapped so it does not jump at a full turn)
@@ -4607,7 +4608,6 @@ theta = np.unwrap(np.arctan2(np.diff(yu), np.diff(xu)))
 # Each heading sits halfway between its two points
 sm = su[:-1] + 0.5 * _HEADING_STEP_PX
 # Smooth the heading with the Gaussian
-# np.interp joins the coordinates of the points at arc lengths s by straight lines and reads the value at arc lengths su
 heading = _smooth_extrapolated(
     theta, _HEADING_SIGMA_WIDTHS * width / _HEADING_STEP_PX,
 )
