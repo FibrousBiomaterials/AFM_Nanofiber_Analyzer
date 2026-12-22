@@ -894,7 +894,7 @@ the trend back:
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
 # Subtract the trend
 detrended = crop - bg_trend
-# For every pixel, the position of its nearest background pixel
+# For every pixel, the position of its nearest background pixel. distance_transform_edt returns, for each True pixel (hole), the position of the nearest False pixel (background); a background pixel gets its own position
 nearest_idx = distance_transform_edt(
     fiber_mask, return_distances=False, return_indices=True,
 )
@@ -1209,6 +1209,7 @@ if unfilled.any():
     nearest_idx = distance_transform_edt(
         ~valid_mask, return_distances=False, return_indices=True,
     )
+    # The detrended values (the same as detrended). The 0.0 on fiber pixels is a placeholder that is never used, because the nearest pixel is always a background pixel
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
 # Omitted: keep the background before smoothing (trend restored) as an intermediate result
@@ -1226,24 +1227,30 @@ its values:
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
-# A row (column) with too few valid samples is left unfilled
-if n_valid < 2:
-    continue
-s = pd.Series(line)
-# A smoothing spline with enough valid samples and a high enough degree, a straight line otherwise
-if n_valid >= order + 1 and order >= 2:
-    filled = s.interpolate(method='spline', order=order,
-                           limit_direction='both')
-else:
-    filled = s.interpolate(method='linear', limit_direction='both')
-filled = filled.to_numpy(copy=True)
-# The positions of the first and last valid samples
-valid_pos = np.flatnonzero(valid)
-first, last = valid_pos[0], valid_pos[-1]
-# Beyond them, no extrapolation: a constant level, the mean of the background values nearest the end
-k = max(1, min(end_window, n_valid))
-filled[:first] = np.mean(line[valid_pos[:k]])
-filled[last + 1:] = np.mean(line[valid_pos[-k:]])
+# Fill one row (column) at a time (each column of work is one line; for 'x' the array has been transposed)
+for c in range(work.shape[1]):
+    line = work[:, c]
+    # The valid samples (pixels with a value) and their number
+    valid = ~np.isnan(line)
+    n_valid = int(valid.sum())
+    # A row (column) with too few valid samples is left unfilled
+    if n_valid < 2:
+        continue
+    s = pd.Series(line)
+    # Fill only the pixels without a value, by a smoothing spline (with enough valid samples and a high enough degree) or a straight line; pixels with a value (background) stay as they are. What pandas puts beyond both ends is replaced below
+    if n_valid >= order + 1 and order >= 2:
+        filled = s.interpolate(method='spline', order=order,
+                               limit_direction='both')
+    else:
+        filled = s.interpolate(method='linear', limit_direction='both')
+    filled = filled.to_numpy(copy=True)
+    # The positions of the first and last valid samples
+    valid_pos = np.flatnonzero(valid)
+    first, last = valid_pos[0], valid_pos[-1]
+    # Replace the values beyond both ends by a constant level, the mean of the background values nearest the end (no extrapolation)
+    k = max(1, min(end_window, n_valid))
+    filled[:first] = np.mean(line[valid_pos[:k]])
+    filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ```
 
 ### 1.7 Choosing a method
@@ -2305,7 +2312,10 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 ```
 
 The sections below follow this code in order; the comments name the section
-that explains each line.
+that explains each line. The excerpts of §3.3, §3.4 and §3.6 read the heights
+under the name `calibrated_image`. That is the name of the parameter in the
+function that receives them; what they hold is the `heights` passed here
+(`detection_image`, or `calibrated_image` when there is none).
 
 ### 3.1 The initial thinning — without letting the image border cut fibers
 
@@ -3092,54 +3102,66 @@ _HOOK_BODY_WINDOW = 12
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::prune_terminal_hooks
-# Walk the single path from the endpoint for at most walk_cap pixels
-path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
-n = len(path)
-py = np.array([p[0] for p in path], dtype=float)
-px = np.array([p[1] for p in path], dtype=float)
-# Find the apex: the deepest point within max_hook_length of the end whose interior angle is below the limit
-apex = -1
-for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
-    # The vector towards the body (to the point _HOOK_DIRECTION_WINDOW steps on)
-    body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
-    body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
-    # The vector back to the endpoint
-    end_y = py[0] - py[j]
-    end_x = px[0] - px[j]
-    norm_body = float(np.hypot(body_y, body_x))
-    norm_end = float(np.hypot(end_y, end_x))
-    if norm_body == 0.0 or norm_end == 0.0:
+# The endpoint map, and the longest walk (the length searched for an apex, the steps to the direction point and the body pixels added together)
+ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
+walk_cap = max_hook_length + _HOOK_DIRECTION_WINDOW + _HOOK_BODY_WINDOW
+# Examine the endpoints one at a time
+for sy, sx in zip(*np.where(ep_mask)):
+    # Omitted: skip endpoints near the image border and endpoints an earlier trim has erased
+    ...
+    # Walk the single path from the endpoint for at most walk_cap pixels
+    path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
+    n = len(path)
+    py = np.array([p[0] for p in path], dtype=float)
+    px = np.array([p[1] for p in path], dtype=float)
+    # Find the apex: the deepest point within max_hook_length of the end whose interior angle is below the limit
+    apex = -1
+    for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
+        # The vector towards the body (to the point _HOOK_DIRECTION_WINDOW steps on)
+        body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
+        body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
+        # The vector back to the endpoint
+        end_y = py[0] - py[j]
+        end_x = px[0] - px[j]
+        norm_body = float(np.hypot(body_y, body_x))
+        norm_end = float(np.hypot(end_y, end_x))
+        if norm_body == 0.0 or norm_end == 0.0:
+            continue
+        # The angle between the two vectors (the interior angle)
+        cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
+        angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
+        if angle < max_apex_angle_deg:
+            apex = j
+    # An end without an apex is not trimmed
+    if apex < 0:
         continue
-    # The angle between the two vectors (the interior angle)
-    cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
-    angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
-    if angle < max_apex_angle_deg:
-        apex = j
-# An end without an apex is not trimmed
-if apex < 0:
-    continue
-# The body pixels: those beyond the apex
-body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
-# Too few body pixels: do not trim
-if len(body_px) < 4:
-    continue
-# The body height: their median height
-body_median = float(np.median(
-    [calibrated_image[p] for p in body_px]
-))
-# The trimming limit: max_height_ratio times the body height
-threshold = max_height_ratio * body_median
-# Do not trim when the body height is not positive
-if threshold <= 0.0:
-    continue
-# Count the pixels below the limit, from the endpoint on (stopping before the apex)
-run = 0
-while run < apex and calibrated_image[path[run]] < threshold:
-    run += 1
-# Remove those pixels
-for i in range(run):
-    skel[path[i]] = 0
+    # The body pixels: those beyond the apex
+    body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
+    # Too few body pixels: do not trim
+    if len(body_px) < 4:
+        continue
+    # The body height: their median height
+    body_median = float(np.median(
+        [calibrated_image[p] for p in body_px]
+    ))
+    # The trimming limit: max_height_ratio times the body height
+    threshold = max_height_ratio * body_median
+    # Do not trim when the body height is not positive
+    if threshold <= 0.0:
+        continue
+    # Count the pixels below the limit, from the endpoint on (stopping before the apex)
+    run = 0
+    while run < apex and calibrated_image[path[run]] < threshold:
+        run += 1
+    # Remove those pixels
+    for i in range(run):
+        skel[path[i]] = 0
 ```
+
+`max_hook_length`, `max_apex_angle_deg` and `max_height_ratio` in the code are
+parameters of `prune_terminal_hooks`, defaulting to `DEFAULT_HOOK_LENGTH`,
+`DEFAULT_HOOK_APEX_ANGLE_DEG` and `DEFAULT_HOOK_HEIGHT_RATIO`.
+`Skeletonizer.__call__` does not pass them, so these defaults are always used.
 
 Trimming a hook shortens the branch it ends. When that branch reaches a junction and
 is now no longer than `spur_length`, it is a spur that §3.5 would have pruned
@@ -3271,7 +3293,7 @@ the same as applying the templates directly.
 
 Whether a pixel matches depends only on its 3<!--n:definition-->×3<!--n:definition--> neighbourhood, which can be
 arranged in 512<!--x:2 ** 9--> ways. `_hitmiss_table` therefore lays all 512<!--x:2 ** 9--> arrangements
-side by side, with background between them, matches the patterns against them
+side by side, each in a cell 4<!--n:literal in the quoted code--> columns wide, matches the patterns against them
 once, and records which arrangements match. Each pixel's neighbourhood is
 numbered by correlating the image with `_NEIGHBOURHOOD_WEIGHTS`, which gives
 cell $(r, c)$ the weight $2^{3r+c}$, and the pixel reads its answer from the
@@ -3282,8 +3304,9 @@ so a pixel on the image border is classified as if the scan ended there:
 # source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
 # _hitmiss_table: draw every possible neighbourhood as a three-by-three tile
 codes = np.arange(512)
+# Write the number of the arrangement in binary and put one bit in each cell of the three-by-three tile (the numbering _NEIGHBOURHOOD_WEIGHTS below uses; see the paragraph after the excerpt)
 tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
-# Lay the tiles out in one row with background between them
+# Put each tile in a cell, lay the cells side by side and add one background column on the left (where each tile lands: the paragraph after the excerpt)
 cells = np.zeros((5, 512, 4), dtype=np.uint8)
 cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
 canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
@@ -3291,7 +3314,7 @@ canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
 hits = np.zeros_like(canvas)
 for p in patterns:
     hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
-# The result at the centre of each tile makes the table
+# The result at the centre of each tile makes the table. The templates are three by three, so one centred there covers that tile only and the background of the cell does not enter the result
 return (hits[2, 2::4] > 0).astype(np.uint8)
 ...
 # The weight given to each cell of the neighbourhood
@@ -3311,6 +3334,16 @@ return _hitmiss_union(skel, _BRANCH_PATTERNS)
 # endPoints: classify with the endpoint templates
 return _hitmiss_union(skel, _END_PATTERNS)
 ```
+
+`_hitmiss_table` puts in cell $(r, c)$ of arrangement $i$ the bit $3r+c$ of $i$
+written in binary. This is the numbering of the weights $2^{3r+c}$ of
+`_NEIGHBOURHOOD_WEIGHTS`, so entry $i$ of the table is the answer for the
+neighbourhood numbered $i$. Each arrangement goes in rows $1$ to $3$ and columns
+$0$ to $2$ of a cell 5<!--n:literal in the quoted code--> rows high and 4<!--n:literal in the quoted code--> columns wide (rows and columns counted
+from $0$). The cells are laid side by side and 1<!--n:literal in the quoted code--> background column is added on
+the left, so arrangement $i$ occupies rows $1$ to $3$ and columns $4i+1$ to
+$4i+3$, with its centre at row $2$, column $4i+2$. `hits[2, 2::4]` reads these
+centres.
 
 ---
 
@@ -3578,10 +3611,11 @@ moved onto the fiber's height in five steps:
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_width_in_range
-   # the normal, and the positions s at which the cross-section is read
+   # the normal, and the positions s at which the cross-section is read (search is the one-sided range R of the text)
    tx, ty = _unit_tangents(x, y, _WIDTH_TANGENT_HALF)
    nx, ny = -ty, tx
    offsets = np.arange(-search, search + 1e-9, _WIDTH_STEP_PX)
+   # the cross-section heights h_i(s) (row: point i, column: position s). The caller has scaled y by aspect, and the height image is read at pixel rows, so Y alone is divided by aspect again
    profiles = _bilinear(
        np.asarray(height, dtype=np.float64),
        (y[:, None] + ny[:, None] * offsets[None, :]) / float(aspect),
@@ -3659,6 +3693,10 @@ moved onto the fiber's height in five steps:
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width
+   # scale the Y coordinates by aspect, so both axes are measured in X pixels ("Real-space geometry" below)
+   y = np.asarray(ytrack, dtype=np.float64) * float(aspect)
+   ...
+   # the first range R
    search = _WIDTH_SEARCH_PX
    width, _single = _width_in_range(height, x, y, aspect, peak, search,
                                     symmetric_section)
@@ -3692,6 +3730,10 @@ moved onto the fiber's height in five steps:
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # scale the Y coordinates by aspect (a stands for aspect from here on)
+   a = float(aspect)
+   y = y * a
+   width = float(width_px)
    # mean distance between neighbouring points
    mean_step = max(float(np.hypot(np.diff(x), np.diff(y)).mean()), 1e-9)
    # the smoothing widths (multiples of W) differ for the wide method
@@ -3712,7 +3754,10 @@ moved onto the fiber's height in five steps:
 
 3. `centerline.refine_centerline` (computed by `_refine`) reads, at each point
    $i$, the height $h_i(s)$ at distance $s$ from the reference point along the
-   normal, for $-2.25\,W \le s \le 2.25\,W$, every 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px. The positions $s$
+   normal, for $-2.25\,W \le s \le 2.25\,W$ ($2.25\,W$ is the sum of the $0.75\,W$
+   within which step 4<!--n:label--> counts the crest as near (`_CREST_REACH_WIDTHS`) and the $1.5\,W$
+   within which the base and half maximum are found below
+   (`_HALF_MAX_REACH_WIDTHS`)), every 0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px. The positions $s$
    are laid out from $s = 0$ outward at the same spacing on both sides, so the
    two sides are read at mirrored positions: tracing a fiber the other way
    reverses the normal and mirrors every cross-section, so reading the two
@@ -3791,7 +3836,7 @@ moved onto the fiber's height in five steps:
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_refine
-   # the range read: the reach for the crest plus the reach for the base and half maximum
+   # reach: the range within which the crest counts as near the reference point (used by the test of step 4 and the clipping of step 5). half_reach: the range on either side of the crest searched for the base and half maximum. The section is read over their sum
    reach = _CREST_REACH_WIDTHS * width
    half_reach = _HALF_MAX_REACH_WIDTHS * width
    # positions s laid out from the reference point at the same spacing on both sides (the else branch only when reading an older bundle format)
@@ -3801,6 +3846,7 @@ moved onto the fiber's height in five steps:
    else:
        s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
    ns = s.size
+   # the cross-section heights h_i(s). The height image is read at pixel rows, so Y is divided by a again
    prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
                     fx[:, None] + nx[:, None] * s[None, :])
    rows = np.arange(n)
@@ -3926,6 +3972,30 @@ moved onto the fiber's height in five steps:
    return _solve_tridiagonal(off, main, off, weight * target)
    ```
 
+   Setting the derivative of the expression above with respect to $z_i$ to
+   0<!--n:definition--> gives, for each point $i$,
+
+   $$
+   (w_i + \lambda d_i)\,z_i - \lambda z_{i-1} - \lambda z_{i+1} = w_i\,y_i ,
+   $$
+
+   where $d_i$ is the number of neighbours of point $i$: 1<!--n:definition--> at either end and
+   2<!--n:definition--> elsewhere (at an end, the term for the missing neighbour is absent too).
+   `main` in the code is the coefficient of $z_i$ on the left (`weight` is
+   $w_i$, the `lam` term is $\lambda d_i$), `off` is the coefficient $-\lambda$
+   of the neighbours, and the right-hand side `weight * target` is $w_i y_i$
+   (`target` is the measured offset $y_i$). `main` also has `1e-6` added (next
+   paragraph). `_solve_tridiagonal` takes the diagonal just below, the
+   diagonal, the diagonal just above, and the right-hand side, in that order.
+
+   Because of the small constant `1e-6` added to `main`, the solution is unique
+   even when every weight is zero (no point is reliable). Without it, the
+   expression above would then reduce to $\lambda \sum_i (z_{i+1} - z_i)^2$,
+   which does not change when the same number is added to every $z_i$, so the
+   solution would not be unique. With it, the solution in that case has every
+   $z_i$ equal to zero (the right-hand side `weight * target` is zero), and the
+   centerline stays on the reference line.
+
 5. Each centerline point is placed at its reference point moved along the
    normal by its offset, $\mathbf{f}_i + z_i\,\mathbf{n}_i$ (purple in Figure 29<!--n:label--> a). The offset is
    clipped to $\pm 0.75\,W$ (the `np.clip` in the excerpt above), and the point
@@ -3974,7 +4044,11 @@ than of the specimen. So `aspect`, the Y pixel size over the X pixel size
 array shape), scales every Y coordinate before the geometry is computed, and
 the height image is read back at pixel rows. Lengths are then in X pixels,
 including $W$, and the centerline is returned in pixel coordinates. A scan
-with no recorded scan size is treated as having square pixels:
+with no recorded scan size is treated as having square pixels. In the code,
+`measure_apparent_width` and `_refine` multiply the Y coordinates by `aspect`
+at the start (`_refine` calls it `a`), and divide by `aspect` to go back to
+pixel rows only when reading an array laid out in pixel rows (the height image
+and the branch-point map) and when returning the centerline:
 
 ```python
 # source: afm_nanofiber_analyzer/bundle_schema.py::pixel_aspect
@@ -4520,7 +4594,11 @@ c = _CORE_WIDTHS * width
 f = _FLANK_WIDTHS * width
 # The smoothed heading at points resampled by arc length
 profile = _heading_profile(x, y, width)
-# Omitted: judge nothing on a centerline too short for a heading, and find the arc-length ranges of the bridges (§4.4)
+# Omitted: judge nothing when no heading could be found
+...
+# The arc length s of each point and its index orig on the original centerline, the centerline's length, the positions sm of the headings and the smoothed heading there. The position s of the text is sm
+orig, s, length, sm, heading = profile
+# Omitted: judge nothing on a centerline too short, and find the arc-length ranges of the bridges (§4.4)
 ...
 # The threshold as an excess turning, and the search floor F
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)

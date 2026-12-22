@@ -814,7 +814,7 @@ return np.full(image.shape, float(np.mean(z)), dtype=np.float64)
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._bg_generate
 # トレンドを引く
 detrended = crop - bg_trend
-# 各画素について、いちばん近い背景の画素の位置
+# 各画素について、いちばん近い背景の画素の位置。distance_transform_edt は、True の画素（穴）ごとに、いちばん近い False の画素（背景）の位置を返す。背景の画素では自分自身の位置になる
 nearest_idx = distance_transform_edt(
     fiber_mask, return_distances=False, return_indices=True,
 )
@@ -1079,6 +1079,7 @@ if unfilled.any():
     nearest_idx = distance_transform_edt(
         ~valid_mask, return_distances=False, return_indices=True,
     )
+    # トレンドを引いた値（detrended と同じ値）。繊維の画素の 0.0 は仮の値で、いちばん近い画素は必ず背景の画素なので使われない
     nearest = np.where(valid_mask, crop - bg_trend, 0.0)[tuple(nearest_idx)]
     bg_int = np.where(unfilled, nearest, bg_int)
 # 省略：平滑化する前の背景（トレンドを戻したもの）を途中結果として残す
@@ -1095,24 +1096,30 @@ calibrated_image = original[1:, 1:] - self.bg_sm
 
 ```python
 # source: afm_nanofiber_analyzer/bg_calibrator.py::BGCalibrator._spline1d_fill
-# 有効サンプルが少なすぎる行（列）は埋めずに残す
-if n_valid < 2:
-    continue
-s = pd.Series(line)
-# 有効サンプルが足りて次数も十分なら平滑化スプライン、そうでなければ直線で埋める
-if n_valid >= order + 1 and order >= 2:
-    filled = s.interpolate(method='spline', order=order,
-                           limit_direction='both')
-else:
-    filled = s.interpolate(method='linear', limit_direction='both')
-filled = filled.to_numpy(copy=True)
-# 最初と最後の有効サンプルの位置
-valid_pos = np.flatnonzero(valid)
-first, last = valid_pos[0], valid_pos[-1]
-# 両端の外側は外挿せず、端にいちばん近い背景の値を平均した一定の高さで埋める
-k = max(1, min(end_window, n_valid))
-filled[:first] = np.mean(line[valid_pos[:k]])
-filled[last + 1:] = np.mean(line[valid_pos[-k:]])
+# 行（列）を一本ずつ埋める（work の各列が一本。'x' のときは転置してある）
+for c in range(work.shape[1]):
+    line = work[:, c]
+    # 有効サンプル（値のある画素）と、その数
+    valid = ~np.isnan(line)
+    n_valid = int(valid.sum())
+    # 有効サンプルが少なすぎる行（列）は埋めずに残す
+    if n_valid < 2:
+        continue
+    s = pd.Series(line)
+    # 値なしの画素だけを、平滑化スプライン（有効サンプルが足りて次数も十分なとき）か直線で埋める。値のある画素（背景）はそのまま。両端の外側に pandas が入れた値は、下で置き換える
+    if n_valid >= order + 1 and order >= 2:
+        filled = s.interpolate(method='spline', order=order,
+                               limit_direction='both')
+    else:
+        filled = s.interpolate(method='linear', limit_direction='both')
+    filled = filled.to_numpy(copy=True)
+    # 最初と最後の有効サンプルの位置
+    valid_pos = np.flatnonzero(valid)
+    first, last = valid_pos[0], valid_pos[-1]
+    # 両端の外側を、端にいちばん近い背景の値を平均した一定の高さで置き換える（外挿しない）
+    k = max(1, min(end_window, n_valid))
+    filled[:first] = np.mean(line[valid_pos[:k]])
+    filled[last + 1:] = np.mean(line[valid_pos[-k:]])
 ```
 
 ### 1.7 方式の選び方
@@ -2082,6 +2089,8 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 ```
 
 以下の節は、このコードの順番に沿って説明する。コメントは、各行を説明している節を示す。
+§3.3・§3.4・§3.6 の抜粋は、高さを `calibrated_image` という名前で読む。これは受け取る関数の
+引数の名前で、中身は、ここで渡す `heights`（`detection_image`。無ければ `calibrated_image`）である。
 
 ### 3.1 最初の細線化 — 画像の端で繊維を切らない
 
@@ -2789,54 +2798,66 @@ _HOOK_BODY_WINDOW = 12
 
 ```python
 # source: afm_nanofiber_analyzer/skeletonizer.py::prune_terminal_hooks
-# 端点から一本道を最大 walk_cap 画素たどる
-path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
-n = len(path)
-py = np.array([p[0] for p in path], dtype=float)
-px = np.array([p[1] for p in path], dtype=float)
-# 折り返し点を探す：端から max_hook_length 以内で、内角が上限より小さい点のうち、いちばん奥のもの
-apex = -1
-for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
-    # 本体へ向かうベクトル（_HOOK_DIRECTION_WINDOW 歩先の点へ）
-    body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
-    body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
-    # 端点へ戻るベクトル
-    end_y = py[0] - py[j]
-    end_x = px[0] - px[j]
-    norm_body = float(np.hypot(body_y, body_x))
-    norm_end = float(np.hypot(end_y, end_x))
-    if norm_body == 0.0 or norm_end == 0.0:
+# 端点の地図と、たどる長さの上限（折り返し点を探す長さ、向きを見る歩数、本体の画素数の和）
+ep_mask = imp_tools.endPoints(skel).astype(bool) & (skel > 0)
+walk_cap = max_hook_length + _HOOK_DIRECTION_WINDOW + _HOOK_BODY_WINDOW
+# 端点を一つずつ調べる
+for sy, sx in zip(*np.where(ep_mask)):
+    # 省略：画像の端の近くの端点と、前の切り取りで消えた端点は飛ばす
+    ...
+    # 端点から一本道を最大 walk_cap 画素たどる
+    path = _walk_from_endpoint(skel, int(sy), int(sx), walk_cap)
+    n = len(path)
+    py = np.array([p[0] for p in path], dtype=float)
+    px = np.array([p[1] for p in path], dtype=float)
+    # 折り返し点を探す：端から max_hook_length 以内で、内角が上限より小さい点のうち、いちばん奥のもの
+    apex = -1
+    for j in range(1, min(max_hook_length, n - _HOOK_DIRECTION_WINDOW - 1) + 1):
+        # 本体へ向かうベクトル（_HOOK_DIRECTION_WINDOW 歩先の点へ）
+        body_y = py[j + _HOOK_DIRECTION_WINDOW] - py[j]
+        body_x = px[j + _HOOK_DIRECTION_WINDOW] - px[j]
+        # 端点へ戻るベクトル
+        end_y = py[0] - py[j]
+        end_x = px[0] - px[j]
+        norm_body = float(np.hypot(body_y, body_x))
+        norm_end = float(np.hypot(end_y, end_x))
+        if norm_body == 0.0 or norm_end == 0.0:
+            continue
+        # 二つのベクトルのなす角（内角）
+        cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
+        angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
+        if angle < max_apex_angle_deg:
+            apex = j
+    # 折り返し点が無い端は切らない
+    if apex < 0:
         continue
-    # 二つのベクトルのなす角（内角）
-    cos_apex = (body_y * end_y + body_x * end_x) / (norm_body * norm_end)
-    angle = float(np.degrees(np.arccos(np.clip(cos_apex, -1.0, 1.0))))
-    if angle < max_apex_angle_deg:
-        apex = j
-# 折り返し点が無い端は切らない
-if apex < 0:
-    continue
-# 本体の画素：折り返し点より先の画素
-body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
-# 本体の画素が少なすぎれば切らない
-if len(body_px) < 4:
-    continue
-# 本体の高さ：それらの画素の高さの中央値
-body_median = float(np.median(
-    [calibrated_image[p] for p in body_px]
-))
-# 切る高さの上限：本体の高さの max_height_ratio 倍
-threshold = max_height_ratio * body_median
-# 本体の高さが正でなければ切らない
-if threshold <= 0.0:
-    continue
-# 端点から順に、上限より低い画素を数える（折り返し点の手前まで）
-run = 0
-while run < apex and calibrated_image[path[run]] < threshold:
-    run += 1
-# それらの画素を取り除く
-for i in range(run):
-    skel[path[i]] = 0
+    # 本体の画素：折り返し点より先の画素
+    body_px = path[apex + 1: apex + 1 + _HOOK_BODY_WINDOW]
+    # 本体の画素が少なすぎれば切らない
+    if len(body_px) < 4:
+        continue
+    # 本体の高さ：それらの画素の高さの中央値
+    body_median = float(np.median(
+        [calibrated_image[p] for p in body_px]
+    ))
+    # 切る高さの上限：本体の高さの max_height_ratio 倍
+    threshold = max_height_ratio * body_median
+    # 本体の高さが正でなければ切らない
+    if threshold <= 0.0:
+        continue
+    # 端点から順に、上限より低い画素を数える（折り返し点の手前まで）
+    run = 0
+    while run < apex and calibrated_image[path[run]] < threshold:
+        run += 1
+    # それらの画素を取り除く
+    for i in range(run):
+        skel[path[i]] = 0
 ```
+
+コードの `max_hook_length`・`max_apex_angle_deg`・`max_height_ratio` は `prune_terminal_hooks` の
+引数で、既定はそれぞれ `DEFAULT_HOOK_LENGTH`・`DEFAULT_HOOK_APEX_ANGLE_DEG`・
+`DEFAULT_HOOK_HEIGHT_RATIO` である。`Skeletonizer.__call__` はこれらの引数を渡さないので、
+いつもこの既定値が使われる。
 
 フックを切り取ると、そのフックで終わる枝が短くなる。その枝が合流点に届いていて、
 長さが `spur_length` 以下になった場合、それは §3.5 の時点でその長さだったなら
@@ -2952,7 +2973,7 @@ return patterns
 ひな形を直接当てたときと同じになる。
 
 画素が一致するかどうかはその 3<!--n:definition-->×3<!--n:definition--> の近傍だけで決まり、近傍の並び方は
-512<!--x:2 ** 9--> 通りある。そこで `_hitmiss_table` は、512<!--x:2 ** 9--> 通りの並びを背景をはさんで横に並べ、
+512<!--x:2 ** 9--> 通りある。そこで `_hitmiss_table` は、512<!--x:2 ** 9--> 通りの並びを、それぞれ幅 4<!--n:literal in the quoted code--> 列の枠に入れて横に並べ、
 パターンと一度だけ照らし合わせて、どの並びが一致するかを表にする。各画素の近傍には、
 画像と `_NEIGHBOURHOOD_WEIGHTS`（マス $(r, c)$ に重み $2^{3r+c}$ を与える）との相関で
 番号を付け、画素はその番号で表から答えを読む。番号を付ける前に、スケルトンの外側を
@@ -2963,8 +2984,9 @@ return patterns
 # source: afm_nanofiber_analyzer/imp_tools.py::_hitmiss_table, _NEIGHBOURHOOD_WEIGHTS, _hitmiss_union, branchedPoints, endPoints
 # _hitmiss_table：近傍のすべての並びを、それぞれ三×三のマスに描く
 codes = np.arange(512)
+# 並びの番号を二進数にし、各ビットを三×三のマスに一つずつ置く（下の _NEIGHBOURHOOD_WEIGHTS と同じ番号の付け方。抜粋の後の段落）
 tiles = ((codes[:, None] >> np.arange(9)) & 1).astype(np.uint8).reshape(512, 3, 3)
-# 並びどうしの間に背景をはさんで、横一列に並べる
+# 各並びを枠に入れて横に並べ、左に背景を一列足す（各並びが入る位置は、抜粋の後の段落）
 cells = np.zeros((5, 512, 4), dtype=np.uint8)
 cells[1:4, :, :3] = tiles.transpose(1, 0, 2)
 canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
@@ -2972,7 +2994,7 @@ canvas = np.pad(cells.reshape(5, 512 * 4), ((0, 0), (1, 0)))
 hits = np.zeros_like(canvas)
 for p in patterns:
     hits |= cv2.morphologyEx(canvas, cv2.MORPH_HITMISS, p)
-# 各並びの中央の画素の結果が、表になる
+# 各並びの中央の画素の結果が、表になる。ひな形は三×三なので、中央に置くとその並びだけを覆い、枠の背景は結果に入らない
 return (hits[2, 2::4] > 0).astype(np.uint8)
 ...
 # 近傍の各マスに付ける重み
@@ -2992,6 +3014,12 @@ return _hitmiss_union(skel, _BRANCH_PATTERNS)
 # endPoints：端点のひな形で分類する
 return _hitmiss_union(skel, _END_PATTERNS)
 ```
+
+`_hitmiss_table` は、番号 $i$ の並びのマス $(r, c)$ に、$i$ を二進数で書いたときのビット $3r+c$ を
+置く。これは `_NEIGHBOURHOOD_WEIGHTS` の重み $2^{3r+c}$ と同じ番号の付け方なので、表の $i$ 番目が、
+番号 $i$ の近傍の答えになる。各並びは、高さ 5<!--n:literal in the quoted code--> 行・幅 4<!--n:literal in the quoted code--> 列の枠の、行 $1$〜$3$・列 $0$〜$2$ に入る
+（行と列は $0$ から数える）。枠を横に並べ、左に背景を 1<!--n:literal in the quoted code--> 列足すので、並び $i$ は行 $1$〜$3$・
+列 $4i+1$〜$4i+3$ を占め、その中央は行 $2$・列 $4i+2$ にある。`hits[2, 2::4]` は、この中央を読む。
 
 ---
 
@@ -3238,10 +3266,11 @@ for i in range(np.sum(imgcopy)):
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_width_in_range
-   # 法線と、断面を読む位置 s
+   # 法線と、断面を読む位置 s（search が本文の片側の範囲 R）
    tx, ty = _unit_tangents(x, y, _WIDTH_TANGENT_HALF)
    nx, ny = -ty, tx
    offsets = np.arange(-search, search + 1e-9, _WIDTH_STEP_PX)
+   # 断面の高さ h_i(s)（行が点 i、列が位置 s）。y は呼び出し側で aspect 倍してあり、高さ画像は画素の行で読むので、Y だけ aspect で割って戻す
    profiles = _bilinear(
        np.asarray(height, dtype=np.float64),
        (y[:, None] + ny[:, None] * offsets[None, :]) / float(aspect),
@@ -3315,6 +3344,10 @@ for i in range(np.sum(imgcopy)):
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::measure_apparent_width
+   # Y の座標を aspect 倍し、X と同じ画素の大きさで測る（下の「実空間の幾何」）
+   y = np.asarray(ytrack, dtype=np.float64) * float(aspect)
+   ...
+   # 最初の範囲 R
    search = _WIDTH_SEARCH_PX
    width, _single = _width_in_range(height, x, y, aspect, peak, search,
                                     symmetric_section)
@@ -3345,6 +3378,10 @@ for i in range(np.sum(imgcopy)):
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_refine
+   # Y の座標を aspect 倍する（以下、a が aspect）
+   a = float(aspect)
+   y = y * a
+   width = float(width_px)
    # 点どうしの距離の平均
    mean_step = max(float(np.hypot(np.diff(x), np.diff(y)).mean()), 1e-9)
    # ならす幅（W の何倍か）は、幅の広い方式とそれ以外で違う
@@ -3365,6 +3402,8 @@ for i in range(np.sum(imgcopy)):
 
 3. `centerline.refine_centerline`（計算するのは `_refine`）が、各点 $i$ で、基準線の点から
    法線に沿って距離 $s$ の高さ $h_i(s)$ を、$-2.25\,W \le s \le 2.25\,W$ の範囲で
+   （$2.25\,W$ は、手順 4<!--n:label--> で頂上が近いかを見る $0.75\,W$（`_CREST_REACH_WIDTHS`）と、下でふもとと
+   半値を探す $1.5\,W$（`_HALF_MAX_REACH_WIDTHS`）の和である）
    0.25<!--c:afm_nanofiber_analyzer/centerline.py::_WIDTH_STEP_PX--> px おきに読む。$s$ の位置は $s = 0$ から両側へ同じ間隔で並べ、左右で鏡に
    映したように同じ位置で読む。繊維を逆向きに追跡すると法線が反転して各断面が
    左右反転するため、両側を違う位置で読むと、中心線と、そこから読む曲率とキンクが、
@@ -3432,7 +3471,7 @@ for i in range(np.sum(imgcopy)):
 
    ```python
    # source: afm_nanofiber_analyzer/centerline.py::_refine
-   # 断面を読む範囲：頂上を探す範囲に、ふもとと半値を探す範囲を足したもの
+   # reach は、頂上が基準線の点の近くにあるとみなす範囲（手順 4 の判定と手順 5 の切り詰めに使う）。half_reach は、頂上から左右にふもとと半値を探す範囲。断面はその和の範囲で読む
    reach = _CREST_REACH_WIDTHS * width
    half_reach = _HALF_MAX_REACH_WIDTHS * width
    # 位置 s を基準線の点から両側へ同じ間隔で並べる（else は古い形式のバンドルを読むときだけ）
@@ -3442,6 +3481,7 @@ for i in range(np.sum(imgcopy)):
    else:
        s = np.arange(-(reach + half_reach), reach + half_reach + 1e-9, _WIDTH_STEP_PX)
    ns = s.size
+   # 断面の高さ h_i(s)。高さ画像は画素の行で読むので、Y を a で割って戻す
    prof = _bilinear(img, (fy[:, None] + ny[:, None] * s[None, :]) / a,
                     fx[:, None] + nx[:, None] * s[None, :])
    rows = np.arange(n)
@@ -3558,6 +3598,24 @@ for i in range(np.sum(imgcopy)):
    return _solve_tridiagonal(off, main, off, weight * target)
    ```
 
+   上の式を $z_i$ で微分して 0<!--n:definition--> とおくと、各点 $i$ について
+
+   $$
+   (w_i + \lambda d_i)\,z_i - \lambda z_{i-1} - \lambda z_{i+1} = w_i\,y_i
+   $$
+
+   が得られる。$d_i$ は点 $i$ の隣の点の数で、両端の点で 1<!--n:definition-->、それ以外で 2<!--n:definition--> である
+   （両端の点では、無い側の項も無い）。コードの `main` が左辺の $z_i$ の係数（`weight` が $w_i$、
+   `lam` の項が $\lambda d_i$）、`off` が隣の点の係数 $-\lambda$、右辺の `weight * target` が
+   $w_i y_i$（`target` が測ったオフセット $y_i$）である。`main` にはさらに `1e-6` を足す
+   （次の段落）。`_solve_tridiagonal` には、対角のすぐ下、対角、対角のすぐ上、右辺の順に渡す。
+
+   `main` に足してある小さな定数 `1e-6` があるので、重みが全部零のとき（どの点も信頼できない
+   とき）にも、解が一つに決まる。この定数が無いと、そのとき上の式は
+   $\lambda \sum_i (z_{i+1} - z_i)^2$ だけになり、すべての $z_i$ に同じ数を足しても値が
+   変わらないので、解が一つに決まらない。定数があれば、このときの解はすべての $z_i$ が零の
+   ものになり（右辺の `weight * target` が零のため）、中心線は基準線の位置のまま置かれる。
+
 5. 中心線の各点を、基準線の点から法線方向にそのオフセットだけ動かした位置
    $\mathbf{f}_i + z_i\,\mathbf{n}_i$ に置く（図 29<!--n:label--> の a の紫）。オフセットは $\pm 0.75\,W$ を超えないように切り詰める
    （上の抜粋の `np.clip`）。ただし、画像のいちばん外側の画素の中心より外には出さない。スキャンの範囲の
@@ -3601,7 +3659,9 @@ X と Y のサンプリング間隔（nm/px）が違う走査でこれを画素�
 （`bundle_schema.pixel_aspect`。記録された走査範囲と保存配列の形状から求める）で
 すべての Y 座標を拡大してから幾何を計算し、高さ画像は画素の行に戻して読む。
 このとき長さは $W$ も含めて X 画素単位になり、中心線は画素座標で返す。走査範囲が
-記録されていない走査は正方画素として扱う。
+記録されていない走査は正方画素として扱う。コードでは、`measure_apparent_width` と `_refine` の
+最初で Y 座標に `aspect` を掛け（`_refine` ではこれを `a` と呼ぶ）、画素の行で並んだ配列
+（高さ画像と分岐点の地図）を読むときと、中心線を返すときにだけ、`aspect` で割って画素の行に戻す。
 
 ```python
 # source: afm_nanofiber_analyzer/bundle_schema.py::pixel_aspect
@@ -4063,7 +4123,11 @@ c = _CORE_WIDTHS * width
 f = _FLANK_WIDTHS * width
 # 弧長で取り直した点での、ならした向き
 profile = _heading_profile(x, y, width)
-# 省略：向きが求められないほど短い中心線では何も判定しない。橋渡し部（§4.4）の弧長の範囲を求める
+# 省略：向きが求められなければ何も判定しない
+...
+# 各点の弧長 s と元の番号 orig、中心線の長さ、向きを置いた位置 sm と、そこでのならした向き heading。本文の位置 s にあたるのは sm
+orig, s, length, sm, heading = profile
+# 省略：短すぎる中心線では何も判定しない。橋渡し部（§4.4）の弧長の範囲を求める
 ...
 # 超過回転で表したしきい値と、探索の下限 F
 turn_threshold = max(np.pi - float(self.threshold_angle_from_decomposed_indices), 0.0)

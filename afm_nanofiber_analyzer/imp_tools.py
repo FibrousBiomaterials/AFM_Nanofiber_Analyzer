@@ -127,14 +127,16 @@ def _hitmiss_table(patterns: list) -> NDArray[np.uint8]:
     Entry ``code`` is the response for the neighbourhood whose cell
     ``(r, c)`` is a skeleton pixel when bit ``3 * r + c`` of ``code`` is set,
     the numbering `_hitmiss_union` reads an image with. OpenCV fills the table
-    itself: the 512 neighbourhoods are drawn side by side with a background
-    column between them, so a kernel centred on one sees none of the others,
-    and each entry is what ``cv2.morphologyEx`` returns for that neighbourhood.
+    itself: the 512 neighbourhoods are drawn side by side, each in a cell four
+    columns wide. A 3x3 kernel centred on the middle pixel of a neighbourhood
+    covers that neighbourhood only, so each entry is what
+    ``cv2.morphologyEx`` returns for that neighbourhood.
     表の ``code`` 番目は、``code`` のビット ``3 * r + c`` が立っているときにマス
     ``(r, c)`` が骨格画素であるような近傍に対する応答で、`_hitmiss_union` が画像を
-    読むときの番号付けと同じである。表は OpenCV 自身が埋める。512 通りの近傍を
-    背景の列を挟んで横に並べるため、ある近傍に中心を置いたカーネルは他の近傍を
-    見ず、各要素はその近傍に対して ``cv2.morphologyEx`` が返す値そのものになる。
+    読むときの番号付けと同じである。表は OpenCV 自身が埋める。512 通りの近傍を、
+    それぞれ幅 4 列の枠に入れて横に並べる。近傍の中央の画素に中心を置いた 3x3 の
+    カーネルはその近傍だけを覆うので、各要素はその近傍に対して
+    ``cv2.morphologyEx`` が返す値そのものになる。
 
     Parameters
     ----------

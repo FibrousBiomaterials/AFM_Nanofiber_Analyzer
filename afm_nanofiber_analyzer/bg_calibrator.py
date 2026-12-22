@@ -681,11 +681,15 @@ class BGCalibrator:
         # diameter `tophat_se_size`. The opening removes bright structures
         # narrower than the disk; the residual `original - opening` is the
         # classic white top-hat transform. Here we keep the opening itself
-        # as the background estimate. cv2 requires float32.
+        # as the background estimate. The opening runs on a float32 copy,
+        # although cv2.morphologyEx accepts float64 as well.
+        # TODO(review): the reason for converting to float32 is not recorded;
+        # author to confirm.
         # 直径 `tophat_se_size` の円盤型構造要素で opening する。opening は
         # 円盤より細い明るい構造を除去するので、残差 `original - opening`
         # が典型的な white top-hat 変換。本実装では opening を背景推定値
-        # として保持する。cv2 は float32 を要求する。
+        # として保持する。opening は float32 に変換した配列にかけるが、
+        # cv2.morphologyEx は float64 も受け付ける。
         se = cv2.getStructuringElement(
             cv2.MORPH_ELLIPSE,
             (self.tophat_se_size, self.tophat_se_size),
