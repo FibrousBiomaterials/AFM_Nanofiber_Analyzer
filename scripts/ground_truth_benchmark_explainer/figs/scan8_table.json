@@ -1,0 +1,38 @@
+{
+ "hplantTOC_s0": {
+  "pixel_nm": 1.953125,
+  "centerline_pixels": 2552,
+  "counts": [
+   2540,
+   2540,
+   2540,
+   2540,
+   2250
+  ],
+  "width": 4.074059561128527
+ },
+ "hplantTOC_scan_um4_s0": {
+  "pixel_nm": 3.90625,
+  "centerline_pixels": 4924,
+  "counts": [
+   4877,
+   4794,
+   4792,
+   4792,
+   4590
+  ],
+  "width": 2.2636068237205524
+ },
+ "hplantTOC_scan_um8_s0": {
+  "pixel_nm": 7.8125,
+  "centerline_pixels": 9561,
+  "counts": [
+   9384,
+   8611,
+   3649,
+   1006,
+   974
+  ],
+  "width": 1.1712163999581633
+ }
+}

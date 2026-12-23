@@ -1,0 +1,1871 @@
+{
+ "f1_sections": {
+  "source": "g.SECTION_LEVELS and sf.dilated_section_profile, computed in this run",
+  "section of each condition": {
+   "tunicate": "para2-60",
+   "hplantTOC": "rect1.3",
+   "NDTOC": "rect1.3"
+  },
+  "tip radius, half angle": [
+   7.0,
+   17.5
+  ],
+  "hplantTOC: thickness, width, W (nm)": [
+   1.7614999999999998,
+   2.2899499999999997,
+   9.088315402435196
+  ],
+  "tunicate: thickness, width, W (nm)": [
+   6.7605,
+   17.424176494856468,
+   25.503832329544796
+  ]
+ },
+ "f2_scenes": {
+  "source": "real scans analyzed now with the defaults; synthetic s0 rebuilt and analyzed now",
+  "tunicate: real scan size (um) = condition": [
+   5.0,
+   5.0
+  ],
+  "tunicate 実際のスキャン: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   18.0
+  ],
+  "tunicate 合成スキャン（シード 0）: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   10.0
+  ],
+  "hplantTOC: real scan size (um) = condition": [
+   2.0,
+   2.0
+  ],
+  "hplantTOC 実際のスキャン: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   4.0
+  ],
+  "hplantTOC 合成スキャン（シード 0）: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   4.0
+  ],
+  "NDTOC: real scan size (um) = condition": [
+   2.0,
+   2.0
+  ],
+  "NDTOC 実際のスキャン: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   4.0
+  ],
+  "NDTOC 合成スキャン（シード 0）: shape, colour range (nm)": [
+   [
+    1023,
+    1023
+   ],
+   -1.0,
+   4.0
+  ]
+ },
+ "scene tunicate_s0": {
+  "input = objects + background (max abs, nm)": 1.1368683772161603e-13,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999990409332895e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   40208.740234375,
+   40208.740234375
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   99,
+   99
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   0,
+   0
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_s0": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999986810211894e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3602.05078125,
+   3602.05078125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   4,
+   4
+  ],
+  "low_threshold (nm)": 1.8,
+  "missed fibers": {
+   "4": {
+    "thickness_nm": 1.2725789603983977,
+    "components": [
+     {
+      "pixels": 814,
+      "max_height_nm": 1.486437432722097,
+      "pixels_left_after_height_filter": 0
+     }
+    ]
+   },
+   "5": {
+    "thickness_nm": 1.4292438452814364,
+    "components": [
+     {
+      "pixels": 146,
+      "max_height_nm": 1.645765364166338,
+      "pixels_left_after_height_filter": 0
+     },
+     {
+      "pixels": 109,
+      "max_height_nm": 1.45834637551602,
+      "pixels_left_after_height_filter": 0
+     }
+    ]
+   }
+  }
+ },
+ "scene NDTOC_s0": {
+  "input = objects + background (max abs, nm)": 8.881784197001252e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999965572311567e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   14508.7890625,
+   14508.7890625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   88,
+   88
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   0,
+   0
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "f3_matching": {
+  "source": "hplantTOC_s0 rebuilt and analyzed now (see 'scene hplantTOC_s0')",
+  "missed fiber 4, component 0: below low_threshold and removed by it": {
+   "pixels": 814,
+   "max_height_nm": 1.486437432722097,
+   "pixels_left_after_height_filter": 0
+  },
+  "missed fiber 5, component 0: below low_threshold and removed by it": {
+   "pixels": 146,
+   "max_height_nm": 1.645765364166338,
+   "pixels_left_after_height_filter": 0
+  },
+  "missed fiber 5, component 1: below low_threshold and removed by it": {
+   "pixels": 109,
+   "max_height_nm": 1.45834637551602,
+   "pixels_left_after_height_filter": 0
+  },
+  "colour ranges: objects/calibrated (GUI), background, input (min-max as GUI01 shows the input)": [
+   [
+    -1.0,
+    4.0
+   ],
+   [
+    -6.2141307277166815,
+    1.6318947638776173
+   ],
+   [
+    -6.2141,
+    3.5778
+   ]
+  ],
+  "arrows: a (missed fibers), b (false fragments)": [
+   2,
+   4
+  ],
+  "glitch bands (bundle rows)": [
+   [
+    666,
+    669
+   ]
+  ],
+  "false fragments: distance of median row from a band (px)": [
+   1.107879255896819,
+   2.079064072216852,
+   2.6035023068067176,
+   1.2821003130999316
+  ]
+ },
+ "f3b_real_steps": {
+  "source": "the bundled Shimadzu scan analyzed now with the defaults",
+  "kinks, skeleton pixels": [
+   7,
+   1908
+  ],
+  "colour ranges: input (min-max), calibrated (GUI)": [
+   [
+    0.0,
+    11.8525
+   ],
+   [
+    -1.0,
+    4.0
+   ]
+  ],
+  "displaced scan lines (bundle rows) and their offset (nm)": [
+   [
+    823,
+    -5.5287
+   ],
+   [
+    824,
+    -5.455299999999999
+   ],
+   [
+    825,
+    -5.4798
+   ]
+  ],
+  "binarized components whose median row is within 3 px of a displaced line": [
+   {
+    "pixels": 193,
+    "rows": [
+     826,
+     830
+    ],
+    "cols": [
+     257,
+     297
+    ],
+    "distance_px": 3.0
+   }
+  ]
+ },
+ "f5_thickness": {
+  "source": "recorded values; recomputed here from the scored JSONs of the main set",
+  "tunicate 3-5 (now, recorded)": [
+   0.9324514253221324,
+   0.932451
+  ],
+  "tunicate 5-8 (now, recorded)": [
+   0.9502296982118877,
+   0.95023
+  ],
+  "tunicate 8-11 (now, recorded)": [
+   0.9634772199559384,
+   0.963477
+  ],
+  "tunicate bins drawn [(from, to) nm, fibers, covered share]": [
+   [
+    [
+     3.311,
+     5.0
+    ],
+    233,
+    0.932451
+   ],
+   [
+    [
+     5.0,
+     8.0
+    ],
+    392,
+    0.95023
+   ],
+   [
+    [
+     8.0,
+     10.21
+    ],
+    285,
+    0.963477
+   ]
+  ],
+  "hplantTOC 0-1.4 (now, recorded)": [
+   0.2715545446047425,
+   0.271555
+  ],
+  "hplantTOC 1.4-1.6 (now, recorded)": [
+   0.67521964135275,
+   0.67522
+  ],
+  "hplantTOC 1.6-1.8 (now, recorded)": [
+   0.9802451367287246,
+   0.980245
+  ],
+  "hplantTOC 1.8-2 (now, recorded)": [
+   0.9795539033457249,
+   0.979554
+  ],
+  "hplantTOC 2-2.4 (now, recorded)": [
+   0.9910291634943229,
+   0.991029
+  ],
+  "hplantTOC bins drawn [(from, to) nm, fibers, covered share]": [
+   [
+    [
+     1.256,
+     1.4
+    ],
+    27,
+    0.271555
+   ],
+   [
+    [
+     1.4,
+     1.6
+    ],
+    31,
+    0.67522
+   ],
+   [
+    [
+     1.6,
+     1.8
+    ],
+    42,
+    0.980245
+   ],
+   [
+    [
+     1.8,
+     2.0
+    ],
+    39,
+    0.979554
+   ],
+   [
+    [
+     2.0,
+     2.267
+    ],
+    34,
+    0.991029
+   ]
+  ],
+  "NDTOC 0-1.4 (now, recorded)": [
+   0.635998680158381,
+   0.635999
+  ],
+  "NDTOC 1.4-1.6 (now, recorded)": [
+   0.9568095557043983,
+   0.95681
+  ],
+  "NDTOC 1.6-1.8 (now, recorded)": [
+   0.9583759202476707,
+   0.958376
+  ],
+  "NDTOC 1.8-2 (now, recorded)": [
+   0.964714384910794,
+   0.964714
+  ],
+  "NDTOC 2-2.4 (now, recorded)": [
+   0.9484170810962647,
+   0.948417
+  ],
+  "NDTOC 2.4-3 (now, recorded)": [
+   0.9735380752329905,
+   0.973538
+  ],
+  "NDTOC bins drawn [(from, to) nm, fibers, covered share]": [
+   [
+    [
+     0.737,
+     1.4
+    ],
+    262,
+    0.635999
+   ],
+   [
+    [
+     1.4,
+     1.6
+    ],
+    81,
+    0.95681
+   ],
+   [
+    [
+     1.6,
+     1.8
+    ],
+    85,
+    0.958376
+   ],
+   [
+    [
+     1.8,
+     2.0
+    ],
+    77,
+    0.964714
+   ],
+   [
+    [
+     2.0,
+     2.4
+    ],
+    181,
+    0.948417
+   ],
+   [
+    [
+     2.4,
+     2.803
+    ],
+    165,
+    0.973538
+   ]
+  ],
+  "low_threshold default (nm)": 1.8
+ },
+ "f6_kinks": {
+  "source": "recorded values; recomputed here with g.summarize from the scored JSONs",
+  "tunicate 60-90 found/assessable (now, recorded)": [
+   [
+    73,
+    73
+   ],
+   [
+    73,
+    73
+   ]
+  ],
+  "tunicate 90-120 found/assessable (now, recorded)": [
+   [
+    100,
+    100
+   ],
+   [
+    100,
+    100
+   ]
+  ],
+  "tunicate 120-135 found/assessable (now, recorded)": [
+   [
+    43,
+    44
+   ],
+   [
+    43,
+    44
+   ]
+  ],
+  "tunicate 135-150 found/assessable (now, recorded)": [
+   [
+    37,
+    40
+   ],
+   [
+    37,
+    40
+   ]
+  ],
+  "tunicate 150-165 found/assessable (now, recorded)": [
+   [
+    6,
+    47
+   ],
+   [
+    6,
+    47
+   ]
+  ],
+  "tunicate 165-175 found/assessable (now, recorded)": [
+   [
+    0,
+    39
+   ],
+   [
+    0,
+    39
+   ]
+  ],
+  "hplantTOC 60-90 found/assessable (now, recorded)": [
+   [
+    7,
+    7
+   ],
+   [
+    7,
+    7
+   ]
+  ],
+  "hplantTOC 90-120 found/assessable (now, recorded)": [
+   [
+    13,
+    14
+   ],
+   [
+    13,
+    14
+   ]
+  ],
+  "hplantTOC 120-135 found/assessable (now, recorded)": [
+   [
+    5,
+    6
+   ],
+   [
+    5,
+    6
+   ]
+  ],
+  "hplantTOC 135-150 found/assessable (now, recorded)": [
+   [
+    4,
+    5
+   ],
+   [
+    4,
+    5
+   ]
+  ],
+  "hplantTOC 150-165 found/assessable (now, recorded)": [
+   [
+    0,
+    6
+   ],
+   [
+    0,
+    6
+   ]
+  ],
+  "hplantTOC 165-175 found/assessable (now, recorded)": [
+   [
+    0,
+    4
+   ],
+   [
+    0,
+    4
+   ]
+  ],
+  "NDTOC 60-90 found/assessable (now, recorded)": [
+   [
+    34,
+    34
+   ],
+   [
+    34,
+    34
+   ]
+  ],
+  "NDTOC 90-120 found/assessable (now, recorded)": [
+   [
+    42,
+    42
+   ],
+   [
+    42,
+    42
+   ]
+  ],
+  "NDTOC 120-135 found/assessable (now, recorded)": [
+   [
+    18,
+    19
+   ],
+   [
+    18,
+    19
+   ]
+  ],
+  "NDTOC 135-150 found/assessable (now, recorded)": [
+   [
+    22,
+    24
+   ],
+   [
+    22,
+    24
+   ]
+  ],
+  "NDTOC 150-165 found/assessable (now, recorded)": [
+   [
+    0,
+    21
+   ],
+   [
+    0,
+    21
+   ]
+  ],
+  "NDTOC 165-175 found/assessable (now, recorded)": [
+   [
+    0,
+    22
+   ],
+   [
+    0,
+    22
+   ]
+  ],
+  "bin edge between bars 4 and 5 (deg)": 150.0
+ },
+ "f7_glitch": {
+  "source": "hplantTOC_glitch_bands4_s0 rebuilt and analyzed now (see 'scene hplantTOC_glitch_bands4_s0')",
+  "bands (bundle rows, first..stop)": [
+   [
+    666,
+    669
+   ],
+   [
+    848,
+    851
+   ],
+   [
+    472,
+    475
+   ],
+   [
+    92,
+    95
+   ]
+  ],
+  "false fragments: distance of median row from a band (px)": [
+   1.996255624518966,
+   1.9999999999999574,
+   1.7488106045398553,
+   1.978340317939967,
+   1.6170944692100022,
+   3.3041708388633992,
+   2.901493496328044,
+   2.903838335869523,
+   1.1078809853415805,
+   2.079064072216852,
+   2.6034952342924953,
+   1.2821198541982994,
+   2.2211973761797026,
+   2.191372187069419,
+   3.0
+  ],
+  "colour ranges: truth/corrected (GUI), input (min-max as GUI01)": {
+   "gui": [
+    -3.0,
+    4.0
+   ],
+   "input": [
+    -7.0823,
+    3.5778
+   ]
+  },
+  "triangles drawn = false fragments": [
+   15,
+   15
+  ],
+  "missed truth points / truth points": [
+   1251,
+   8453
+  ]
+ },
+ "scene hplantTOC_glitch_bands4_s0": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999986810211894e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3510.7421875,
+   3510.7421875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   12,
+   12
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   15,
+   15
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "f7b_band_cause": {
+  "source": "hplantTOC_glitch_bands4_s0 rebuilt now; background correction repeated step by step",
+  "background correction repeated = stored calibrated": true,
+  "fill + row smoothing reimplemented = bg_sm (max abs, nm)": 0.0,
+  "bright (>0.5 nm) pixels within 12 rows of a band, off bands and true objects": 2679,
+  "  of which within half a smoothing window along the row of a band-filled pixel": 2679,
+  "  of which the background itself was filled from a band pixel": 530,
+  "same count with band values kept out of the fill": 0,
+  "smoothing window, mask dilation": [
+   31,
+   3
+  ],
+  "bands: first raw row, stop raw row, offset (nm)": [
+   [
+    667,
+    670,
+    -5.504
+   ],
+   [
+    849,
+    852,
+    -5.504
+   ],
+   [
+    473,
+    476,
+    -5.504
+   ],
+   [
+    93,
+    96,
+    -5.504
+   ]
+  ],
+  "masked fraction: rows within 12 of a band / other rows": [
+   0.347334229390681,
+   0.17329401898413005
+  ],
+  "binarized pixels near bands off true objects (actual)": 1401,
+  "binarized pixels on true objects (actual)": 9539,
+  "binarized pixels near bands off true objects (kept out)": 0,
+  "binarized pixels on true objects (kept out)": 9389,
+  "segmentation repeated = stored binarized": true
+ },
+ "f8_sweeps": {
+  "source": "recorded values; recomputed here with g.summarize from the scored JSONs",
+  "hplantTOC_tip_radius_nm4 fragment_width_px.median (now, recorded)": [
+   3.5,
+   3.5
+  ],
+  "hplantTOC_tip_radius_nm7 fragment_width_px.median (now, recorded)": [
+   4.25,
+   4.25
+  ],
+  "hplantTOC_tip_radius_nm10 fragment_width_px.median (now, recorded)": [
+   5.0,
+   5.0
+  ],
+  "hplantTOC_tip_radius_nm20 fragment_width_px.median (now, recorded)": [
+   6.75,
+   6.75
+  ],
+  "hplantTOC_tip_radius_nm40 fragment_width_px.median (now, recorded)": [
+   9.25,
+   9.25
+  ],
+  "real hplantTOC apparent width (now, recorded)": [
+   7.625,
+   7.625
+  ],
+  "hplantTOC_scan_um1 covered_fraction (now, recorded)": [
+   0.7891380826737028,
+   0.789138
+  ],
+  "hplantTOC_scan_um2 covered_fraction (now, recorded)": [
+   0.7918449076180941,
+   0.791845
+  ],
+  "hplantTOC_scan_um4 covered_fraction (now, recorded)": [
+   0.8552524019950479,
+   0.855252
+  ],
+  "hplantTOC_scan_um8 covered_fraction (now, recorded)": [
+   0.18870745370882078,
+   0.188707
+  ],
+  "pixel size of each scan size (nm)": [
+   0.9765625,
+   1.953125,
+   3.90625,
+   7.8125
+  ],
+  "hplantTOC_white_noise_scale0.5 covered_fraction (now, recorded)": [
+   0.7533676162737781,
+   0.753368
+  ],
+  "hplantTOC_white_noise_scale1 covered_fraction (now, recorded)": [
+   0.7918449076180941,
+   0.791845
+  ],
+  "hplantTOC_white_noise_scale2 covered_fraction (now, recorded)": [
+   0.8324155820515154,
+   0.832416
+  ],
+  "hplantTOC_white_noise_scale4 covered_fraction (now, recorded)": [
+   0.9650496040775461,
+   0.96505
+  ],
+  "hplantTOC_glitch_bands0 false_fragments_per_um2.elsewhere (now, recorded)": [
+   0.0,
+   0.0
+  ],
+  "hplantTOC_glitch_bands1 false_fragments_per_um2.elsewhere (now, recorded)": [
+   0.8015647918022338,
+   0.801565
+  ],
+  "hplantTOC_glitch_bands4 false_fragments_per_um2.elsewhere (now, recorded)": [
+   2.9557701697707373,
+   2.95577
+  ]
+ },
+ "f9_scan8": {
+  "source": "hplantTOC_scan_um8_s0 rebuilt and analyzed now (see 'scene hplantTOC_scan_um8_s0')",
+  "covered fraction of the whole scene": 0.09599254426840634,
+  "covered share of truth points in the crop": 0.08337535720289124,
+  "pixel size (nm)": 7.8125,
+  "colour ranges: truth/corrected (GUI), input (min-max as GUI01)": {
+   "gui": [
+    -1.0,
+    3.0
+   ],
+   "input": [
+    -6.2833,
+    3.3401
+   ]
+  },
+  "false fragments in the crop": 1
+ },
+ "scene hplantTOC_scan_um8_s0": {
+  "input = objects + background (max abs, nm)": 1.7763568394002505e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999997217775594e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   6236.328125,
+   6236.328125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   15,
+   15
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "f9b_scan8_cause": {
+  "source": "hplantTOC_scan_um8_s0 and the 2 and 4 um scenes rebuilt now",
+  "hplantTOC_s0: area removal + 3x3 median reimplemented = no_small_binary_image": true,
+  "hplantTOC_s0: pixel (nm), centerline pixels, [threshold, area removal, median, linearity, binarized], binary pixels per centerline pixel": [
+   1.953125,
+   2552,
+   [
+    2540,
+    2540,
+    2540,
+    2540,
+    2250
+   ],
+   4.074059561128527
+  ],
+  "hplantTOC_scan_um4_s0: area removal + 3x3 median reimplemented = no_small_binary_image": true,
+  "hplantTOC_scan_um4_s0: pixel (nm), centerline pixels, [threshold, area removal, median, linearity, binarized], binary pixels per centerline pixel": [
+   3.90625,
+   4924,
+   [
+    4877,
+    4794,
+    4792,
+    4792,
+    4590
+   ],
+   2.2636068237205524
+  ],
+  "hplantTOC_scan_um8_s0: area removal + 3x3 median reimplemented = no_small_binary_image": true,
+  "hplantTOC_scan_um8_s0: pixel (nm), centerline pixels, [threshold, area removal, median, linearity, binarized], binary pixels per centerline pixel": [
+   7.8125,
+   9561,
+   [
+    9384,
+    8611,
+    3649,
+    1006,
+    974
+   ],
+   1.1712163999581633
+  ],
+  "area_min, h_length (px)": [
+   100,
+   20
+  ]
+ },
+ "scene hplantTOC_scan_um4_s0": {
+  "input = objects + background (max abs, nm)": 1.7763568394002505e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999999658628074e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   15269.53125,
+   15269.53125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   34,
+   34
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   9,
+   9
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "f10_background": {
+  "source": "real scans analyzed now; synthetic s0 rebuilt and analyzed now; the real-scan statistics compared with synthetic_background_match",
+  "tunicate real tilt parameter (now, recorded)": [
+   321.3611588263743,
+   321.361159
+  ],
+  "tunicate real bowl (now, recorded)": [
+   -15.21346412479152,
+   -15.213464
+  ],
+  "tunicate real row step (now, recorded)": [
+   0.0435984636074398,
+   0.043598
+  ],
+  "tunicate real white noise (now, recorded)": [
+   0.027428240302379704,
+   0.027428
+  ],
+  "tunicate real spread after correction (now, recorded)": [
+   0.06144304368247455,
+   0.061443
+  ],
+  "tunicate synthetic render settings (white, line, tilt, bowl, roughness) = condition": [
+   0.02743,
+   0.04571,
+   321.4,
+   -15.21,
+   0.075
+  ],
+  "tunicate synthetic row-height median, fit on all pixels vs on pixels away from fibers (nm)": [
+   -0.23728614006462578,
+   2.3155627573601123e-05
+  ],
+  "tunicate statistics [real, synthetic]": {
+   "slope_nm_per_100px": [
+    23.32235252281952,
+    23.27735500429597
+   ],
+   "bowl_nm": [
+    -15.21346412479152,
+    -15.30095279786081
+   ],
+   "row_step_nm": [
+    0.0435984636074398,
+    0.05229280664216063
+   ],
+   "white_noise_nm": [
+    0.027428240302379704,
+    0.03790163173242236
+   ],
+   "resid_spread_nm": [
+    1.1158024747774193,
+    0.17740324714200298
+   ],
+   "resid_long_spread_nm": [
+    1.1125756065091938,
+    0.1352079312511264
+   ],
+   "row_drift_nm": [
+    1.1401751565985851,
+    0.05989964370377913
+   ],
+   "col_drift_nm": [
+    0.17869966124026443,
+    0.15884029489423832
+   ],
+   "spread_after_correction_nm": [
+    0.06144304368247455,
+    0.06774551464970109
+   ]
+  },
+  "tunicate colour ranges (residual pair, corrected pair)": [
+   [
+    -2.8636430855145543,
+    8.590929256543664
+   ],
+   [
+    -1.0,
+    18.0
+   ]
+  ],
+  "hplantTOC real tilt parameter (now, recorded)": [
+   2.057520171881209,
+   2.05752
+  ],
+  "hplantTOC real bowl (now, recorded)": [
+   -1.691495517426823,
+   -1.691496
+  ],
+  "hplantTOC real row step (now, recorded)": [
+   0.01965406851656093,
+   0.019654
+  ],
+  "hplantTOC real white noise (now, recorded)": [
+   0.042654847196544526,
+   0.042655
+  ],
+  "hplantTOC real spread after correction (now, recorded)": [
+   0.07072480258064578,
+   0.070725
+  ],
+  "hplantTOC synthetic render settings (white, line, tilt, bowl, roughness) = condition": [
+   0.04266,
+   0.0206,
+   2.058,
+   -1.691,
+   0.1
+  ],
+  "hplantTOC synthetic row-height median, fit on all pixels vs on pixels away from fibers (nm)": [
+   0.00015318196654728888,
+   0.013239707359218172
+  ],
+  "hplantTOC statistics [real, synthetic]": {
+   "slope_nm_per_100px": [
+    0.14932175047748025,
+    0.1503548771047223
+   ],
+   "bowl_nm": [
+    -1.691495517426823,
+    -1.669439146575305
+   ],
+   "row_step_nm": [
+    0.01965406851656093,
+    0.020969491556692393
+   ],
+   "white_noise_nm": [
+    0.042654847196544526,
+    0.04749717535015693
+   ],
+   "resid_spread_nm": [
+    0.4032593815533522,
+    0.11217515252481526
+   ],
+   "resid_long_spread_nm": [
+    0.40660405466814004,
+    0.0649691861086513
+   ],
+   "row_drift_nm": [
+    0.40612856217639925,
+    0.028522306762577124
+   ],
+   "col_drift_nm": [
+    0.03104356744485807,
+    0.01708183042785385
+   ],
+   "spread_after_correction_nm": [
+    0.07072480258064578,
+    0.07514213453367156
+   ]
+  },
+  "hplantTOC colour ranges (residual pair, corrected pair)": [
+   [
+    -2.2915929920455227,
+    6.874778976136568
+   ],
+   [
+    -1.0,
+    4.0
+   ]
+  ],
+  "NDTOC real tilt parameter (now, recorded)": [
+   4.382409166387985,
+   4.382409
+  ],
+  "NDTOC real bowl (now, recorded)": [
+   21.887329347203817,
+   21.887329
+  ],
+  "NDTOC real row step (now, recorded)": [
+   0.041752735520116824,
+   0.041753
+  ],
+  "NDTOC real white noise (now, recorded)": [
+   0.06428556141594538,
+   0.064286
+  ],
+  "NDTOC real spread after correction (now, recorded)": [
+   0.15278688785604402,
+   0.152787
+  ],
+  "NDTOC synthetic render settings (white, line, tilt, bowl, roughness) = condition": [
+   0.06429,
+   0.04377,
+   4.382,
+   21.89,
+   0.25
+  ],
+  "NDTOC synthetic row-height median, fit on all pixels vs on pixels away from fibers (nm)": [
+   -0.07643991518914861,
+   -0.003209687965262553
+  ],
+  "NDTOC statistics [real, synthetic]": {
+   "slope_nm_per_100px": [
+    0.31804743252421935,
+    0.31290139613106327
+   ],
+   "bowl_nm": [
+    21.887329347203817,
+    21.931698927167897
+   ],
+   "row_step_nm": [
+    0.041752735520116824,
+    0.05011008781828341
+   ],
+   "white_noise_nm": [
+    0.06428556141594538,
+    0.08292714573342894
+   ],
+   "resid_spread_nm": [
+    2.9831268007173914,
+    0.2654562050893945
+   ],
+   "resid_long_spread_nm": [
+    3.0402119823591023,
+    0.1583121924327801
+   ],
+   "row_drift_nm": [
+    2.926419970989482,
+    0.054266099442352826
+   ],
+   "col_drift_nm": [
+    0.3510735725022776,
+    0.043819877074085495
+   ],
+   "spread_after_correction_nm": [
+    0.15278688785604402,
+    0.1675392685424839
+   ]
+  },
+  "NDTOC colour ranges (residual pair, corrected pair)": [
+   [
+    -5.782215303124052,
+    17.346645909372157
+   ],
+   [
+    -1.0,
+    4.0
+   ]
+  ],
+  "tunicate row profile ranges [real, synthetic] (nm)": [
+   4.165119538663805,
+   0.3835865923058517
+  ],
+  "tunicate median of the row heights [real, synthetic] (nm)": [
+   -0.6536232085239781,
+   -0.23728614006462578
+  ],
+  "hplantTOC row profile ranges [real, synthetic] (nm)": [
+   6.615438417177678,
+   5.662311928214448
+  ],
+  "hplantTOC median of the row heights [real, synthetic] (nm)": [
+   -0.014134791518797207,
+   0.00015318196654728888
+  ],
+  "NDTOC row profile ranges [real, synthetic] (nm)": [
+   11.541934677909794,
+   0.37669151433368775
+  ],
+  "NDTOC median of the row heights [real, synthetic] (nm)": [
+   -0.040445747964531265,
+   -0.07643991518914861
+  ]
+ },
+ "white_noise_parts": {
+  "source": "fiber-free backgrounds of each condition's scene s0, rendered and corrected now",
+  "tunicate set white noise = real-scan estimate (nm)": [
+   0.02743,
+   0.027428
+  ],
+  "tunicate estimate of white alone, before correction (nm)": 0.02746806873151955,
+  "tunicate estimate after correction: white, line, rough alone; all terms (nm)": [
+   0.027238848492997843,
+   8.069981347220891e-18,
+   0.02575778301748243,
+   0.03773344966190591
+  ],
+  "tunicate line offsets alone after correction (nm)": 8.069981347220891e-18,
+  "tunicate all terms vs root-sum-square of white and rough (nm)": [
+   0.03773344966190591,
+   0.03748890840235545
+  ],
+  "tunicate synthetic s0 estimate in the background table (nm)": 0.03790163173242236,
+  "hplantTOC set white noise = real-scan estimate (nm)": [
+   0.04266,
+   0.042655
+  ],
+  "hplantTOC estimate of white alone, before correction (nm)": 0.04271920569036179,
+  "hplantTOC estimate after correction: white, line, rough alone; all terms (nm)": [
+   0.042362715155351366,
+   3.9827631726745575e-18,
+   0.02022961117218911,
+   0.04692823915895665
+  ],
+  "hplantTOC line offsets alone after correction (nm)": 3.9827631726745575e-18,
+  "hplantTOC all terms vs root-sum-square of white and rough (nm)": [
+   0.04692823915895665,
+   0.04694504024400655
+  ],
+  "hplantTOC synthetic s0 estimate in the background table (nm)": 0.04749717535015693,
+  "NDTOC set white noise = real-scan estimate (nm)": [
+   0.06429,
+   0.064286
+  ],
+  "NDTOC estimate of white alone, before correction (nm)": 0.06437922489060854,
+  "NDTOC estimate after correction: white, line, rough alone; all terms (nm)": [
+   0.06384198212230519,
+   7.995037566420559e-18,
+   0.050574027930472866,
+   0.08148161804825231
+  ],
+  "NDTOC line offsets alone after correction (nm)": 7.995037566420559e-18,
+  "NDTOC all terms vs root-sum-square of white and rough (nm)": [
+   0.08148161804825231,
+   0.08144649152920576
+  ],
+  "NDTOC synthetic s0 estimate in the background table (nm)": 0.08292714573342894
+ },
+ "noise_cover": {
+  "source": "hplantTOC white_noise sweep, 5 seeds per level, rebuilt and analyzed now",
+  "scale 0.5 seed 0: kept components = those whose maximum reaches low_threshold": true,
+  "scale 0.5 seed 1: kept components = those whose maximum reaches low_threshold": true,
+  "scale 0.5 seed 2: kept components = those whose maximum reaches low_threshold": true,
+  "scale 0.5 seed 3: kept components = those whose maximum reaches low_threshold": true,
+  "scale 0.5 seed 4: kept components = those whose maximum reaches low_threshold": true,
+  "scale 0.5: fibers thinner than low_threshold": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9971421860319449,
+   "before_height_filter": 0.9952630754776073,
+   "after_height_filter": 0.5948559348575008,
+   "covered": 0.5904713435640464,
+   "component_max_median": 1.7720095698977212,
+   "components": 30,
+   "components_reaching_low": 14
+  },
+  "scale 1 seed 0: kept components = those whose maximum reaches low_threshold": true,
+  "scale 1 seed 1: kept components = those whose maximum reaches low_threshold": true,
+  "scale 1 seed 2: kept components = those whose maximum reaches low_threshold": true,
+  "scale 1 seed 3: kept components = those whose maximum reaches low_threshold": true,
+  "scale 1 seed 4: kept components = those whose maximum reaches low_threshold": true,
+  "scale 1: fibers thinner than low_threshold": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.6604290635765737,
+   "covered": 0.6559661760100219,
+   "component_max_median": 1.8179713171553733,
+   "components": 31,
+   "components_reaching_low": 17
+  },
+  "scale 2 seed 0: kept components = those whose maximum reaches low_threshold": true,
+  "scale 2 seed 1: kept components = those whose maximum reaches low_threshold": true,
+  "scale 2 seed 2: kept components = those whose maximum reaches low_threshold": true,
+  "scale 2 seed 3: kept components = those whose maximum reaches low_threshold": true,
+  "scale 2 seed 4: kept components = those whose maximum reaches low_threshold": true,
+  "scale 2: fibers thinner than low_threshold": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.7305042279987473,
+   "covered": 0.7281553398058253,
+   "component_max_median": 1.9007406866060017,
+   "components": 31,
+   "components_reaching_low": 17
+  },
+  "scale 4 seed 0: kept components = those whose maximum reaches low_threshold": true,
+  "scale 4 seed 1: kept components = those whose maximum reaches low_threshold": true,
+  "scale 4 seed 2: kept components = those whose maximum reaches low_threshold": true,
+  "scale 4 seed 3: kept components = those whose maximum reaches low_threshold": true,
+  "scale 4 seed 4: kept components = those whose maximum reaches low_threshold": true,
+  "scale 4: fibers thinner than low_threshold": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.9602254932665205,
+   "covered": 0.9569761979329784,
+   "component_max_median": 2.146337698026147,
+   "components": 31,
+   "components_reaching_low": 27
+  },
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale0.5_s0": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.99999274268248e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3416.015625,
+   3416.015625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   9,
+   9
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   0,
+   0
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale0.5_s1": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999999231802832e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3460.9375,
+   3460.9375
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale0.5_s2": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999994613846814e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   2256.34765625,
+   2256.34765625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale0.5_s3": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999957031143794e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3299.8046875,
+   3299.8046875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale0.5_s4": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999937199785016e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3733.3984375,
+   3733.3984375
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   5,
+   5
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale1_s0": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999986810211894e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3602.05078125,
+   3602.05078125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   4,
+   4
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale1_s1": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999998707361826e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3797.8515625,
+   3797.8515625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   5,
+   5
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale1_s2": {
+  "input = objects + background (max abs, nm)": 9.992007221626409e-16,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999995695809112e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   2257.32421875,
+   2257.32421875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   1,
+   1
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale1_s3": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999989273352696e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3601.07421875,
+   3601.07421875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   11,
+   11
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale1_s4": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999968514513604e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3733.88671875,
+   3733.88671875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   3,
+   3
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale2_s0": {
+  "input = objects + background (max abs, nm)": 1.7763568394002505e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999969819358725e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3585.44921875,
+   3585.44921875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale2_s1": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999997338578366e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3797.8515625,
+   3797.8515625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   5,
+   5
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale2_s2": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999998835120145e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3675.78125,
+   3675.78125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   1,
+   1
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale2_s3": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999911571600546e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3053.22265625,
+   3053.22265625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   3,
+   3
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale2_s4": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.99999314087507e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3750.48828125,
+   3750.48828125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   10,
+   10
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   2,
+   2
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale4_s0": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999996668875184e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   4014.6484375,
+   4014.6484375
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   12,
+   12
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   7,
+   7
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale4_s1": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999999820698431e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   3987.3046875,
+   3987.3046875
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   8,
+   8
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   1,
+   1
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale4_s2": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999996762333758e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   4240.72265625,
+   4240.72265625
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   9,
+   9
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   6,
+   6
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale4_s3": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.999992956900012e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   4309.5703125,
+   4309.5703125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   13,
+   13
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   5,
+   5
+  ],
+  "low_threshold (nm)": 1.8
+ },
+ "scene hplantTOC_white_noise_scale4_s4": {
+  "input = objects + background (max abs, nm)": 1.1102230246251565e-15,
+  "far centerline draws nothing": true,
+  "fibers = objects except where a particle is higher": true,
+  "text input vs rendered (max abs, nm)": 4.9999973650849405e-05,
+  "text input identical to the scored run": true,
+  "calibrated identical to the scored run": true,
+  "binarized identical to the scored run": true,
+  "skeletonized identical to the scored run": true,
+  "score identical to the scored run": true,
+  "height filter image = calibrated": true,
+  "stages run again give the stored binarized": true,
+  "drawing rule: covered length (nm) vs g.evaluate": [
+   4156.73828125,
+   4156.73828125
+  ],
+  "drawing rule: matched fragments vs g.evaluate": [
+   12,
+   12
+  ],
+  "drawing rule: false fragments vs g.evaluate": [
+   3,
+   3
+  ],
+  "low_threshold (nm)": 1.8
+ }
+}

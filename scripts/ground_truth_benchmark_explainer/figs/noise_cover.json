@@ -1,0 +1,49 @@
+{
+ "low": 1.8,
+ "levels": {
+  "0.5": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9971421860319449,
+   "before_height_filter": 0.9952630754776073,
+   "after_height_filter": 0.5948559348575008,
+   "covered": 0.5904713435640464,
+   "component_max_median": 1.7720095698977212,
+   "components": 30,
+   "components_reaching_low": 14
+  },
+  "1": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.6604290635765737,
+   "covered": 0.6559661760100219,
+   "component_max_median": 1.8179713171553733,
+   "components": 31,
+   "components_reaching_low": 17
+  },
+  "2": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.7305042279987473,
+   "covered": 0.7281553398058253,
+   "component_max_median": 1.9007406866060017,
+   "components": 31,
+   "components_reaching_low": 17
+  },
+  "4": {
+   "fibers": 24,
+   "points": 25544,
+   "on_threshold": 0.9966332602568118,
+   "before_height_filter": 0.9947541497024741,
+   "after_height_filter": 0.9602254932665205,
+   "covered": 0.9569761979329784,
+   "component_max_median": 2.146337698026147,
+   "components": 31,
+   "components_reaching_low": 27
+  }
+ }
+}

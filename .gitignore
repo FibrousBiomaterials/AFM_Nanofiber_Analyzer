@@ -110,6 +110,9 @@ guis/afmpp_settings.json
 # Zenodo deposition metadata must be version-controlled so the Zenodo GitHub
 # integration reads it from the archived release; otherwise *.json above hides it.
 !.zenodo.json
+# The checks and tables make_figs.py writes beside the figures of the
+# ground-truth benchmark explainer; build_md.py reads them to build the text.
+!scripts/ground_truth_benchmark_explainer/figs/*.json
 *.b2z
 *_param.json
 *.npy
