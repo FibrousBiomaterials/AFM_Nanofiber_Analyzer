@@ -1216,7 +1216,7 @@ def _all_test_inputs() -> Dict[str, str]:
     return dict(krs.SCANS)
 
 
-# Components the linearity filter removes whose largest extent reaches h_length,
+# Components the linearity filter removes whose maximum Feret diameter reaches h_length,
 # per test input, as counted when every one of them was rendered over the
 # calibrated height image and judged by eye (2026-10-06). LINEARITY_FIBER_PIECES
 # lists, by the centre of the bounding box, the ones judged to be pieces of real
@@ -1229,7 +1229,7 @@ def _all_test_inputs() -> Dict[str, str]:
 # the glitch band of the higher-plant scan, the others particles, background
 # texture and a scan-line glitch. They were taken again on 2026-10-26, after the
 # filter began padding its crop, reading Hough votes as a length at each line's
-# angle and testing the largest extent instead of the bounding box: every
+# angle and testing the maximum Feret diameter instead of the bounding box: every
 # component counted for the first time was rendered and judged (24 on the
 # Bruker scan, background texture and particles; 1 on the higher-plant scan, a
 # short bright piece that could not be told apart), and the fiber pieces no
@@ -1237,7 +1237,7 @@ def _all_test_inputs() -> Dict[str, str]:
 # the background fiber mask began keeping short ridge marks that line up into a
 # longer object, the one component counted for the first time (higher-plant
 # scan, a round particle on the scan-line glitch) was rendered and judged.
-# 直線性フィルタが消すかたまりのうち、最大の差し渡しが h_length に届くものの数
+# 直線性フィルタが消すかたまりのうち、最大フェレ径が h_length に届くものの数
 # （テスト入力ごと）。すべてを補正後の高さ画像に重ねて描き、目視で判断したときの
 # 数である（2026-10-06）。LINEARITY_FIBER_PIECES は、そのうち本物の繊維の片
 # （曲がった繊維片と、画像の端で切れた繊維の端）と判断したものを、囲む長方形の
@@ -1247,7 +1247,7 @@ def _all_test_inputs() -> Dict[str, str]:
 # 以前は消されていなかったかたまりをすべて描いて判断し、数を取り直した。1 つは
 # 高等植物スキャンのグリッチの帯で切れた低い繊維の片で、ほかは粒子、背景の凹凸、
 # 走査線のグリッチであった。フィルタが切り出しに余白を付け、Hough の得票を
-# 各直線の角度で長さに直し、外接矩形ではなく最大の差し渡しで判定するように
+# 各直線の角度で長さに直し、外接矩形ではなく最大フェレ径で判定するように
 # なった後の 2026-10-26 に、数を取り直した。初めて数えに入ったかたまりをすべて
 # 描いて判断し（Bruker スキャンの 24 個は背景の凹凸と粒子、高等植物スキャンの
 # 1 個は見分けられない短く明るい片）、消されなくなった繊維の片を

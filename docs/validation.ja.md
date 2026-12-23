@@ -374,7 +374,7 @@ closing は、厚さ 3<!--n:value tried--> px 以上のマスク成分どうし�
 
 3<!--m:linearity_filter.inputs--> 個のテスト入力（実験 linearity_filter）で、$s_{	ext{ratio}}$ は最大 5.16<!--m:linearity_filter.s_ratio_max--> に
 なり、$s_{	ext{ratio}} > 1$ となったかたまりは 154<!--m:linearity_filter.s_ratio_above_one--> 個あった。フィルタが消したかたまりのうち、
-最大の差し渡しが `h_length` に届くものは 161<!--m:linearity_filter.removed_reaching_h_length--> 個で、すべてを補正後の高さ画像に
+最大フェレ径が `h_length` に届くものは 161<!--m:linearity_filter.removed_reaching_h_length--> 個で、すべてを補正後の高さ画像に
 重ねて描き、目で判断した。ほとんどは背景の凹凸、粒子、高等植物のスキャンの
 走査線のグリッチであったが、2<!--m:linearity_filter.removed_fiber_pieces--> 個は本物の繊維の片であった。チュニケートの
 スキャンで画像の端に届く曲がった短い片と、Bruker のスキャンで画像の端に切られた繊維の

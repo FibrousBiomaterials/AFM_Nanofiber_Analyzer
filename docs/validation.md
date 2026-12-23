@@ -411,7 +411,7 @@ apart from the fibers and the later filters of the binarization removed them.
 
 On the 3<!--m:linearity_filter.inputs--> test inputs (experiment linearity_filter), $s_{	ext{ratio}}$ reached
 5.16<!--m:linearity_filter.s_ratio_max-->, and 154<!--m:linearity_filter.s_ratio_above_one--> components scored $s_{	ext{ratio}} > 1$. The filter removed
-161<!--m:linearity_filter.removed_reaching_h_length--> components whose largest extent reaches `h_length`; each was rendered over the
+161<!--m:linearity_filter.removed_reaching_h_length--> components whose maximum Feret diameter reaches `h_length`; each was rendered over the
 calibrated height image and judged by eye. Most were background texture,
 particles and the scan-line glitches of the higher-plant scan, but 2<!--m:linearity_filter.removed_fiber_pieces-->
 were pieces of real fibers: a short bent piece reaching the image border on the

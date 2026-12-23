@@ -5445,30 +5445,53 @@ _REMOVE_COLOUR = "#d81b60"
 
 _LINEARITY_TEXT = {
     "en": dict(
-        rod="a  Straight piece", diagonal="b  Short diagonal piece",
-        short="c  Short piece along a row", blob="d  Blob", bent="e  Tightly bent piece",
-        gentle="f  Gently bent piece",
-        extent="largest extent %.1f px", bbox="box %d × %d px",
-        too_short="< h_length %d px: removed without the line test",
-        tested="> h_length %d px: tested",
-        ratio="s_ratio = %d / %d = %.2f", none="no line longer than h_length",
-        kept="kept (≥ h_sratio %.1f)", removed="removed (< h_sratio %.1f)",
+        head_extent="Feret test: a component whose maximum Feret diameter\n"
+                    "is shorter than h_length is removed",
+        head_score="Score test: a component whose s_ratio is below h_sratio\n"
+                   "is removed (panels in descending order of the score)",
+        diagonal="%s  Diagonal piece: its bounding box is\n    "
+                 "short, but its maximum Feret\n    diameter is long enough",
+        short="%s  Short piece: its maximum Feret\n    diameter is shorter than h_length",
+        rod="%s  Straight piece: the highest score;\n    "
+            "lines at slightly other angles\n    count too (%d lines)",
+        gentle="%s  Gently bent piece", bent="%s  Tightly bent piece",
+        blob="%s  Blob: not one line\n    longer than h_length",
+        verdict_extent="Feret %.1f < h_length %d\n→ removed",
+        verdict_score="s_ratio %s %s h_sratio %.1f\n→ %s",
+        kept="kept", removed="removed",
+        bbox="bounding box %d × %d px (not used)",
+        extent_ok="Feret %.1f px ≥ h_length\n→ on to the score test",
+        no_score="no Hough test, no score",
+        ratio="s_ratio = votes %d\n             ÷ outline pixels %d",
+        none="no line longer than h_length\n→ s_ratio = 0",
         pixels="component pixels", edges="outline pixels (Canny)",
-        lines="lines taken (longer than h_length)", feret="largest extent",
-        box="bounding box"),
+        lines="lines taken (longer than h_length)", feret="maximum Feret diameter",
+        box="bounding box", frame="frame and verdict: green kept, magenta removed"),
     "ja": dict(
-        rod="a  まっすぐな断片", diagonal="b  斜めの短い断片",
-        short="c  行に沿った短い断片", blob="d  塊", bent="e  急に曲がった断片",
-        gentle="f  緩やかに曲がった断片",
-        extent="最大の差し渡し %.1f px", bbox="囲む長方形 %d × %d px",
-        too_short="< h_length %d px：直線の判定をせずに除く",
-        tested="> h_length %d px：判定する",
-        ratio="s_ratio = %d / %d = %.2f", none="h_length より長い直線なし",
-        kept="残す（h_sratio %.1f 以上）", removed="除く（h_sratio %.1f 未満）",
+        head_extent="最大フェレ径の検査：最大フェレ径が h_length より短いかたまりを消す",
+        head_score="点数の検査：s_ratio が h_sratio より小さいかたまりを消す（点数の高い順に並べた）",
+        diagonal="%s  斜めの断片：囲む長方形は短いが、\n    最大フェレ径は足りる",
+        short="%s  短い断片：最大フェレ径が\n    h_length より短い",
+        rod="%s  まっすぐな断片：点数が最も高い。\n    傾きの少し違う直線も別に数える（%d 本）",
+        gentle="%s  緩やかに曲がった断片", bent="%s  急に曲がった断片",
+        blob="%s  塊：h_length より長い直線が\n    1 本もない",
+        verdict_extent="最大フェレ径 %.1f < h_length %d\n→ 消す",
+        verdict_score="s_ratio %s %s h_sratio %.1f\n→ %s",
+        kept="残す", removed="消す",
+        bbox="囲む長方形 %d × %d px（使わない）",
+        extent_ok="最大フェレ径 %.1f px ≥ h_length\n→ 点数の検査へ",
+        no_score="Hough をかけず、点数は求めない",
+        ratio="s_ratio = 乗る画素数の合計 %d\n　　　　　÷ 輪郭の画素数 %d",
+        none="h_length より長い直線がない\n→ s_ratio = 0",
         pixels="かたまりの画素", edges="輪郭の画素（Canny）",
-        lines="採用した直線（h_length より長い）", feret="最大の差し渡し",
-        box="囲む長方形"),
+        lines="採用した直線（h_length より長い）", feret="最大フェレ径",
+        box="囲む長方形", frame="枠と判定の色：緑は残す、マゼンタは消す"),
 }
+
+# The panels of the linearity figure: the Feret test, then the score test in
+# descending order of the score.
+# 直線性の図のパネル。最大フェレ径の検査、次に点数の検査を点数の高い順に。
+_LINEARITY_ROWS = (("diagonal", "short"), ("rod", "gentle", "bent", "blob"))
 
 
 def _thick_polyline(shape, points, width):
@@ -5528,8 +5551,8 @@ def _hough_lines_taken(target, h_length, linegap=1):
 
 def _draw_linearity(path, lang):
     """
-    Draw the largest extent and the Hough score of `Segmenter._remove_nonlinear_objects`.
-    `Segmenter._remove_nonlinear_objects` の最大の長さと Hough のスコアを描く。
+    Draw the maximum Feret diameter and the Hough score of `Segmenter._remove_nonlinear_objects`.
+    `Segmenter._remove_nonlinear_objects` の最大フェレ径と Hough のスコアを描く。
 
     Notes
     -----
@@ -5588,20 +5611,46 @@ def _draw_linearity(path, lang):
     if not (results[0][8] > 1.0 and results[1][8] > 1.0 and not results[3][7]):
         raise RuntimeError("the scores no longer match the caption of the linearity figure")
 
+    # The bottom row is in descending order of the score, as its heading says.
+    # 下段は、見出しが言うとおり点数の高い順に並ぶ。
+    by_name = {r[0]: r for r in results}
+    bottom = [by_name[name][8] or 0.0 for name in _LINEARITY_ROWS[1]]
+    if bottom != sorted(bottom, reverse=True):
+        raise RuntimeError("the Hough-score row is no longer in descending order of the score")
+
     with plt.rc_context(_font_context(lang)):
-        fig, axes = plt.subplots(2, 3, figsize=(16.5, 15.5))
-        fig.subplots_adjust(left=0.02, right=0.98, top=0.96, bottom=0.14, wspace=0.08,
-                            hspace=0.42)
-        for ax, (name, target, kept, (left, top), crop, extent, edge, taken, s_ratio) in zip(
-                axes.ravel(), results):
-            _pixel_panel(ax, target.shape, text[name])
+        fig = plt.figure(figsize=(13.0, 27.0))
+        # The Feret test and the score test are grids of their own, so that the
+        # room for the heading between them does not widen the gap between the
+        # two rows of the score test.
+        # 最大フェレ径の検査と点数の検査を別の格子にし、間の見出しの分の空きが、
+        # 点数の検査の 2 段の間を広げないようにする。
+        outer = fig.add_gridspec(2, 1, height_ratios=(1.0, 2.25), left=0.02, right=0.98,
+                                 top=0.955, bottom=0.12, hspace=0.42)
+        feret_grid = outer[0].subgridspec(1, 2, wspace=0.10)
+        score_grid = outer[1].subgridspec(2, 2, wspace=0.10, hspace=0.56)
+        # Two columns: the Feret test in the top row, the score test in the two
+        # rows below it, read left to right and top to bottom.
+        # 2 列に並べる。上段は最大フェレ径の検査、その下の 2 段は点数の検査で、
+        # 左から右、上から下に読む。
+        positions = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]
+        names_in_order = [name for names in _LINEARITY_ROWS for name in names]
+        slots = [(row, col, name) for (row, col), name in zip(positions, names_in_order)]
+        for letter, (row, col, name) in zip("abcdef", slots):
+            _, target, kept, (left, top), crop, extent, edge, taken, s_ratio = by_name[name]
+            verdict_colour = _KEEP_COLOUR if kept else _REMOVE_COLOUR
+            ax = fig.add_subplot(feret_grid[0, col] if row == 0 else score_grid[row - 1, col])
+            title = (text[name] % (letter, len(taken)) if name == "rod"
+                     else text[name] % letter)
+            _pixel_panel(ax, target.shape, "")
+            ax.set_title(title, fontsize=19, loc="left")
             _pixels(ax, target, "#c8c8c8")
             ys, xs = np.nonzero(target)
             if edge is not None:
                 # The edge map is of the crop padded by one pixel.
                 # 輪郭は 1 画素の余白をつけた切り出しのもの。
                 er, ec = np.nonzero(edge)
-                ax.plot(ec - 1 + left, er - 1 + top, "s", ms=4.2, color=_EDGE_COLOUR, mew=0)
+                ax.plot(ec - 1 + left, er - 1 + top, "s", ms=4.6, color=_EDGE_COLOUR, mew=0)
                 x0, x1 = left - 1.5, left + crop.shape[1] + 0.5
                 y0, y1 = top - 1.5, top + crop.shape[0] + 0.5
                 clip = plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, lw=0)
@@ -5614,43 +5663,291 @@ def _draw_linearity(path, lang):
                     else:
                         py = np.array([y0, y1])
                         px = (dist - (py - top + 1) * s) / c + left - 1
-                    line, = ax.plot(px, py, color=_HOUGH_COLOUR, lw=1.6, alpha=0.85)
+                    line, = ax.plot(px, py, color=_HOUGH_COLOUR, lw=2.0, alpha=0.85)
                     line.set_clip_path(clip)
-            # The largest extent joins the two farthest pixel corners.
-            # 最大の長さは、最も離れた 2 つの画素の角を結ぶ。
+            # The maximum Feret diameter joins the two farthest pixel corners.
+            # 最大フェレ径は、最も離れた 2 つの画素の角を結ぶ。
             corners = np.concatenate([np.column_stack((xs + dx, ys + dy))
                                       for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)])
             hull = cv2.convexHull(corners.astype(np.float32)).reshape(-1, 2)
             gaps = np.hypot(*(hull[:, None, :] - hull[None, :, :]).transpose(2, 0, 1))
             i, j = np.unravel_index(int(np.argmax(gaps)), gaps.shape)
-            ax.plot(hull[[i, j], 0], hull[[i, j], 1], color="black", lw=2.2, ls="--")
-            lines = [text["extent"] % extent]
+            ax.plot(hull[[i, j], 0], hull[[i, j], 1], color="black", lw=2.6, ls="--")
+            # The verdict, inside the panel in its top-left corner, which no
+            # component reaches.
+            # 判定は、どのかたまりも届かないパネルの左上に、パネルの中に書く。
+            if extent < params.h_length:
+                verdict = text["verdict_extent"] % (extent, params.h_length)
+            else:
+                score = "%.2f" % s_ratio if taken else "0"
+                verdict = text["verdict_score"] % (score, "≥" if kept else "<",
+                                                   params.h_sratio,
+                                                   text["kept"] if kept else text["removed"])
+            ax.text(0.03, 0.97, verdict, transform=ax.transAxes, fontsize=20,
+                    fontweight="bold", va="top", ha="left", color=verdict_colour, zorder=8,
+                    bbox=dict(boxstyle="round", fc="white", ec=verdict_colour, lw=2.0))
+            # Below the panel, the values the verdict was computed from.
+            # パネルの下は、判定のもとになった値。
+            lines = []
             if name == "diagonal":
                 ax.add_patch(plt.Rectangle((left - 0.5, top - 0.5), crop.shape[1], crop.shape[0],
                                            fill=False, ec="0.35", lw=1.6, ls=":"))
-                lines.insert(0, text["bbox"] % (crop.shape[1], crop.shape[0]))
+                lines.append(text["bbox"] % (crop.shape[1], crop.shape[0]))
             if extent < params.h_length:
-                lines.append(text["too_short"] % params.h_length)
+                lines.append(text["no_score"])
             else:
-                lines.append(text["tested"] % params.h_length)
+                lines.append(text["extent_ok"] % extent)
                 votes = int(sum(v for v, _, _ in taken))
-                lines.append(text["ratio"] % (votes, int(edge.sum()), s_ratio)
-                             if taken else text["none"] + ": s_ratio = 0")
-                lines.append((text["kept"] if kept else text["removed"]) % params.h_sratio)
-            ax.text(0.0, -0.03, "\n".join(lines), transform=ax.transAxes, fontsize=13,
-                    va="top", ha="left", color="black",
-                    bbox=dict(boxstyle="round", fc="white", ec=_KEEP_COLOUR if kept
-                              else _REMOVE_COLOUR, lw=2.5))
+                lines.append(text["ratio"] % (votes, int(edge.sum())) if taken
+                             else text["none"])
+            ax.text(0.0, -0.03, "\n".join(lines), transform=ax.transAxes, fontsize=17,
+                    va="top", ha="left", color="black", linespacing=1.4)
             for spine in ax.spines.values():
-                spine.set_color(_KEEP_COLOUR if kept else _REMOVE_COLOUR)
+                spine.set_color(verdict_colour)
                 spine.set_linewidth(3.0)
+        # Row headings, above the titles of each row.
+        # 各段の見出し。パネルの題の上に置く。
+        # Each heading sits just above the tallest title of its row.
+        # 見出しは、その段でいちばん高い題のすぐ上に置く。
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        to_figure = fig.transFigure.inverted()
+        for row, heading in enumerate((text["head_extent"], text["head_score"])):
+            row_axes = [ax for ax, (r, _, _) in zip(fig.axes, slots) if r == (0 if row == 0 else 1)]
+            title_top = max(to_figure.transform(ax.get_tightbbox(renderer))[1, 1]
+                            for ax in row_axes)
+            fig.text(0.02, title_top + 0.006, heading, fontsize=20, fontweight="bold",
+                     ha="left", va="bottom")
         handles = [plt.Rectangle((0, 0), 1, 1, color="#c8c8c8"),
                    plt.Rectangle((0, 0), 1, 1, color=_EDGE_COLOUR),
                    plt.Line2D([], [], color=_HOUGH_COLOUR, lw=2),
                    plt.Line2D([], [], color="black", lw=2.2, ls="--"),
-                   plt.Line2D([], [], color="0.35", lw=1.6, ls=":")]
-        names = [text[k] for k in ("pixels", "edges", "lines", "feret", "box")]
-        fig.legend(handles, names, loc="lower center", ncol=5, fontsize=13, frameon=False)
+                   plt.Line2D([], [], color="0.35", lw=1.6, ls=":"),
+                   plt.Rectangle((0, 0), 1, 1, fill=False, ec=_KEEP_COLOUR, lw=2.5)]
+        names = [text[k] for k in ("pixels", "edges", "lines", "feret", "box", "frame")]
+        # The legend, below all the panels.
+        # 凡例は、すべてのパネルの下に置く。
+        fig.legend(handles, names, loc="lower left", bbox_to_anchor=(0.02, 0.0), ncol=2,
+                   fontsize=18, frameon=False, handlelength=2.8, columnspacing=2.0)
+        fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
+        plt.close(fig)
+
+
+_LINEARITY_TERMS_TEXT = {
+    "en": dict(
+        a="a  Maximum Feret diameter", b="b  Outline",
+        c="c  Trying lines and counting votes", d="d  A line taken",
+        e="e  s_ratio (how line-like the outline is)",
+        a_text="The segment joining the two points\nfarthest apart (●): %.1f px here.\n"
+               "Not shorter than h_length (%d px),\nso on to the next test.",
+        b_text="The pixels on the component's edge\n(Canny's method): %d here.",
+        c_text="For lines of every angle and position,\nthe outline pixels on each are counted\n"
+               "(Hough transform): its votes. Only the\nline along the edge has many.",
+        d_text="Taken when its votes, read as a length,\nexceed h_length (%d px). Of lines within\n"
+               "%d px and %d° of one another, one is taken.\nShown: the most votes, %d (%.1f px long).",
+        numerator="summed votes of the lines taken",
+        denominator="outline pixels",
+        e_text="= %d ÷ %d = %.2f\nNot below h_sratio (%.1f): kept.",
+        votes="%d votes",
+        note="h_length and h_sratio are\nsettings (thresholds) chosen\nby the user."),
+    "ja": dict(
+        a="a  最大フェレ径", b="b  輪郭",
+        c="c  直線を試し、乗る画素を数える", d="d  採用した直線",
+        e="e  s_ratio（直線らしさの点数）",
+        a_text="最も離れた 2 点（●）を結ぶ線分の長さ。\nここでは %.1f px。\n"
+               "h_length（%d px）以上なので次の検査へ。",
+        b_text="かたまりの縁の画素（Canny 法）。\nここでは %d 個。",
+        c_text="あらゆる向きと位置の直線について、\n乗る輪郭の画素を数える（Hough 変換）。\n"
+               "縁に沿う直線だけ、乗る画素数が多い。",
+        d_text="長さに直して h_length（%d px）より長い\n直線を採用する。位置 %d px・傾き %d° 以内の\n"
+               "直線どうしからは 1 本だけ採る。\n図は最も多い 1 本：%d 画素、長さ %.1f px。",
+        numerator="採用した直線に乗る画素数の合計",
+        denominator="輪郭の画素数",
+        e_text="= %d ÷ %d = %.2f\nh_sratio（%.1f）以上なので残す。",
+        votes="%d 画素",
+        note="h_length と h_sratio は\n利用者が決める設定値\n（しきい値）である。"),
+}
+_TRIED_LINE_COLOUR = "#00897b"
+
+
+def _draw_linearity_terms(path, lang):
+    """
+    Draw the quantities the linearity filter uses, on the gently bent piece.
+    直線性フィルタが使う量を、緩やかに曲がった断片で描く。
+
+    Notes
+    -----
+    The piece is the one of `_linearity_tiles` the linearity figure shows as
+    gently bent. The outline, the lines taken and `s_ratio` come from
+    `_hough_lines_taken`, and `s_ratio` is compared with the score
+    `Segmenter._remove_nonlinear_objects` records for the piece. The votes
+    written beside the lines tried in panel c are read from the accumulator of
+    `skimage.transform.hough_line` on the same outline. The orange pixels of
+    panel d are the outline pixels whose rounded distance along the line's
+    normal is the line's distance, the bin the accumulator counts them in; the
+    figure is built only when their number equals the line's votes.
+    断片は、直線性の図が緩やかに曲がった断片として示す `_linearity_tiles` の
+    ものである。輪郭、採用した直線、`s_ratio` は `_hough_lines_taken` から得て、
+    `s_ratio` は `Segmenter._remove_nonlinear_objects` がこの断片に記録する点数と
+    比べる。パネル c で試した直線の横に書く乗る画素数は、同じ輪郭に対する
+    `skimage.transform.hough_line` の集計から読む。パネル d の橙の画素は、直線の
+    法線方向の距離を丸めた値がその直線の距離に等しい輪郭の画素で、集計が数える
+    区分である。その数が集計の値に等しいときだけ図を作る。
+    """
+    import matplotlib.patheffects as pe
+    from skimage.transform import hough_line
+
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+    from afm_nanofiber_analyzer.segmenter import _max_extent_px
+
+    text = _LINEARITY_TERMS_TEXT[lang]
+    params = ProcParams()
+    target = dict(_linearity_tiles())["gentle"]
+    segmenter = build_stages(params).segmenter
+    kept = segmenter._remove_nonlinear_objects(target, params.h_length, params.h_sratio).any()
+    ys, xs = np.nonzero(target)
+    top, left = ys.min(), xs.min()
+    crop = target[top:ys.max() + 1, left:xs.max() + 1]
+    extent = _max_extent_px(crop)
+    edge, taken, s_ratio = _hough_lines_taken(crop, params.h_length)
+    if not (kept and extent >= params.h_length and taken and s_ratio >= params.h_sratio):
+        raise RuntimeError("the gently bent piece is no longer kept by the score test")
+    if not np.allclose([s_ratio], segmenter.h_sratio_list):
+        raise RuntimeError("_hough_lines_taken no longer repeats the score of the method")
+    er, ec = np.nonzero(edge)
+    votes, theta, dist = max(taken, key=lambda line: line[0])
+    on_line = np.round(ec * np.cos(theta) + er * np.sin(theta)) == np.round(dist)
+    if int(on_line.sum()) != int(votes):
+        raise RuntimeError("the orange pixels no longer count the votes of the line")
+    length = votes / max(abs(np.cos(theta)), abs(np.sin(theta)))
+    if not length > params.h_length:
+        raise RuntimeError("the line shown is no longer longer than h_length")
+
+    # Panel c: the line taken, the same angle moved by a few pixels, and the
+    # angle at right angles crossing the piece at the middle of the orange
+    # pixels, each with the votes the accumulator gives it.
+    # パネル c：採用した直線、同じ向きで数画素ずらした直線、橙の画素の中ほどで
+    # 断片を横切る直角の向きの直線。それぞれ集計が与える乗る画素数を添える。
+    accumulator, thetas, dists = hough_line(edge)
+    # The grid steps of the accumulator, which panel d states in px and degrees.
+    # パネル d が px と度で述べる、集計の目盛り。
+    dist_step = int(round(float(np.median(np.diff(dists)))))
+    angle_step = int(round(float(np.degrees(np.median(np.diff(thetas))))))
+    if not (np.allclose(np.diff(dists), dist_step)
+            and np.allclose(np.degrees(np.diff(thetas)), angle_step)):
+        raise RuntimeError("the Hough grid is no longer uniform in whole px and degrees")
+    centre_r, centre_c = er[on_line].mean(), ec[on_line].mean()
+    t_main = int(np.argmin(np.abs(thetas - theta)))
+    t_cross = int(np.argmin(np.abs(np.abs(thetas - theta) - np.pi / 2)))
+    cross_dist = centre_c * np.cos(thetas[t_cross]) + centre_r * np.sin(thetas[t_cross])
+    tried = []
+    for t, d in ((t_main, dist), (t_main, dist + 8), (t_cross, cross_dist)):
+        k = int(np.argmin(np.abs(dists - d)))
+        tried.append((thetas[t], dists[k], int(accumulator[k, t])))
+    if tried[0][2] != int(votes) or not tried[0][2] > 2 * max(v for _, _, v in tried[1:]):
+        raise RuntimeError("the line along the edge no longer has far more votes than the "
+                           "other lines tried")
+
+    def line_ends(line_theta, line_dist, box):
+        """The ends of a line clipped to ``box`` = (x0, x1, y0, y1), in panel coordinates."""
+        c, s = np.cos(line_theta), np.sin(line_theta)
+        foot = np.array([c, s]) * line_dist + (left - 1, top - 1)
+        direction = np.array([-s, c])
+        x0, x1, y0, y1 = box
+        limits = []
+        for k, (low, high) in enumerate(((x0, x1), (y0, y1))):
+            if abs(direction[k]) > 1e-9:
+                limits.append(sorted(((low - foot[k]) / direction[k],
+                                      (high - foot[k]) / direction[k])))
+        lo = max(lim[0] for lim in limits)
+        hi = min(lim[1] for lim in limits)
+        return foot + lo * direction, foot + hi * direction
+
+    panel_box = (-0.5, target.shape[1] - 0.5, -0.5, target.shape[0] - 0.5)
+    crop_box = (left - 1.5, left + crop.shape[1] + 0.5, top - 1.5, top + crop.shape[0] + 0.5)
+    effect = [pe.withStroke(linewidth=4, foreground="white")]
+
+    with plt.rc_context(_font_context(lang)):
+        fig = plt.figure(figsize=(19.0, 17.0))
+        grid = fig.add_gridspec(2, 3, left=0.01, right=0.99, top=0.96, bottom=0.10,
+                                wspace=0.08, hspace=0.42)
+        axes = [fig.add_subplot(grid[k // 3, k % 3]) for k in range(5)]
+        for ax, key in zip(axes, "abcde"):
+            _pixel_panel(ax, target.shape, "")
+            ax.set_title(text[key], fontsize=19, loc="left")
+            _pixels(ax, target, "#c8c8c8")
+        # a: the two farthest pixel corners and the segment joining them.
+        # a: 最も離れた 2 つの画素の角と、それを結ぶ線分。
+        corners = np.concatenate([np.column_stack((xs + dx, ys + dy))
+                                  for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)])
+        hull = cv2.convexHull(corners.astype(np.float32)).reshape(-1, 2)
+        gaps = np.hypot(*(hull[:, None, :] - hull[None, :, :]).transpose(2, 0, 1))
+        i, j = np.unravel_index(int(np.argmax(gaps)), gaps.shape)
+        axes[0].plot(hull[[i, j], 0], hull[[i, j], 1], color="black", lw=2.6, ls="--")
+        axes[0].plot(hull[[i, j], 0], hull[[i, j], 1], "o", color="black", ms=12,
+                     mec="white", mew=1.5)
+        # The outline is of the crop padded by one pixel.
+        # 輪郭は 1 画素の余白をつけた切り出しのもの。
+        for ax in axes[1:]:
+            ax.plot(ec - 1 + left, er - 1 + top, "s", ms=4.6, color=_EDGE_COLOUR, mew=0)
+        # c: lines tried across the whole panel, each labelled with what it counts.
+        # c: パネル全体に引いた、試す直線。それぞれに数えた値を書く。
+        for line_theta, line_dist, line_votes in tried:
+            start, end = line_ends(line_theta, line_dist, panel_box)
+            axes[2].plot([start[0], end[0]], [start[1], end[1]], color=_TRIED_LINE_COLOUR,
+                         lw=2.4)
+            spot = start + 0.13 * (end - start)
+            axes[2].text(spot[0], spot[1], text["votes"] % line_votes, fontsize=18,
+                         fontweight="bold", color=_TRIED_LINE_COLOUR, ha="center",
+                         va="center", path_effects=effect, zorder=6)
+        # d: the line taken with the most votes and the outline pixels on it.
+        # d: 乗る画素数が最も多い採用した直線と、その上の輪郭の画素。
+        start, end = line_ends(theta, dist, crop_box)
+        axes[3].plot([start[0], end[0]], [start[1], end[1]], color=_HOUGH_COLOUR, lw=2.2)
+        axes[3].plot(ec[on_line] - 1 + left, er[on_line] - 1 + top, "s", ms=7.5,
+                     color=_HOUGH_COLOUR, mec="black", mew=0.6)
+        for _, line_theta, line_dist in taken:
+            start, end = line_ends(line_theta, line_dist, crop_box)
+            axes[4].plot([start[0], end[0]], [start[1], end[1]], color=_HOUGH_COLOUR, lw=2.2)
+        summed = int(sum(v for v, _, _ in taken))
+        texts = (text["a_text"] % (extent, params.h_length),
+                 text["b_text"] % int(edge.sum()),
+                 text["c_text"],
+                 text["d_text"] % (params.h_length, dist_step, angle_step, int(votes), length))
+        for ax, body in zip(axes, texts):
+            ax.text(0.0, -0.03, body, transform=ax.transAxes, fontsize=17, va="top",
+                    ha="left", linespacing=1.4)
+        # e: the score as a fraction, then the numbers put into it.
+        # e: 点数を分数で書き、その下に数を当てはめる。
+        ax = axes[4]
+        size = 17
+        lead = ax.text(0.0, -0.13, "s_ratio  =", transform=ax.transAxes, fontsize=size,
+                       va="center", ha="left")
+        top_text = ax.text(0.0, -0.085, text["numerator"], transform=ax.transAxes,
+                           fontsize=size, va="center", ha="center")
+        bottom_text = ax.text(0.0, -0.175, text["denominator"], transform=ax.transAxes,
+                              fontsize=size, va="center", ha="center")
+        fig.canvas.draw()
+        to_axes = ax.transAxes.inverted()
+        lead_box = to_axes.transform(lead.get_window_extent())
+        widths = [np.diff(to_axes.transform(t.get_window_extent())[:, 0])[0]
+                  for t in (top_text, bottom_text)]
+        bar_left = lead_box[1, 0] + 0.03
+        bar_right = bar_left + max(widths) + 0.02
+        centre = (bar_left + bar_right) / 2
+        top_text.set_x(centre)
+        bottom_text.set_x(centre)
+        ax.plot([bar_left, bar_right], [-0.13, -0.13], transform=ax.transAxes, color="black",
+                lw=1.5, clip_on=False)
+        ax.text(lead_box[1, 0] + 0.03 - 0.0, -0.215, text["e_text"]
+                % (summed, int(edge.sum()), s_ratio, params.h_sratio),
+                transform=ax.transAxes, fontsize=size, va="top", ha="left", linespacing=1.4)
+        # The note fills the free slot at the end of the bottom row.
+        # 注は、下段の最後の空きに置く。
+        side = fig.add_subplot(grid[1, 2])
+        side.axis("off")
+        side.text(0.04, 0.95, text["note"], transform=side.transAxes, fontsize=20,
+                  fontweight="bold", va="top", ha="left", linespacing=1.5)
         fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -7949,6 +8246,7 @@ def main() -> None:
                            ("bg_mask_cleanup", _draw_mask_cleanup),
                            ("binarize_thresholds", _draw_two_thresholds),
                            ("binarize_area_filter", _draw_area_filter),
+                           ("binarize_linearity_terms", _draw_linearity_terms),
                            ("binarize_linearity", _draw_linearity),
                            ("binarize_connecting", _draw_connecting),
                            ("binarize_height_filter", _draw_height_filter),

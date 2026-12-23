@@ -111,8 +111,8 @@ def _from_square_pixels(mask: np.ndarray, rows: int, aspect: float) -> np.ndarra
 
 def _max_extent_px(mask: np.ndarray) -> float:
     """
-    Largest extent of a mask in any direction (maximum Feret diameter), in pixels.
-    マスクのあらゆる向きでの最大の差し渡し（最大フェレ径、画素）。
+    Maximum Feret diameter of a mask, in pixels: the length of the segment joining its two farthest points.
+    マスクの最大フェレ径（画素）。最も離れた 2 点を結ぶ線分の長さ。
 
     Parameters
     ----------
@@ -703,10 +703,10 @@ class Segmenter:
             Mask to filter.
             ふるいにかけるマスク。
         h_length
-            Shortest line kept, in pixels: a component whose largest extent
-            (`_max_extent_px`) is shorter is removed without the test, and a
+            Shortest line kept, in pixels: a component whose maximum Feret
+            diameter (`_max_extent_px`) is shorter is removed without the test, and a
             Hough line counts toward the score only when it is longer.
-            残す線の最短の長さ（画素）。最大の差し渡し（`_max_extent_px`）が
+            残す線の最短の長さ（画素）。最大フェレ径（`_max_extent_px`）が
             これより短い成分は検査せずに除去し、Hough 直線はこれより長いときだけ
             スコアに数える。
         h_sratio
@@ -747,10 +747,10 @@ class Segmenter:
                 top : top + height, left : left + width
             ] == i
             # A component shorter than h_length in every direction cannot hold a
-            # retained line. Its largest extent is used, not the side of its
+            # retained line. Its maximum Feret diameter is used, not the side of its
             # bounding box, which is up to sqrt(2) shorter for a diagonal one.
             # どの向きにも h_length より短い成分は、残す線を含みえない。外接矩形の
-            # 辺ではなく最大の差し渡しを使う。斜めの成分では辺が最大 sqrt(2) 倍
+            # 辺ではなく最大フェレ径を使う。斜めの成分では辺が最大 sqrt(2) 倍
             # 短くなるためである。
             if _max_extent_px(target) < h_length:
                 out_binary_image[label_image == i] = 0

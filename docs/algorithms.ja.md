@@ -532,7 +532,7 @@ tri_dify_fill[self._lined_up_marks(tri_dify_fill, short_y)] = 1
 一緒に差し引かれてしまう。軸から数度だけ傾いた繊維も、てっぺんが画素の中心の上を
 通る区間ごとに同じ条件にあたる。そこで `_lined_up_marks` は、1<!--n:count--> 本の走査ラインの中での
 印の長さではなく、短い印がなす物体の大きさを測る。短い印は、同じ走査方向のほかの印と
-合わせた、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりの最大の差し渡し（最大フェレ径、`segmenter._max_extent_px`）が
+合わせた、斜め隣も含めてつながった（8<!--n:literal in the quoted code--> 連結の）かたまりの最大フェレ径（かたまりの中で最も離れた 2<!--n:count--> 点を結ぶ線分の長さ、`segmenter._max_extent_px`）が
 `noise_detect_factor` を超えるときに残す。細い繊維の印は繊維に沿って続くので、向きに
 よらず残る（図 2<!--n:label--> の f の緑）。ノイズの段差が残すような孤立した短い印は、同じ長さで引き続き捨てられる。
 軸に沿う繊維がどうなるかは[個別データでの評価](validation.ja.md) §1.12 にある。
@@ -553,10 +553,10 @@ for k in np.unique(labels[short]):
     # かたまりを囲む長方形の幅と高さ
     w = stats[k, cv2.CC_STAT_WIDTH]
     h = stats[k, cv2.CC_STAT_HEIGHT]
-    # 辺が上限より長ければ、差し渡しも長いので残す
+    # 辺が上限より長ければ、最大フェレ径も長いので残す
     if max(w, h) > limit:
         accepted[k] = True
-    # 対角線だけが上限より長いときは、最大の差し渡しを測って決める
+    # 対角線だけが上限より長いときは、最大フェレ径を測って決める
     elif np.hypot(w, h) > limit:
         x0 = stats[k, cv2.CC_STAT_LEFT]
         y0 = stats[k, cv2.CC_STAT_TOP]
@@ -567,7 +567,7 @@ return keep
 ```
 
 ほとんどのかたまりは、最大フェレ径を測るまでもなく囲む長方形で決まる。対角線が上限より
-長くない長方形には、それより長い差し渡しはありえないので、そのかたまりは捨てる。
+長くない長方形には、それより長い最大フェレ径はありえないので、そのかたまりは捨てる。
 背景補正のコードは、二値化の直線性フィルタ（§2.3）と同じこの関数を `segmenter` から
 読み込んで使う。そのためコード片では接頭辞が付かない。
 
@@ -1217,7 +1217,7 @@ image.binarized_image = no_small_binary_image4
 高さ（`heights`）を読むのは手順 1<!--n:label-->・5<!--n:label-->・6<!--n:label--> だけで、ほかの手順は前の手順のマスクだけを
 受け取る。最後の**クロージング**は、マスクを太らせ（膨張）、その結果をすぐに同じだけ
 細らせる（収縮）処理である。これで、繊維の中や繊維の間の細い隙間と小さな穴が埋まる
-（仕組みは §2.7 の図 14<!--n:label-->）。
+（仕組みは §2.7 の図 15<!--n:label-->）。
 
 `nm_per_px`（X のサンプリング間隔）は、呼び出し側が走査範囲と補正済み画像の列数から
 求めて渡す。呼び出し側は、`pipeline.process_file` と、GUI06 で二値化をやり直すときの
@@ -1379,9 +1379,10 @@ return out_binary_image.astype(bool)
   入力では、大きなかたまりを検査しても消えるものは無く、検査を省いても結果は
   変わらなかった（[個別データでの評価](validation.ja.md) §2.6）。ただし、大きな汚れの
   かたまりのような、線の形をしていない大きなものも、検査されずに残る。
-- 最大の差し渡しが `h_length`（既定 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px）より短いかたまりは消す。必要な長さの
-  線が入りようがないからである。最大の差し渡し（`_max_extent_px`、最大フェレ径）は、
-  かたまりの画素の角どうしの最長の距離である。かたまりを囲む長方形（バウンディング
+- 最大フェレ径が `h_length`（既定 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px）より短いかたまりは消す。必要な長さの
+  線が入りようがないからである。最大フェレ径（`_max_extent_px`）は、かたまりの中で
+  最も離れた 2<!--n:count--> 点を結ぶ線分の長さで、ここではかたまりの画素の角どうしの最長の距離として
+  測る。名前に「径」が付くが、繊維の太さではない。かたまりを囲む長方形（バウンディング
   ボックス）の辺を使わないのは、長方形が縦横の向きにそろっているためである。斜めに
   置かれたかたまりでは、長方形の辺はかたまりより最大 $\sqrt{2}$ 倍短くなり、同じ形でも
   角度によって通ったり落ちたりする。
@@ -1392,38 +1393,42 @@ return out_binary_image.astype(bool)
   - **直線を探す**：Hough 変換で直線を探す。Hough 変換は、直線を
     「原点から直線までの距離」と「直線の法線（原点から直線へ下ろした垂線）の角度」の 2<!--n:count--> つの値で表し（Duda と Hart の
     表し方。1972<!--n:citation-->、*Comm. ACM* 15<!--n:citation-->, 11–15<!--n:citation-->）、考えられる
-    直線ごとに、その上に乗る輪郭の点の数を数える方法で、この数を「投票数」と呼ぶ。
-    投票数が多い直線（Hough ピーク）ほど、輪郭のうち多くの点がその直線に乗って
-    いる。`h_length` より長い直線を拾い（投票数を長さとして読む方法は下で説明し、互いに近すぎる
-    直線の扱いは、下の min_distance と min_angle の説明で述べる）、その投票数を合計する。
+    直線ごとに、その上に乗る輪郭の点の数を数える方法である。以下、この数を「乗る画素数」と
+    呼ぶ（Hough 変換の文献では「投票数」と呼ぶ）。乗る画素数が多い直線（Hough ピーク）ほど、
+    輪郭のうち多くの点がその直線に乗っている。`h_length` より長い直線を拾い（乗る画素数を
+    長さとして読む方法は下で説明し、互いに近すぎる直線の扱いは、下の min_distance と
+    min_angle の説明で述べる）、その乗る画素数を合計する。
   - **点数と判定**：直線らしさの点数は
 
     $$
-    s_{\text{ratio}} = \frac{\sum \text{Hough ピークの投票数}}{\sum \text{輪郭の画素数}}
+    s_{\text{ratio}} = \frac{\sum \text{Hough ピークに乗る画素数}}{\sum \text{輪郭の画素数}}
     $$
 
     である。輪郭が長い直線に沿うほど大きくなる。ただし割合ではない。輪郭の点
-    1<!--n:count--> つは、傾きや位置が少しずつ違う何本もの直線に票を入れるので、投票数の合計は
+    1<!--n:count--> つは、傾きや位置が少しずつ違う何本もの直線に乗るので、乗る画素数の合計は
     輪郭の画素数を超えることがあり、$s_{\text{ratio}} > 1$ にもなりうる。
     $s_{\text{ratio}}$ が `h_sratio`（既定 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->）より小さいかたまりを消す（コードには
     「画素数が 1000<!--n:literal in the quoted code--> より少ない」という条件も書いてあるが、1<!--n:label--> つ目の項目で 1000<!--n:literal in the quoted code--> 画素以上は
     すでに除いてあるので、結果は変わらない）。
 
-![六つのかたまりの最大の差し渡しと Hough の点数](images/binarize_linearity.ja.png)
+![直線らしさのフィルタが使う量](images/binarize_linearity_terms.ja.png)
 
-図 10<!--n:label-->: 6<!--n:count--> つの合成のかたまりに直線らしさのフィルタを既定の `h_length` = 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px、
-`h_sratio` = 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio--> で当てたもの。各パネルは、かたまりの画素（灰色）と最大の差し渡し
-（破線）を示し、判定まで進んだかたまりでは、輪郭（青。1<!--n:count--> 画素の余白を付けた切り出しに
-`skimage.feature.canny` を当てたもの）と、採用した Hough の直線（橙）も示す。パネルの
-下は、フィルタが比べる値と判定である。緑の枠は残す、マゼンタの枠は消すを表す。
-a: まっすぐな断片。b: 斜めの短い断片。囲む長方形（点線）の辺は `h_length` より短いが、
-最大の差し渡しは長いので判定まで進み、残る。c: 行に沿った断片で、最大の差し渡しが
-`h_length` より短いので、Hough の判定をせずに消す。d: 塊。十分に長い直線が 1<!--n:count--> 本もない。
-e、f: 急に曲がった断片と緩やかに曲がった断片。前者は点数が `h_sratio` に届かず消え、
-後者は届いて残る。a と b では投票数の合計が輪郭の画素数を超え、$s_{\text{ratio}} > 1$
-になる。a で橙の直線が何本も断片を斜めに横切るのは、縁の直線と傾きが少し違う直線も、
-投票数が足りれば別々のピークとして拾われるからである（下の、min_distance と min_angle の説明）。（作図: `scripts/make_doc_figures.py`。6<!--n:count--> つのかたまりを
-`Segmenter._remove_nonlinear_objects` に通し、各判定と各点数を確かめる。）
+図 10<!--n:label-->: 直線らしさのフィルタが使う量を、図 11<!--n:label--> の d の緩やかに曲がった断片で示したもの。
+a: 最大フェレ径。b: 輪郭。c: Hough 変換が試す直線の例と、それぞれに乗る輪郭の
+画素の数。d: 採用した直線のうち乗る画素数が最も多い 1<!--n:count--> 本と、それに乗る輪郭の画素（橙）。e: 採用した直線すべてと s_ratio。h_length と h_sratio は
+設定値で、既定はそれぞれ 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px と 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio--> である。（作図:
+`scripts/make_doc_figures.py`。c の乗る画素数は `skimage.transform.hough_line` の集計から読み、d の橙の
+画素の数が集計の値と一致することと、s_ratio が
+`Segmenter._remove_nonlinear_objects` がこの断片に記録する点数と一致することを確かめる。）
+
+![六つのかたまりの最大フェレ径と Hough の点数](images/binarize_linearity.ja.png)
+
+図 11<!--n:label-->: 直線らしさのフィルタを、6<!--n:count--> つの合成のかたまりに既定の `h_length` = 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px、
+`h_sratio` = 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio--> で当てたもの。上段は最大フェレ径の検査、中段と下段は点数の検査の例である。
+色の意味は図の下に、判定は各パネルの左上に、判定のもとになった値はパネルの下に示した。
+輪郭（青）は、1<!--n:count--> 画素の余白を付けた切り出しに `skimage.feature.canny` を当てたもの。
+（作図: `scripts/make_doc_figures.py`。6<!--n:count--> つのかたまりを `Segmenter._remove_nonlinear_objects`
+に通し、各判定と各点数と、下段が点数の高い順に並ぶことを確かめる。）
 
 以下、`_remove_nonlinear_objects` のコードを処理の順に示す。ラベル 0<!--n:library convention (cv2 background label)--> は背景なので、
 ラベル 1<!--n:library convention (cv2 labels after the background)--> から調べる。画素数が 1000<!--n:literal in the quoted code--> 以上のかたまりは、検査せずに残す
@@ -1460,7 +1465,7 @@ for i in range(1, n_labels):
     ] == i
 ```
 
-最大の差し渡しは、かたまりの画素の角を囲む凸包（すべての点を囲む、いちばん小さい凸多角形）の
+最大フェレ径は、かたまりの画素の角を囲む凸包（すべての点を囲む、いちばん小さい凸多角形）の
 頂点どうしの最長の距離である。
 列 $x$・行 $y$ の画素は、$x$ から $x+1$、$y$ から $y+1$ までの正方形を占めるので、
 `dx` と `dy` をそれぞれ 0<!--n:literal in the quoted code--> と 1<!--n:literal in the quoted code--> にすると、各画素の 4<!--n:count--> つの角になる。最も離れた
@@ -1478,7 +1483,7 @@ corners = np.concatenate(
 hull = cv2.convexHull(corners).reshape(-1, 2).astype(float)
 # 頂点のすべての組の、座標の差
 gaps = hull[:, None, :] - hull[None, :, :]
-# その距離の最大値が、最大の差し渡し
+# その距離の最大値が、最大フェレ径
 return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 ```
 
@@ -1486,7 +1491,7 @@ return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
-    # 最大の差し渡しが h_length より短ければ、Hough の判定をせずに消す（上の二つ目の項目）
+    # 最大フェレ径が h_length より短ければ、Hough の判定をせずに消す（上の二つ目の項目）
     if _max_extent_px(target) < h_length:
         out_binary_image[label_image == i] = 0
         continue
@@ -1510,30 +1515,29 @@ return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 `skimage.feature.canny` の引数 low_threshold と high_threshold は、勾配の大きさに当てる
 2<!--n:count--> つのしきい値（縁をつなぐヒステリシスのしきい値）である。
 
-直線の投票数は、その直線に乗る輪郭の画素の数である。決まった長さの直線が何画素に
-なるかは、角度で変わる。行や列に沿うデジタル直線は、長さ 1<!--n:definition--> 画素ごとに 1<!--n:definition--> 画素を持つ。
+決まった長さの直線が何画素に乗るかは、角度で変わる。行や列に沿うデジタル直線は、長さ 1<!--n:definition--> 画素ごとに 1<!--n:definition--> 画素を持つ。
 45<!--n:definition--> 度の直線は、長さ $\sqrt{2}$ の斜めの 1<!--n:definition--> 歩ごとに 1<!--n:definition--> 画素を持つ。一般に、角度 $\theta$、
 長さ $L$ の直線は $L \max(|\cos\theta|, |\sin\theta|)$ 画素を持つ
 （`skimage.transform.hough_line` が返す角度は直線の法線の角度だが、この係数は同じ
 になる）。そこで、
 
 $$
-\text{投票数} > h_{\text{length}} \max(|\cos\theta|, |\sin\theta|)
+\text{乗る画素数} > h_{\text{length}} \max(|\cos\theta|, |\sin\theta|)
 $$
 
-を満たす直線を拾う。投票数を長さに直した値が、角度によらず `h_length` を超える直線
+を満たす直線を拾う。乗る画素数を長さに直した値が、角度によらず `h_length` を超える直線
 である。`skimage.transform.hough_line_peaks` には、このしきい値のうち最も小さい
 $h_{\text{length}} / \sqrt{2}$（45<!--n:definition--> 度の直線）を渡し、返ってきたピークを 1<!--n:count--> 本ずつ、
-その角度で判定する。投票数を `h_length` そのものと比べると、斜めの直線には、軸に
+その角度で判定する。乗る画素数を `h_length` そのものと比べると、斜めの直線には、軸に
 沿う直線より最大 $\sqrt{2}$ 倍の長さを求めることになる。まっすぐな棒の判定が、それでも
 角度にどれだけ左右されるかは、[個別データでの評価](validation.ja.md) §2.5 で測っている。
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
-    # hough_line（Hough 変換）では、輪郭の各画素が、その画素を通るすべての直線に一票ずつ入れる。直線は、法線の角度と原点からの距離で表す
-    # 投票数の表 h と、その目盛り（法線の角度 theta、原点からの距離 d）
+    # hough_line（Hough 変換）は、輪郭の各画素を、その画素を通るすべての直線について 1 つずつ数える。直線は、法線の角度と原点からの距離で表す
+    # 各直線に乗る画素数の表 h と、その目盛り（法線の角度 theta、原点からの距離 d）
     h, theta, d = hough_line(target_edge)
-    # 表からピークを選び、投票数と角度を受け取る。threshold は、角度ごとのしきい値のうち最も小さいもの
+    # 表からピークを選び、乗る画素数と角度を受け取る。threshold は、角度ごとのしきい値のうち最も小さいもの
     # min_distance と min_angle は、選ぶピークどうしが、距離と角度の目盛りでそれぞれ少なくともいくつ離れているか
     accums, angles, _ = hough_line_peaks(
         h, theta, d,
@@ -1548,18 +1552,19 @@ $h_{\text{length}} / \sqrt{2}$（45<!--n:definition--> 度の直線）を渡し�
 ```
 
 なお、`h_length` はこの関数の中で 2<!--n:count--> 回、どちらも画素で測った長さとして使われる。
-かたまりの最大の差し渡しの下限と、Hough の直線が超えなければならない長さである。後者の
-比較は厳密で、投票数がその角度でのしきい値と等しい直線は拾わない。
+かたまりの最大フェレ径の下限と、Hough の直線が超えなければならない長さである。後者の
+比較は厳密で、乗る画素数がその角度でのしきい値と等しい直線は拾わない。
 `skimage.transform.hough_line_peaks` も、自分の `threshold` 引数を同じように扱う。
 
 コードの `linegap` は、この関数の引数で、既定は 1<!--c:afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects(linegap)--> である（`Segmenter.__call__` はこの引数を
 渡さないので、いつも既定値が使われる）。`skimage.transform.hough_line_peaks` の引数
 min_distance と min_angle は、直線どうしを別のピークとして区別する近さを、原点からの
 距離の目盛りと角度の目盛りで表したものである。まず、距離で ±min_distance 目盛り、
-かつ角度で ±min_angle 目盛りの範囲の中で投票数がいちばん多い直線だけが候補になる。
-候補は投票数の多い順に拾われ、1<!--n:count--> つ拾うたびに、そのまわりの同じ範囲にある候補は、
-もう拾われなくなる。ここではどちらも 1<!--n:literal in the quoted code--> 目盛りなので、距離も角度も
-1<!--n:literal in the quoted code--> 目盛り以内しか違わない直線どうしからは、多くとも 1<!--n:count--> 本しか拾われない。
+かつ角度で ±min_angle 目盛りの範囲の中で乗る画素数がいちばん多い直線だけが候補になる。
+候補は乗る画素数の多い順に拾われ、1<!--n:count--> つ拾うたびに、そのまわりの同じ範囲にある候補は、
+もう拾われなくなる。ここではどちらも 1<!--n:literal in the quoted code--> 目盛りで、目盛りは距離が 1<!--n:library default (skimage.transform.hough_line grid)--> px、角度が
+1<!--n:library default (skimage.transform.hough_line grid)-->° である（`skimage.transform.hough_line` の既定）。つまり、位置が 1<!--n:library default (skimage.transform.hough_line grid)--> px 以内、かつ傾きが
+1<!--n:library default (skimage.transform.hough_line grid)-->° 以内しか違わない直線どうしからは、多くとも 1<!--n:count--> 本しか拾われない。
 どちらか一方が 2<!--x:1 + 1--> 目盛り以上違えば、位置や傾きがわずかに違うだけの直線も
 別々のピークとして拾われうる。$s_{\text{ratio}} > 1$ になりうるのは、このためでもある。
 
@@ -1567,7 +1572,7 @@ min_distance と min_angle は、直線どうしを別のピークとして区�
 
 ```python
 # source: afm_nanofiber_analyzer/segmenter.py::Segmenter._remove_nonlinear_objects
-    # 式の分子：不等式を満たしたピークの投票数の合計
+    # 式の分子：不等式を満たしたピークに乗る画素数の合計
     total_length = float(np.sum(accums[long_enough]))
     # 式の分母は輪郭の画素数。足す定数は、輪郭が無いときに割り算が失敗しないためのごく小さな値
     s_ratio = total_length / (np.sum(target_edge) + _DENOM_EPS)
@@ -1598,7 +1603,7 @@ min_distance と min_angle は、直線どうしを別のピークとして区�
 
 ![細い橋でつながったかたまりが分かれる様子](images/binarize_connecting.ja.png)
 
-図 11<!--n:label-->: 合成のマスクに、`apply_no_connecting` を有効にした
+図 12<!--n:label-->: 合成のマスクに、`apply_no_connecting` を有効にした
 `_remove_connecting_fragments` をかけたもの。上（a・b）が結果、下（c〜e）がその手順である。各パネルの題の最後の行は、その処理をするコード（関数、その中で呼ぶ関数、結果を入れる変数）である。
 a: 幅 1<!--n:example--> 画素の橋でつながった 2<!--n:count--> つの破片。橋の途中に小さなかたまりがあり、全体で
 1<!--n:count--> つのかたまりである。b: 処理の後、マスクは 2<!--n:count--> つのかたまりに分かれる。c〜e では、灰色が
@@ -1662,7 +1667,7 @@ return out_binary_image
 
 ![高さフィルタが残すかたまりと消すかたまり](images/binarize_height_filter.ja.png)
 
-図 12<!--n:label-->: 合成の高さ画像に、既定の `low_threshold` = 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm の
+図 13<!--n:label-->: 合成の高さ画像に、既定の `low_threshold` = 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm の
 `remove_low_component` をかけたもの。画像には、繊維に沿って頂上の高さが上下する繊維
 2<!--n:count--> 本と、低く広いかたまりがある。この図のマスクは、低い繊維やかたまりも入るよう、高さが
 0.5<!--n:example--> nm を超える画素として作った（実際の二値化は §2.1 のしきい値で行う）。各パネルの題の最後の行は、その処理をするコード（関数、その中で呼ぶ関数、結果を入れる変数）である。
@@ -1775,7 +1780,7 @@ Frangi フィルタのスケールの範囲の既定は、`ridge_min_width_nm` =
 
 ![しきい値で抜けた薄い繊維をリッジ回収が拾い直す様子](images/binarize_ridge_recovery.ja.png)
 
-図 13<!--n:label-->: 合成の高さ画像（サンプリング間隔 2<!--n:example--> nm/px、標準偏差 0.08<!--n:example--> nm のノイズ）に、
+図 14<!--n:label-->: 合成の高さ画像（サンプリング間隔 2<!--n:example--> nm/px、標準偏差 0.08<!--n:example--> nm のノイズ）に、
 `ridge_recovery` を有効にした実際の `Segmenter` をかけたもの。高さ 2.2<!--n:example--> nm の繊維の下に、
 既定の `low_threshold` より低い高さ 1.5<!--n:example--> nm の繊維が 3<!--n:count--> 本ある。各パネルの題の最後の行は、その処理をするコード（関数、その中で呼ぶ関数、結果を入れる変数）である。a: 高さ。
 カラーバーの黒い破線が `low_threshold` で、薄い繊維はそれより低い。b: 手順 1<!--n:label-->〜4<!--n:label-->。
@@ -1996,14 +2001,14 @@ return longest
 膨張は、窓の中に繊維の画素が 1<!--n:count--> つでもあれば、その画素を繊維にする。収縮は、窓の
 中がすべて繊維のときだけ、その画素を繊維のまま残す。そのため、膨張で太った外側の縁は、
 外に背景があるので収縮で削られ、元に戻る。一方、膨張でふさがった画素のうち、上下左右
-もすべて繊維になったものは、収縮で削られずに残る（図 14<!--n:label--> の a〜c）。結果として、
+もすべて繊維になったものは、収縮で削られずに残る（図 15<!--n:label--> の a〜c）。結果として、
 画像の内側で背景のまま残るのは、十字形の窓をまるごと背景の中に置ける場所である。窓が
 入らないほど細い隙間や小さな穴は、繊維になる。
 
 ただし、膨張でふさがった画素がすべて残るわけではない。繊維を横切る細い割れ目は内側が
 埋まるが、割れ目が繊維の縁に開く所では、外の背景と合わせて窓が入るので、小さな欠けが
-残る（図 14<!--n:label--> の b の上の窓）。太さ 1<!--n:example--> 画素の線に開いた 1<!--n:example--> 画素の切れ目は、膨張で
-いったんふさがるが、収縮でまた開く（図 14<!--n:label--> の d〜f）。
+残る（図 15<!--n:label--> の b の上の窓）。太さ 1<!--n:example--> 画素の線に開いた 1<!--n:example--> 画素の切れ目は、膨張で
+いったんふさがるが、収縮でまた開く（図 15<!--n:label--> の d〜f）。
 
 画像の縁では、`skimage.morphology.closing` は画像の外を、縁で鏡に映した画像として読む
 （この関数の既定 `mode="reflect"`）。鏡に映して広げた画像で考えれば、上の規則は縁でも
@@ -2014,7 +2019,7 @@ return longest
 
 ![クロージングで隙間が埋まる仕組み](images/binarize_closing.ja.png)
 
-図 14<!--n:label-->: クロージングを、合成のマスク 2<!--n:count--> つにかけたもの。上の段は、太さ 5<!--n:example--> 画素の帯に、
+図 15<!--n:label-->: クロージングを、合成のマスク 2<!--n:count--> つにかけたもの。上の段は、太さ 5<!--n:example--> 画素の帯に、
 幅 1<!--n:example--> 画素の割れ目と 1<!--n:example--> 画素の穴があるマスク、下の段は、太さ 1<!--n:example--> 画素の線に
 1<!--n:example--> 画素の切れ目があるマスクである。a・d: 元のマスクと、膨張の窓の例。割れ目や切れ目の
 画素は、窓に繊維があるので繊維になる。b・e: 膨張の後（橙は膨張で増えた画素）と、収縮の
@@ -2138,14 +2143,14 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 **なぜ画像を拡張するのか。** `skimage.morphology.thin` は画像の外を背景とみなす
 （§3.2）。そのため、画像の端で切れている繊維を「そこで終わっている繊維」として
 細線化する。細線化の線はかたまりの真ん中を通るので、終わっている先端では、線は
-先端の形に合わせて曲がる。斜めに切られた先端なら、線は角のほうへ曲がる（図 15<!--n:label--> の
+先端の形に合わせて曲がる。斜めに切られた先端なら、線は角のほうへ曲がる（図 16<!--n:label--> の
 `plain`）。実際には繊維は画像の外へ続いているので、この曲がりは本物の折れでは
 ない。画像の外側に端の画素の値をくり返して並べ、繊維が外へ続いているように
-すれば、線は曲がらずに画像の端まで届く（図 15<!--n:label--> の `padded`）。
+すれば、線は曲がらずに画像の端まで届く（図 16<!--n:label--> の `padded`）。
 
 ![画像を斜めに横切る繊維の細線化](images/thin_border_oblique.ja.png)
 
-図 15<!--n:label-->: 画像全体を斜めに横切り、上端と下端から外へ出る繊維の合成高さ画像（画像
+図 16<!--n:label-->: 画像全体を斜めに横切り、上端と下端から外へ出る繊維の合成高さ画像（画像
 全体を表示。青線が画像の端）。左から、高さとマスクの縁、
 拡張せずに細線化した結果（`plain`）、拡張して細線化した結果（`padded`）。緑線は
 マスクの縁、赤はスケルトンである。この図のマスクは、説明のため高さが半分を超える
@@ -2156,7 +2161,7 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 
 **拡張すると起きる副作用**
 
-画像の端に沿って横たわる細い繊維（図 16<!--n:label--> の 1<!--n:label--> 枚目の左）は、
+画像の端に沿って横たわる細い繊維（図 17<!--n:label--> の 1<!--n:label--> 枚目の左）は、
 拡張すると端の画素がくり返されて、外側へ太くなる。細線化の線は太くなったかたまりの
 真ん中を通るので、元の画像の外（拡張した部分）に出てしまう（2<!--n:label--> 枚目）。拡張した
 部分を切り落とすと、この線は消える（3<!--n:label--> 枚目）。
@@ -2177,7 +2182,7 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 
 ![画像の端に沿った繊維と端を横切る繊維の細線化](images/thin_border_along_edge.ja.png)
 
-図 16<!--n:label-->: 画像の上端に沿って横たわる細い繊維（左）と、上端を横切る繊維（右）の合成高さ
+図 17<!--n:label-->: 画像の上端に沿って横たわる細い繊維（左）と、上端を横切る繊維（右）の合成高さ
 画像。上端付近だけを表示している。4<!--n:count--> 枚とも画像の端（青線）の高さをそろえてある。
 1<!--n:label--> 枚目（元の画像）は拡張する前の画像。2<!--n:label--> 枚目（拡張した画像を細線化）は、
 拡張した画像を、拡張した上の部分ごと、切り落とす前の状態で細線化したもので、破線が
@@ -2189,7 +2194,7 @@ image.bp = imp_tools.branchedPoints(nosmall_skeleton_image)
 切り落とした結果）は拡張した部分を切り落とした結果（`padded`）で、沿った繊維の線が消えて
 いる。4<!--n:label--> 枚目（元に戻した後）は `thin_ignoring_image_border` が返す結果で、沿った繊維
 だけが `plain` に戻り、横切る繊維は `padded` の曲がらない線のままである。緑線は
-マスクの縁、赤はスケルトン。マスクは図 15<!--n:label--> と同じく、説明のため高さが半分を超える
+マスクの縁、赤はスケルトン。マスクは図 16<!--n:label--> と同じく、説明のため高さが半分を超える
 画素として作った。
 
 ```python
@@ -2292,7 +2297,7 @@ $\bigl((x_6 \lor x_7 \lor \lnot x_4) \land x_5\bigr) = 0$ を求める。つま�
 
 ![細線化の前半で消える画素と、残る画素が残る理由](images/thin_conditions.ja.png)
 
-図 17<!--n:label-->: 合成のマスクに `skimage.morphology.thin` の細線化を 1<!--n:count--> 回分かけたときの、
+図 18<!--n:label-->: 合成のマスクに `skimage.morphology.thin` の細線化を 1<!--n:count--> 回分かけたときの、
 各画素の判定。1<!--n:count--> 回分は前半と後半（§3.2 のサブ反復 2<!--n:count--> 回）に分かれる。各パネルの題の最後の行は、その処理をするコード（関数、その中で呼ぶ関数、結果を入れる変数）である。
 a: 判定の流れ。どの繊維画素 P も、周りの 3<!--n:definition-->×3<!--n:definition--> 画素から 3<!--n:count--> つの問いに順に答え、
 すべて「はい」なら消え、どこかで「いいえ」ならそこで残る。問い 1<!--n:label-->〜3<!--n:label--> は §3.2 の条件
@@ -2320,11 +2325,11 @@ G1〜G3 にあたる。前半と後半は、それぞれ片側の縁だけを削
 あることを確かめる。）
 
 幅 5<!--n:example--> 画素の帯に、1<!--n:example--> 画素の穴と、上の辺から 2<!--n:example--> 画素突き出た出っ張りを付けたマスク
-に `skimage.morphology.thin` をかけると、図 18<!--n:label--> のようにはがれていく。
+に `skimage.morphology.thin` をかけると、図 19<!--n:label--> のようにはがれていく。
 
 ![穴と出っ張りのある帯の細線化](images/thin_example.ja.png)
 
-図 18<!--n:label-->: 合成のマスクに `skimage.morphology.thin` をかけ、反復 1<!--n:count--> 回ごとに止めて
+図 19<!--n:label-->: 合成のマスクに `skimage.morphology.thin` をかけ、反復 1<!--n:count--> 回ごとに止めて
 描いたもの。薄い灰色が元のマスク、青が残っている画素、マゼンタの枠が
 その反復ではがれた画素である。a は元のマスク。b と c では、反復のたびに帯の上下の縁と
 両端から 1<!--n:count--> 層ずつはがれる。出っ張りの先端と、穴の上下左右の画素は一度もはがれない。
@@ -2425,7 +2430,7 @@ self._coor_close_eps = np.where(close_eps)
 
 ![分岐点の高さで決める枝刈り](images/skeleton_branch_pruning.ja.png)
 
-図 19<!--n:label-->: 高さ 6<!--n:example--> nm の繊維 2<!--n:count--> 本が交差し、横の繊維から高さ 2<!--n:example--> nm の低い尾根が短く
+図 20<!--n:label-->: 高さ 6<!--n:example--> nm の繊維 2<!--n:count--> 本が交差し、横の繊維から高さ 2<!--n:example--> nm の低い尾根が短く
 伸び、その近くに短い切れ端がある合成の高さ画像（一部を拡大。灰色が高さ、青がスケルトン）。
 交差では高さが足されるので、そこの分岐点は `bp_height`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.bp_height--> nm）より高い。a: 分岐点を
 高さで分けた結果。オレンジが低い分岐点、緑が高い分岐点で、オレンジの破線の四角が、低い
@@ -2524,12 +2529,12 @@ return init_skeleton_image - branches_image
 残し、その輪の上に分岐点を作る。後の処理はスケルトンを分岐点で切り、切れた断片を
 1<!--n:count--> 本ずつ別の繊維としてたどる（§4.1）。そのため、穴のある 1<!--n:count--> 本の繊維は、輪の手前、輪の
 両側の 2<!--n:count--> 本の経路、輪の先に分かれる。1<!--n:count--> 本の繊維が何本もの短い繊維として数えられ、輪の
-区間の長さは二度数えられる（図 20<!--n:label-->）。これを避けるため、`collapse_skeleton_loops` は、
+区間の長さは二度数えられる（図 21<!--n:label-->）。これを避けるため、`collapse_skeleton_loops` は、
 こうしてスケルトンに**ぐるりと囲まれた**背景の領域を探し、塗りつぶす。
 
 ![輪があると繊維がいくつにも分かれる](images/skeleton_loop_split.ja.png)
 
-図 20<!--n:label-->: `testdata/NDTOC250306.000.txt` の、繊維 1<!--n:count--> 本の部分。既定の
+図 21<!--n:label-->: `testdata/NDTOC250306.000.txt` の、繊維 1<!--n:count--> 本の部分。既定の
 設定で背景補正と二値化をし、そのマスクを実際の `Skeletonizer` で細線化した。上の段の左の
 2<!--n:count--> 枚は、背景補正後の高さと二値化のマスクを、何も重ねずに描いたものである。マスクには
 繊維の中に穴があり、高さ画像では、その場所は周りの繊維より低いくぼみには見えない。
@@ -2554,7 +2559,7 @@ a: `max_loop_area` = 0<!--n:example--> にして輪を残すと、スケルト�
 
 ![背景を上下左右だけでつなぐ理由](images/skeleton_loop_connectivity.ja.png)
 
-図 21<!--n:label-->: 斜めの段だけでできたひし形の輪（青）のまわりの背景を、2<!--n:count--> 通りに分けたもの。
+図 22<!--n:label-->: 斜めの段だけでできたひし形の輪（青）のまわりの背景を、2<!--n:count--> 通りに分けたもの。
 a: 上下左右だけでつなぐと（4<!--n:definition--> 連結。`collapse_skeleton_loops` の分け方）、輪の内側
 （水色）は外側（灰色）と別のかたまりになる。b: 斜めもつなぐと（8<!--n:definition--> 連結）、黒い枠の
 2<!--n:count--> 画素のように、内側の画素と外側の画素が、2<!--n:count--> つのスケルトンの画素の間で角どうし触れる
@@ -2580,7 +2585,7 @@ a: 上下左右だけでつなぐと（4<!--n:definition--> 連結。`collapse_s
 
 ![つぶされる輪と残る輪](images/skeleton_loop_collapse.ja.png)
 
-図 22<!--n:label-->: `collapse_skeleton_loops` に渡すスケルトン（上の段）と、その結果（下の段）。合成の
+図 23<!--n:label-->: `collapse_skeleton_loops` に渡すスケルトン（上の段）と、その結果（下の段）。合成の
 高さ画像 3<!--n:count--> つを、既定の設定の `Skeletonizer` に通した。緑はマスクの縁、青はスケルトン、
 水色は調べる対象になった囲み（`max_loop_area` = 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> 画素以下で、画像の端に触れない
 もの）、黄はその比較に使うまわりの尾根（`ring`）である。枠の中に、比べる 2<!--n:count--> つの中央値と
@@ -2685,7 +2690,7 @@ return skeletonize(filled).astype(np.uint8)
 
 ![短いとげを刈る](images/skeleton_spur_pruning.ja.png)
 
-図 23<!--n:label-->: 画像全体を横切る繊維に 3<!--n:count--> 本の枝が付いた合成のマスク（灰色）と、その
+図 24<!--n:label-->: 画像全体を横切る繊維に 3<!--n:count--> 本の枝が付いた合成のマスク（灰色）と、その
 細線化（青）。枠が画像の端である。a: 端点から合流点へ向かう探索。左の短いとげは
 `spur_length`（既定 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px）以下で合流点に着くので刈る（マゼンタ）。中央の枝は
 `spur_length` を超えても合流点に着かないので残す。右下の枝は、端点が画像の端から
@@ -2760,7 +2765,7 @@ while True:
 
 ![繊維の先端の裾がつくるフックと、その切除](images/terminal_hook.ja.png)
 
-図 24<!--n:label-->: 先端の右斜め上に、低く広がった裾（ぼんやりした丸い山）がある繊維の合成高さ画像（画像全体を表示。青線が画像の
+図 25<!--n:label-->: 先端の右斜め上に、低く広がった裾（ぼんやりした丸い山）がある繊維の合成高さ画像（画像全体を表示。青線が画像の
 端）。左から、高さとマスクの縁、細線化した結果、
 `prune_terminal_hooks` をかけた結果。緑線はマスクの縁、赤はスケルトンである。この図の
 マスクは、裾まで含むように低い高さで切って作った（実際の二値化は §2 のしきい値で
@@ -2801,8 +2806,8 @@ while True:
 
 ![フックの折り返し点の見つけ方と、切り取る範囲](images/skeleton_hook_apex.ja.png)
 
-図 25<!--n:label-->: `prune_terminal_hooks` が図 24<!--n:label--> のフックを切り取る手順。a: 端点からたどった道
-（図 24<!--n:label--> の先端を拡大。灰色が高さ、青がスケルトン）。折り返し点（黒の枠）での内角は、
+図 26<!--n:label-->: `prune_terminal_hooks` が図 25<!--n:label--> のフックを切り取る手順。a: 端点からたどった道
+（図 25<!--n:label--> の先端を拡大。灰色が高さ、青がスケルトン）。折り返し点（黒の枠）での内角は、
 6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> 歩先の点へ向かうベクトルと、端点へ戻るベクトルのなす角である。緑の枠が本体の
 画素、マゼンタの枠が取り除いた画素である。b: 各歩 $j$ での内角。内角が
 120<!--c:afm_nanofiber_analyzer/skeletonizer.py::DEFAULT_HOOK_APEX_ANGLE_DEG--> 度より小さい歩のうち、いちばん奥のものが折り返し点になる。c: 道の各画素の
@@ -2908,7 +2913,7 @@ for sy, sx in zip(*np.where(ep_mask)):
 
 ![小さなかたまりと輪を取り除く](images/skeleton_small_and_ring.ja.png)
 
-図 26<!--n:label-->: 細線化した合成のかたまり 4<!--n:count--> つ（a）と、`remove_small_and_ring` の結果（b）。
+図 27<!--n:label-->: 細線化した合成のかたまり 4<!--n:count--> つ（a）と、`remove_small_and_ring` の結果（b）。
 オレンジの枠が端点（`imp_tools.endPoints`）、マゼンタの枠が取り除いた画素である。左下の
 切れ端は `min_area`（既定 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> 画素）より小さいので、中央の閉じた輪は端点を 1<!--n:count--> つも
 持たないので取り除かれる。右の輪は、輪の部分は閉じていても尾の先に端点があるので残る。
@@ -2957,7 +2962,7 @@ OpenCV の形に直す）。
 
 ![端点と分岐点のひな形](images/skeleton_point_patterns.ja.png)
 
-図 27<!--n:label-->: 上: `imp_tools.endPoints` と `imp_tools.branchedPoints` が照らし合わせる 3<!--n:definition-->×3<!--n:definition--> のひな形。下のコードの表の名前を
+図 28<!--n:label-->: 上: `imp_tools.endPoints` と `imp_tools.branchedPoints` が照らし合わせる 3<!--n:definition-->×3<!--n:definition--> のひな形。下のコードの表の名前を
 付けた。青が 1<!--n:definition-->（スケルトンの画素）、白が 0<!--n:definition-->（背景）、斜線が 2<!--n:definition-->（どちらでもよい）、
 太枠が調べる画素である。「×4<!--n:count-->」の付いたひな形は、90<!--n:definition--> 度ずつ回した 4<!--n:count--> つの向きを
 すべて使う。diagonal_tbranch は、右上から左下へまっすぐ通る斜めの線に、左上へ直角に
@@ -3219,7 +3224,7 @@ for i in range(np.sum(imgcopy)):
 
 ![たどれる線を用意する三つの処理](images/track_preparation.ja.png)
 
-図 28<!--n:label-->: 既定の設定で解析した同梱の NDTOC スキャン（`testdata/NDTOC250306.000.txt`）の、画像の
+図 29<!--n:label-->: 既定の設定で解析した同梱の NDTOC スキャン（`testdata/NDTOC250306.000.txt`）の、画像の
 右端の一部に、§4.1 の 3<!--n:count--> つの処理をかけたもの。灰色が背景補正後の高さ、青がスケルトンで
 ある。a: `imp_tools.remove_bp` が、分岐点（黒の枠）を中心とする 3<!--n:definition-->×3<!--n:definition--> の正方形（黒の破線）の
 画素を消す（マゼンタの枠）。分岐点の右に残る短い切れ端は、`min_area` =
@@ -3400,7 +3405,7 @@ for i in range(np.sum(imgcopy)):
        # 採用したときだけ幅を更新する
        width = wider
    ```
-2. トラックを、標準偏差 $W/4$ のガウス関数でなめらかにし、これを**基準線**とする（図 29<!--n:label--> の a の破線）。点 $i$ の
+2. トラックを、標準偏差 $W/4$ のガウス関数でなめらかにし、これを**基準線**とする（図 30<!--n:label--> の a の破線）。点 $i$ の
    基準線の位置を $\mathbf{f}_i$ と書く。標準偏差は点の数に直して $(W/4)/\Delta$ である
    （$\Delta$ は、トラックの隣り合う点どうしの距離の平均）。なめらかにする前に、トラックの
    両端を端の向きにまっすぐ延ばしておく（`_smooth_extrapolated`）。端の値をくり返して
@@ -3455,11 +3460,11 @@ for i in range(np.sum(imgcopy)):
      見て初めて半値を下回る所を $x_i^{-}$、$x_i^{+}$ とする。どちらも、半値をはさむ
      隣り合う 2<!--n:count--> つの標本の間を直線で補間して求める。
 
-   つまり点は、**断面の高さが半値まで下がる 2<!--n:count--> つの位置の真ん中**に置く（図 29<!--n:label--> の b）。
+   つまり点は、**断面の高さが半値まで下がる 2<!--n:count--> つの位置の真ん中**に置く（図 30<!--n:label--> の b）。
 
    ![断面の上に中心線を置く様子](images/centerline_placement.ja.png)
 
-   図 29<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
+   図 30<!--n:label-->: 近くに高い繊維がある繊維の合成の高さ画像で、手順 2〜5<!--n:label--> を行ったもの。
    スケルトントラックは解析で求めたものではなく、作図のために作った。2<!--n:count--> 本が近づく所で、
    繊維の頂上の線を高い繊維の側へずらしてある。マスクがその側に広がると、スケルトンは
    そのように動く。a: スケルトン
@@ -3560,7 +3565,7 @@ for i in range(np.sum(imgcopy)):
    ```
 
 4. この 1<!--n:count--> 本の繊維の位置を決められない断面には「信頼できない」と印を付け、その
-   オフセットは測らずに、周りの信頼できる点から補間する。次の断面がこれにあたる（図 29<!--n:label--> の c は、4<!--n:label--> つ目の条件にあたる断面）。
+   オフセットは測らずに、周りの信頼できる点から補間する。次の断面がこれにあたる（図 30<!--n:label--> の c は、4<!--n:label--> つ目の条件にあたる断面）。
    - 分岐点から $W$ 以内の断面
    - 半値の幅 $x_i^{+} - x_i^{-}$ が $1.5\,W$ を超える断面（繊維が 2<!--n:count--> 本並んでいる）
    - 基準線の点が、見つけた山の半値の範囲の外にある断面（$x_i^{-} \le 0 \le x_i^{+}$ でない。
@@ -3585,7 +3590,7 @@ for i in range(np.sum(imgcopy)):
 
    重み $w_i$ は、信頼できる点で 1<!--n:definition-->、信頼できない点で 0<!--n:definition--> であり、すべての点を一度に
    計算する（`_whittaker_first_order`）。そのため、信頼できない点のオフセットは、
-   両側の信頼できる点からなめらかにつながる値になる（これが補間にあたる。図 29<!--n:label--> の d）。信頼
+   両側の信頼できる点からなめらかにつながる値になる（これが補間にあたる。図 30<!--n:label--> の d）。信頼
    できる点のオフセットも、少しならされる。$\lambda$ が大きいほど強くならし、
    $\lambda = (W/4 \div \text{点の間隔})^2$ とする（点の間隔は、トラックの隣り合う点どうしの距離の
    平均。$W/4$ を点の数に直した値の 2<!--n:definition--> 乗である）。
@@ -3652,7 +3657,7 @@ for i in range(np.sum(imgcopy)):
    ものになり（右辺の `weight * target` が零のため）、中心線は基準線の位置のまま置かれる。
 
 5. 中心線の各点を、基準線の点から法線方向にそのオフセットだけ動かした位置
-   $\mathbf{f}_i + z_i\,\mathbf{n}_i$ に置く（図 29<!--n:label--> の a の紫）。オフセットは $\pm 0.75\,W$ を超えないように切り詰める
+   $\mathbf{f}_i + z_i\,\mathbf{n}_i$ に置く（図 30<!--n:label--> の a の紫）。オフセットは $\pm 0.75\,W$ を超えないように切り詰める
    （上の抜粋の `np.clip`）。ただし、画像のいちばん外側の画素の中心より外には出さない。スキャンの範囲の
    外へ続く繊維では、手順 2〜4<!--n:label--> が最後の点を画像の縁の外（高さを測っていない
    位置）へ運んでしまうことがあるからである。
@@ -3883,12 +3888,12 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 広がった回転のうち一部しか表さない。
 
 同梱スキャンの実際の繊維の角でも、中心線はなめらかで、まっすぐな所では隣の点との線分の角度は
-小さい。角でもこの角度は、回転を前後の何点かで分け合うのでしきい値に届かない（図 30<!--n:label--> の b の青）。
+小さい。角でもこの角度は、回転を前後の何点かで分け合うのでしきい値に届かない（図 31<!--n:label--> の b の青）。
 
 ![実際の繊維の角で、隣の点との角度と折れの区間での回転を比べる](images/kink_point_angles.ja.png)
 
-図 30<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
-（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 34<!--n:label--> と同じ繊維である。a: 角の
+図 31<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
+（`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本の角。図 35<!--n:label--> と同じ繊維である。a: 角の
 まわりの背景補正後の高さ（灰色）と、中心線の点（黄）。緑は、角に置いた折れの区間
 （$p \pm c$）である。青は、角から $W$ 以内で隣の点との線分の角度がいちばん大きい点と、その
 両隣の点を結んだ線分である。b: 中心線に沿った各点での、隣の点との線分がなす角度（青）と、
@@ -3901,7 +3906,7 @@ $\theta(s)$ と呼ぶ。$s$ は、中心線の端から中心線に沿って測�
 位置 $p$ を中心とする長さ $2c$（$c = 0.75\,W$）の部分を**折れの区間**とし、その両端の向きの差
 $T(p) = \theta(p + c) - \theta(p - c)$ を、折れの区間での回転とする。探針は角の回転を中心線の上で
 約 $W$ に広げるので、長さが $1.5\,W$ あれば、角の中心の位置が多少ずれても丸まった角を丸ごと
-含む。図 30<!--n:label--> の b のとおり、こうして読む回転は角でしきい値を超え、まっすぐな所ではほぼ
+含む。図 31<!--n:label--> の b のとおり、こうして読む回転は角でしきい値を超え、まっすぐな所ではほぼ
 0<!--n:analytic (a straight line does not turn)--> にとどまる。
 
 ところがこの回転は、角が無くても、繊維が曲がっていれば生じる。半径 $R$ で曲がる部分では、
@@ -3947,9 +3952,9 @@ $r_{\text{L}}$ と $r_{\text{R}}$ は、前と後ろの区間の回転率であ�
 
 前後の区間が同じ回転率で曲がるときは、その回転率を差し引く。まっすぐな部分にはさまれた角では
 前後の区間が回らないので何も差し引かず、$E = T$ になる。カーブの途中の角ではカーブの分だけが
-差し引かれる。一定の回転率で曲がる部分では回転をすべて差し引き、$E$ はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる（図 31<!--n:label-->）。
+差し引かれる。一定の回転率で曲がる部分では回転をすべて差し引き、$E$ はほぼ 0<!--n:analytic (an arc turns at one rate)--> になる（図 32<!--n:label-->）。
 
-図 31<!--n:label-->〜33<!--n:label--> の上段は繊維（幅 $W$ の灰色の帯）とその中心線で、折れの区間を緑で塗り、前後の区間を
+図 32<!--n:label-->〜34<!--n:label--> の上段は繊維（幅 $W$ の灰色の帯）とその中心線で、折れの区間を緑で塗り、前後の区間を
 斜線で示してある。折れの区間の前の端をピンク、後ろの端をオレンジの短い棒で示し、ピンクの破線は
 前の端での中心線の接線、オレンジの破線は後ろの端での中心線の接線（両側へ延ばしてある）で、この
 二本がなす角が $T$ である。黒の一点鎖線は、前の端から前後の区間の回転率のうち小さいほうのまま
@@ -3961,7 +3966,7 @@ $r_{\text{L}}$ と $r_{\text{R}}$ は、前と後ろの区間の回転率であ�
 
 ![三本の線の形と向き、回転 T と超過回転 E](images/kink_heading.ja.png)
 
-図 31<!--n:label-->: 合成した 3<!--n:count--> 本の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅 $W$ は
+図 32<!--n:label-->: 合成した 3<!--n:count--> 本の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅 $W$ は
 8<!--n:example--> px）。1<!--n:label--> 列目: まっすぐな部分にはさまれた角。前後の区間は回らないので何も差し引かず、
 $E = T$ になる。2<!--n:label--> 列目: 半径 $4\,W$ で曲がっている所にある角。前後の区間も同じ向きに回るので
 その分を差し引き、$E$ は $T$ より小さくなるが、しきい値には届く。3<!--n:label--> 列目: 一定の回転率で曲がる
@@ -3973,17 +3978,17 @@ $E = T$ になる。2<!--n:label--> 列目: 半径 $4\,W$ で曲がっている�
 
 前後の区間が同じ側へ異なる回転率で曲がるときは、どちらの回転率でも中心線が曲がり続けたと
 仮定できるが、規則は小さいほうの回転率を選び、その分だけを差し引く。片方がまっすぐなら小さいほうは
-0<!--n:analytic (a straight line does not turn)--> で、曲線が終わる所の角のように、何も差し引かない（図 32<!--n:label-->）。
+0<!--n:analytic (a straight line does not turn)--> で、曲線が終わる所の角のように、何も差し引かない（図 33<!--n:label-->）。
 
 ![異なる回転率で曲がる前後の区間にはさまれた角](images/kink_flank_rates.ja.png)
 
-図 32<!--n:label-->: 40<!--n:example--> 度の角がある合成の中心線 2<!--n:count--> 本（画像を通さず、線を検出器に直接渡した。見かけの幅
+図 33<!--n:label-->: 40<!--n:example--> 度の角がある合成の中心線 2<!--n:count--> 本（画像を通さず、線を検出器に直接渡した。見かけの幅
 $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後ろを半径 $8\,W$ で、どちらも同じ側へ曲がる同じ線。左は
 規則が使わない大きいほうの前の区間の回転率で、中央は規則が使う小さいほうの後ろの区間の回転率で、
 中心線を仮定した。右: 角の前を半径 $3\,W$ で曲がり、後ろはまっすぐに進む。後ろの区間の回転率を使う列
 （中央と右）では、仮定した中心線を後ろの端から戻る向きに延ばし、その接線と前の端での接線がなす角を $E$
 とした。どちらの端から延ばしても $E$ は同じである。折れの区間は角そのものの位置に置いてあり、検出器が
-報告するキンク（×）はそれより少し手前にある。ほかの色と線の意味は図 31<!--n:label--> と同じ。図に書いた前後の区間の
+報告するキンク（×）はそれより少し手前にある。ほかの色と線の意味は図 32<!--n:label--> と同じ。図に書いた前後の区間の
 回転と差し引く角度は `scripts/make_doc_figures.py` が計算し、各線で検出器が見つけるキンクの数を
 `KinkDetector.judge_line` の出力と照合して確かめる。
 
@@ -3995,10 +4000,10 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
 
 - **もう一方の区間がまっすぐか、逆側へ曲がる**: 折れの区間と同じ向きに数えた 2<!--n:count--> つの回転率のうち
   小さいほうは 0<!--n:analytic (a straight line does not turn)--> 以下になり、何も差し引かれず、曲線が終わる所の角と同じように、角の
-  回転はすべて残る（図 32<!--n:label--> の右の列）。
+  回転はすべて残る（図 33<!--n:label--> の右の列）。
 - **前後の区間の両方に同じ側へ折れる角がある**: どちらの回転率も大きくなり、小さいほうが繊維の
   ゆるやかな曲がりであるかのように差し引かれる。こうした隣の角が近くにある角は、しきい値を
-  下回ることがある（図 33<!--n:label-->）。
+  下回ることがある（図 34<!--n:label-->）。
 
 本ソフトウェアの著者 2<!--n:count--> 人が、検出器の出力を見ずに互いに独立に付けたキンクの印
 （[個別データでの評価](validation.ja.md) §4.19）で、2<!--n:count--> 人とも明瞭なキンクとした角のうち、前後の区間の両方が
@@ -4007,9 +4012,9 @@ $W$ は 8<!--n:example--> px）。左と中央: 角の前を半径 $3\,W$、後�
 
 ![前後の区間の中に隣の角がある角](images/kink_neighbour_corners.ja.png)
 
-図 33<!--n:label-->: 左に 60<!--n:example--> 度ずつ折れる角が 3<!--n:count--> つ 1.25<!--n:example--> W 間隔で並び、隣の角が前後の区間それぞれの中央に入って、
+図 34<!--n:label-->: 左に 60<!--n:example--> 度ずつ折れる角が 3<!--n:count--> つ 1.25<!--n:example--> W 間隔で並び、隣の角が前後の区間それぞれの中央に入って、
 前後の区間の両方に同じ側へ折れる角がある合成の中心線（画像を通さず、線を検出器に直接渡した。見かけの幅
-$W$ は 8<!--n:example--> px）。折れの区間は真ん中の角に置いてある。色と線の意味は図 31<!--n:label--> と同じ。図に書いた
+$W$ は 8<!--n:example--> px）。折れの区間は真ん中の角に置いてある。色と線の意味は図 32<!--n:label--> と同じ。図に書いた
 前後の区間の回転と差し引く角度は `scripts/make_doc_figures.py` が計算し、各線で検出器が見つける
 キンクの数を `KinkDetector.judge_line` の出力と照合して確かめる。両隣の角（×）はキンクと
 判定される。どちらも外側の区間がまっすぐなので、小さいほうの回転率がほぼ 0<!--n:approximate zero, no measured value--> になり、ほとんど
@@ -4044,11 +4049,11 @@ $$
 **実際の繊維で、検出器が行う順に見る**
 
 検出器（`KinkDetector.judge_line`）は次の順に処理する。同梱スキャンの繊維 1<!--n:count--> 本でたどったものを
-図 34<!--n:label--> に示す。
+図 35<!--n:label--> に示す。
 
 ![同梱スキャンの繊維一本にキンク規則を当てはめる](images/kink_real_fiber.ja.png)
 
-図 34<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
+図 35<!--n:label-->: 既定の設定で解析した同梱の tunicate スキャン
 （`testdata/TunicateACTOCCNF.txt`）の繊維 1<!--n:count--> 本。
 
 - **中心線と幅を受け取る**（a、b）: §4.2 で置いた中心線と、同じ断面から測った見かけの幅
@@ -4285,12 +4290,12 @@ for excess, p in sorted(fine + coarse, key=lambda t: -t[0]):
 半分だけ離れたところ（探針が折れを丸めてしまう範囲の外側）から、$W$ 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM_LENGTH_WIDTHS--> 個分の長さの
 区間で平均した向きである。区間は次の折れの手前で打ち切る。こうして、近くにある
 次の折れ（たとえば、2<!--n:count--> つの折れが向きを戻し合って段差をつくるときの 2<!--n:label--> つ目の折れ）
-の曲がりが、腕の向きに入り込まないようにする（図 35<!--n:label-->）。判定に使った超過回転も、
+の曲がりが、腕の向きに入り込まないようにする（図 36<!--n:label-->）。判定に使った超過回転も、
 角度の隣に保存する（§4.5）。
 
 ![段差をつくる一対の折れと、最初の折れの腕](images/kink_arms.ja.png)
 
-図 35<!--n:label-->: それぞれ 45<!--n:example--> 度曲がる 2<!--n:count--> つの折れが段差をつくる、合成の中心線（画像を通さず、
+図 36<!--n:label-->: それぞれ 45<!--n:example--> 度曲がる 2<!--n:count--> つの折れが段差をつくる、合成の中心線（画像を通さず、
 線を検出器に直接渡した。見かけの幅 $W$ は 8<!--n:example--> px、折れの間隔は $1.375\,W$）。
 青が 1<!--n:label--> つ目の折れの左の腕、橙が右の腕で、右の腕は 2<!--n:label--> つ目の折れの手前
 （$p_{\text{next}} - g$）で打ち切ってある。点線は、打ち切らなかった場合の右の腕である。
@@ -4569,12 +4574,12 @@ $$
 頂点が $d$ ずれると、長さ $A$ の腕は約 $d/A$ ラジアン傾く。腕は頂点の両側に
 1<!--n:count--> 本ずつあるので、内角は約 $2d/A$ 動く。式の右辺はこの誤差である。
 
-図 36<!--n:label--> と図 37<!--n:label--> は、合成のスケルトントラックにこの規則を当てはめたものである。図 36<!--n:label--> は
-単純化の手順を頂点 1<!--n:count--> つごとに、図 37<!--n:label--> は内側の各頂点での判定を示す。
+図 37<!--n:label--> と図 38<!--n:label--> は、合成のスケルトントラックにこの規則を当てはめたものである。図 37<!--n:label--> は
+単純化の手順を頂点 1<!--n:count--> つごとに、図 38<!--n:label--> は内側の各頂点での判定を示す。
 
 ![スケルトントラックを折れ線に単純化する手順](images/polyline_steps.ja.png)
 
-図 36<!--n:label-->: 一方の端の短い折れ返し、直線、半径 18<!--n:example--> px の円弧、直線、角、直線からなる経路に
+図 37<!--n:label-->: 一方の端の短い折れ返し、直線、半径 18<!--n:example--> px の円弧、直線、角、直線からなる経路に
 沿った帯を細線化し、§4.1 の手順でたどった合成のスケルトントラック（灰色の画素）を、
 `KinkDetector._binary_decompose_simple` が折れ線にする手順。番号は、トラックの中での画素の
 順番（0<!--n:definition--> から数える）である。各パネルは頂点を 1<!--n:count--> つ加える手順で、太い青線が調べた弦、
@@ -4585,7 +4590,7 @@ $$
 
 ![折れ線の内側の各頂点での判定](images/polyline_angles.ja.png)
 
-図 37<!--n:label-->: 図 36<!--n:label--> の折れ線の内側の各頂点での判定
+図 38<!--n:label-->: 図 37<!--n:label--> の折れ線の内側の各頂点での判定
 （`KinkDetector._detect_kink_from_decomposed_indices`）。弧は各頂点の内角 $\phi$ を示し、右に
 各頂点の $\phi$、$180^\circ - \phi$、$2d/A$ と判定を並べる。$A$ は頂点の前後の辺（腕）のうち
 短いほうの長さ $\min(A_{\text{prev}},\, A_{\text{next}})$ である。キンクとした頂点を赤で示す。

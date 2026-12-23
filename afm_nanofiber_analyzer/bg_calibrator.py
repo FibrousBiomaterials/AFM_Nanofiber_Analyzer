@@ -1396,10 +1396,10 @@ class BGCalibrator:
         -------
         np.ndarray
             Boolean mask of the `short` pixels whose 8-connected component of
-            ``fill`` and ``short`` together has a largest extent (maximum Feret
-            diameter, `segmenter._max_extent_px`) above `noise_detect_factor`.
-            ``fill`` と ``short`` を合わせた 8 連結成分の最大の差し渡し（最大フェレ径、
-            `segmenter._max_extent_px`）が `noise_detect_factor` を超える ``short`` の
+            ``fill`` and ``short`` together has a maximum Feret diameter
+            (`segmenter._max_extent_px`) above `noise_detect_factor`.
+            ``fill`` と ``short`` を合わせた 8 連結成分の最大フェレ径
+            （`segmenter._max_extent_px`）が `noise_detect_factor` を超える ``short`` の
             画素を示す真偽値マスク。
 
         Notes

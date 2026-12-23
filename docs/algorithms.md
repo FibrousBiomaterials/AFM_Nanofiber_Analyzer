@@ -581,8 +581,8 @@ its crest passes over pixel centres. `_lined_up_marks` therefore measures the
 object the short marks form instead of a mark's span within one scan line: a
 short mark is kept when its component, connected through diagonal neighbours
 as well (8<!--n:literal in the quoted code-->-connected), taken together with the other marks of the same
-scan direction, has a largest extent (maximum Feret diameter,
-`segmenter._max_extent_px`) above `noise_detect_factor`. The marks of a narrow
+scan direction, has a maximum Feret diameter (the length of the segment joining the two points
+farthest apart, `segmenter._max_extent_px`) above `noise_detect_factor`. The marks of a narrow
 fiber continue along the fiber and pass, whatever its direction (green in
 Figure 2<!--n:label--> f); an isolated
 short mark, which is what a noise step leaves, is still rejected by the same
@@ -605,10 +605,10 @@ for k in np.unique(labels[short]):
     # The width and height of the component's bounding box
     w = stats[k, cv2.CC_STAT_WIDTH]
     h = stats[k, cv2.CC_STAT_HEIGHT]
-    # A side longer than the limit: the extent is longer too, so keep it
+    # A side longer than the limit: the maximum Feret diameter is longer too, so keep it
     if max(w, h) > limit:
         accepted[k] = True
-    # Only the diagonal is longer: measure the largest extent to decide
+    # Only the diagonal is longer: measure the maximum Feret diameter to decide
     elif np.hypot(w, h) > limit:
         x0 = stats[k, cv2.CC_STAT_LEFT]
         y0 = stats[k, cv2.CC_STAT_TOP]
@@ -618,8 +618,8 @@ keep[short] = accepted[labels[short]]
 return keep
 ```
 
-The bounding box decides most components without the Feret diameter: a box
-whose diagonal is not longer than the limit cannot hold a longer extent, so its
+The bounding box decides most components without the maximum Feret diameter: a box
+whose diagonal is not longer than the limit cannot hold a longer one, so its
 marks are dropped. The background-correction code imports this function from
 `segmenter`, the same one the linearity filter of binarization uses (§2.3),
 which is why the excerpt calls it without a prefix.
@@ -1352,7 +1352,7 @@ image.binarized_image = no_small_binary_image4
 Only steps 1<!--n:label-->, 5<!--n:label--> and 6<!--n:label--> read the heights (`heights`); the other steps receive only
 the mask of the step before. The final **closing** thickens the mask (dilation)
 and then thins the result by the same amount (erosion). This fills narrow gaps
-and small holes in and between fibers (Figure 14<!--n:label--> in §2.7 shows how).
+and small holes in and between fibers (Figure 15<!--n:label--> in §2.7 shows how).
 
 `nm_per_px` (the X pixel size) is computed by the caller from the scan size and
 the number of columns of the calibrated image, and passed in. The callers are
@@ -1530,10 +1530,12 @@ Fibers do; contamination particles and tip artefacts do not.
   of them, so skipping the test did not change the result
   ([Evaluation on particular data](validation.md) §2.6). A large non-linear
   object, such as a big contamination blob, is still kept untested.
-- Components whose largest extent is shorter than `h_length` (default 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px)
-  are removed: they cannot contain a line of the required length. The largest
-  extent (`_max_extent_px`, the maximum Feret diameter) is the longest distance
-  between two corners of the component's pixels. It is used rather than the
+- Components whose maximum Feret diameter is shorter than `h_length` (default 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px)
+  are removed: they cannot contain a line of the required length. The maximum
+  Feret diameter (`_max_extent_px`) is the length of the segment joining the two
+  points of the component farthest apart, measured here as the longest distance
+  between two corners of the component's pixels. Despite the word "diameter", it is
+  not the width of a fiber. It is used rather than the
   sides of the bounding box because a bounding box is axis-aligned: for a
   component lying diagonally its sides are up to $\sqrt{2}$ times shorter than
   the component, so the same shape would pass or fail depending on its angle.
@@ -1564,26 +1566,29 @@ Fibers do; contamination particles and tip artefacts do not.
     but the first item has already set aside components of 1000<!--n:literal in the quoted code--> pixels or more,
     so this does not change the result.)
 
-![The largest extent and the Hough score of six components](images/binarize_linearity.png)
+![The quantities the linearity filter uses](images/binarize_linearity_terms.png)
 
-Figure 10<!--n:label-->: the linearity filter on 6<!--n:count--> synthetic components, with the defaults
-`h_length` = 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px and `h_sratio` = 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->. Each panel shows the component's pixels
-(grey) and its largest extent (dashed); where the component is tested, also its
-outline (blue, `skimage.feature.canny` on the crop with its one-pixel margin) and
-the Hough lines taken (orange). Below each panel are the values the filter
-compares and its verdict; a green frame means kept, a magenta frame removed. a:
-a straight piece. b: a short diagonal piece whose bounding box (dotted) has
-sides shorter than `h_length` while its largest extent is longer, so it is
-tested, and kept. c: a piece along a row whose largest extent is shorter than
-`h_length`, removed without the Hough test. d: a blob, on which no line is long
-enough. e, f: a tightly and a gently bent piece; the first scores below
-`h_sratio` and is removed, the second scores above it and is kept. In a and b
-the summed votes exceed the outline pixels, so $s_{\text{ratio}} > 1$. Several
-orange lines in a cross the piece at an angle because lines tilted slightly
-from the edge lines are also taken as separate peaks when their votes suffice
-(see the explanation of min_distance and min_angle below). (Drawn
-by `scripts/make_doc_figures.py`, which runs the six components through
-`Segmenter._remove_nonlinear_objects` and checks each verdict and each score.)
+Figure 10<!--n:label-->: the quantities the linearity filter uses, on the gently bent piece of
+Figure 11<!--n:label--> d. a: the maximum Feret diameter. b: the outline. c: examples of the lines the Hough
+transform tries, each with its votes (the number of outline pixels lying on it). d: of
+the lines taken, the 1<!--n:count--> with the most votes, and the outline pixels that voted for it
+(orange). e: all the lines taken and s_ratio. h_length and h_sratio are
+settings, with defaults of 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px and 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->. (Drawn by
+`scripts/make_doc_figures.py`, which reads the votes of c from the accumulator of
+`skimage.transform.hough_line` and checks that the orange pixels of d number the
+line's votes and that s_ratio equals the score `Segmenter._remove_nonlinear_objects`
+records for the piece.)
+
+![The maximum Feret diameter and the Hough score of six components](images/binarize_linearity.png)
+
+Figure 11<!--n:label-->: the linearity filter on 6<!--n:count--> synthetic components, with the defaults
+`h_length` = 20<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_length--> px and `h_sratio` = 0.5<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.h_sratio-->. The top row shows the Feret test,
+the middle and bottom rows the score test. The meaning of the colours is
+below the panels, each verdict at the top left of its panel, and the values it was
+computed from below the panel. The outline (blue) is `skimage.feature.canny` on the
+crop with its one-pixel margin. (Drawn by `scripts/make_doc_figures.py`, which runs
+the six components through `Segmenter._remove_nonlinear_objects` and checks each
+verdict, each score, and that the bottom row is in descending order of the score.)
 
 The code of `_remove_nonlinear_objects` follows, in the order it runs. Label
 0<!--n:library convention (cv2 background label)--> is the background, so the components are examined from label 1<!--n:library convention (cv2 labels after the background)-->. A component of
@@ -1620,7 +1625,7 @@ component's verdict could turn on what happened to lie near it.
     ] == i
 ```
 
-The largest extent is the longest distance between two vertices of the convex
+The maximum Feret diameter is the longest distance between two vertices of the convex
 hull (the smallest convex polygon enclosing all the points) of the corners of
 the component's pixels. The pixel in column $x$ and row
 $y$ covers the square from $x$ to $x+1$ and from $y$ to $y+1$, so with `dx` and
@@ -1640,7 +1645,7 @@ corners = np.concatenate(
 hull = cv2.convexHull(corners).reshape(-1, 2).astype(float)
 # The coordinate differences of every pair of vertices
 gaps = hull[:, None, :] - hull[None, :, :]
-# The largest of their distances is the largest extent
+# The largest of their distances is the maximum Feret diameter
 return float(np.sqrt((gaps ** 2).sum(axis=-1)).max())
 ```
 
@@ -1715,7 +1720,7 @@ is measured in [Evaluation on particular data](validation.md) §2.5.
 ```
 
 One further detail: `h_length` is used twice in this function, both times as a
-length in pixels: as the shortest largest extent a component may have, and as
+length in pixels: as the shortest maximum Feret diameter a component may have, and as
 the length a Hough line must exceed. In the second role the comparison is
 strict — a line whose votes equal the threshold at its angle is not taken —
 which is also how `skimage.transform.hough_line_peaks` applies its own
@@ -1729,8 +1734,9 @@ the distance from the origin and in steps of the angle. First, only a line with
 the most votes within ±min_distance distance steps and ±min_angle angle steps
 of itself becomes a candidate. Candidates are then picked in order of their
 votes, and once one is picked, no candidate within the same range of it is
-picked. Both are 1<!--n:literal in the quoted code--> step here, so of lines lying within
-1<!--n:literal in the quoted code--> step of one another in both distance and angle, at most
+picked. Both are 1<!--n:literal in the quoted code--> step here, and a step is 1<!--n:library default (skimage.transform.hough_line grid)--> px of distance and
+1<!--n:library default (skimage.transform.hough_line grid)-->° of angle (the defaults of `skimage.transform.hough_line`), so of lines lying
+within 1<!--n:library default (skimage.transform.hough_line grid)--> px of one another in position and 1<!--n:library default (skimage.transform.hough_line grid)-->° in angle, at most
 1<!--n:count--> is picked, while a line 2<!--x:1 + 1--> or more steps away in either one can be
 picked as a separate peak even when it differs only slightly in position or
 tilt; this is also why
@@ -1773,7 +1779,7 @@ them is too narrow for the cross-shaped window to fit (§2.7).
 
 ![Pieces joined by a thin bridge becoming separate components](images/binarize_connecting.png)
 
-Figure 11<!--n:label-->: `_remove_connecting_fragments` with `apply_no_connecting` on, on a
+Figure 12<!--n:label-->: `_remove_connecting_fragments` with `apply_no_connecting` on, on a
 synthetic mask. The top row (a, b) is the result, the bottom row (c–e) its steps. The last line
 of each panel title names the code that does the step (the function, the functions
 it calls, and the variable that holds its result).
@@ -1843,7 +1849,7 @@ in [Evaluation on particular data](validation.md) §2.7.
 
 ![The components the height filter keeps and removes](images/binarize_height_filter.png)
 
-Figure 12<!--n:label-->: `remove_low_component` with the default `low_threshold` = 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm on a
+Figure 13<!--n:label-->: `remove_low_component` with the default `low_threshold` = 1.8<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.low_threshold--> nm on a
 synthetic height image holding 2<!--n:count--> fibers whose crest rises and falls along them,
 and a low, wide lump. For this figure the mask is the pixels higher than
 0.5<!--n:example--> nm, so that the low fiber and the lump are in it (the real binarization
@@ -1972,7 +1978,7 @@ When on, the Frangi filter dominates the cost of this stage.
 
 ![Ridge recovery finding faint fibers the thresholds missed](images/binarize_ridge_recovery.png)
 
-Figure 13<!--n:label-->: the real `Segmenter` with `ridge_recovery` on, run on a synthetic height
+Figure 14<!--n:label-->: the real `Segmenter` with `ridge_recovery` on, run on a synthetic height
 image (sampling interval 2<!--n:example--> nm/px, noise with a standard deviation of 0.08<!--n:example--> nm).
 Under a fiber 2.2<!--n:example--> nm high lie 3<!--n:count--> fibers 1.5<!--n:example--> nm high, below the default
 `low_threshold`. The last line of each panel title names the code that does the step (the
@@ -2212,15 +2218,15 @@ it is fiber. The erosion keeps a pixel fiber only when every pixel of the window
 is fiber. The outer edge that the dilation added therefore has background
 outside it and is eroded away again, while a pixel the dilation filled whose
 neighbours above, below, left and right are all fiber now survives the erosion
-(Figure 14<!--n:label-->, a to c). As a result, inside the image the pixels that stay
+(Figure 15<!--n:label-->, a to c). As a result, inside the image the pixels that stay
 background are those where the cross-shaped window fits entirely in the
 background; gaps and holes too narrow to hold it become fiber.
 
 Not every pixel the dilation fills stays filled, however. A narrow crack across
 a fiber is filled inside, but where it opens onto the fiber's edge the window
 fits together with the background outside, and a small notch remains (the upper
-window in Figure 14<!--n:label--> b). A 1<!--n:example-->-pixel break in a line 1<!--n:example--> pixel thick is closed
-by the dilation and opened again by the erosion (Figure 14<!--n:label-->, d to f).
+window in Figure 15<!--n:label--> b). A 1<!--n:example-->-pixel break in a line 1<!--n:example--> pixel thick is closed
+by the dilation and opened again by the erosion (Figure 15<!--n:label-->, d to f).
 
 At the image border, `skimage.morphology.closing` reads the outside of the image
 as the image mirrored at the border (that function's default `mode="reflect"`).
@@ -2233,7 +2239,7 @@ each end of that row stays background, as at the mouths of a crack. With
 
 ![How a closing fills gaps](images/binarize_closing.png)
 
-Figure 14<!--n:label-->: a closing on 2<!--n:count--> synthetic masks. The top row is a band 5<!--n:example--> pixels
+Figure 15<!--n:label-->: a closing on 2<!--n:count--> synthetic masks. The top row is a band 5<!--n:example--> pixels
 thick with a crack 1<!--n:example--> pixel wide and a hole of 1<!--n:example--> pixel, the bottom row a line
 1<!--n:example--> pixel thick with a break of 1<!--n:example--> pixel. a, d: the mask and an example window
 of the dilation; a pixel of the crack or the break has fiber in its window and
@@ -2368,14 +2374,14 @@ this order:
 image as background (§3.2), so it thins a fiber cut off by the image edge as a
 fiber that ends there. The thinned line runs through the middle of the shape,
 so at an end it bends to follow the shape of the end: at an obliquely cut end it
-bends toward a corner (`plain` in Figure 15<!--n:label-->). The fiber actually continues outside
+bends toward a corner (`plain` in Figure 16<!--n:label-->). The fiber actually continues outside
 the image, so this bend is not a real kink. Repeating the edge pixel values
 outward makes the fiber continue past the edge, and the line then reaches the
-edge without bending (`padded` in Figure 15<!--n:label-->).
+edge without bending (`padded` in Figure 16<!--n:label-->).
 
 ![Thinning a fiber that crosses the image at an angle](images/thin_border_oblique.png)
 
-Figure 15<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
+Figure 16<!--n:label-->: a synthetic height image of a fiber that crosses the whole image at an
 angle and leaves through the top and the bottom edge (the whole image is shown;
 the blue line is the image edge). From the left: the height and the mask edge
 ("height and mask edge"), the result thinned without padding (`plain`), and the
@@ -2389,7 +2395,7 @@ of the cut (the left corner at the top, the right corner at the bottom); in
 `thin_ignoring_image_border`.
 
 **The side effect of padding.** A narrow fiber lying along the image edge
-(left in panel 1<!--n:label--> of Figure 16<!--n:label-->) gets thicker outward when the edge pixels are
+(left in panel 1<!--n:label--> of Figure 17<!--n:label-->) gets thicker outward when the edge pixels are
 repeated. The thinned line runs through the middle of the thickened blob, so it
 lands outside the original image, in the padding (panel 2<!--n:label-->). Cropping the
 padding off removes that line (panel 3<!--n:label-->).
@@ -2409,7 +2415,7 @@ the same with and without padding ([Evaluation on particular data](validation.md
 
 ![Thinning a fiber along the image edge and a fiber crossing it](images/thin_border_along_edge.png)
 
-Figure 16<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
+Figure 17<!--n:label-->: a synthetic height image of a narrow fiber lying along the top edge
 (left) and a fiber crossing it (right); only the top of the image is shown, and
 the image edge (blue) is at the same height in all four panels. Panel 1<!--n:label--> is the
 image before padding. Panel 2<!--n:label--> is the padded image, with its top padding,
@@ -2423,7 +2429,7 @@ thinning does at any end. Panel 3<!--n:label--> is
 the result with the padding cropped off (`padded`): that line is gone. Panel 4<!--n:label-->
 is what `thin_ignoring_image_border` returns: only the fiber along the edge is
 back to `plain`, and the crossing fiber keeps the straight `padded` line.
-Green is the mask edge, red the skeleton. As in Figure 15<!--n:label-->, the mask is the
+Green is the mask edge, red the skeleton. As in Figure 16<!--n:label-->, the mask is the
 pixels higher than half the fiber height, for illustration.
 
 ```python
@@ -2525,7 +2531,7 @@ border as if it ended there (§3.1 pads the image to avoid this).
 
 ![Which pixels the first half of a thinning pass removes, and why the others stay](images/thin_conditions.png)
 
-Figure 17<!--n:label-->: the verdict on every pixel of a synthetic mask in 1<!--n:count--> pass of thinning
+Figure 18<!--n:label-->: the verdict on every pixel of a synthetic mask in 1<!--n:count--> pass of thinning
 by `skimage.morphology.thin`. A pass is split into a first and a second half
 (the 2<!--n:count--> sub-iterations of §3.2). The last line of each panel title names the code that does the step (the
 function, the functions it calls, and the variable that holds its result).
@@ -2563,11 +2569,11 @@ as the figure states, that removing both sides at once erases a line
 2<!--n:example--> px wide, and that the final result has the properties stated for i.)
 
 On a 5<!--n:example-->-pixel-wide band with a one-pixel hole and a 2<!--n:example-->-pixel bump on its upper
-edge, `skimage.morphology.thin` peels the mask as Figure 18<!--n:label--> shows.
+edge, `skimage.morphology.thin` peels the mask as Figure 19<!--n:label--> shows.
 
 ![Thinning a band with a hole and a bump](images/thin_example.png)
 
-Figure 18<!--n:label-->: `skimage.morphology.thin` on a synthetic mask, stopped after each
+Figure 19<!--n:label-->: `skimage.morphology.thin` on a synthetic mask, stopped after each
 iteration. Light grey is the mask, blue the
 pixels still there, and a magenta outline a pixel peeled in that iteration.
 a: the mask. b and c: each iteration peels one layer from the top and bottom
@@ -2679,7 +2685,7 @@ the step budget, because neither confirms a short low branch.
 
 ![Branch pruning decided by branch-point height](images/skeleton_branch_pruning.png)
 
-Figure 19<!--n:label-->: a synthetic height image in which 2<!--n:count--> fibers 6<!--n:example--> nm high cross, a low
+Figure 20<!--n:label-->: a synthetic height image in which 2<!--n:count--> fibers 6<!--n:example--> nm high cross, a low
 ridge 2<!--n:example--> nm high grows a short way out of the horizontal fiber, and a short fragment
 lies near it (part of the image, enlarged; grey is height, blue the skeleton).
 Heights add up at the crossing, so the branch points there are higher than
@@ -2793,12 +2799,12 @@ cuts the skeleton at its branch points and traces each piece left as a separate
 fiber (§4.1). One fiber with a hole is therefore split into the part before the
 loop, the 2<!--n:count--> paths on either side of the loop, and the part after it: 1<!--n:count--> fiber is
 counted as several short fibers, and the length of the looped stretch is
-counted twice (Figure 20<!--n:label-->). To avoid this, `collapse_skeleton_loops` finds such
+counted twice (Figure 21<!--n:label-->). To avoid this, `collapse_skeleton_loops` finds such
 background regions **enclosed** by the skeleton and fills them.
 
 ![A loop splits one fiber into several](images/skeleton_loop_split.png)
 
-Figure 20<!--n:label-->: part of `testdata/NDTOC250306.000.txt` holding
+Figure 21<!--n:label-->: part of `testdata/NDTOC250306.000.txt` holding
 1<!--n:count--> fiber, background-corrected and binarized with the defaults, its mask thinned by
 the real `Skeletonizer`. The left 2<!--n:count--> images of the top row are the corrected
 height and the binarization mask with nothing drawn over them. The mask has a
@@ -2829,7 +2835,7 @@ coordinate, such as kinks and endpoints, do not change there.
 
 ![Why the background is connected only up, down, left and right](images/skeleton_loop_connectivity.png)
 
-Figure 21<!--n:label-->: the background around a diamond-shaped ring made only of diagonal steps
+Figure 22<!--n:label-->: the background around a diamond-shaped ring made only of diagonal steps
 (blue), split in 2<!--n:count--> ways. a: connected only up, down, left and right
 (4<!--n:definition-->-connected, as `collapse_skeleton_loops` splits it), the inside of the ring (cyan)
 is a component separate from the outside (grey). b: connected diagonally too
@@ -2860,7 +2866,7 @@ contain such slivers is reported in §3.3 there.
 
 ![Loops that are collapsed and a loop that is kept](images/skeleton_loop_collapse.png)
 
-Figure 22<!--n:label-->: the skeleton `collapse_skeleton_loops` receives (top row) and its result
+Figure 23<!--n:label-->: the skeleton `collapse_skeleton_loops` receives (top row) and its result
 (bottom row), for 3<!--n:count--> synthetic height images run through `Skeletonizer` at the
 default settings. Green is the mask edge, blue the skeleton, cyan the enclosure
 the function examines (at most `max_loop_area` = 100<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.max_loop_area--> pixels and not touching
@@ -2978,7 +2984,7 @@ The walk from the endpoint stops at the first of these:
 
 ![Pruning short spurs](images/skeleton_spur_pruning.png)
 
-Figure 23<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> branches,
+Figure 24<!--n:label-->: a synthetic mask (grey) of a fiber crossing the whole image with 3<!--n:count--> branches,
 and its thinning (blue); the frame is the image edge. a: the walks from the
 endpoints toward a junction. The short spur on the left reaches a junction
 within `spur_length` (default 12<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.spur_length--> px) and is pruned (magenta). The middle branch
@@ -3056,7 +3062,7 @@ the hook has none of them.
 
 ![A hook made by a low skirt at a fiber tip, and its trimming](images/terminal_hook.png)
 
-Figure 24<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
+Figure 25<!--n:label-->: a synthetic height image of a fiber with a low, widened skirt (the faint
 round mound) above and to the right of its tip (the whole image is shown; the
 blue line is the image edge). From the left: the
 height and the mask edge ("height and mask edge"), the thinned result
@@ -3102,8 +3108,8 @@ the ridge and become low.
 
 ![How the apex of a hook is found and how far it is trimmed](images/skeleton_hook_apex.png)
 
-Figure 25<!--n:label-->: the steps `prune_terminal_hooks` takes on the hook of Figure 24<!--n:label-->. a: the path
-walked from the endpoint (the tip of Figure 24<!--n:label-->, enlarged; grey is the height, blue the
+Figure 26<!--n:label-->: the steps `prune_terminal_hooks` takes on the hook of Figure 25<!--n:label-->. a: the path
+walked from the endpoint (the tip of Figure 25<!--n:label-->, enlarged; grey is the height, blue the
 skeleton). The interior angle at the apex (black box) is the angle between the vector to the
 point 6<!--c:afm_nanofiber_analyzer/skeletonizer.py::_HOOK_DIRECTION_WINDOW--> steps further on and the vector back to the endpoint. Green boxes are the
 body pixels, magenta boxes the pixels removed. b: the interior angle at each step $j$; the
@@ -3212,7 +3218,7 @@ attached to them. The rings removed on the bundled scans are in
 
 ![Removing small components and rings](images/skeleton_small_and_ring.png)
 
-Figure 26<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and the result of
+Figure 27<!--n:label-->: 4<!--n:count--> thinned synthetic components (a) and the result of
 `remove_small_and_ring` (b). Orange outlines mark endpoints (`imp_tools.endPoints`)
 and magenta outlines the removed pixels. The fragment at the bottom left is
 removed because it is smaller than `min_area` (default 10<!--c:afm_nanofiber_analyzer/pipeline.py::ProcParams.min_area--> pixels), and the
@@ -3270,7 +3276,7 @@ may be either (`_to_cv2_hitmiss_kernel` converts the table to OpenCV's form).
 
 ![Endpoint and branch-point templates](images/skeleton_point_patterns.png)
 
-Figure 27<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
+Figure 28<!--n:label-->: top, the 3<!--n:definition-->×3<!--n:definition--> templates `imp_tools.endPoints` and `imp_tools.branchedPoints` match, named as the tables in
 the code below. Blue is 1<!--n:definition--> (a skeleton pixel), white 0<!--n:definition--> (background), hatching
 2<!--n:definition--> (either), and the thick frame the pixel being classified. A template marked
 "×4<!--n:count-->" is used in all 4<!--n:count--> orientations, turned by 90<!--n:definition-->° steps. diagonal_tbranch is a
@@ -3548,7 +3554,7 @@ for i in range(np.sum(imgcopy)):
 
 ![The three steps that prepare traceable lines](images/track_preparation.png)
 
-Figure 28<!--n:label-->: the three steps of §4.1 on a part of the bundled NDTOC scan
+Figure 29<!--n:label-->: the three steps of §4.1 on a part of the bundled NDTOC scan
 (`testdata/NDTOC250306.000.txt`, analyzed with the default settings) at the right edge of the
 image. Grey is the height after background correction, blue the skeleton. a:
 `imp_tools.remove_bp` erases the pixels (magenta boxes) in the 3<!--n:definition-->×3<!--n:definition--> square (black dashes)
@@ -3749,7 +3755,7 @@ moved onto the fiber's height in five steps:
        width = wider
    ```
 2. The track smoothed by a Gaussian of standard deviation $W/4$ is the
-   **reference line** (Figure 29<!--n:label-->, dashed in a); $\mathbf{f}_i$ is its position at point $i$. Counted in
+   **reference line** (Figure 30<!--n:label-->, dashed in a); $\mathbf{f}_i$ is its position at point $i$. Counted in
    points, the standard deviation is $(W/4)/\Delta$, where $\Delta$ is the mean
    distance between neighbouring track points. Before smoothing, both ends of
    the track are extended straight in their own direction
@@ -3815,11 +3821,11 @@ moved onto the fiber's height in five steps:
      either side of the half maximum.
 
    That is, the point is placed at the **midpoint of the two positions where
-   the cross-section falls to the half maximum** (Figure 29<!--n:label--> b).
+   the cross-section falls to the half maximum** (Figure 30<!--n:label--> b).
 
    ![Placing the centerline on the cross-sections](images/centerline_placement.png)
 
-   Figure 29<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
+   Figure 30<!--n:label-->: steps 2–5<!--n:label--> on a synthetic height image of a fiber with a taller fiber
    beside it. The skeleton track is not computed by the analysis but made for
    the figure: the fiber's crest pulled toward the taller fiber where the two
    come close, as a skeleton is where the mask widens on that side. a: the skeleton track (blue pixels), the reference line of step 2<!--n:label--> (dashed) and
@@ -3925,7 +3931,7 @@ moved onto the fiber's height in five steps:
 
 4. A cross-section that cannot locate this one fiber is marked unreliable, and
    its offset is interpolated from the reliable points around it instead of
-   measured. These are as follows (Figure 29<!--n:label--> c shows a cross-section of the
+   measured. These are as follows (Figure 30<!--n:label--> c shows a cross-section of the
    fourth kind):
    - sections within $W$ of a branch point;
    - sections whose half-maximum width $x_i^{+} - x_i^{-}$ exceeds $1.5\,W$
@@ -3957,7 +3963,7 @@ moved onto the fiber's height in five steps:
    The weight $w_i$ is 1<!--n:definition--> at a reliable point and 0<!--n:definition--> at an unreliable one, and all
    points are solved together (`_whittaker_first_order`). An unreliable point's
    offset therefore becomes the value that joins the reliable points on either
-   side smoothly (this is the interpolation; Figure 29<!--n:label--> d), and the reliable points' offsets
+   side smoothly (this is the interpolation; Figure 30<!--n:label--> d), and the reliable points' offsets
    are smoothed slightly as well. A larger $\lambda$ smooths more;
    $\lambda = (W/4 \div \text{point spacing})^2$ (the point spacing is the mean
    distance between neighbouring track points, so this is $W/4$ counted in
@@ -4031,7 +4037,7 @@ moved onto the fiber's height in five steps:
    centerline stays on the reference line.
 
 5. Each centerline point is placed at its reference point moved along the
-   normal by its offset, $\mathbf{f}_i + z_i\,\mathbf{n}_i$ (purple in Figure 29<!--n:label--> a). The offset is
+   normal by its offset, $\mathbf{f}_i + z_i\,\mathbf{n}_i$ (purple in Figure 30<!--n:label--> a). The offset is
    clipped to $\pm 0.75\,W$ (the `np.clip` in the excerpt above), and the point
    is kept between the outermost pixel centres of the image. At a fiber that
    runs off the scan, steps 2–4<!--n:label--> can otherwise carry the last points past the
@@ -4301,13 +4307,13 @@ the spread turning.
 At a corner of a real fiber of a bundled scan, the centerline is smooth, and
 on straight parts the angle between the segments to the neighbours is small. At
 the corner this angle stays below the threshold as well, because the turning is
-shared among several points before and after it (Figure 30<!--n:label-->, blue in b).
+shared among several points before and after it (Figure 31<!--n:label-->, blue in b).
 
 ![The angle at each point and the turning across the window at a corner of a real fiber](images/kink_point_angles.png)
 
-Figure 30<!--n:label-->: a corner of one fiber of the bundled tunicate scan
+Figure 31<!--n:label-->: a corner of one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
-settings; the same fiber as in Figure 34<!--n:label-->. a: the background-corrected height
+settings; the same fiber as in Figure 35<!--n:label-->. a: the background-corrected height
 around the corner (grey) with the centerline's points (yellow). Green is the
 window placed on the corner ($p \pm c$). Blue joins the point that, within $W$ of
 the corner, has the largest angle between the segments to its neighbours, to
@@ -4325,7 +4331,7 @@ centred on a position $p$ as the **window** and its turning
 $T(p) = \theta(p + c) - \theta(p - c)$ as the turning across the window. The
 probe spreads a corner's turning over about $W$ of the centerline, so a length
 of $1.5\,W$ holds the whole rounded corner even when its centre is placed a
-little off. As Figure 30<!--n:label--> b shows, the turning read this way passes the threshold
+little off. As Figure 31<!--n:label--> b shows, the turning read this way passes the threshold
 at the corner and stays near 0<!--n:analytic (a straight line does not turn)--> on straight parts.
 
 But this turning appears wherever the fiber curves, corner or not. On a piece
@@ -4378,9 +4384,9 @@ When both flanks turn at the same rate, that rate is subtracted. A corner
 between straight parts has flanks that do not turn, so nothing is subtracted and
 $E = T$; a corner partway along a curve loses only the curve's share; and a part
 that curves at a steady rate loses all of its turning, so $E$ is close to 0<!--n:analytic (an arc turns at one rate)-->
-(Figure 31<!--n:label-->).
+(Figure 32<!--n:label-->).
 
-In Figures 31<!--n:label--> to 33<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
+In Figures 32<!--n:label--> to 33<!--n:label--> the upper panels show the fiber (a grey band $W$ wide) and its
 centerline, with the window coloured green and the flanks hatched. The front
 end of the window is marked by a short pink bar and the back end by an orange
 one; the pink dashed line is the tangent to the centerline at the front end,
@@ -4397,7 +4403,7 @@ arrows at the front and back ends of the window.
 
 ![The shape and heading of three lines, with the turning T and the excess E](images/kink_heading.png)
 
-Figure 31<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
+Figure 32<!--n:label-->: 3<!--n:count--> synthetic centerlines (given directly to the detector, not taken from an
 image; apparent width $W$ = 8<!--n:example--> px). Column 1<!--n:label-->: a corner between straight parts.
 The flanks do not turn, so nothing is subtracted and $E = T$. Column 2<!--n:label-->: a corner
 where the fiber curves with radius $4\,W$. The flanks turn the same way, so
@@ -4414,11 +4420,11 @@ against the output of `KinkDetector.judge_line`.
 When the two flanks turn the same way at different rates, the centerline could
 be assumed to keep turning at either rate; the rule takes the smaller and
 subtracts only its share. If one flank is straight, the smaller rate is 0<!--n:analytic (a straight line does not turn)--> and
-nothing is subtracted, as at a corner where a curve ends (Figure 32<!--n:label-->).
+nothing is subtracted, as at a corner where a curve ends (Figure 33<!--n:label-->).
 
 ![Corners between flanks that curve at different rates](images/kink_flank_rates.png)
 
-Figure 32<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
+Figure 33<!--n:label-->: 2<!--n:count--> synthetic centerlines with a corner of 40<!--n:example-->° (given directly to the
 detector, not taken from an image; apparent width $W$ = 8<!--n:example--> px). Left and middle: the
 same line, which curves with radius $3\,W$ before the corner and $8\,W$ after it,
 both the same way; on the left the centerline is assumed at the front flank's
@@ -4429,7 +4435,7 @@ used (middle and right), the assumed centerline is drawn back from the back end,
 and $E$ is the angle its tangent makes with the tangent at the front end; drawn
 from either end, it gives the same $E$. The window is drawn at the corner
 itself; the kink the detector reports (×) lies a little before it. Other colours
-and lines mean the same as in Figure 31<!--n:label-->. The
+and lines mean the same as in Figure 32<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`.
@@ -4445,11 +4451,11 @@ the other flank:
 - **The other flank is straight or turns the other way**: the smaller of the two
   rates, counted in the window's sense, is 0<!--n:analytic (a straight line does not turn)--> or below, nothing is subtracted,
   and the corner keeps all of its turning, as at a corner where a curve ends
-  (Figure 32<!--n:label-->, right column).
+  (Figure 33<!--n:label-->, right column).
 - **Both flanks hold a corner turning the same way**: both rates are high, the
   smaller is subtracted as if it were a gentle curving of the fiber, and a
   corner between close neighbours of this kind can fall below the threshold
-  (Figure 33<!--n:label-->).
+  (Figure 34<!--n:label-->).
 
 Two of the authors of this software marked kinks on the bundled scans,
 independently of each other and without seeing the detector's output
@@ -4459,11 +4465,11 @@ independently of each other and without seeing the detector's output
 
 ![Corners with neighbouring corners inside their flanks](images/kink_neighbour_corners.png)
 
-Figure 33<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
+Figure 34<!--n:label-->: a synthetic centerline with 3<!--n:count--> corners of 60<!--n:example-->° each, all turning left,
 1.25<!--n:example--> W apart, so that a neighbouring corner lies in the middle of each flank and
 both flanks hold a corner turning the same way (given directly to the detector,
 not taken from an image; apparent width $W$ = 8<!--n:example--> px); the window is at the middle
-corner. Colours and lines mean the same as in Figure 31<!--n:label-->. The
+corner. Colours and lines mean the same as in Figure 32<!--n:label-->. The
 turning of each flank and the angle subtracted, written in the panels, are
 computed by `scripts/make_doc_figures.py`, which checks the number of kinks the
 detector finds on each line against `KinkDetector.judge_line`. The two outer
@@ -4503,11 +4509,11 @@ below).
 **Following the detector on a real fiber**
 
 The detector (`KinkDetector.judge_line`) works in the order below, followed
-here on one fiber of a bundled scan (Figure 34<!--n:label-->):
+here on one fiber of a bundled scan (Figure 35<!--n:label-->):
 
 ![The kink rule on one fiber of a bundled scan](images/kink_real_fiber.png)
 
-Figure 34<!--n:label-->: one fiber of the bundled tunicate scan
+Figure 35<!--n:label-->: one fiber of the bundled tunicate scan
 (`testdata/TunicateACTOCCNF.txt`), analyzed with the default
 settings.
 
@@ -4760,12 +4766,12 @@ mean heading over a stretch 1<!--c:afm_nanofiber_analyzer/kink_detector.py::_ARM
 the range over which the probe rounds the bend) and cut short at the next bend,
 so that the turning of a nearby next bend (for example the second bend of a jog,
 where two bends turn back against each other to form a step) does not enter the
-arm's direction (Figure 35<!--n:label-->). The excess the bend was judged by is stored beside the
+arm's direction (Figure 36<!--n:label-->). The excess the bend was judged by is stored beside the
 angle too (§4.5).
 
 ![Two bends forming a step, and the arms of the first one](images/kink_arms.png)
 
-Figure 35<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
+Figure 36<!--n:label-->: a synthetic centerline whose 2<!--n:count--> bends of 45<!--n:example-->° each form a step (a line
 given directly to the detector, not taken from an image; apparent width $W$ =
 8<!--n:example--> px, bends $1.375\,W$ apart). Blue is the left arm of the first bend and orange
 its right arm, cut short before the second bend ($p_{\text{next}} - g$). The
@@ -5062,13 +5068,13 @@ $d$ tilts an arm of length $A$ by about $d/A$ radians. A vertex has an arm on
 each side, so the interior angle moves by about $2d/A$; the right-hand side is
 that error.
 
-Figures 36<!--n:label--> and 37<!--n:label--> apply the rule to a synthetic skeleton track: Figure 36<!--n:label-->
-shows the simplification one vertex at a time, and Figure 37<!--n:label--> the test at each
+Figures 37<!--n:label--> and 38<!--n:label--> apply the rule to a synthetic skeleton track: Figure 37<!--n:label-->
+shows the simplification one vertex at a time, and Figure 38<!--n:label--> the test at each
 interior vertex.
 
 ![How a skeleton track is simplified to a polyline](images/polyline_steps.png)
 
-Figure 36<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
+Figure 37<!--n:label-->: a synthetic skeleton track (grey pixels), thinned from a band along a
 path made of a short hook at one end, a straight run, an arc of radius 18<!--n:example--> px, a
 straight run, a corner and a straight run, and traced by the steps of §4.1, reduced to
 a polyline by `KinkDetector._binary_decompose_simple`. An index is a pixel's position
@@ -5082,7 +5088,7 @@ function returns.)
 
 ![The test at each interior vertex of the polyline](images/polyline_angles.png)
 
-Figure 37<!--n:label-->: the test at each interior vertex of the polyline of Figure 36<!--n:label-->
+Figure 38<!--n:label-->: the test at each interior vertex of the polyline of Figure 37<!--n:label-->
 (`KinkDetector._detect_kink_from_decomposed_indices`). The arcs mark each vertex's
 interior angle $\phi$, and the list on the right gives each vertex's $\phi$,
 $180^\circ - \phi$, $2d/A$ and verdict, where $A$ is the shorter of the two edges

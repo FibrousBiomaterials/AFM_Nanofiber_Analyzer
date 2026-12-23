@@ -681,7 +681,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   along an axis; and it took a component's length from the sides of its
   bounding box, which are up to √2 times shorter than a diagonal component.
   The crop now has a one-pixel margin, a line's votes are read as a length at
-  its own angle, and the length test uses the component's largest extent
+  its own angle, and the length test uses the component's maximum Feret diameter
   (`segmenter._max_extent_px`). `h_length`, `h_sratio` and the 1000 px
   exemption keep their values and meaning. Synthetic rods with round ends,
   40 and 60 px long and 3 to 9 px wide, were removed along the rows and the

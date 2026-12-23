@@ -4864,11 +4864,11 @@ class SettingsDialog(tk.Toplevel):
                 ("field", "area_min_connecting", "area_min_connecting", _("つながり成分を除くときの面積しきい値") + " (px^2)", {"width": 10}),
                 ("bool", "apply_no_connecting", "apply_no_connecting", _("つながり除去を実行するかどうか"), {}),
                 # h_length is shown as (px) because the filter compares it with
-                # lengths in pixels: a component's largest extent, and each Hough
+                # lengths in pixels: a component's maximum Feret diameter, and each Hough
                 # line's votes read as a length at the line's angle; see
                 # `Segmenter._remove_nonlinear_objects`.
                 # h_length を (px) と表示するのは、フィルタがこれを画素で測った長さと
-                # 比べるからである。成分の最大の差し渡しと、直線の角度で長さに直した
+                # 比べるからである。成分の最大フェレ径と、直線の角度で長さに直した
                 # Hough の得票である。
                 ("field", "h_length", "h_length", _("線分検出で線分とみなす最小長さ") + " (px)", {"width": 10}),
                 ("field", "h_sratio", "h_sratio", _("線っぽさ") + " (s_ratio) " + _("のしきい値"), {}),
