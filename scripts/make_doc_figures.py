@@ -115,8 +115,8 @@ def _plain_and_padded(mask):
     pad = DEFAULT_BORDER_PAD
     plain = thin(m).astype(np.uint8)
     padded = thin(np.pad(m, pad, mode="edge")).astype(np.uint8)[pad:-pad, pad:-pad]
-    # Step 4: a component whose skeleton the padded pass lost gets the plain one.
-    # 手順 4: 拡張した版でスケルトンを失った成分には plain のスケルトンを使う。
+    # Step 3: a component whose skeleton the padded pass lost gets the plain one.
+    # 手順 3: 拡張した版でスケルトンを失った成分には plain のスケルトンを使う。
     _, labels = cv2.connectedComponents(m)
     expected = padded.copy()
     for label in range(1, labels.max() + 1):
@@ -191,10 +191,18 @@ def _draw_panels(height, mask, skeletons, titles, rows, cols, path, note, text):
 
 
 _PADDING_TITLES = {
-    "en": ("1: original image", "2: padded image, thinned",
-           "3: padding cropped off (padded)", "4: after restoring (returned)"),
-    "ja": ("1：元の画像", "2：拡張した画像を細線化",
-           "3：拡張部分を切り落とした結果（padded）", "4：元に戻した後（返す結果）"),
+    "en": ("a  original image\nmask",
+           "b  padded image, thinned (step 2)\nnp.pad(mask, pad, mode='edge') → extended\n"
+           "thin(extended)",
+           "c  padding cropped off (step 2)\nthin(extended)[pad:-pad, pad:-pad]\n→ padded",
+           "d  after restoring (step 3; returned)\npadded, with the lost components\n"
+           "replaced by plain"),
+    "ja": ("a：元の画像\nmask",
+           "b：拡張した画像を細線化（手順 2）\nnp.pad(mask, pad, mode='edge') → extended\n"
+           "thin(extended)",
+           "c：拡張部分を切り落とした結果（手順 2）\nthin(extended)[pad:-pad, pad:-pad]\n→ padded",
+           "d：元に戻した後（手順 3。返す結果）\npadded の lost のかたまりだけを\n"
+           "plain に置き換えたもの"),
 }
 
 
@@ -210,14 +218,14 @@ def _draw_padding(height, mask, rows, cols, path, note, lang="en"):
 def _draw_padding_panels(height, mask, rows, cols, path, note, lang):
     """
     Draw how padding loses a fiber along the edge and how the last step restores it.
-    拡張すると端に沿った繊維の線が消え、手順 4 でそれを戻す様子を描く。
+    拡張すると端に沿った繊維の線が消え、手順 3 でそれを戻す様子を描く。
 
     Notes
     -----
     Only the top of the image is shown, so the top side is the only image edge.
-    The second panel shows the padded image with its top padding, before the
+    Panel b shows the padded image with its top padding, before the
     padding is cropped off.
-    画像の上端付近だけを表示するので、画像の端は上の辺だけである。2 枚目は、
+    画像の上端付近だけを表示するので、画像の端は上の辺だけである。b は、
     拡張した画像を、拡張した上の部分ごと、切り落とす前の状態で示す。
     """
     pad = DEFAULT_BORDER_PAD
@@ -503,6 +511,10 @@ _HEADING_TEXT = {
              "the front and back flanks' rates is used.\n"
              "E (excess turning): T less the angle turned on 1.5W (the window length) at this rate "
              "(it can be negative)."),
+        code=("In the code (kink_detector): heading θ: _heading_profile; T, E and the verdict: "
+              "KinkDetector.judge_line, where T = |core| and E = |core| − 2c × background.\n"
+              "c = _CORE_WIDTHS × W (the window is 2c long), flank length = _FLANK_WIDTHS × W, "
+              "threshold = 180° − kinkangle_deg."),
         xlabel="position along the centerline s (in units of the fiber width W)",
         ylabel="heading θ of the centerline (degrees)\n0° at s = 0"),
     "ja": dict(
@@ -544,6 +556,10 @@ _HEADING_TEXT = {
              "反対側へ曲がっている区間の回転率は 0 とみなして、前の区間と後ろの区間のうち回転率が小さいほうの値を使う。\n"
              "E（超過回転）：この回転率のまま 1.5W（折れの区間の長さ）進んだときに曲がる角度を、"
              "T から差し引いた値（負の値になることもある）。"),
+        code=("コードでは（kink_detector）：向き θ は _heading_profile、T・E と判定は KinkDetector.judge_line で、"
+              "T = |core|、E = |core| − 2c × background。\n"
+              "c = _CORE_WIDTHS × W（折れの区間の長さは 2c）、"
+              "前後の区間の長さ = _FLANK_WIDTHS × W、しきい値 = 180° − kinkangle_deg。"),
         xlabel="中心線に沿った位置 s（繊維の幅 W を単位とする）", ylabel="中心線の向き θ（度）\ns = 0 での向きを 0° とする"),
 }
 
@@ -1363,14 +1379,15 @@ def _draw_heading(path, width, lang, cases=None, text=None):
                    Line2D([], [], color="black", lw=2.0, ls=_END_STYLE, label=text["end"]),
                    Line2D([], [], color=_T_COLOUR, lw=2.4, label=text["tarc"]),
                    Line2D([], [], color=_E_COLOUR, lw=2.4, label=text["earc"])]
-        # The legend sits above the bottom text, which is taller when it has
-        # more lines.
-        # 凡例は最下部の説明文の上に置く。説明文の行が多いほど高くなる。
-        key_lines = text["key"].count("\n") + 1
-        fig.legend(handles=handles, loc="lower center",
-                   bbox_to_anchor=(0.5, 0.075 + 0.016 * (key_lines - 4)), ncol=2,
+        # The legend sits below the graphs and the bottom text below the
+        # legend, growing downward, so a longer text never pushes the legend
+        # into the graphs; the saved figure is cropped to what is drawn.
+        # 凡例はグラフの下に、説明文は凡例の下に置き、説明文は下へ伸ばす。説明文が
+        # 長くても凡例がグラフに食い込まない。保存する図は描いた範囲に切り詰める。
+        key = text["key"] + "\n" + text["code"]
+        fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.075), ncol=2,
                    fontsize=12, frameon=False)
-        fig.text(0.5, 0.006, text["key"] % threshold, ha="center", va="bottom", fontsize=12)
+        fig.text(0.5, 0.062, key % threshold, ha="center", va="top", fontsize=12)
         fig.savefig(path, dpi=75, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -1461,27 +1478,31 @@ REAL_FIBER_CORNER_XY = (49.0, 788.0)
 
 _REAL_TEXT = {
     "en": dict(
-        a="a  Calibrated height and the fiber's centerline",
-        b="b  Around the kink: the window and the flanks on the centerline",
-        c="c  Heading θ(s) along the centerline",
-        d="d  Turning T and excess E at every position p along the centerline",
+        a="a  Calibrated height and the fiber's centerline\ncalibrated_image; Fiber.xtrack, Fiber.ytrack",
+        b="b  Around the kink: the window and the flanks on the centerline\n"
+          "c = _CORE_WIDTHS × W, f = _FLANK_WIDTHS × W",
+        c="c  Heading θ(s) along the centerline\n_heading_profile → heading",
+        d="d  Turning T and excess E at every position p along the centerline\n"
+          "KinkDetector.judge_line: excess_profile → |core| (T), excess (E)",
         line="centerline", window="window (p ± c)", flank="flanks (length f)",
         width="W", kink="kink\nE = %.0f°", kink_short="kink", zoom="b",
         heading="heading θ(s)", expected="flank rate continued",
-        t_curve="|T(p)|", e_curve="E(p)", threshold="threshold %.0f°",
-        unjudged="not judged (within 1.5W of an end)",
+        t_curve="|T(p)|", e_curve="E(p)", threshold="threshold %.0f° = 180° − kinkangle_deg",
+        unjudged="not judged (within 1.5W of an end: END_MARGIN_WIDTHS)",
         xlabel="position along the centerline s (px)", ylabel="heading (°)",
         ylabel_c="turning (°)", t_label="T = %.0f°", e_label="E = %.0f°"),
     "ja": dict(
-        a="a  補正後の高さ像と、この繊維の中心線",
-        b="b  キンクのまわり：中心線上の折れの区間と前後の区間",
-        c="c  中心線に沿った向き θ(s)",
-        d="d  中心線上の各位置 p での回転 T と超過回転 E",
+        a="a  補正後の高さ像と、この繊維の中心線\ncalibrated_image、Fiber.xtrack・Fiber.ytrack",
+        b="b  キンクのまわり：中心線上の折れの区間と前後の区間\n"
+          "c = _CORE_WIDTHS × W、f = _FLANK_WIDTHS × W",
+        c="c  中心線に沿った向き θ(s)\n_heading_profile → heading",
+        d="d  中心線上の各位置 p での回転 T と超過回転 E\n"
+          "KinkDetector.judge_line：excess_profile → |core|（T）、excess（E）",
         line="中心線", window="折れの区間（p ± c）", flank="前後の区間（長さ f）",
         width="W", kink="キンク\nE = %.0f°", kink_short="キンク", zoom="b",
         heading="向き θ(s)", expected="前後の区間の回転率を延ばした線",
-        t_curve="|T(p)|", e_curve="E(p)", threshold="しきい値 %.0f°",
-        unjudged="判定しない範囲（端から 1.5W 以内）",
+        t_curve="|T(p)|", e_curve="E(p)", threshold="しきい値 %.0f° ＝ 180° − kinkangle_deg",
+        unjudged="判定しない範囲（端から 1.5W 以内：END_MARGIN_WIDTHS）",
         xlabel="中心線に沿った位置 s（画素）", ylabel="向き（°）",
         ylabel_c="回転（°）", t_label="T = %.0f°", e_label="E = %.0f°"),
 }
@@ -1684,8 +1705,8 @@ def _draw_real_fiber(path, lang):
         ax.plot(p, np.degrees(np.abs(core)), color=_T_COLOUR, lw=1.8, label=text["t_curve"])
         ax.plot(p, np.degrees(excess), color=_E_COLOUR, lw=2.4, label=text["e_curve"])
         ax.axhline(threshold, color="0.3", ls=":", lw=1.8)
-        ax.text(length - margin - 1, threshold + 1.5, text["threshold"] % threshold,
-                ha="right", va="bottom", fontsize=12, color="0.25")
+        ax.text(length - 1, threshold - 1.5, text["threshold"] % threshold,
+                ha="right", va="top", fontsize=12, color="0.25")
         for q in positions:
             j = int(np.argmin(np.abs(p - q)))
             ax.plot(q, np.degrees(excess[j]), "o", mfc="none", mec="#d7191c", mew=2.5, ms=14)
@@ -1706,19 +1727,21 @@ def _draw_real_fiber(path, lang):
 
 _POINT_TEXT = {
     "en": dict(
-        a="a  The centerline's points around the corner",
-        b="b  Angle at each point, and the turning across the window",
+        a="a  The centerline's points around the corner\nFiber.xtrack, Fiber.ytrack",
+        b="b  Angle at each point, and the turning across the window\n"
+          "|T(p)|: |core| of KinkDetector.judge_line; the angle at each point is not used there",
         points="centerline points", pair="segments to the neighbours",
         window="window (p ± c)", neigh="angle between the segments to the neighbours",
-        turn="|T(p)| across the window", threshold="threshold %.0f°",
+        turn="|T(p)| across the window", threshold="threshold %.0f° = 180° − kinkangle_deg",
         neigh_max="largest: %.0f°", xlabel="position along the centerline s (px)",
         ylabel="angle (°)"),
     "ja": dict(
-        a="a  角のまわりの中心線の点",
-        b="b  各点での角度と、折れの区間での回転",
+        a="a  角のまわりの中心線の点\nFiber.xtrack、Fiber.ytrack",
+        b="b  各点での角度と、折れの区間での回転\n"
+          "|T(p)|：KinkDetector.judge_line の |core|。各点での角度はそこでは使わない",
         points="中心線の点", pair="隣の点との線分",
         window="折れの区間（p ± c）", neigh="隣の点との線分がなす角度",
-        turn="折れの区間での回転 |T(p)|", threshold="しきい値 %.0f°",
+        turn="折れの区間での回転 |T(p)|", threshold="しきい値 %.0f° ＝ 180° − kinkangle_deg",
         neigh_max="最大 %.0f°", xlabel="中心線に沿った位置 s（画素）",
         ylabel="角度（°）"),
 }
@@ -1817,7 +1840,7 @@ def _draw_point_angles(path, lang):
         ax.plot(neigh_s, neigh, "-o", color="#1f5fbf", lw=1.2, ms=3, label=text["neigh"])
         ax.plot(p, np.degrees(np.abs(core)), color=_T_COLOUR, lw=2.6, label=text["turn"])
         ax.axhline(threshold, color="0.3", ls=":", lw=1.8)
-        ax.text(length - margin - 1, threshold + 1.0, text["threshold"] % threshold, ha="right",
+        ax.text(margin + 1, threshold + 1.0, text["threshold"] % threshold, ha="left",
                 va="bottom", fontsize=12, color="0.25")
         ax.annotate(text["neigh_max"] % neigh[k0 - 1], xy=(neigh_s[k0 - 1], neigh[k0 - 1]),
                     xytext=(neigh_s[k0 - 1] - 4.0 * width, neigh[k0 - 1] + 8.0),
@@ -3496,9 +3519,11 @@ def _draw_thin_example(path, lang):
 _SKELETON_TEXT = {
     "en": dict(
         br_title="Branch pruning decided by branch-point height (§3.3)",
-        br_a="a  Branch points split by height\n(bp_height = %g nm)",
-        br_b="b  From each endpoint inside a range,\nwalk at most %d steps",
-        br_c="c  Branches removed, then thinned again",
+        br_a="a  Branch points split by height\n(bp_height = %g nm)\nset_low_bp_coor → _coor_low_bps, _coor_high_bps",
+        br_b="b  From each endpoint inside a range,\nwalk at most %d steps (branch_length)\n"
+             "get_close_eps → the endpoints; track_branches → the walks",
+        br_c="c  Branches removed, then thinned again\nprune_branches → nobranch_image\n"
+             "skeletonize(nobranch_image) → _nobranch_skeleton_image",
         low_bp="low branch point\n%.1f nm < %g nm", high_bp="high branch point\n%.1f nm ≥ %g nm",
         box="endpoints are searched for only\ninside this range (about %d px\naround the low branch point)",
         reach_low="reaches the low\nbranch point\n→ removed",
@@ -3573,9 +3598,11 @@ _SKELETON_TEXT = {
         pt_ep="endpoint", pt_bp="branch point"),
     "ja": dict(
         br_title="分岐点の高さで決める枝刈り（§3.3）",
-        br_a="a  分岐点を高さで分ける\n（bp_height = %g nm）",
-        br_b="b  範囲の中の端点から、\n最大 %d 歩たどる",
-        br_c="c  刈った枝を引き、細線化し直した結果",
+        br_a="a  分岐点を高さで分ける\n（bp_height = %g nm）\nset_low_bp_coor → _coor_low_bps、_coor_high_bps",
+        br_b="b  範囲の中の端点から、\n最大 %d 歩（branch_length）たどる\n"
+             "get_close_eps → 範囲の中の端点、track_branches → 探索",
+        br_c="c  刈った枝を引き、細線化し直した結果\nprune_branches → nobranch_image\n"
+             "skeletonize(nobranch_image) → _nobranch_skeleton_image",
         low_bp="低い分岐点\n%.1f nm < %g nm", high_bp="高い分岐点\n%.1f nm ≥ %g nm",
         box="端点はこの範囲の中だけで\n探す（低い分岐点の\nまわり約 %d 画素）",
         reach_low="低い分岐点に\n着いた → 刈る",
@@ -3899,7 +3926,7 @@ def _draw_branch_pruning(path, lang):
         ax.legend(handles, [text["legend_skel"], text["legend_cut"]], fontsize=11,
                   loc="lower left")
         fig.suptitle(text["br_title"], fontsize=15)
-        fig.tight_layout(rect=(0, 0, 1, 0.96))
+        fig.tight_layout(rect=(0, 0, 1, 0.92))
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -4372,7 +4399,7 @@ def _draw_spur_pruning(path, lang):
         _pixel_boxes(ax, removed, _CUT_COLOUR)
         fig.suptitle(text["sp_title"], fontsize=15)
         fig.text(0.5, 0.0, text["sp_legend"], ha="center", va="top", fontsize=12)
-        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.tight_layout(rect=(0, 0, 1, 0.92))
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -5104,20 +5131,22 @@ _KINK_MARK_COLOUR = "#d81b60"
 
 _OVERVIEW_TEXT = {
     "en": dict(
-        a="a  Raw height (original_image)",
-        b="b  1. Background correction: calibrated_image",
-        c="c  2. Binarization: binarized_image (the mask)",
-        d="d  3. Skeletonization: skeleton_image, ep, bp",
-        e="e  4. Kink detection: centerline and kinks",
+        a="a  Raw height\noriginal_image[1:, 1:]",
+        b="b  1. Background correction\nBGCalibrator → calibrated_image",
+        c="c  2. Binarization (the mask)\nSegmenter → binarized_image",
+        d="d  3. Skeletonization\nSkeletonizer → skeleton_image, ep, bp",
+        e="e  4. Kink detection: centerline and kinks\n"
+          "KinkDetector → all_kink_coordinates\ncenterline: place_centerline → Fiber.xtrack, Fiber.ytrack",
         f="f  Part of d and e enlarged",
         mask="mask", skeleton="skeleton", end="endpoint (ep)", branch="branch point (bp)",
         centerline="centerline", kink="kink", zoom="f"),
     "ja": dict(
-        a="a  生の高さ（original_image）",
-        b="b  1. 背景補正：calibrated_image",
-        c="c  2. 二値化：binarized_image（マスク）",
-        d="d  3. 細線化：skeleton_image、ep、bp",
-        e="e  4. キンク検出：中心線とキンク",
+        a="a  生の高さ\noriginal_image[1:, 1:]",
+        b="b  1. 背景補正\nBGCalibrator → calibrated_image",
+        c="c  2. 二値化（マスク）\nSegmenter → binarized_image",
+        d="d  3. 細線化\nSkeletonizer → skeleton_image、ep、bp",
+        e="e  4. キンク検出：中心線とキンク\n"
+          "KinkDetector → all_kink_coordinates\n中心線：place_centerline → Fiber.xtrack、Fiber.ytrack",
         f="f  d と e の一部を拡大",
         mask="マスク", skeleton="スケルトン", end="端点（ep）", branch="分岐点（bp）",
         centerline="中心線", kink="キンク", zoom="f"),
@@ -5277,12 +5306,12 @@ _ROW_LINE_COLOUR = "#1fa84f"
 
 _THRESHOLD_TEXT = {
     "en": dict(
-        a="a  Height (synthetic)\nand the row read in b",
+        a="a  Height (synthetic)\nand the row read in b\nimage of _binaryzation",
         cbar="height (nm)",
-        b="b  The row: height and the two thresholds",
-        c="c  Global test alone:  h > global_threshold",
-        d="d  Local test alone:  h > local threshold",
-        e="e  Both (the mask of §2.1)",
+        b="b  The row: height and the two thresholds\nthreshold_local → local_threshold",
+        c="c  Global test alone:  h > global_threshold\nimage > global_threshold → binary_global",
+        d="d  Local test alone:  h > local threshold\nimage > local_threshold → binary_local",
+        e="e  Both (the mask of §2.1)\nSegmenter._binaryzation → binary_final",
         row="row read in b", pair="two fibers\nclose together", lone="single fiber",
         empty="empty substrate",
         height="height", global_t="global_threshold", local_t="local threshold",
@@ -5292,12 +5321,12 @@ _THRESHOLD_TEXT = {
         legend=("pixels above global_threshold", "pixels above the local threshold",
                 "pixels above both (the mask)", "the row read in b")),
     "ja": dict(
-        a="a  高さ（合成）と b で読む行",
+        a="a  高さ（合成）と b で読む行\n_binaryzation の image",
         cbar="高さ (nm)",
-        b="b  その行：高さと 2 つのしきい値",
-        c="c  全体のしきい値だけ：h > 全体しきい値",
-        d="d  局所のしきい値だけ：h > 局所しきい値",
-        e="e  両方（§2.1 のマスク）",
+        b="b  その行：高さと 2 つのしきい値\nthreshold_local → local_threshold",
+        c="c  全体のしきい値だけ：h > 全体しきい値\nimage > global_threshold → binary_global",
+        d="d  局所のしきい値だけ：h > 局所しきい値\nimage > local_threshold → binary_local",
+        e="e  両方（§2.1 のマスク）\nSegmenter._binaryzation → binary_final",
         row="b で読む行", pair="近接した\n2 本の繊維", lone="1 本の繊維",
         empty="何もない基板",
         height="高さ", global_t="全体しきい値", local_t="局所しきい値",
@@ -5446,9 +5475,11 @@ _REMOVE_COLOUR = "#d81b60"
 _LINEARITY_TEXT = {
     "en": dict(
         head_extent="Feret test: a component whose maximum Feret diameter\n"
-                    "is shorter than h_length is removed",
+                    "is shorter than h_length is removed\n"
+                    "_max_extent_px",
         head_score="Score test: a component whose s_ratio is below h_sratio\n"
-                   "is removed (panels in descending order of the score)",
+                   "is removed (panels in descending order of the score)\n"
+                   "canny, hough_line, hough_line_peaks → s_ratio",
         diagonal="%s  Diagonal piece: its bounding box is\n    "
                  "short, but its maximum Feret\n    diameter is long enough",
         short="%s  Short piece: its maximum Feret\n    diameter is shorter than h_length",
@@ -5459,17 +5490,21 @@ _LINEARITY_TEXT = {
         verdict_extent="Feret %.1f < h_length %d\n→ removed",
         verdict_score="s_ratio %s %s h_sratio %.1f\n→ %s",
         kept="kept", removed="removed",
-        bbox="bounding box %d × %d px (not used)",
+        bbox="bounding box %d × %d px: used only for the\ncrop, not in the length test",
         extent_ok="Feret %.1f px ≥ h_length\n→ on to the score test",
         no_score="no Hough test, no score",
-        ratio="s_ratio = votes %d\n             ÷ outline pixels %d",
+        ratio="s_ratio = votes %d (total_length)\n÷ outline pixels %d (np.sum(target_edge))",
         none="no line longer than h_length\n→ s_ratio = 0",
-        pixels="component pixels", edges="outline pixels (Canny)",
-        lines="lines taken (longer than h_length)", feret="maximum Feret diameter",
-        box="bounding box", frame="frame and verdict: green kept, magenta removed"),
+        pixels="component pixels: target", edges="outline pixels: canny → target_edge",
+        lines="lines taken (longer than h_length):\nhough_line_peaks → accums[long_enough]",
+        feret="maximum Feret diameter: _max_extent_px",
+        box="bounding box: left, top, width, height",
+        frame="frame and verdict: green kept, magenta removed"),
     "ja": dict(
-        head_extent="最大フェレ径の検査：最大フェレ径が h_length より短いかたまりを消す",
-        head_score="点数の検査：s_ratio が h_sratio より小さいかたまりを消す（点数の高い順に並べた）",
+        head_extent="最大フェレ径の検査：最大フェレ径が h_length より短いかたまりを消す\n"
+                    "_max_extent_px",
+        head_score="点数の検査：s_ratio が h_sratio より小さいかたまりを消す（点数の高い順に並べた）\n"
+                   "canny、hough_line、hough_line_peaks → s_ratio",
         diagonal="%s  斜めの断片：囲む長方形は短いが、\n    最大フェレ径は足りる",
         short="%s  短い断片：最大フェレ径が\n    h_length より短い",
         rod="%s  まっすぐな断片：点数が最も高い。\n    傾きの少し違う直線も別に数える（%d 本）",
@@ -5478,14 +5513,16 @@ _LINEARITY_TEXT = {
         verdict_extent="最大フェレ径 %.1f < h_length %d\n→ 消す",
         verdict_score="s_ratio %s %s h_sratio %.1f\n→ %s",
         kept="残す", removed="消す",
-        bbox="囲む長方形 %d × %d px（使わない）",
+        bbox="囲む長方形 %d × %d px：切り出しにだけ使い、\n長さの検査には使わない",
         extent_ok="最大フェレ径 %.1f px ≥ h_length\n→ 点数の検査へ",
         no_score="Hough をかけず、点数は求めない",
-        ratio="s_ratio = 乗る画素数の合計 %d\n　　　　　÷ 輪郭の画素数 %d",
+        ratio="s_ratio = 乗る画素数の合計 %d（total_length）\n÷ 輪郭の画素数 %d（np.sum(target_edge)）",
         none="h_length より長い直線がない\n→ s_ratio = 0",
-        pixels="かたまりの画素", edges="輪郭の画素（Canny）",
-        lines="採用した直線（h_length より長い）", feret="最大フェレ径",
-        box="囲む長方形", frame="枠と判定の色：緑は残す、マゼンタは消す"),
+        pixels="かたまりの画素：target", edges="輪郭の画素：canny → target_edge",
+        lines="採用した直線（h_length より長い）：\nhough_line_peaks → accums[long_enough]",
+        feret="最大フェレ径：_max_extent_px",
+        box="囲む長方形：left, top, width, height",
+        frame="枠と判定の色：緑は残す、マゼンタは消す"),
 }
 
 # The panels of the linearity figure: the Feret test, then the score test in
@@ -5619,14 +5656,14 @@ def _draw_linearity(path, lang):
         raise RuntimeError("the Hough-score row is no longer in descending order of the score")
 
     with plt.rc_context(_font_context(lang)):
-        fig = plt.figure(figsize=(13.0, 27.0))
+        fig = plt.figure(figsize=(13.0, 29.0))
         # The Feret test and the score test are grids of their own, so that the
         # room for the heading between them does not widen the gap between the
         # two rows of the score test.
         # 最大フェレ径の検査と点数の検査を別の格子にし、間の見出しの分の空きが、
         # 点数の検査の 2 段の間を広げないようにする。
         outer = fig.add_gridspec(2, 1, height_ratios=(1.0, 2.25), left=0.02, right=0.98,
-                                 top=0.955, bottom=0.12, hspace=0.42)
+                                 top=0.955, bottom=0.135, hspace=0.54)
         feret_grid = outer[0].subgridspec(1, 2, wspace=0.10)
         score_grid = outer[1].subgridspec(2, 2, wspace=0.10, hspace=0.56)
         # Two columns: the Feret test in the top row, the score test in the two
@@ -5735,9 +5772,12 @@ def _draw_linearity(path, lang):
 
 _LINEARITY_TERMS_TEXT = {
     "en": dict(
-        a="a  Maximum Feret diameter", b="b  Outline",
-        c="c  Trying lines and counting votes", d="d  A line taken",
-        e="e  s_ratio (how line-like the outline is)",
+        a="a  Maximum Feret diameter\n_max_extent_px",
+        b="b  Outline\ncanny → target_edge",
+        c="c  Trying lines and counting votes\nhough_line → h",
+        d="d  A line taken\nhough_line_peaks → accums[long_enough]",
+        e="e  s_ratio (how line-like the outline is)\n"
+          "total_length ÷ (np.sum(target_edge) + _DENOM_EPS) → s_ratio",
         a_text="The segment joining the two points\nfarthest apart (●): %.1f px here.\n"
                "Not shorter than h_length (%d px),\nso on to the next test.",
         b_text="The pixels on the component's edge\n(Canny's method): %d here.",
@@ -5746,14 +5786,18 @@ _LINEARITY_TERMS_TEXT = {
         d_text="Taken when its votes, read as a length,\nexceed h_length (%d px). Of lines within\n"
                "%d px and %d° of one another, one is taken.\nShown: the most votes, %d (%.1f px long).",
         numerator="summed votes of the lines taken",
-        denominator="outline pixels",
-        e_text="= %d ÷ %d = %.2f\nNot below h_sratio (%.1f): kept.",
+        denominator="outline pixels + _DENOM_EPS",
+        e_text="= %d ÷ (%d + %g) = %.2f\nNot below h_sratio (%.1f): kept.\n"
+               "_DENOM_EPS keeps an empty outline\nfrom dividing by zero.",
         votes="%d votes",
         note="h_length and h_sratio are\nsettings (thresholds) chosen\nby the user."),
     "ja": dict(
-        a="a  最大フェレ径", b="b  輪郭",
-        c="c  直線を試し、乗る画素を数える", d="d  採用した直線",
-        e="e  s_ratio（直線らしさの点数）",
+        a="a  最大フェレ径\n_max_extent_px",
+        b="b  輪郭\ncanny → target_edge",
+        c="c  直線を試し、乗る画素を数える\nhough_line → h",
+        d="d  採用した直線\nhough_line_peaks → accums[long_enough]",
+        e="e  s_ratio（直線らしさの点数）\n"
+          "total_length ÷ (np.sum(target_edge) + _DENOM_EPS) → s_ratio",
         a_text="最も離れた 2 点（●）を結ぶ線分の長さ。\nここでは %.1f px。\n"
                "h_length（%d px）以上なので次の検査へ。",
         b_text="かたまりの縁の画素（Canny 法）。\nここでは %d 個。",
@@ -5762,8 +5806,9 @@ _LINEARITY_TERMS_TEXT = {
         d_text="長さに直して h_length（%d px）より長い\n直線を採用する。位置 %d px・傾き %d° 以内の\n"
                "直線どうしからは 1 本だけ採る。\n図は最も多い 1 本：%d 画素、長さ %.1f px。",
         numerator="採用した直線に乗る画素数の合計",
-        denominator="輪郭の画素数",
-        e_text="= %d ÷ %d = %.2f\nh_sratio（%.1f）以上なので残す。",
+        denominator="輪郭の画素数 + _DENOM_EPS",
+        e_text="= %d ÷ (%d + %g) = %.2f\nh_sratio（%.1f）以上なので残す。\n"
+               "_DENOM_EPS は、輪郭が無いときに\n0 で割らないための小さな数。",
         votes="%d 画素",
         note="h_length と h_sratio は\n利用者が決める設定値\n（しきい値）である。"),
 }
@@ -5798,7 +5843,7 @@ def _draw_linearity_terms(path, lang):
     from skimage.transform import hough_line
 
     from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
-    from afm_nanofiber_analyzer.segmenter import _max_extent_px
+    from afm_nanofiber_analyzer.segmenter import _DENOM_EPS, _max_extent_px
 
     text = _LINEARITY_TERMS_TEXT[lang]
     params = ProcParams()
@@ -5940,7 +5985,7 @@ def _draw_linearity_terms(path, lang):
         ax.plot([bar_left, bar_right], [-0.13, -0.13], transform=ax.transAxes, color="black",
                 lw=1.5, clip_on=False)
         ax.text(lead_box[1, 0] + 0.03 - 0.0, -0.215, text["e_text"]
-                % (summed, int(edge.sum()), s_ratio, params.h_sratio),
+                % (summed, int(edge.sum()), _DENOM_EPS, s_ratio, params.h_sratio),
                 transform=ax.transAxes, fontsize=size, va="top", ha="left", linespacing=1.4)
         # The note fills the free slot at the end of the bottom row.
         # 注は、下段の最後の空きに置く。
@@ -5960,12 +6005,12 @@ _CLOSING_TEXT = {
     "en": dict(
         title="A closing: a dilation, then an erosion of its result (window: the pixel and its "
               "neighbours above, below, left and right)",
-        a="a  The mask: a band with a narrow crack and a small hole",
-        b="b  After the dilation",
-        c="c  After the erosion = the closing",
-        d="d  A break in a line 1 px thick",
-        e="e  After the dilation",
-        f="f  After the erosion = the closing",
+        a="a  The mask: a band with a narrow crack and a small hole\n(as recovered_union)",
+        b="b  After the dilation\n(first half of skimage.morphology.closing)",
+        c="c  After the erosion = the closing\nclosing(recovered_union) → binarized_image",
+        d="d  A break in a line 1 px thick\n(as recovered_union)",
+        e="e  After the dilation\n(first half of skimage.morphology.closing)",
+        f="f  After the erosion = the closing\nclosing(recovered_union) → binarized_image",
         made="fiber beside it in the window\n→ made fiber",
         stays="window all fiber\n→ stays fiber",
         edge="background in the window\n→ removed",
@@ -5978,12 +6023,12 @@ _CLOSING_TEXT = {
                "magenta: it is removed)"),
     "ja": dict(
         title="クロージング：膨張し、その結果を収縮する（窓は、画素とその上下左右）",
-        a="a  元のマスク：細い割れ目と小さな穴のある帯",
-        b="b  膨張の後",
-        c="c  収縮の後 ＝ クロージングの結果",
-        d="d  太さ 1 画素の線の切れ目",
-        e="e  膨張の後",
-        f="f  収縮の後 ＝ クロージングの結果",
+        a="a  元のマスク：細い割れ目と小さな穴のある帯\n（recovered_union にあたる）",
+        b="b  膨張の後\n（skimage.morphology.closing の前半）",
+        c="c  収縮の後 ＝ クロージングの結果\nclosing(recovered_union) → binarized_image",
+        d="d  太さ 1 画素の線の切れ目\n（recovered_union にあたる）",
+        e="e  膨張の後\n（skimage.morphology.closing の前半）",
+        f="f  収縮の後 ＝ クロージングの結果\nclosing(recovered_union) → binarized_image",
         made="窓に繊維がある\n→ 繊維にする",
         stays="窓がすべて繊維\n→ 繊維のまま残る",
         edge="窓に背景がある\n→ 消える",
@@ -6833,9 +6878,8 @@ _RIDGE_TEXT = {
         b="b  Steps 1–4: the candidates outside the mask after §2.5 (cyan);\n"
           "a component is recovered when its skeleton (black)\n"
           "is at least ridge_min_length_nm = %g nm long\n"
-          "Segmenter._recover_missed_ridges (frangi, threshold_otsu,\n"
-          "threshold_triangle, apply_hysteresis_threshold, mask removed,\n"
-          "thin, _skeleton_path_length_px) → ridge_recovered_image",
+          "Segmenter._recover_missed_ridges → ridge_recovered_image\n"
+          "(the code of each step: below the legend)",
         c="c  Result: the final mask of the binarization, in black\nand white (white: fiber), "
           "as GUI01 shows a mask\nSegmenter.__call__ (skimage.morphology.closing)\n"
           "→ image.binarized_image",
@@ -6847,10 +6891,16 @@ _RIDGE_TEXT = {
         found="faint fibers recovered",
         left_out="too short:\nnot in the mask",
         cbar="height (nm)",
-        legend=(("b:", "the mask after §2.5", "recovered", "too short, not recovered",
-                 "pieces along the tall fiber (too short as well)"),
-                ("b: skeleton of each faint fiber", "low_threshold (colour bar of a)",
+        legend=(("b:", "the mask after §2.5: no_low_binary_image", "recovered: recovered",
+                 "too short, not recovered", "pieces along the tall fiber (too short as well)"),
+                ("b: skeleton of each faint fiber: thin", "low_threshold (colour bar of a)",
                  "c: outline of the candidate left out")),
+        code="The code of each step in b (inside Segmenter._recover_missed_ridges):\n"
+             "step 1  frangi → response;    "
+             "step 2  threshold_otsu, threshold_triangle, apply_hysteresis_threshold → candidate\n"
+             "step 3  candidate & ~binary_image → outside (binary_image: the caller's "
+             "no_low_binary_image; outside: green, blue and purple together)\n"
+             "step 4  thin, _skeleton_path_length_px → the long ones: recovered (green)",
         note="Synthetic height image, sampling interval %g nm/px"),
     "ja": dict(
         title="リッジ回収（ridge_recovery。既定では無効）：しきい値で抜けた薄い繊維を、"
@@ -6858,9 +6908,8 @@ _RIDGE_TEXT = {
         a="a  背景補正後の高さ（合成）：高い繊維 1 本と、\nlow_threshold より低い薄い繊維 3 本",
         b="b  手順 1〜4：§2.5 までのマスク（水色）の外に残る候補のうち、\n"
           "スケルトン（黒）の長さが\nridge_min_length_nm = %g nm 以上のかたまりだけを拾う\n"
-          "Segmenter._recover_missed_ridges（frangi、threshold_otsu、\n"
-          "threshold_triangle、apply_hysteresis_threshold、マスクの除去、\n"
-          "thin、_skeleton_path_length_px）→ ridge_recovered_image",
+          "Segmenter._recover_missed_ridges → ridge_recovered_image\n"
+          "（各手順のコードは凡例の下）",
         c="c  結果：二値化の最終マスクを白黒で表したもの（白が繊維。\nGUI01 がマスクを見せる配色）\n"
           "Segmenter.__call__（skimage.morphology.closing）\n→ image.binarized_image",
         faint="薄い繊維（%g nm）。\nlow_threshold より低い",
@@ -6871,10 +6920,16 @@ _RIDGE_TEXT = {
         found="拾い直した薄い繊維",
         left_out="短いので入らない",
         cbar="高さ (nm)",
-        legend=(("b：", "§2.5 までのマスク", "拾い直した画素", "短いので拾わない画素",
-                 "高い繊維の縁のかけら（これも短い）"),
-                ("b：薄い繊維ごとのスケルトン", "low_threshold（a のカラーバー）",
+        legend=(("b：", "§2.5 までのマスク：no_low_binary_image", "拾い直した画素：recovered",
+                 "短いので拾わない画素", "高い繊維の縁のかけら（これも短い）"),
+                ("b：薄い繊維ごとのスケルトン：thin", "low_threshold（a のカラーバー）",
                  "c：入らなかった候補の輪郭")),
+        code="b の各手順のコード（Segmenter._recover_missed_ridges の中）：\n"
+             "手順 1　frangi → response　　"
+             "手順 2　threshold_otsu、threshold_triangle、apply_hysteresis_threshold → candidate\n"
+             "手順 3　candidate & ~binary_image → outside（binary_image は呼び出し側の "
+             "no_low_binary_image。outside は緑・青・紫を合わせたもの）\n"
+             "手順 4　thin、_skeleton_path_length_px → 長いものだけ recovered（緑）",
         note="合成の高さ画像。サンプリング間隔 %g nm/px"),
 }
 
@@ -7077,7 +7132,9 @@ def _draw_ridge_recovery(path, lang):
                              list(zip(("line", "dash", "dash"),
                                       ("black", "black", _GONE_OUTLINE), second))],
                        top=0.19)
-        fig.text(0.5, 0.06, text["note"] % nm, ha="center", va="top", fontsize=14)
+        fig.text(0.5, 0.075, text["code"], ha="center", va="top", fontsize=14,
+                 linespacing=1.5)
+        fig.text(0.5, -0.07, text["note"] % nm, ha="center", va="top", fontsize=14)
         fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -7502,10 +7559,14 @@ _REFERENCE_STYLE = (0, (5, 3))
 
 _CENTERLINE_TEXT = {
     "en": dict(
-        a="a  Skeleton track, reference line and centerline (W = %.1f px)",
-        b="b  Section b: the point is placed at the half-maximum midpoint",
-        c="c  Section c: no half-maximum crossing on one side, so the section is not used",
-        d="d  Lateral offset along the track (step 3 measures it, step 4 joins it)",
+        a="a  Skeleton track, reference line and centerline (W = %.1f px)\n"
+          "reference line: _smooth_extrapolated → fx, fy; centerline: place_centerline",
+        b="b  Section b: the point is placed at the half-maximum midpoint\n"
+          "_refine: _climb_to_maximum → k; crossings' midpoint → offset",
+        c="c  Section c: no half-maximum crossing on one side, so the section is not used\n"
+          "_refine: resolved is False, so weight is 0",
+        d="d  Lateral offset along the track (step 3 measures it, step 4 joins it)\n"
+          "np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach) → lateral",
         track="skeleton track", reference="reference line", centerline="centerline",
         section="sections b, c", neighbour="taller fiber nearby", fiber="this fiber",
         s="position across the fiber, along the normal (px)", height="height (nm)",
@@ -7514,15 +7575,19 @@ _CENTERLINE_TEXT = {
         midpoint="midpoint: the centerline point",
         missing="no crossing within\n1.5 W of the crest",
         taller="crest of the taller fiber:\nnot climbed to",
-        window="within 1.5 W of the crest",
+        window="within 1.5 W of the crest (_HALF_MAX_REACH_WIDTHS)",
         index="track point", offset="lateral offset (px)", measured="measured (step 3)",
         unused="section not used (interpolated)", joined="after Whittaker smoothing (step 4)",
-        clip="± 0.75 W"),
+        clip="± 0.75 W (reach: _CREST_REACH_WIDTHS)"),
     "ja": dict(
-        a="a  スケルトントラック・基準線・中心線（W = %.1f px）",
-        b="b  断面 b：点を半値の中点に置く",
-        c="c  断面 c：片側に半値の交点がないので、この断面は使わない",
-        d="d  トラックに沿ったオフセット（手順 3 で測り、手順 4 でつなぐ）",
+        a="a  スケルトントラック・基準線・中心線（W = %.1f px）\n"
+          "基準線：_smooth_extrapolated → fx、fy　中心線：place_centerline",
+        b="b  断面 b：点を半値の中点に置く\n"
+          "_refine：_climb_to_maximum → k、交点の中点 → offset",
+        c="c  断面 c：片側に半値の交点がないので、この断面は使わない\n"
+          "_refine：resolved が偽になり、weight が 0",
+        d="d  トラックに沿ったオフセット（手順 3 で測り、手順 4 でつなぐ）\n"
+          "np.clip(_whittaker_first_order(offset, weight, lam), -reach, reach) → lateral",
         track="スケルトントラック", reference="基準線", centerline="中心線",
         section="断面 b・c", neighbour="近くの高い繊維", fiber="この繊維",
         s="繊維を横切る位置（法線方向、画素）", height="高さ（nm）",
@@ -7531,10 +7596,10 @@ _CENTERLINE_TEXT = {
         midpoint="中点：中心線の点",
         missing="頂点から 1.5 W 以内に\n交点がない",
         taller="高い繊維の頂点：\nここへは登らない",
-        window="頂点から 1.5 W 以内",
+        window="頂点から 1.5 W 以内（_HALF_MAX_REACH_WIDTHS）",
         index="トラックの点", offset="オフセット（画素）", measured="測った値（手順 3）",
         unused="使わない断面（補間する）", joined="Whittaker 平滑化の後（手順 4）",
-        clip="± 0.75 W"),
+        clip="± 0.75 W（reach：_CREST_REACH_WIDTHS）"),
 }
 
 
@@ -7780,42 +7845,50 @@ _BODY_COLOUR = "#1fa84f"
 _HOOK_APEX_TEXT = {
     "en": dict(
         title="How prune_terminal_hooks finds the apex of a hook and how far it trims (§3.6)",
-        a="a  The path walked from the endpoint\n(the tip of the previous figure, enlarged)",
-        b="b  Interior angle at each step j",
-        c="c  Height of each pixel on the path",
+        a="a  The path walked from the endpoint\n(the tip of the previous figure, enlarged)\n_walk_from_endpoint → path",
+        b="b  Interior angle at each step j\nangle (from cos_apex) → apex",
+        c="c  Height of each pixel on the path\ncalibrated_image[path[i]] < threshold → run",
         endpoint="endpoint (step 0)",
         apex="apex (step %d)",
         angle="interior angle\n%.0f° < %.0f°",
         to_body="to step %d\n(%d steps on)",
         body="body pixels\n(steps %d–%d)",
         j_axis="step j from the endpoint", angle_axis="interior angle (degrees)",
-        limit="limit %.0f°",
+        limit="limit %.0f°: max_apex_angle_deg",
         deepest="apex: the deepest step\nbelow the limit (j = %d)",
         step_axis="step from the endpoint", height_axis="height after background correction (nm)",
         median="body height (median) %.1f nm",
         threshold="trimming limit %.1f nm\n(%.1f × body height)",
         stop="first pixel above the limit:\ntrimming stops (steps %d–%d removed)",
         legend="grey: height   blue: skeleton   magenta box: removed   "
-               "green box: body pixels   black box: apex"),
+               "green box: body pixels   black box: apex",
+        code="Names in prune_terminal_hooks:  steps on to the body arm: _HOOK_DIRECTION_WINDOW   "
+             "body pixels: body_px (_HOOK_BODY_WINDOW of them)\n"
+             "angle limit: max_apex_angle_deg   body height: body_median   "
+             "trimming limit: threshold = max_height_ratio × body_median"),
     "ja": dict(
         title="prune_terminal_hooks がフックの折り返し点を見つけ、どこまで切るかを決める（§3.6）",
-        a="a  端点からたどった道\n（前の図の先端を拡大）",
-        b="b  各歩 j での内角",
-        c="c  道の各画素の高さ",
+        a="a  端点からたどった道\n（前の図の先端を拡大）\n_walk_from_endpoint → path",
+        b="b  各歩 j での内角\nangle（cos_apex から）→ apex",
+        c="c  道の各画素の高さ\ncalibrated_image[path[i]] < threshold → run",
         endpoint="端点（0 歩目）",
         apex="折り返し点（%d 歩目）",
         angle="内角\n%.0f° < %.0f°",
         to_body="%d 歩目へ\n（%d 歩先）",
         body="本体の画素\n（%d〜%d 歩目）",
         j_axis="端点からの歩数 j", angle_axis="内角（度）",
-        limit="上限 %.0f°",
+        limit="上限 %.0f°：max_apex_angle_deg",
         deepest="折り返し点：上限より小さい\nうちいちばん奥（j = %d）",
         step_axis="端点からの歩数", height_axis="背景補正後の高さ (nm)",
         median="本体の高さ（中央値）%.1f nm",
         threshold="切る高さの上限 %.1f nm\n（本体の高さの %.1f 倍）",
         stop="上限を超える最初の画素で\n切るのを止める（%d〜%d 歩目を除去）",
         legend="灰色：高さ　青：スケルトン　マゼンタの枠：取り除いた画素　"
-               "緑の枠：本体の画素　黒の枠：折り返し点"),
+               "緑の枠：本体の画素　黒の枠：折り返し点",
+        code="prune_terminal_hooks の中の名前：　本体側の腕の歩数：_HOOK_DIRECTION_WINDOW　"
+             "本体の画素：body_px（_HOOK_BODY_WINDOW 個）\n"
+             "内角の上限：max_apex_angle_deg　本体の高さ：body_median　"
+             "切る高さの上限：threshold ＝ max_height_ratio × body_median"),
 }
 
 
@@ -7955,8 +8028,10 @@ def _draw_hook_apex(path, lang):
         ax.set_ylim(0.0, body_median * 1.35)
         ax.set_title(text["c"], fontsize=13, loc="left")
 
-        fig.suptitle(text["title"], fontsize=15)
+        fig.suptitle(text["title"], fontsize=15, y=1.04)
         fig.text(0.5, 0.0, text["legend"], ha="center", va="top", fontsize=12)
+        fig.text(0.5, -0.05, text["code"], ha="center", va="top", fontsize=12,
+                 linespacing=1.5)
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 
@@ -8161,10 +8236,10 @@ def main() -> None:
               notes[lang]["oblique"], lang)
 
     # A narrow fiber lying along the top edge beside one crossing it: padding
-    # pushes the first one's line out of the image, so step 4 returns only that
+    # pushes the first one's line out of the image, so step 3 returns only that
     # component to the plain result, while the crossing fiber keeps the padded one.
     # 上端に沿って横たわる細い繊維と、上端を横切る繊維。拡張すると前者の線は画像の
-    # 外へ出るので、手順 4 はその成分だけを plain に戻し、横切る繊維は padded の
+    # 外へ出るので、手順 3 はその成分だけを plain に戻し、横切る繊維は padded の
     # 結果を保つ。
     height = np.maximum(_ridge(shape, (1, 4), (1, 22), sigma=1.3),
                         _ridge(shape, (-20, 26), (60, 50), sigma=3.4))
