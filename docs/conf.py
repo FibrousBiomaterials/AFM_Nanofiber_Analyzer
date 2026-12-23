@@ -25,12 +25,21 @@ extensions = [
     # ones. The narrative pages are Markdown so the same source reads correctly
     # both here and on GitHub, which is where the .ja.md counterparts are read.
     "myst_parser",
+    # Draws the mermaid flowchart of algorithms.md, which GitHub draws natively.
+    "sphinxcontrib.mermaid",
 ]
 
 # `dollarmath` enables $...$ and $$...$$ math. GitHub renders the same syntax
 # natively, so a formula written once displays in both places; the Sphinx-only
 # `.. math::` directive would show as raw text in the repository view.
 myst_enable_extensions = ["dollarmath"]
+
+# A ```mermaid fence is what GitHub draws; reading it as the `mermaid` directive
+# draws the same source here, where it would otherwise show as a code block.
+myst_fence_as_directive = ["mermaid"]
+# The extension fixes the drawing's height at 500px, which shrinks the tall
+# flowchart until its labels cannot be read; "auto" keeps its own size.
+mermaid_height = "auto"
 
 # Docstrings follow NumPy style (see AGENTS.md section 3), not Google style.
 napoleon_numpy_docstring = True

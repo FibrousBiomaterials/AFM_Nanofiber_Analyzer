@@ -510,16 +510,13 @@ stops before `arg_arr[vi + 3] - 1` for pattern 1<!--n:label--> and before
 descent, already outside the fiber.
 The X and Y results are combined by union in the next step (Figure 2<!--n:label--> g).
 
-An example along one row (every nonzero difference is taken to exceed the noise
-width):
+The figure below shows an example along one row (every nonzero difference is
+taken to exceed the noise width). The bars are the heights of the pixels, and
+each arrow is the difference between the heights of two neighbouring pixels.
+The difference is placed at the right pixel, where the arrow ends. The ternary
+row is orange for +1<!--n:label--> and blue for −1<!--n:label-->, and the marked pixels are purple.
 
-```text
-pixel    0  1  2  3  4  5  6  7
-height   0  0  3  6  6  3  0  0
-diff        0 +3 +3  0 -3 -3  0
-ternary     0 +1 +1  0 -1 -1  0
-mark           #  #  #  #
-```
+![The heights, differences and ternary values of one row crossing a fiber, and the marks it receives](images/bg_row_example.png)
 
 The rise (pixels 2–3<!--n:example-->), flat (pixel 4<!--n:example-->) and fall (pixels 5–6<!--n:example-->) match pattern 1<!--n:label-->, and
 pixels 2–5<!--n:example--> are marked. The last pixel of the fall, pixel 6<!--n:example-->, has height 0<!--n:example--> and is
@@ -2490,11 +2487,7 @@ heights are never read.
 neighbours $x_1, \dots, x_8$, numbered counterclockwise from the east, with
 $x_i = 1$ for fiber and $0$ for background:
 
-```text
-x4  x3  x2        NW  N   NE
-x5  P   x1        W   P   E
-x6  x7  x8        SW  S   SE
-```
+![The numbers and compass directions of the neighbours of a pixel P](images/thin_neighbours.png)
 
 $P$ is deleted when all three of the following conditions hold (indices wrap,
 so $x_9 = x_1$).

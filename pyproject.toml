@@ -82,8 +82,9 @@ dependencies = [
 dev = ["pytest>=9.1", "pytest-xdist", "Babel", "ruff", "nbclient", "ipykernel"]
 # Sphinx renders the afm_nanofiber_analyzer/ docstrings into the API reference under docs/.
 # Napoleon (NumPy-style parsing) ships with Sphinx; furo is the HTML theme.
-# myst-parser renders the Markdown narrative pages (docs/algorithms.md).
-docs = ["sphinx", "furo", "myst-parser"]
+# myst-parser renders the Markdown narrative pages (docs/algorithms.md), and
+# sphinxcontrib-mermaid draws their mermaid flowchart.
+docs = ["sphinx", "furo", "myst-parser", "sphinxcontrib-mermaid"]
 # gwyconvert runs Gwyddion's file modules for GUI00 / `cli.py convert`
 # (afm_nanofiber_analyzer/gwy_convert.py). Optional because prebuilt wheels exist only for
 # Windows x86_64, Linux x86_64 and macOS, and because the program is GPL: it is

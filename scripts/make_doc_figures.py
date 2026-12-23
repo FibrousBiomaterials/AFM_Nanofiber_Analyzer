@@ -4906,6 +4906,175 @@ def _draw_gradient_marks(path, lang):
         plt.close(fig)
 
 
+_ROW_EXAMPLE_HEIGHT = (0, 0, 3, 6, 6, 3, 0, 0)
+
+_ROW_EXAMPLE_TEXT = {
+    "en": dict(
+        pixel="pixel index", height="height", diff="difference (at the right pixel)",
+        ternary="ternary", mark="mark", rise="rise", flat="flat", fall="fall",
+        pattern="pattern 1  [+1, 0, −1]",
+        after="after the descent:\nnot marked"),
+    "ja": dict(
+        pixel="画素番号", height="高さ", diff="差（右の画素に置く）",
+        ternary="3 値", mark="印", rise="上り", flat="平ら", fall="下り",
+        pattern="パターン 1　[+1, 0, −1]",
+        after="下りきった後の画素：\n印を付けない"),
+}
+
+
+def _draw_row_example(path, lang):
+    """
+    Draw how `BGCalibrator._extract_fiber` marks one row crossing a fiber.
+    繊維を横切る 1 行に `BGCalibrator._extract_fiber` が印を付ける様子を描く。
+
+    Notes
+    -----
+    The row runs through the real `BGCalibrator._difXY` and
+    `BGCalibrator._extract_fiber`; as the document states, every nonzero
+    difference is taken to exceed the noise width, so the ternary value is its
+    sign. The figure fails to build when the marks are no longer the ones the
+    document describes.
+    行は実際の `BGCalibrator._difXY` と `BGCalibrator._extract_fiber` に通す。文書の
+    とおり 0 でない差はどれもノイズの幅を超えるものとし、3 値はその符号とする。印が
+    文書の述べるものでなくなれば図は作れない。
+    """
+    from matplotlib.patches import Rectangle
+    from afm_nanofiber_analyzer.pipeline import ProcParams, build_stages
+
+    text = _ROW_EXAMPLE_TEXT[lang]
+    params = ProcParams()
+    calibrator = build_stages(params).bg_calibrator
+    height = np.array([_ROW_EXAMPLE_HEIGHT], dtype=float)
+    dif_x, _ = calibrator._difXY(height)
+    tri = np.sign(dif_x).astype(int)
+    fill, _ = calibrator._extract_fiber(tri, np.zeros_like(tri))
+    # A difference of index k is h[k + 1] - h[k]; `_bg_generate` places it,
+    # and the mark at index k, on pixel k + 1.
+    # 添字 k の差は h[k + 1] - h[k] であり、`_bg_generate` はそれと添字 k の印を
+    # 画素 k + 1 に置く。
+    h = height[0]
+    n = h.size
+    diff = np.full(n, np.nan)
+    diff[1:] = dif_x[0]
+    ternary = np.zeros(n, dtype=int)
+    ternary[1:] = tri[0]
+    marked = np.zeros(n, dtype=bool)
+    marked[1:] = fill[0] > 0
+    runs = _row_runs(tri[0], params.fiber_detect_factor, params.noise_detect_factor)
+
+    # The document's statements: pattern 1 is the only match, it marks pixels
+    # 2-5, and pixel 6, the last of the fall, is back at height 0 and unmarked.
+    # 文書の記述：一致はパターン 1 だけで、画素 2〜5 に印を付け、下りの最後の画素 6
+    # は高さ 0 に戻っていて印が付かない。
+    if [(start + 1, stop + 1, p, ok) for start, stop, p, ok in runs] != [(2, 6, 1, True)]:
+        raise RuntimeError("the example row no longer matches pattern 1 alone")
+    if np.nonzero(marked)[0].tolist() != [2, 3, 4, 5]:
+        raise RuntimeError("_extract_fiber no longer marks pixels 2-5 of the example row")
+    if not (ternary[6] == -1 and h[6] == 0 and not marked[6]):
+        raise RuntimeError("pixel 6 is no longer the unmarked end of the fall")
+
+    # Runs of equal ternary value on the pixel grid, from the run-length code.
+    # 画素の格子上で 3 値が等しい区間（ランレングス符号から）。
+    change = np.where(np.diff(ternary[1:]) != 0)[0]
+    starts = np.concatenate([[0], change + 1]) + 1
+    stops = np.concatenate([starts[1:], [n]])
+    segments = {}
+    for start, stop in zip(starts, stops):
+        value = ternary[start]
+        if start >= 2 and stop <= 7:
+            segments[{1: "rise", 0: "flat", -1: "fall"}[value]] = (start, stop)
+    if sorted(segments) != ["fall", "flat", "rise"]:
+        raise RuntimeError("the example row no longer has one rise, flat and fall run")
+
+    colour_of = {1: _RISE_COLOUR, 0: "white", -1: _FALL_COLOUR}
+    with plt.rc_context(_font_context(lang)):
+        fig, (top, table) = plt.subplots(
+            2, 1, figsize=(11.0, 7.6), sharex=True,
+            gridspec_kw=dict(height_ratios=(1.5, 1.6), hspace=0.04))
+
+        # Heights as bars, and each difference as an arrow from the left
+        # pixel's top to the right one's, coloured by its ternary value.
+        # 高さを棒で描き、各差を左の画素の頂から右の画素の頂への矢印として、3 値の
+        # 色で描く。
+        top.bar(np.arange(n), h, width=0.62, color="#c9c9c9", ec="0.35", lw=1.0)
+        for k in range(1, n):
+            if ternary[k] != 0:
+                _arrow(top, (k - 1, h[k - 1]), (k, h[k]), colour=colour_of[ternary[k]])
+        top.set_ylim(0, h.max() * 1.12)
+        top.set_yticks([])
+        for side in ("top", "right", "left"):
+            top.spines[side].set_visible(False)
+        top.text(-0.75, h.max() * 0.5, text["height"], ha="right", va="center", fontsize=15)
+
+        # One row of cells per quantity, aligned with the pixels above; the
+        # pixel index has no cell, since it is a position, not a value.
+        # 量ごとに 1 行のセルを並べ、上の画素にそろえる。画素番号は値ではなく位置
+        # なので、セルにしない。
+        def signed(value):
+            return ("%+d" % value).replace("-", "−") if value else "0"
+
+        rows = ("pixel", "height", "diff", "ternary", "mark")
+        for r, key in enumerate(rows):
+            table.text(-0.75, r, text[key], ha="right", va="center", fontsize=15)
+            for k in range(n):
+                face, label = "white", ""
+                if key == "pixel":
+                    label = str(k)
+                elif key == "height":
+                    label = "%g" % h[k]
+                elif key == "diff":
+                    if np.isnan(diff[k]):
+                        face = "0.88"
+                    else:
+                        label = signed(diff[k])
+                elif key == "ternary":
+                    if k == 0:
+                        face = "0.88"
+                    else:
+                        face = colour_of[ternary[k]]
+                        label = signed(ternary[k])
+                elif marked[k]:
+                    face, label = _MARK_COLOUR, "#"
+                if key != "pixel":
+                    table.add_patch(Rectangle((k - 0.45, r - 0.42), 0.9, 0.84, fc=face,
+                                              ec="0.35", lw=1.0))
+                light = face in (_RISE_COLOUR, _FALL_COLOUR, _MARK_COLOUR)
+                table.text(k, r, label, ha="center", va="center", fontsize=15,
+                           color="white" if light else "black",
+                           fontweight="normal")
+
+        # The runs of the ternary row and the pattern they form, under the table.
+        # 3 値の行の区間と、それがなすパターンを表の下に示す。
+        def bracket(start, stop, y, label, colour):
+            left, right = start - 0.42, stop - 1 + 0.42
+            table.plot([left, left, right, right], [y - 0.12, y, y, y - 0.12],
+                       color=colour, lw=2.4, solid_capstyle="butt")
+            _label(table, ((left + right) / 2, y + 0.1), label, colour=colour,
+                   ha="center", va="top", fontsize=15)
+
+        y_runs = len(rows) - 0.3
+        bracket(*segments["rise"], y_runs, text["rise"], _RISE_COLOUR)
+        bracket(*segments["flat"], y_runs, text["flat"], "0.25")
+        bracket(*segments["fall"], y_runs, text["fall"], _FALL_COLOUR)
+        bracket(segments["rise"][0], segments["fall"][1], y_runs + 0.85, text["pattern"],
+                "black")
+
+        # The last pixel of the fall, left unmarked.
+        # 印を付けない下りの最後の画素。
+        mark_row = rows.index("mark")
+        table.add_patch(Rectangle((6 - 0.45, mark_row - 0.42), 0.9, 0.84, fill=False,
+                                  ec=_DROPPED_COLOUR, lw=3.0, zorder=6))
+        table.annotate(text["after"], xy=(6.45, mark_row), xytext=(7.75, mark_row + 1.1),
+                       fontsize=14, color=_DROPPED_COLOUR, ha="left", va="center",
+                       arrowprops=dict(arrowstyle="-|>", color=_DROPPED_COLOUR, lw=2.0))
+
+        table.set_xlim(-0.6, n - 0.4)
+        table.set_ylim(y_runs + 1.25, -0.6)
+        table.axis("off")
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
+        plt.close(fig)
+
+
 _CLEANUP_TEXT = {
     "en": dict(
         a="a  Height\ncrop = original[1:, 1:]",
@@ -7258,6 +7427,78 @@ def _guo_hall_terms(x):
     return xh, min(n1, n2), g3
 
 
+_NEIGHBOUR_NAMES = {
+    "en": {(0, 1): "E", (-1, 1): "NE", (-1, 0): "N", (-1, -1): "NW",
+           (0, -1): "W", (1, -1): "SW", (1, 0): "S", (1, 1): "SE"},
+    "ja": {(0, 1): "東", (-1, 1): "北東", (-1, 0): "北", (-1, -1): "北西",
+           (0, -1): "西", (1, -1): "南西", (1, 0): "南", (1, 1): "南東"},
+}
+_NEIGHBOUR_ORDER_TEXT = {"en": "numbering order\n(counterclockwise)",
+                         "ja": "番号の順\n（反時計回り）"}
+
+
+def _draw_thin_neighbours(path, lang):
+    """
+    Draw the numbering of the eight neighbours x1..x8 of a pixel P used in §3.2.
+    §3.2 で使う、画素 P の周りの 8 画素 x1..x8 の番号の付け方を描く。
+
+    Notes
+    -----
+    The positions come from `_GUO_HALL_OFFSETS`. The figure is built only when
+    x_i is bit i - 1 of the neighbourhood code `_GUO_HALL_WEIGHTS` gives, and
+    the formulas of §3.2 written with that numbering reproduce the lookup
+    tables of `skimage.morphology.thin`.
+    位置は `_GUO_HALL_OFFSETS` から取る。x_i が `_GUO_HALL_WEIGHTS` の与える近傍の
+    符号のビット i - 1 であり、その番号で書いた §3.2 の式が
+    `skimage.morphology.thin` の判定表を再現するときだけ図を作る。
+    """
+    from matplotlib.patches import FancyArrowPatch, Rectangle
+    from skimage.morphology._skeletonize import G123_LUT, G123P_LUT
+
+    for i, (dr, dc) in enumerate(_GUO_HALL_OFFSETS):
+        if _GUO_HALL_WEIGHTS[1 + dr, 1 + dc] != 2 ** i:
+            raise RuntimeError("x%d is no longer bit %d of the neighbourhood code" % (i + 1, i))
+    for code in range(256):
+        xh, nmin, g3 = _guo_hall_terms([(code >> k) & 1 for k in range(8)])
+        for sub, table in enumerate((G123_LUT, G123P_LUT)):
+            if bool(table[code]) != (xh == 1 and 2 <= nmin <= 3 and not g3[sub]):
+                raise RuntimeError("the numbering no longer matches the tables of thin")
+
+    names = _NEIGHBOUR_NAMES[lang]
+    with plt.rc_context(_font_context(lang)):
+        fig, ax = plt.subplots(figsize=(8.6, 6.4))
+        for dr in (-1, 0, 1):
+            for dc in (-1, 0, 1):
+                centre = (dr, dc) == (0, 0)
+                ax.add_patch(Rectangle((dc - 0.5, dr - 0.5), 1.0, 1.0, lw=1.5, ec="0.3",
+                                       fc="#c9c9c9" if centre else "white"))
+        ax.text(0, 0, "$P$", ha="center", va="center", fontsize=24)
+        for i, (dr, dc) in enumerate(_GUO_HALL_OFFSETS):
+            ax.text(dc, dr - 0.1, "$x_{%d}$" % (i + 1), ha="center", va="center", fontsize=22)
+            ax.text(dc, dr + 0.27, names[(dr, dc)], ha="center", va="center", fontsize=14,
+                    color="0.3")
+        # The order of the numbers, drawn as an arc outside the grid from x1
+        # counterclockwise (upward on the screen, since rows grow downward).
+        # 番号の順を、格子の外の弧として x1 から反時計回りに描く（行は下へ増えるので、
+        # 画面では上向き）。
+        radius = 2.3
+        theta = np.radians(np.linspace(8, 318, 200))
+        ax.plot(radius * np.cos(theta[:-3]), -radius * np.sin(theta[:-3]), color=_EDGE_COLOUR,
+                lw=2.4, solid_capstyle="round")
+        ax.add_patch(FancyArrowPatch(
+            (radius * np.cos(theta[-4]), -radius * np.sin(theta[-4])),
+            (radius * np.cos(theta[-1]), -radius * np.sin(theta[-1])),
+            arrowstyle="-|>", mutation_scale=24, lw=2.4, color=_EDGE_COLOUR))
+        ax.text(2.5, 0.0, _NEIGHBOUR_ORDER_TEXT[lang], ha="left", va="center", fontsize=13,
+                color=_EDGE_COLOUR)
+        ax.set_xlim(-2.5, 4.3)
+        ax.set_ylim(2.5, -2.5)
+        ax.set_aspect("equal")
+        ax.axis("off")
+        fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
+        plt.close(fig)
+
+
 # Inside pixels are grey-blue, not the grey of _MASK_GREY, which marks the
 # neighbours in the enlarged examples.
 # 内側の画素は灰青にする。拡大した例で周りの画素を示す _MASK_GREY の灰色と分けるため。
@@ -8255,7 +8496,8 @@ def main() -> None:
     # §3.2 の細線化の例と §3.3〜§3.8 の細線化の掃除の処理を、それぞれ実際のコードに
     # 通した合成画像で示す。
     for suffix, lang in (("", "en"), (".ja", "ja")):
-        for name, draw in (("thin_conditions", _draw_guo_hall),
+        for name, draw in (("thin_neighbours", _draw_thin_neighbours),
+                           ("thin_conditions", _draw_guo_hall),
                            ("thin_example", _draw_thin_example),
                            ("skeleton_hook_apex", _draw_hook_apex),
                            ("skeleton_branch_pruning", _draw_branch_pruning),
@@ -8318,6 +8560,7 @@ def main() -> None:
     for suffix, lang in (("", "en"), (".ja", "ja")):
         for name, draw in (("pipeline_overview", _draw_pipeline_overview),
                            ("bg_gradient_marks", _draw_gradient_marks),
+                           ("bg_row_example", _draw_row_example),
                            ("bg_mask_cleanup", _draw_mask_cleanup),
                            ("binarize_thresholds", _draw_two_thresholds),
                            ("binarize_area_filter", _draw_area_filter),
