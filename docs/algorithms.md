@@ -119,14 +119,19 @@ Preprocessing has four stages:
    **kink**.
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 600
+---
 flowchart TD
     txt["raw AFM text / CSV"] -->|"afm_io.load_afm_text()"| orig
     gwy["Gwyddion .gwy"] -->|"gwy_io.load_gwy_image()"| orig
     orig["height array (nm)<br>ProcessedImage.original_image"]
-    orig --> bg["Stage 1: BGCalibrator<br>background correction (§1)<br>output: calibrated_image<br>height (nm, substrate at 0)"]
-    bg --> seg["Stage 2: Segmenter<br>binarization (§2)<br>output: binarized_image<br>black-and-white fiber mask"]
-    seg --> sk["Stage 3: Skeletonizer<br>skeletonization (§3)<br>output: skeleton_image<br>(1 px wide skeleton)<br>and ep / bp"]
-    sk --> kd["Stage 4: KinkDetector<br>kink detection (§4)<br>output: kink points<br>and angles per<br>skeleton component,<br>judged on its centerline<br>(§4.2)"]
+    orig --> bg["Stage 1: background correction (§1) — BGCalibrator<br>output: calibrated_image (height in nm, substrate at 0)"]
+    bg --> seg["Stage 2: binarization (§2) — Segmenter<br>output: binarized_image (black-and-white fiber mask)"]
+    seg --> sk["Stage 3: skeletonization (§3) — Skeletonizer<br>output: skeleton_image (1 px wide skeleton) and ep / bp"]
+    sk --> kd["Stage 4: kink detection (§4) — KinkDetector<br>output: kink points and angles per skeleton component<br>(judged on its centerline, §4.2)"]
     kd --> save[".b2z bundle + _param.json"]
 ```
 
@@ -146,11 +151,14 @@ Figure 1<!--n:label-->: part of the bundled tunicate scan
 stage writes it. The lines of each panel title after its name give the class of the
 stage and the `ProcessedImage` attributes it writes (a: the range the analysis
 uses; e: the centerline is placed by `centerline.place_centerline` and kept in
-the fiber's xtrack and ytrack). a: the raw height, with its first row and column cut off as
+the fiber's xtrack and ytrack). As in GUI01, heights are drawn in the afmhot
+colour map and the mask and the skeleton in black and white. a: the raw height,
+with its first row and column cut off as
 described above; the substrate is tilted. b: the height after background
-correction (§1). c: the mask (§2), in cyan. d: the skeleton (§3), in blue, with
-its endpoints (orange) and branch points (green). e: the centerline of each
-fiber (§4.2), in purple, and the kinks judged on it (§4.3), circled in red. f:
+correction (§1). c: the mask (§2), its fiber pixels in white. d: the skeleton
+(§3), in white, with its endpoints (orange) and branch points (green). e: the
+centerline of each fiber (§4.2), in purple, drawn over the skeleton, and the
+kinks judged on it (§4.3), circled in red. f:
 the dashed square of d and e enlarged. The centerline does not follow the
 steps of the skeleton pixels, and it stops short of the crossing, where §4.1
 cuts the skeleton apart. (Drawn by `scripts/make_doc_figures.py` from the

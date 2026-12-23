@@ -4639,7 +4639,7 @@ _GRADIENT_TEXT = {
         height="height (nm)", column="column (px)", ternary="ternary",
         mark="marked", p1="pattern 1\n[+1, 0, −1]", p2="pattern 2\n[+1, −1]",
         short_kept="short, kept\n(lined up)", short_dropped="short, dropped",
-        marks="marks", union="marked in either"),
+        marks="marks"),
     "ja": dict(
         a="a  生の高さ（合成）\noriginal（入力）",
         b="b  行方向の差 Δx のヒストグラム\n_bg_fit → histx、outx",
@@ -4655,7 +4655,7 @@ _GRADIENT_TEXT = {
         height="高さ（nm）", column="列（画素）", ternary="3 値",
         mark="印", p1="パターン 1\n[+1, 0, −1]", p2="パターン 2\n[+1, −1]",
         short_kept="短い印、残す\n（並んでいる）", short_dropped="短い印、捨てる",
-        marks="印", union="どちらかで印がついた画素"),
+        marks="印"),
 }
 
 
@@ -4807,14 +4807,19 @@ def _draw_gradient_marks(path, lang):
             ax.set_ylim(shown.shape[0] - 0.5, -0.5)
             ax.set_title(title, fontsize=13, loc="left")
 
-        def grey(ax, alpha=1.0):
-            ax.imshow(shown, cmap="gray", interpolation="nearest", alpha=alpha,
-                      vmin=np.percentile(shown, 1), vmax=np.percentile(shown, 99.8))
-
+        # a draws the heights in afmhot, as GUI01 does. The row is a white dashed
+        # line with a black edge, as uncoloured as its grey lines in d and e: every
+        # colour of this figure already means something, and a warm one would
+        # vanish into afmhot.
+        # a は GUI01 と同じく高さを afmhot で描く。行は d と e の灰色の線と同じく色を
+        # 持たない、黒い縁の白い破線にする。この図の色はどれもすでに意味を持ち、
+        # 暖色は afmhot に紛れるからである。
         ax = fig.add_subplot(grid[0, 0])
-        grey(ax)
-        ax.axhline(row, color=_ROW_COLOUR, lw=2.0, ls="--")
-        _label(ax, (2, row + 2.5), text["row"], colour="#7a5c00", va="top", fontsize=12)
+        ax.imshow(shown, cmap="afmhot", interpolation="nearest",
+                  vmin=np.percentile(shown, 1), vmax=np.percentile(shown, 99.8))
+        ax.axhline(row, color="white", lw=2.0, ls="--",
+                   path_effects=[pe.withStroke(linewidth=4, foreground="black")])
+        _label(ax, (2, row + 2.5), text["row"], va="top", fontsize=12)
         _label(ax, (40, 40), text["fiber"], fontsize=12)
         _label(ax, (74, 42), text["narrow"], ha="center", va="bottom", fontsize=12)
         _label(ax, (79, 12), text["particle"], ha="center", va="bottom", fontsize=12)
@@ -4868,9 +4873,13 @@ def _draw_gradient_marks(path, lang):
                   vmin=0, vmax=2, aspect="auto", interpolation="nearest",
                   extent=(-0.5, shown.shape[1] - 0.5, 0.5, -0.5))
         ax.vlines(np.arange(-0.5, shown.shape[1]), -0.5, 0.5, color="0.7", lw=0.4)
-        ax.set_yticks([0])
-        ax.set_yticklabels([text["ternary"]], fontsize=11)
+        # An axis label like the height's above, not a tick label, which would
+        # reach into b in English.
+        # 上の高さと同じく軸ラベルにする。目盛りの文字にすると英語では b にはみ出す。
+        ax.set_yticks([])
+        ax.set_ylabel(text["ternary"], fontsize=12)
         ax.set_xlabel(text["column"], fontsize=12)
+        fig.align_ylabels([fig.axes[-2], ax])
 
         ax = fig.add_subplot(grid[1, 0])
         _pixels(ax, np.ones_like(tri_x), "white")
@@ -4891,16 +4900,17 @@ def _draw_gradient_marks(path, lang):
         ax.axhline(row, color="0.3", lw=1.2, ls="--")
         ax = fig.add_subplot(grid[1, 2])
         marks(ax, fill_y, short_y, kept_y, text["f"])
+        # g: raw_mask itself, in black and white as GUI01 shows a mask.
+        # g：raw_mask そのものを、GUI01 がマスクを表示するのと同じく白黒で描く。
         ax = fig.add_subplot(grid[1, 3])
-        grey(ax)
-        _pixels(ax, union, _MASK_COLOUR, alpha=0.7)
+        ax.imshow(union, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
         image_panel(ax, text["g"])
 
         handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in
-                   (_MARK_COLOUR, _KEPT_COLOUR, _DROPPED_COLOUR, _MASK_COLOUR)]
+                   (_MARK_COLOUR, _KEPT_COLOUR, _DROPPED_COLOUR)]
         fig.legend(handles, [text["marks"], text["short_kept"].replace("\n", " "),
-                             text["short_dropped"], text["union"]],
-                   loc="lower center", ncol=4, fontsize=12, frameon=False,
+                             text["short_dropped"]],
+                   loc="lower center", ncol=3, fontsize=12, frameon=False,
                    bbox_to_anchor=(0.5, 0.0))
         fig.savefig(path, dpi=80, bbox_inches="tight", pad_inches=0.1)
         plt.close(fig)
@@ -5297,6 +5307,12 @@ OVERVIEW_ZOOM = (136, 200, 650, 714)
 
 _CENTERLINE_COLOUR = "#6a3d9a"
 _KINK_MARK_COLOUR = "#d81b60"
+# The overview draws d to f on the black-and-white skeleton image, as GUI01
+# shows it, where the dark purple of the centerline disappears into the black;
+# this purple reads on both the black background and the white skeleton.
+# 全体図の d〜f は GUI01 と同じ白黒のスケルトン画像の上に描く。そこでは中心線の
+# 濃い紫が黒に沈むので、黒い背景と白いスケルトンのどちらの上でも見える紫を使う。
+_OVERVIEW_CENTERLINE_COLOUR = "#a259e6"
 
 _OVERVIEW_TEXT = {
     "en": dict(
@@ -5307,7 +5323,7 @@ _OVERVIEW_TEXT = {
         e="e  4. Kink detection: centerline and kinks\n"
           "KinkDetector → all_kink_coordinates\ncenterline: place_centerline → Fiber.xtrack, Fiber.ytrack",
         f="f  Part of d and e enlarged",
-        mask="mask", skeleton="skeleton", end="endpoint (ep)", branch="branch point (bp)",
+        height="height (nm)", end="endpoint (ep)", branch="branch point (bp)",
         centerline="centerline", kink="kink", zoom="f"),
     "ja": dict(
         a="a  生の高さ\noriginal_image[1:, 1:]",
@@ -5317,7 +5333,7 @@ _OVERVIEW_TEXT = {
         e="e  4. キンク検出：中心線とキンク\n"
           "KinkDetector → all_kink_coordinates\n中心線：place_centerline → Fiber.xtrack、Fiber.ytrack",
         f="f  d と e の一部を拡大",
-        mask="マスク", skeleton="スケルトン", end="端点（ep）", branch="分岐点（bp）",
+        height="高さ (nm)", end="端点（ep）", branch="分岐点（bp）",
         centerline="中心線", kink="キンク", zoom="f"),
 }
 
@@ -5350,12 +5366,15 @@ def _draw_pipeline_overview(path, lang):
     height is the input file with its first row and column cut off, on the grid
     of the analysis image. The figure fails to build when the part drawn no
     longer holds an endpoint, a branch point and a kink, which its legends name.
+    The panels are drawn as GUI01 previews the stages: heights in afmhot, the
+    mask and the skeleton in black and white, and the points in colour on the
+    skeleton.
     配列は既定の解析がバンドルに保存したもの。生の高さは入力ファイルから最初の行と
     列を除いたもので、解析画像の格子に合う。描く部分に端点・分岐点・キンクが
     なくなれば（凡例がそれらを挙げている）図は作れない。
+    各パネルは GUI01 が各段階を表示するのと同じに描く。高さは afmhot、マスクと
+    スケルトンは白黒、点はスケルトンの上に色で重ねる。
     """
-    from matplotlib.colors import to_rgba
-
     from afm_nanofiber_analyzer.afm_io import load_afm_image
     from afm_nanofiber_analyzer.blosc2_io import load_bundle
 
@@ -5382,36 +5401,39 @@ def _draw_pipeline_overview(path, lang):
         fig, axes = plt.subplots(2, 3, figsize=(19.5, 13.6))
         axes = axes.ravel()
 
-        def show(ax, image, window, alpha=1.0, scale=None):
+        def show(ax, part, window, **style):
             a0, a1, b0, b1 = window
-            part = image[b0:b1, a0:a1]
-            lo, hi = scale if scale else (np.percentile(part, 1), np.percentile(part, 99.5))
-            ax.imshow(part, cmap="gray", interpolation="nearest", alpha=alpha, vmin=lo, vmax=hi,
-                      extent=(a0 - 0.5, a1 - 0.5, b1 - 0.5, b0 - 0.5))
+            im = ax.imshow(part, interpolation="nearest",
+                           extent=(a0 - 0.5, a1 - 0.5, b1 - 0.5, b0 - 0.5), **style)
             ax.set_xlim(a0 - 0.5, a1 - 0.5)
             ax.set_ylim(b1 - 0.5, b0 - 0.5)
             ax.set_xticks([])
             ax.set_yticks([])
+            return im
 
-        part = calibrated[crop]
-        scale = (np.percentile(part, 1), np.percentile(part, 99.5))
-        show(axes[0], raw, OVERVIEW_CROP)
-        axes[0].set_title(text["a"], fontsize=14, loc="left")
-        show(axes[1], calibrated, OVERVIEW_CROP, scale=scale)
-        axes[1].set_title(text["b"], fontsize=14, loc="left")
-        show(axes[2], calibrated, OVERVIEW_CROP, scale=scale)
-        layer = np.zeros(part.shape + (4,))
-        layer[np.asarray(bundle["binarized"])[crop] > 0] = to_rgba(_MASK_COLOUR, 0.6)
-        axes[2].imshow(layer, interpolation="nearest",
-                       extent=(x0 - 0.5, x1 - 0.5, y1 - 0.5, y0 - 0.5))
-        axes[2].set_title(text["c"], fontsize=14, loc="left")
+        # a and b: heights in afmhot, as GUI01's Original and Calibrated panels.
+        # a と b：GUI01 の Original と Calibrated のパネルと同じく、高さを afmhot で描く。
+        def height(ax, image):
+            part = image[crop]
+            im = show(ax, part, OVERVIEW_CROP, cmap="afmhot",
+                      vmin=np.percentile(part, 1), vmax=np.percentile(part, 99.5))
+            bar = fig.colorbar(im, cax=ax.inset_axes([1.02, 0.0, 0.04, 1.0]))
+            bar.set_label(text["height"], fontsize=12)
 
-        def skeleton(ax, window):
+        # c to f: the stored binary images in black and white, as GUI01's
+        # Binarized and Skeletonized panels.
+        # c〜f：GUI01 の Binarized と Skeletonized のパネルと同じく、保存された二値画像を白黒で描く。
+        def binary(ax, key, window):
             a0, a1, b0, b1 = window
-            layer = np.zeros((b1 - b0, a1 - a0, 4))
-            layer[np.asarray(bundle["skeletonized"])[b0:b1, a0:a1] > 0] = to_rgba(_SKEL_COLOUR)
-            ax.imshow(layer, interpolation="nearest",
-                      extent=(a0 - 0.5, a1 - 0.5, b1 - 0.5, b0 - 0.5))
+            show(ax, np.asarray(bundle[key])[b0:b1, a0:a1] > 0, window, cmap="gray",
+                 vmin=0, vmax=1)
+
+        height(axes[0], raw)
+        axes[0].set_title(text["a"], fontsize=14, loc="left")
+        height(axes[1], calibrated)
+        axes[1].set_title(text["b"], fontsize=14, loc="left")
+        binary(axes[2], "binarized", OVERVIEW_CROP)
+        axes[2].set_title(text["c"], fontsize=14, loc="left")
 
         def points(ax, key, window, colour, size, width):
             a0, a1, b0, b1 = window
@@ -5421,26 +5443,24 @@ def _draw_pipeline_overview(path, lang):
 
         def centerlines(ax, lw):
             for x, y in lines:
-                ax.plot(x, y, color=_CENTERLINE_COLOUR, lw=lw)
+                ax.plot(x, y, color=_OVERVIEW_CENTERLINE_COLOUR, lw=lw)
 
-        show(axes[3], calibrated, OVERVIEW_CROP, alpha=0.55, scale=scale)
-        skeleton(axes[3], OVERVIEW_CROP)
+        binary(axes[3], "skeletonized", OVERVIEW_CROP)
         points(axes[3], "ep", OVERVIEW_CROP, _END_COLOUR, 13, 3)
         points(axes[3], "bp", OVERVIEW_CROP, _BRANCH_COLOUR, 13, 3)
         axes[3].set_title(text["d"], fontsize=14, loc="left")
 
-        show(axes[4], calibrated, OVERVIEW_CROP, alpha=0.55, scale=scale)
+        binary(axes[4], "skeletonized", OVERVIEW_CROP)
         centerlines(axes[4], 1.8)
         axes[4].plot(kx[inside], ky[inside], "o", ms=14, mfc="none", mec=_KINK_MARK_COLOUR,
                      mew=2.8)
         for ax in axes[3:5]:
             ax.add_patch(plt.Rectangle((zx0 - 0.5, zy0 - 0.5), zx1 - zx0, zy1 - zy0, fill=False,
-                                       ec="black", lw=1.8, ls="--"))
+                                       ec="white", lw=1.8, ls="--"))
             _label(ax, (zx1 + 1, zy0), text["zoom"], va="top", fontsize=16)
         axes[4].set_title(text["e"], fontsize=14, loc="left")
 
-        show(axes[5], calibrated, OVERVIEW_ZOOM, alpha=0.55, scale=scale)
-        skeleton(axes[5], OVERVIEW_ZOOM)
+        binary(axes[5], "skeletonized", OVERVIEW_ZOOM)
         centerlines(axes[5], 3.0)
         points(axes[5], "ep", OVERVIEW_ZOOM, _END_COLOUR, 26, 3.5)
         points(axes[5], "bp", OVERVIEW_ZOOM, _BRANCH_COLOUR, 26, 3.5)
@@ -5448,18 +5468,16 @@ def _draw_pipeline_overview(path, lang):
                      mew=3.5)
         axes[5].set_title(text["f"], fontsize=14, loc="left")
 
-        handles = [plt.Rectangle((0, 0), 1, 1, color=_MASK_COLOUR, alpha=0.6),
-                   plt.Rectangle((0, 0), 1, 1, color=_SKEL_COLOUR),
-                   plt.Line2D([], [], ls="none", marker="o", ms=13, mfc="none", mec=_END_COLOUR,
+        handles = [plt.Line2D([], [], ls="none", marker="o", ms=13, mfc="none", mec=_END_COLOUR,
                               mew=3),
                    plt.Line2D([], [], ls="none", marker="o", ms=13, mfc="none",
                               mec=_BRANCH_COLOUR, mew=3),
-                   plt.Line2D([], [], color=_CENTERLINE_COLOUR, lw=3),
+                   plt.Line2D([], [], color=_OVERVIEW_CENTERLINE_COLOUR, lw=3),
                    plt.Line2D([], [], ls="none", marker="o", ms=14, mfc="none",
                               mec=_KINK_MARK_COLOUR, mew=3)]
-        names = [text[k] for k in ("mask", "skeleton", "end", "branch", "centerline", "kink")]
-        fig.tight_layout(rect=(0, 0.04, 1, 1), h_pad=2.5)
-        fig.legend(handles, names, loc="lower center", ncol=6, fontsize=14, frameon=False)
+        names = [text[k] for k in ("end", "branch", "centerline", "kink")]
+        fig.tight_layout(rect=(0, 0.04, 1, 1), h_pad=2.5, w_pad=4.0)
+        fig.legend(handles, names, loc="lower center", ncol=4, fontsize=14, frameon=False)
         fig.savefig(path, dpi=70, bbox_inches="tight", pad_inches=0.05)
         plt.close(fig)
 

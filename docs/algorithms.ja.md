@@ -115,15 +115,20 @@
 4. **キンク検出**（§4）: 繊維が一か所で鋭く折れているところ（**キンク**）を見つける。
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 600
+---
 flowchart TD
     txt["生の AFM テキスト / CSV"] -->|"afm_io.load_afm_text()"| orig
     gwy["Gwyddion .gwy"] -->|"gwy_io.load_gwy_image()"| orig
     orig["高さ配列 (nm)<br>ProcessedImage.original_image"]
-    orig --> bg["段階 1: BGCalibrator<br>背景補正（§1）<br>出力: calibrated_image<br>高さ (nm、基板が 0)"]
-    bg --> seg["段階 2: Segmenter<br>二値化（§2）<br>出力: binarized_image<br>白黒の繊維マスク"]
-    seg --> sk["段階 3: Skeletonizer<br>細線化（§3）<br>出力: skeleton_image<br>（1 px 幅のスケルトン）<br>と ep / bp"]
-    sk --> kd["段階 4: KinkDetector<br>キンク検出（§4）<br>出力: スケルトンの<br>つながった部分ごとの<br>キンクの位置と角度<br>（中心線の上で判定。§4.2）"]
-    kd --> save[".b2z バンドル<br>+ _param.json"]
+    orig --> bg["段階 1: 背景補正（§1）— BGCalibrator<br>出力: calibrated_image（高さ nm、基板が 0）"]
+    bg --> seg["段階 2: 二値化（§2）— Segmenter<br>出力: binarized_image（白黒の繊維マスク）"]
+    seg --> sk["段階 3: 細線化（§3）— Skeletonizer<br>出力: skeleton_image（1 px 幅のスケルトン）と ep / bp"]
+    sk --> kd["段階 4: キンク検出（§4）— KinkDetector<br>出力: スケルトンのつながった部分ごとのキンクの位置と角度<br>（中心線の上で判定。§4.2）"]
+    kd --> save[".b2z バンドル + _param.json"]
 ```
 
 矢印は処理の順番である。各段階の「出力:」の名前は、その段階が結果を書き込む `ProcessedImage` の属性である。
@@ -138,10 +143,12 @@ flowchart TD
 図 1<!--n:label-->: 同梱の tunicate スキャン（`testdata/TunicateACTOCCNF.txt`）の一部を既定の設定で
 解析し、各段階が書き出したもの。各パネルの題の名前より後の行は、その段階のクラスと、それが書き出す
 `ProcessedImage` の属性である（a は解析に使う範囲。e の中心線は `centerline.place_centerline` が置き、
-繊維の xtrack と ytrack に入る）。a: 生の高さ。上で述べたとおり最初の行と列を除いて
-ある。基板は傾いている。b: 背景補正（§1）後の高さ。c: マスク（§2、水色）。
-d: スケルトン（§3、青）と、その端点（橙）と分岐点（緑）。e: 各繊維の中心線（§4.2、
-紫）と、その上で判定したキンク（§4.3、赤い丸）。f: d と e の破線の四角を拡大したもの。
+繊維の xtrack と ytrack に入る）。GUI01 と同じく、高さは afmhot の色で、マスクと
+スケルトンは白黒で描く。a: 生の高さ。上で述べたとおり最初の行と列を除いて
+ある。基板は傾いている。b: 背景補正（§1）後の高さ。c: マスク（§2、繊維の画素が白）。
+d: スケルトン（§3、白）と、その端点（橙）と分岐点（緑）。e: スケルトンの上に重ねた
+各繊維の中心線（§4.2、紫）と、その上で判定したキンク（§4.3、赤い丸）。f: d と e の
+破線の四角を拡大したもの。
 中心線はスケルトンの画素の段々をなぞらず、交差点の手前で途切れる。交差点では §4.1
 がスケルトンを切り離すからである。（作図: `scripts/make_doc_figures.py`。既定の解析が
 書き出すバンドルから描く。）
